@@ -74,12 +74,15 @@ vi.mock('../src/api/endpoints', () => ({
         descriptions: {}, self: null, manager: null },
     ]),
     sessions: vi.fn(async () => [
-      { type_code: 'hard', date: '2026-10-01', assessor_kind: 'manager', assessor: 'Тест',
-        marks: 2, user_marks: 2, system_marks: 0, matrix_id: 12, version: 2, is_current: true },
-      { type_code: 'hard', date: '2026-09-01', assessor_kind: 'manager', assessor: 'Тест',
-        marks: 2, user_marks: 1, system_marks: 1, matrix_id: 11, version: 1, is_current: false },
-      { type_code: 'hard', date: '2026-08-01', assessor_kind: 'manager', assessor: 'Тест',
-        marks: 1, user_marks: 1, system_marks: 0, matrix_id: 11, version: 1, is_current: false },
+      { id: 31, goal: 'baseline', status: 'completed', deadline: '2026-10-15',
+        matrix_ids: [12], items_count: 2, self_marks: 2, manager_marks: 2,
+        sides: [], approver_user_id: null, closed_at: '2026-10-02T10:00:00' },
+      { id: 21, goal: 'baseline', status: 'completed', deadline: '2026-09-15',
+        matrix_ids: [11], items_count: 2, self_marks: 2, manager_marks: 2,
+        sides: [], approver_user_id: null, closed_at: '2026-09-02T10:00:00' },
+      { id: 22, goal: 'regular', status: 'completed', deadline: '2026-08-15',
+        matrix_ids: [11], items_count: 2, self_marks: 1, manager_marks: 1,
+        sides: [], approver_user_id: null, closed_at: '2026-08-02T10:00:00' },
     ]),
     sessionDetail: vi.fn(async () => ({ rows: [], categories: { self: [], manager: [] } })),
   },
@@ -429,28 +432,24 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     expect(badge.text()).toContain('v2')
   })
 
-  it('селектор версий: дефолт — актуальная; смена фильтрует историю и шлёт matrix_id (3.2)', async () => {
+  it('селектор версий: дефолт — актуальная; смена шлёт matrix_id в радар (3.2)', async () => {
     const w = mountTab()
     await settle()
     const vm: any = w.vm
-    // дефолт: история показывает только сессии текущей версии
     expect(vm.selectedMatrixId).toBe(0)
-    expect(w.findAll('tr').filter((r) => r.text().includes('2026-')).length).toBe(1)
     // две версии — селектор виден, с метками статусов
     const select = w.find('[data-testid="version-select"]')
     expect(select.exists()).toBe(true)
     expect(vm.versionSelectOptions.map((o: { label: string }) => o.label))
       .toEqual(['Текущая (v2)', 'v1 — архивная'])
-    // выбор архивной версии v1: график по её matrix_id, история — только её сессии
+    // выбор архивной версии v1: график по её matrix_id
     vm.selectedMatrixId = 11
     await vm.onVersionChange()
     await settle()
     expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, 11)
-    const dates = w.findAll('tr').filter((r) => r.text().includes('2026-')).map((r) => r.text())
-    expect(dates.length).toBe(2) // обе сессии v1
   })
 
-  it('история выбранной версии: закрытая архивная — read-only, незакрытая — редактируется (6.2)', async () => {
+  it('история пар: статус, полнота self/manager, просмотр по id (6.2 v2)', async () => {
     const w = mountTab()
     await settle()
     const vm: any = w.vm
@@ -458,46 +457,37 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     await vm.onVersionChange()
     await settle()
     const rows = w.findAll('tr')
-    // закрытая сессия v1 (marks 2 из 2 пунктов версии): глаз вместо карандаша, без удаления
-    const closedRow = rows.find((r) => r.text().includes('2026-09-01'))!
-    expect(closedRow.find('[data-testid="session-view"]').exists()).toBe(true)
-    expect(closedRow.find('.pi-pencil').exists()).toBe(false)
-    expect(closedRow.find('.pi-trash').exists()).toBe(false)
-    // незакрытая сессия v1 (marks 1 из 2): редактируется — продолжение заполнения
-    const openRow = rows.find((r) => r.text().includes('2026-08-01'))!
-    expect(openRow.find('.pi-pencil').exists()).toBe(true)
+    expect(rows.length).toBeGreaterThanOrEqual(3) // все пары в истории
+    const row21 = rows.find((r) => r.text().includes('#21'))!
+    expect(row21.find('[data-testid="session-completeness"]').text()).toBe('2/2 · 2/2')
+    // просмотр — глаз с матрицей соответствий, правки из истории нет (форма сессии)
+    expect(row21.find('[data-testid="session-view"]').exists()).toBe(true)
+    expect(row21.find('.pi-pencil').exists()).toBe(false)
+    await row21.find('[data-testid="session-view"]').trigger('click')
+    await settle()
+    expect(competenciesApi.sessionDetail).toHaveBeenCalledWith(21)
   })
 
-  it('колонка «Пунктов» X/Y и тег «по норме грейда» у системных значений (3.3)', async () => {
+  it('полнота пары: неполная сессия показывает 1/2 (3.3 v2)', async () => {
+    const w = mountTab()
+    await settle()
+    const row22 = w.findAll('tr').find((r) => r.text().includes('#22'))!
+    expect(row22.find('[data-testid="session-completeness"]').text()).toBe('1/2 · 1/2')
+  })
+
+  it('сравнение: клик по строке добавляет сессию на паутинку, ≤2 (6.3 v2)', async () => {
     const w = mountTab()
     await settle()
     const vm: any = w.vm
-    vm.selectedMatrixId = 11
-    await vm.onVersionChange()
-    await settle()
-    const closedRow = w.findAll('tr').find((r) => r.text().includes('2026-09-01'))!
-    expect(closedRow.find('[data-testid="session-completeness"]').text()).toBe('2/2')
-    expect(closedRow.find('[data-testid="norm-grade-tag"]').exists()).toBe(true)
-    expect(closedRow.find('[data-testid="norm-grade-tag"]').text()).toBe('по норме грейда')
-  })
-
-  it('сравнение: список предлагает сессии выбранной версии; info-попап с объяснением (6.3)', async () => {
-    const w = mountTab()
-    await settle()
-    const vm: any = w.vm
-    // дефолт (v2): клик по единственной видимой сессии добавляет сравнение
-    await vm.toggleCompare(vm.visibleSessions[0])
-    expect(vm.compareKeys).toHaveLength(1)
-    // на архивной версии сравниваются её сессии — тоже внутри одной версии
-    vm.selectedMatrixId = 11
-    await vm.onVersionChange()
-    await settle()
-    await vm.toggleCompare(vm.visibleSessions[0])
-    expect(vm.compareKeys).toHaveLength(1) // сравнения сброшены при смене версии
-    expect(w.find('[data-testid="compare-info-text"]').exists()).toBe(false)
-    await w.find('[data-testid="compare-info"]').trigger('click')
-    expect(w.find('[data-testid="compare-info-text"]').text())
-      .toContain('только в рамках одной версии схемы')
+    await vm.toggleCompare(vm.sessions[0])
+    await vm.toggleCompare(vm.sessions[1])
+    expect(vm.compareKeys).toEqual(['31', '21'])
+    // третья — не добавляется (max 2)
+    await vm.toggleCompare(vm.sessions[2])
+    expect(vm.compareKeys).toEqual(['31', '21'])
+    // радар перезапрошен с id пар
+    const last = (competenciesApi.radar as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    expect(last?.[2]).toEqual([31, 21])
   })
 })
 

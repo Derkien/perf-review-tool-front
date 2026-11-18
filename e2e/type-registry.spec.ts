@@ -110,13 +110,9 @@ test.describe.serial('Реестр типов: e2e', () => {
     await expect(card.versionSelect).toBeVisible()
     // дефолт — последняя актуальная; история показывает только текущую версию
     await expect(card.versionSelect).toContainText('Текущая')
-    // выбор архивной версии v1 (боевой состав 25 пунктов): бейдж, история и график — по ней
+    // выбор архивной версии v1 (боевой состав 25 пунктов): бейдж и график — по ней
     await card.selectVersion(/v1 — архивная/)
     await expect(card.versionBadge).toHaveText('схема v1')
-    await expect(card.historyRow('v1').first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/type-registry/05-version-selector.png', fullPage: true })
-    // сравнение внутри выбранной версии: клик по строке добавляет сессию на паутинку
-    await card.compare(card.historyRow('руководитель'))
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/06-archive-compare.png', fullPage: true })
   })
 })

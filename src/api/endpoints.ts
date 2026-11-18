@@ -418,15 +418,16 @@ export const reviewsApi = {
 }
 
 export const competenciesApi = {
-  /** matrixId — селектор версий: построение по конкретной версии (по умолчанию — текущая). */
-  async radar(employeeId: number | string, kind: string, compareDates?: string[],
+  /** matrixId — селектор версий; compareSessionIds — сравнение сессий-пар (≤2, v2). */
+  async radar(employeeId: number | string, kind: string, compareSessionIds?: number[],
               normGrade?: string, matrixId?: number): Promise<RadarData> {
     const { data, error } = await client.GET('/competencies/employees/{employee_id}/radar', {
       params: {
         path: { employee_id: Number(employeeId) },
         query: {
           type_code: kind,
-          compare_sessions: compareDates?.length ? compareDates.join('|') : undefined,
+          compare_session_ids: compareSessionIds?.length
+            ? compareSessionIds.join('|') : undefined,
           norm_grade: normGrade,
           matrix_id: matrixId,
         },
@@ -442,9 +443,10 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/employees/{employee_id}/matrix')
     return data as MatrixRow[]
   },
-  async sessions(employeeId: number | string, kind?: string): Promise<MarkSession[]> {
+  /** История разметок — сессии-пары (v2: замена date-based списка). */
+  async sessions(employeeId: number | string): Promise<MarkSession[]> {
     const { data, error } = await client.GET('/competencies/employees/{employee_id}/sessions', {
-      params: { path: { employee_id: Number(employeeId) }, query: { type_code: kind } },
+      params: { path: { employee_id: Number(employeeId) } },
     })
     if (error) raise(error, '/competencies/employees/{employee_id}/sessions')
     return data as never
@@ -468,52 +470,54 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/marks')
     return data as never
   },
-  /** Сессия по пунктам своей версии схемы (исторические версии — read-only просмотр). */
-  async sessionDetail(employeeId: number | string, kind: string, date: string): Promise<{
+  /** Сессия по id (v2): строки-пары обеих сторон + нормы + сводка категорий. */
+  async sessionDetail(sessionId: number): Promise<{
+    id: number; employee_id: number; goal: string; status: string
     rows: {
       item_id: number; item: string; category: string
-      descriptions: Record<string, string>
-      assessor_kind: 'self' | 'manager'; level: string; weight: number
-      norm: number; meets: boolean; is_default?: boolean
+      self_level: string | null; manager_level: string | null
+      self_default?: boolean; manager_default?: boolean
+      norm: number; self_meets: boolean | null; manager_meets: boolean | null
     }[]
     categories: Record<'self' | 'manager',
       { category: string; items: number; failed: number; diff: number }[]>
   }> {
-    const { data, error } = await client.GET('/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}', {
-      params: { path: { employee_id: Number(employeeId), type_code: kind, date_str: date } },
+    const { data, error } = await client.GET('/competencies/assessment-sessions/{session_id}', {
+      params: { path: { session_id: sessionId } },
     })
-    if (error) raise(error, 'GET /competencies/employees/{employee_id}/sessions/{type_code}/{date_str}')
+    if (error) raise(error, 'GET /competencies/assessment-sessions/{session_id}')
     return data as never
   },
-  async editSession(employeeId: number | string, kind: string, date: string, levels: Record<number, string>): Promise<{ ok: boolean; changed: Record<string, { before: string; after: string }> }> {
-    const { data, error } = await client.PATCH('/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}', {
-      params: { path: { employee_id: Number(employeeId), type_code: kind, date_str: date } },
-      body: { levels: levels as never },
+  async deleteSession(sessionId: number, hard = false): Promise<{ ok: boolean; action: string }> {
+    const { data, error } = await client.DELETE('/competencies/assessment-sessions/{session_id}', {
+      params: { path: { session_id: sessionId }, query: { hard } },
     })
-    if (error) raise(error, '/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}')
+    if (error) raise(error, 'DELETE /competencies/assessment-sessions/{session_id}')
     return data as never
   },
-  async deleteSession(employeeId: number | string, kind: string, date: string, hard = false): Promise<{ ok: boolean; action: string }> {
-    const { data, error } = await client.DELETE('/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}', {
-      params: { path: { employee_id: Number(employeeId), type_code: kind, date_str: date }, query: { hard } },
+  async restoreSession(sessionId: number): Promise<{ ok: boolean }> {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/restore', {
+      params: { path: { session_id: sessionId } },
     })
-    if (error) raise(error, 'DELETE /competencies/employees/{employee_id}/sessions/{type_code}/{date_str}')
-    return data as never
-  },
-  async restoreSession(employeeId: number | string, kind: string, date: string): Promise<{ ok: boolean }> {
-    const { data, error } = await client.POST('/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/restore', {
-      params: { path: { employee_id: Number(employeeId), type_code: kind, date_str: date } },
-    })
-    if (error) raise(error, '/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/restore')
+    if (error) raise(error, '/competencies/assessment-sessions/{session_id}/restore')
     return data as never
   },
   /** XLSX сессии: blob через клиент с авторизацией (прямой <a href> без токена не работает). */
-  async sessionXlsx(employeeId: number | string, kind: string, date: string): Promise<Blob> {
-    const { data, error } = await client.GET('/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/xlsx', {
-      params: { path: { employee_id: Number(employeeId), type_code: kind, date_str: date } },
+  async sessionXlsx(sessionId: number): Promise<Blob> {
+    const { data, error } = await client.GET('/competencies/assessment-sessions/{session_id}/xlsx', {
+      params: { path: { session_id: sessionId } },
       parseAs: 'blob',
     })
-    if (error) raise(error, '/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/xlsx')
+    if (error) raise(error, '/competencies/assessment-sessions/{session_id}/xlsx')
+    return data as Blob
+  },
+  /** Сравнение пар: 1-2 сессии одним файлом. */
+  async xlsxCompare(sessionIds: number[]): Promise<Blob> {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/xlsx-compare', {
+      body: { session_ids: sessionIds } as never,
+      parseAs: 'blob',
+    })
+    if (error) raise(error, '/competencies/assessment-sessions/xlsx-compare')
     return data as Blob
   },
 

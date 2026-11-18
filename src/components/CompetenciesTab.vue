@@ -172,77 +172,61 @@
       </div>
     </Dialog>
 
-    <!-- история разметок -->
-    <h2 style="display:inline-block">История разметок</h2>
-    <i class="pi pi-info-circle muted info-ico" data-testid="compare-info"
-       v-tooltip.top="'Почему сравниваются не все сессии'"
-       @click="compareInfoVisible = !compareInfoVisible" />
-    <Message v-if="compareInfoVisible" severity="info" :sticky="true" style="margin-top:8px"
-             data-testid="compare-info-text">
-      Сравнение возможно только в рамках одной версии схемы: список истории показывает сессии
-      выбранной версии, на паутинку добавляются они же. Чтобы сравнить разметки архивной
-      версии — выберите её в селекторе версий.
-    </Message>
+    <!-- история разметок: сессии-пары (v2) -->
+    <h2 style="display:inline-block">История ассесментов</h2>
     <p class="muted" style="margin-top:0">
       Клик по строке — добавить/убрать сессию на паутинку (до двух сравнений).
     </p>
-    <AppTable :value="visibleSessions" size="small" class="history-table"
+    <div v-if="compareKeys.length === 2" style="margin-bottom: 8px">
+      <Button label="Сравнение пар (xlsx)" icon="pi pi-download" size="small" outlined
+              data-testid="compare-xlsx-btn" @click="downloadCompare" />
+    </div>
+    <AppTable :value="sessions" size="small" class="history-table"
                :row-class="sessionRowClass" @row-click="toggleCompare($event.data)">
       <Column header="">
         <template #body="{ data: s }">
-          <i v-if="s.assessor_kind === 'manager'" class="pi"
-             :style="{ color: seriesColor(s), cursor: 'pointer' }"
+          <i class="pi" :style="{ color: seriesColor(s), cursor: 'pointer' }"
              :class="compareKeys.includes(sessionKey(s)) ? 'pi-check-circle' : 'pi-circle'" />
-          <span v-else class="muted small">self</span>
         </template>
       </Column>
-      <Column field="date" header="Дата" />
-      <Column header="Тип">
+      <Column header="Сессия">
         <template #body="{ data: s }">
-          <Tag :value="typeTitle(s.type_code)"
-               :severity="s.type_code === 'hard' ? 'warn' : s.type_code === 'soft' ? 'info' : 'secondary'" />
+          <b>#{{ s.id }}</b> · {{ goalLabel(s.goal) }}
         </template>
       </Column>
-      <Column header="Версия">
+      <Column header="Статус">
         <template #body="{ data: s }">
-          <template v-if="s.version">
-            <Tag :value="`v${s.version}`" severity="secondary" />
-            <span v-if="s.is_current === false" class="muted small"> архив</span>
-          </template>
+          <Tag :value="sessionStatusLabel(s.status)"
+               :severity="s.status === 'approved' ? 'success'
+                          : s.status === 'pending_approval' ? 'warn'
+                          : s.status === 'open' ? 'info' : 'secondary'" />
         </template>
       </Column>
-      <Column field="assessor_kind" header="Чья">
-        <template #body="{ data: s }">{{ s.assessor_kind === 'self' ? 'самооценка' : 'руководитель' }}</template>
-      </Column>
-      <Column field="assessor" header="Кто заполнял" />
-      <Column header="Пунктов">
+      <Column header="Версии">
         <template #body="{ data: s }">
-          <span data-testid="session-completeness">{{ completenessText(s) }}</span>
-          <Tag v-if="s.system_marks" value="по норме грейда" severity="warn"
+          <Tag v-for="v in sessionVersions(s)" :key="v" :value="v" severity="secondary" />
+        </template>
+      </Column>
+      <Column header="Полнота (self / manager)">
+        <template #body="{ data: s }">
+          <span data-testid="session-completeness">{{ s.self_marks }}/{{ s.items_count }} · {{ s.manager_marks }}/{{ s.items_count }}</span>
+          <Tag v-if="s.defaults" value="по норме грейда" severity="warn"
                style="margin-left: 6px" data-testid="norm-grade-tag"
-               v-tooltip.top="'незаполненные пункты закрыты системными значениями — принудительное закрытие'" />
+               v-tooltip.top="'часть пунктов закрыта системными значениями — принудительное закрытие/истечение срока'" />
         </template>
       </Column>
+      <Column field="deadline" header="Дедлайн" />
       <Column header="Действия">
         <template #body="{ data: s }">
           <span class="acts">
-            <i class="pi pi-download act" v-tooltip.top="'Скачать XLSX'"
+            <i class="pi pi-download act" v-tooltip.top="'Результат сессии (xlsx)'"
                @click.stop="downloadSession(s)" />
-            <!-- закрытая сессия архивной версии — только просмотр по своим пунктам -->
-            <i v-if="isClosedSession(s)" class="pi pi-eye act" data-testid="session-view"
-               v-tooltip.top="'Просмотр (закрытая сессия архивной версии)'"
-               @click.stop="openSessionEdit(s)" />
-            <i v-else-if="perms.edit_marks" class="pi pi-pencil act" v-tooltip.top="'Редактировать'"
-               @click.stop="openSessionEdit(s)" />
-            <!-- принудительное закрытие — только у незакрытой сессии, по праву оператора -->
-            <i v-if="canForceCloseSession(s)" class="pi pi-lock act danger"
-               data-testid="session-force-close"
-               v-tooltip.top="'Закрыть принудительно (пробелы — уровнем грейда)'"
-               @click.stop="forceCloseSession(s)" />
-            <i v-if="!isClosedSession(s) && (perms.edit_marks || canHardDelete)"
-               class="pi pi-trash act danger"
+            <i class="pi pi-eye act" data-testid="session-view"
+               v-tooltip.top="'Матрица соответствий (нормы, зачёты)'"
+               @click.stop="openSessionView(s)" />
+            <i v-if="perms.edit_marks || canHardDelete" class="pi pi-trash act danger"
                v-tooltip.top="canHardDelete ? 'Удалить (soft/hard)' : 'Удалить (soft)'"
-               @click.stop="deleteSession(s)" />
+               @click.stop="deleteSessionRow(s)" />
           </span>
         </template>
       </Column>
@@ -255,37 +239,38 @@
                   :manager="radar.manager" :norm="radar.norm"
                   :session1="sessionSeries[0]" :session2="sessionSeries[1]"
                   :session1-default="sessionDefaults[0]" :session2-default="sessionDefaults[1]"
-                  :session1-label="compareKeys[0]?.split('|')[1]"
-                  :session2-label="compareKeys[1]?.split('|')[1]"
+                  :session1-label="compareKeys[0]"
+                  :session2-label="compareKeys[1]"
                   height="84vh" />
     </Dialog>
 
-    <!-- редактирование/просмотр сессии (по пунктам её версии схемы) -->
-    <Dialog v-model:visible="sessionEditVisible" modal :header="sessionEditReadonly
-      ? `Просмотр разметки (${sessionEditSession?.version ? `v${sessionEditSession.version}, архив` : 'историческая'})`
-      : 'Редактирование разметки'" style="width: 640px">
-      <div class="mark-table" style="max-height: 420px">
-        <div v-for="row in sessionEditRows" :key="row.item_id" class="mark-row">
-          <span class="mark-name" v-tooltip.top="sessionRowTip(row)">{{ row.item }}</span>
-          <Select v-if="!sessionEditReadonly" v-model="sessionEditDraft[row.item_id]"
-                  :options="gradeOptions" option-label="label" option-value="value" filter size="small" />
-          <span v-else class="muted small">{{ row.level }} (вес {{ row.weight }}, норма {{ row.norm }}{{ row.meets ? '' : ' — не зачёт' }})</span>
-          <!-- системные значения видны и в редактировании — иначе их можно молча перезаписать -->
-          <Tag v-if="row.is_default" value="по умолчанию" severity="warn"
-               data-testid="default-mark-badge" />
+    <!-- просмотр сессии: матрица соответствий (обе стороны против норм) -->
+    <Dialog v-model:visible="sessionViewVisible" modal
+            :header="`Сессия #${sessionView?.id} · ${goalLabel(sessionView?.goal || '')} · ${sessionStatusLabel(sessionView?.status || '')}`"
+            style="width: 720px">
+      <div class="view-table">
+        <div class="view-row view-head muted small">
+          <span>Пункт</span><span>Self</span><span>Manager</span><span>Норма</span>
+        </div>
+        <div v-for="row in sessionViewRows" :key="row.item_id" class="view-row">
+          <span class="mark-name" :title="row.category">{{ row.item }}</span>
+          <span :class="{ ok: row.self_meets, bad: row.self_meets === false }">
+            {{ row.self_level || '—' }}{{ row.self_default ? ' (норма)' : '' }}
+          </span>
+          <span :class="{ ok: row.manager_meets, bad: row.manager_meets === false }">
+            {{ row.manager_level || '—' }}{{ row.manager_default ? ' (норма)' : '' }}
+          </span>
+          <span class="muted">{{ row.norm }}</span>
         </div>
       </div>
-      <!-- сводка соответствия норме по категориям (вид разметки открытой сессии) -->
-      <div v-if="sessionEditSummary.length" data-testid="norm-summary" style="margin-top:8px">
-        <Message v-for="c in sessionEditSummary" :key="c.category" severity="warn">
-          {{ c.category }}: не зачтено {{ c.failed }} из {{ c.items }} пунктов, дефицит {{ c.diff }} ур.
+      <!-- сводка незачётов по категориям (матрица соответствий) -->
+      <div v-if="sessionViewCategories.length" data-testid="norm-summary" style="margin-top:8px">
+        <Message v-for="c in sessionViewCategories" :key="`${c.side}-${c.category}`"
+                 severity="warn">
+          [{{ c.side === 'self' ? 'самооценка' : 'руководитель' }}] {{ c.category }}:
+          не зачтено {{ c.failed }} из {{ c.items }} пунктов, дефицит {{ c.diff }} ур.
         </Message>
       </div>
-      <Message v-if="sessionEditReadonly" severity="info" :sticky="true" style="margin-top:8px">
-        Закрытая сессия архивной версии схемы — только просмотр по пунктам своей версии.
-      </Message>
-      <Button v-if="!sessionEditReadonly" label="Сохранить изменения" size="small"
-              :loading="busy" @click="saveSessionEdit" />
     </Dialog>
   </div>
 </template>
@@ -474,8 +459,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 const radar = ref<RadarData | null>(null)
 const matrixRows = ref<MatrixRow[]>([])
+/** история — сессии-пары (v2) */
 const sessions = ref<any[]>([])
-const compareInfoVisible = ref(false)
 const markMode = ref(false)
 const markDraft = ref<Record<number, string>>({})
 const radarBig = ref(false)
@@ -483,15 +468,12 @@ const compareKeys = ref<string[]>([])
 const sessionSeries = ref<any[]>([null, null])
 /** системные значения сравниваемых сессий — полые точки на паутинке */
 const sessionDefaults = ref<(boolean[] | null)[]>([null, null])
-const sessionEditVisible = ref(false)
-const sessionEditRows = ref<SessionDetailRow[]>([])
-const sessionEditDraft = ref<Record<number, string>>({})
-const sessionEditReadonly = ref(false)
-const sessionEditSession = ref<any>(null)
-/** сводка незачётов норм по категориям для открытой сессии */
-const sessionEditCategories = ref<Record<string, { category: string; items: number; failed: number; diff: number }[]>>({})
-/** число пунктов версий схем — для признака «закрыта» у сессий архивных версий */
-const versionItemsCount = ref<Record<number, number>>({})
+/** просмотр сессии: матрица соответствий */
+const sessionViewVisible = ref(false)
+const sessionView = ref<any>(null)
+const sessionViewRows = ref<any[]>([])
+const sessionViewCategories = ref<{ side: string; category: string; items: number
+  failed: number; diff: number }[]>([])
 const busy = ref(false)
 /** выбранная категория детализации (чипы под радаром) */
 const detailCat = ref<string | null>(null)
@@ -499,14 +481,6 @@ const detailCat = ref<string | null>(null)
 const nextNormMode = ref(false)
 
 const canHardDelete = computed(() => auth.can('ROLE_D_COMPETENCY_SESSION'))
-const canReassess = computed(() => auth.can('ROLE_U_COMPETENCY_REASSESSMENT'))
-
-/** счётчик полноты сессии: «X/Y» — покрыто пунктов версии (X ≤ Y), без лишних слов */
-function completenessText(s: any): string {
-  const total = versionItemsCount.value[s.matrix_id]
-  if (total === undefined) return String(s.marks)
-  return `${Math.min(s.marks, total)}/${total}`
-}
 
 /** опции селектора версий: 0 — текущая (последняя актуальная), далее — с меткой статуса */
 const versionSelectOptions = computed(() => {
@@ -517,10 +491,6 @@ const versionSelectOptions = computed(() => {
       .map((v) => ({ label: `v${v.version} — ${STATUS_LABELS[v.status] || v.status}`, value: v.matrix_id })),
   ]
 })
-
-/** история — разметки выбранной версии (дефолт: только текущей версии) */
-const visibleSessions = computed(() => sessions.value.filter((s: any) => selectedMatrixId.value
-  ? s.matrix_id === selectedMatrixId.value : s.is_current !== false))
 
 /** бейдж выбранной версии схемы у вкладок и в подписи радара */
 const currentVersionBadge = computed(() => {
@@ -575,19 +545,6 @@ const normModes = computed(() => [
   { label: `Следующая (${nextGrade.value})`, value: true },
 ])
 
-/** сводка норм вида разметки открытой сессии */
-const sessionEditSummary = computed(() => {
-  const ak = sessionEditSession.value?.assessor_kind as string
-  return (ak && sessionEditCategories.value[ak]) || []
-})
-
-/** закрытая сессия архивной версии: все пункты версии покрыты — read-only (реш. 6) */
-function isClosedSession(s: any): boolean {
-  if (s.is_current !== false || !s.matrix_id) return false
-  const total = versionItemsCount.value[s.matrix_id]
-  return total !== undefined && s.marks >= total
-}
-
 loadActiveSession()
 onMounted(async () => {
   try { types.value = await competenciesApi.types() } catch { types.value = [] }
@@ -633,17 +590,8 @@ async function load() {
     })
   } catch { matrixRows.value = [] }
   try {
-    sessions.value = await competenciesApi.sessions(props.employeeId, kind.value)
+    sessions.value = await competenciesApi.sessions(props.employeeId)
   } catch { sessions.value = [] }
-  // пункты версий сессий — признак «закрыта» (read-only) и счётчик полноты «X/Y»
-  const counts: Record<number, number> = {}
-  for (const mid of [...new Set(sessions.value
-    .filter((s: any) => s.matrix_id)
-    .map((s: any) => s.matrix_id as number))]) {
-    try { counts[mid] = (await competenciesApi.matrixItems(mid)).length
-    } catch { /* нет доступа — считаем сессию незакрытой */ }
-  }
-  versionItemsCount.value = counts
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]
@@ -657,14 +605,22 @@ async function load() {
   } catch { approvalHere.value = false }
 }
 
-function sessionKey(s: any): string { return `${s.type_code}|${s.date}` }
+function sessionKey(s: any): string { return String(s.id) }
+/** версии схем снапшота сессии (для истории пар) */
+function sessionVersions(s: any): string[] {
+  const byId = new Map(versionOptions.value.map((v) => [v.matrix_id, v.version]))
+  const vs: number[] = []
+  for (const mid of (s.matrix_ids || []) as number[]) {
+    const v = byId.get(mid)
+    if (v !== undefined && !vs.includes(v)) vs.push(v)
+  }
+  return vs.sort((a, b) => a - b).map((v) => `v${v}`)
+}
 function seriesColor(s: any): string {
   const idx = compareKeys.value.indexOf(sessionKey(s))
   return idx === 0 ? '#9333ea' : idx === 1 ? '#0d9488' : '#94a3b8'
 }
 function sessionRowClass(data: any) {
-  // сравнение — только manager-сессии; список уже отфильтрован по выбранной версии
-  if (data.assessor_kind !== 'manager') return 'row-disabled'
   return compareKeys.value.includes(sessionKey(data)) ? 'row-selected' : ''
 }
 function rowLevel(row: any): string {
@@ -680,13 +636,12 @@ function currentLevel(row: any): string {
 }
 
 async function toggleCompare(s: any) {
-  // в списке только сессии выбранной версии — сравнение всегда внутри одной версии
-  if (s.assessor_kind !== 'manager') return
   const key = sessionKey(s)
   if (compareKeys.value.includes(key)) {
     compareKeys.value = compareKeys.value.filter((k) => k !== key)
   } else {
-    compareKeys.value = [...compareKeys.value, key].slice(-2)
+    if (compareKeys.value.length >= 2) return  // третья пара не выбирается
+    compareKeys.value = [...compareKeys.value, key]
   }
   await refreshCompareSeries()
 }
@@ -697,8 +652,8 @@ async function refreshCompareSeries() {
     sessionDefaults.value = [null, null]
     return
   }
-  const dates = compareKeys.value.map((k) => k.split('|')[1])
-  const r = await competenciesApi.radar(props.employeeId, kind.value, dates, normGradeParam(),
+  const ids = compareKeys.value.map(Number)
+  const r = await competenciesApi.radar(props.employeeId, kind.value, ids, normGradeParam(),
     selectedMatrixId.value || undefined)
   sessionSeries.value = [r.session_1 || null, r.session_2 || null]
   sessionDefaults.value = [r.session_1_default || null, r.session_2_default || null]
@@ -729,11 +684,11 @@ async function saveMarks() {
 
 async function downloadSession(s: any) {
   try {
-    const blob = await competenciesApi.sessionXlsx(props.employeeId, s.type_code, s.date)
+    const blob = await competenciesApi.sessionXlsx(s.id)
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `marking-${props.employeeId}-${s.type_code}-${s.date}.xlsx`
+    a.download = `session-${s.id}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
   } catch (e) {
@@ -741,94 +696,36 @@ async function downloadSession(s: any) {
   }
 }
 
-/** строка просмотра сессии: пункты версии сессии + выставленные уровни + норма/зачёт */
-type SessionDetailRow = {
-  item_id: number; item: string; category: string
-  descriptions: Record<string, string>
-  assessor_kind: 'self' | 'manager'; level: string; weight: number
-  norm: number; meets: boolean
-  is_default?: boolean
-}
-
-function sessionRowTip(row: SessionDetailRow): string {
-  return row.descriptions?.[row.level] || 'описания нет'
-}
-
-async function openSessionEdit(s: any) {
-  sessionEditSession.value = s
-  sessionEditReadonly.value = isClosedSession(s)
-  sessionEditDraft.value = {}
-  // сессия показывается по пунктам своей версии схемы (у архивной — свои пункты);
-  // дедуп по item_id — date-based выборка может вернуть строку пункта дважды
-  const body = await competenciesApi.sessionDetail(props.employeeId, s.type_code, s.date)
-  sessionEditCategories.value = body.categories || {}
-  const seen = new Set<number>()
-  sessionEditRows.value = body.rows
-    .filter((r: SessionDetailRow) => r.assessor_kind === s.assessor_kind)
-    .filter((r: SessionDetailRow) => (seen.has(r.item_id) ? false : seen.add(r.item_id)))
-  sessionEditRows.value.forEach((r: SessionDetailRow) => {
-    sessionEditDraft.value[r.item_id] = r.level
-  })
-  sessionEditVisible.value = true
-}
-
-async function saveSessionEdit() {
-  const s = visibleSessions.value.find((x) => sessionKey(x) === compareKeys.value[0]) || visibleSessions.value[0]
-  if (!s) return
-  busy.value = true
+/** сравнение выбранных пар одним файлом (1–2 сессии) */
+async function downloadCompare() {
+  const ids = compareKeys.value.map(Number)
+  if (!ids.length) return
   try {
-    const r = await competenciesApi.editSession(props.employeeId, s.type_code, s.date, sessionEditDraft.value)
-    toast.add({ severity: 'success', summary: `Изменено пунктов: ${Object.keys(r.changed || {}).length} (аудит записан)`, life: 4000 })
-    sessionEditVisible.value = false
-    await load()
+    const blob = await competenciesApi.xlsxCompare(ids)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'sessions-compare.xlsx'
+    a.click()
+    URL.revokeObjectURL(url)
   } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
-}
-
-/** принудительное закрытие доступно оператору у незакрытой сессии (для закрытых кнопки нет) */
-function canForceCloseSession(s: any): boolean {
-  if (!canReassess.value || !s.matrix_id) return false
-  const total = versionItemsCount.value[s.matrix_id]
-  return total !== undefined && s.marks < total
-}
-
-async function forceCloseSession(s: any) {
-  const total = versionItemsCount.value[s.matrix_id]
-  if (!total) return
-  let name = ''
-  let grade = ''
-  try {
-    const card = await staffApi.card(props.employeeId)
-    name = card.full_name
-    grade = card.grade || ''
-  } catch { /* имя/грейд в подтверждении не критичны */ }
-  const ok = await confirmDialog.ask({
-    header: 'Закрыть разметку принудительно?',
-    message: `Кого: ${name || `сотрудник #${props.employeeId}`}`
-      + `\nСхема: ${typeTitle(s.type_code)} (v${s.version || '—'}, #${s.matrix_id})`
-      + `\nВид: ${s.assessor_kind === 'self' ? 'самооценка' : 'руководительская'}`
-      + `\nНепокрыто: ${total - s.marks} из ${total}`
-      + (grade ? `\nБудет проставлен грейд: ${grade}` : ''),
-    okLabel: 'Закрыть принудительно', danger: true,
-  })
-  if (ok === null) return
-  try {
-    const res = await reassessmentApi.forceClose({
-      employee_id: Number(props.employeeId), matrix_id: s.matrix_id,
-      assessor_kind: s.assessor_kind,
-    })
-    toast.add({ severity: 'success',
-                summary: `Проставлено системных отметок: ${res.system_marks}`, life: 5000 })
-    await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+    toast.add({ severity: 'error', summary: 'Не удалось выгрузить', detail: errMsg(e), life: 8000 })
   }
 }
 
-async function deleteSession(s: any) {
+/** просмотр сессии: матрица соответствий (обе стороны против норм) */
+async function openSessionView(s: any) {
+  const body = await competenciesApi.sessionDetail(s.id)
+  sessionView.value = s
+  sessionViewRows.value = body.rows || []
+  sessionViewCategories.value = Object.entries(body.categories || {})
+    .flatMap(([side, list]) => (list as any[]).map((c) => ({ side, ...c })))
+  sessionViewVisible.value = true
+}
+
+async function deleteSessionRow(s: any) {
   const mode = await confirmDialog.ask({
-    header: `Удалить разметку ${typeTitle(s.type_code)} от ${s.date}?`,
+    header: `Удалить сессию #${s.id} (${goalLabel(s.goal)})?`,
     message: 'Скрытая сессия исчезает из истории и сравнений; восстановить может админ.',
     choices: [
       { label: 'Скрыть (soft)', value: 'soft' },
@@ -839,7 +736,7 @@ async function deleteSession(s: any) {
   })
   if (mode === null) return
   try {
-    await competenciesApi.deleteSession(props.employeeId, s.type_code, s.date, mode === 'hard')
+    await competenciesApi.deleteSession(s.id, mode === 'hard')
     toast.add({ severity: 'success', summary: mode === 'hard' ? 'Удалено навсегда' : 'Скрыто (soft delete)', life: 4000 })
     await load()
   } catch (e) {
@@ -883,6 +780,12 @@ async function deleteSession(s: any) {
 .mark-row { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
 .mark-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mark-select { width: 200px; flex-shrink: 0; }
+.view-table { max-height: 420px; overflow-y: auto; }
+.view-row { display: grid; grid-template-columns: 1fr 130px 130px 60px; gap: 10px;
+  align-items: center; padding: 3px 0; border-bottom: 1px solid #f1f5f9; }
+.view-head { border-bottom: 1px solid #e2e8f0; }
+.ok { color: #16a34a; }
+.bad { color: #dc2626; }
 .acts { display: flex; gap: 10px; }
 .act { cursor: pointer; color: #2563eb; }
 .act:hover { color: #1d4ed8; }

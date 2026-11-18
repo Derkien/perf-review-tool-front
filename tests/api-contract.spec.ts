@@ -16,12 +16,12 @@ vi.mock('../src/api/errors', () => ({
 import { competenciesApi } from '../src/api/endpoints'
 
 describe('API-контракт: competencies', () => {
-  it('compare_sessions шлёт ТОЛЬКО ISO-даты через |', async () => {
-    await competenciesApi.radar(33, 'hard', ['2026-06-18', '2026-07-16'])
+  it('compare_session_ids шлёт id сессий через | (v2)', async () => {
+    await competenciesApi.radar(33, 'hard', [7, 12])
     const [url, config] = getMock.mock.calls[0] as unknown as GetCall
     expect(url).toBe('/competencies/employees/{employee_id}/radar')
     expect(config.params?.query).toMatchObject({
-      type_code: 'hard', compare_sessions: '2026-06-18|2026-07-16',
+      type_code: 'hard', compare_session_ids: '7|12',
     })
     expect(config.params?.path).toEqual({ employee_id: 33 })
   })

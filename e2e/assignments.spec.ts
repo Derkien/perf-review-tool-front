@@ -59,7 +59,7 @@ async function createSession(r: APIRequestContext, employeeId: number): Promise<
     headers: auth,
     data: { employee_id: employeeId, goal: 'regular', reason: 'e2e: повторный запуск' },
   })
-  expect(resp.status(), `create session ${employeeId}: ${resp.text()}`).toBe(201)
+  expect(resp.status(), `create session ${employeeId}: ${await resp.text()}`).toBe(201)
   return (await resp.json()).id as number
 }
 
@@ -81,27 +81,19 @@ async function confirmSide(r: APIRequestContext, user: { email: string; role: st
 
 async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
   const auth = await adminLogin(r)
-  // change 3: закрыть открытые сессии ассесмента — их снапшот схем устаревает
-  // после активации новой версии (launch открытую не заменяет)
-  const aSessions = await (await r.get(
+  // v2: сессии-пары по id. Свежие (открытые или закрытые в окне 35д) hard-delete:
+  // их системные отметки держали бы launch-скип «свежая оценка» и мин-период
+  const windowStart = Date.now() - 35 * 86_400_000
+  const list = await (await r.get(
     `/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: auth })).json()
-  for (const s of (aSessions as { id: number; status: string }[]).filter((x) => x.status === 'open')) {
-    const cl = await r.patch(`/api/v1/competencies/assessment-sessions/${s.id}/close`,
-      { headers: auth })
-    expect(cl.status(), `close сессии ${s.id}`).toBe(200)
-  }
-  const windowStart = new Date(Date.now() - 35 * 86_400_000).toISOString().slice(0, 10)
-  const sessions = await (await r.get(`/api/v1/competencies/employees/${employeeId}/sessions`,
-                                      { headers: auth })).json()
-  const stale = [...new Map((sessions as { type_code: string; date: string }[])
-    .filter((s) => s.date >= windowStart)
-    .map((s) => [`${s.type_code}|${s.date}`, s])).values()]
-  for (const s of stale) {
-    const del = await r.delete(
-      `/api/v1/competencies/employees/${employeeId}/sessions/${s.type_code}/${s.date}`,
+  for (const s of (list as { id: number; status: string; closed_at: string | null }[])) {
+    // свежая = любая, кроме явно старых (closed_at раньше окна): open и pending/
+    // approved без старого closed_at тоже держали бы мин-период/гейты запуска
+    const old = s.closed_at && new Date(s.closed_at).getTime() < windowStart
+    if (old) continue
+    const del = await r.delete(`/api/v1/competencies/assessment-sessions/${s.id}`,
       { headers: auth, params: { hard: true } })
-    // всё громко: несуществующую сессию список бы не отдал
-    expect(del.status(), `hard-delete сессии ${s.type_code} ${s.date}`).toBe(200)
+    expect(del.status(), `hard-delete сессии ${s.id} (${s.status})`).toBe(200)
   }
   // и отменить его открытые задания прошлых прогонов (upsert не двигает created_at —
   // «задним числом не закрывается» оставил бы их открытыми навсегда); manager-задания
@@ -288,7 +280,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await card.open(DZUBA)
     await expect(page.getByText('по норме грейда', { exact: false }).first()).toBeVisible()
     await card.openSessionView()
-    await expect(page.getByTestId('default-mark-badge').first()).toBeVisible()
+    // v2: системные значения в матрице соответствий помечены «(норма)»
+    await expect(page.getByText('(норма)').first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
   })
 

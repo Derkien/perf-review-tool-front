@@ -104,22 +104,18 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await card.saveMarks()
     await expect(page.getByText('Черновик сохранён (3 пунктов)')).toBeVisible()
 
-    // история: по умолчанию — только сессии текущей (активной) версии
+    // история пар: новая сессия несёт версию активной схемы
     const newSessionRow = card.historyRow(`v${nextVersion}`)
     await expect(newSessionRow.first()).toBeVisible()
-    await expect(card.historyRow('архив')).toHaveCount(0)
     await page.screenshot({ path: 'e2e/screenshots/05-employee-history.png', fullPage: true })
 
-    // сравнение: сессия текущей версии добавляется на паутинку
+    // сравнение: клик по строке добавляет сессию на паутинку
     await card.compare(newSessionRow)
 
-    // селектор версий: архивная версия — история только её сессий, сравнение внутри версии
+    // селектор версий: архивная — график по ней (сравнение пар — юнит 6.3)
     await expect(card.versionSelect).toBeVisible()
     await card.selectVersion(/v1 — архивная/)
     await expect(card.versionBadge).toHaveText('схема v1')
-    const archivedRow = card.historyRow('v1').filter({ hasText: 'руководитель' })
-    await expect(archivedRow.first()).toBeVisible()
-    await card.compare(archivedRow)
     await page.screenshot({ path: 'e2e/screenshots/05b-archive-version-history.png', fullPage: true })
   })
 

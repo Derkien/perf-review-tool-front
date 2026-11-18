@@ -107,8 +107,9 @@ vi.mock('../src/api/endpoints', () => ({
         descriptions: {}, self: null, manager: null },
     ]),
     sessions: vi.fn(async () => [
-      { type_code: 'soft', date: '2026-10-01', assessor_kind: 'manager', assessor: 'Рук',
-        marks: 20, user_marks: 15, system_marks: 5, matrix_id: 9, version: 2, is_current: true },
+      { id: 3, goal: 'baseline', status: 'completed', deadline: '2026-12-01',
+        matrix_ids: [9], items_count: 20, self_marks: 20, manager_marks: 20,
+        sides: [], approver_user_id: null, closed_at: '2026-11-01T10:00:00' },
     ]),
     matrixItems: vi.fn(async () => Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }))),
     // change 3 v2: активная сессия со сторонами-анкетами
@@ -128,6 +129,10 @@ vi.mock('../src/api/endpoints', () => ({
         assessor_kind: 'manager', level: 'Старший 1', weight: 6, is_default: true },
     ]),
     createMark: vi.fn(async () => ({ ok: true })),
+    deleteSession: vi.fn(async () => ({ ok: true, action: 'delete-soft' })),
+    restoreSession: vi.fn(async () => ({ ok: true })),
+    sessionXlsx: vi.fn(async () => new Blob()),
+    xlsxCompare: vi.fn(async () => new Blob()),
   },
   reassessmentApi: {
     forceClose: vi.fn(async () => ({ system_marks: 5, assessed_on: '2026-11-10',
@@ -273,33 +278,23 @@ describe('CompetenciesTab: свежесть и системные значени
 
   beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
 
-  it('счётчик полноты сессии и бейдж «N системой» из API-ответа (9.9)', async () => {
+  it('полнота пары из API: self/manager против пунктов (9.9, v2)', async () => {
     setAuth()
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
-    expect(w.find('[data-testid="session-completeness"]').text()).toBe('20/20')
-    expect(w.find('[data-testid="norm-grade-tag"]').text()).toBe('по норме грейда')
+    expect(w.find('[data-testid="session-completeness"]').text()).toBe('20/20 · 20/20')
   })
 
-  it('принудительное закрытие: кнопка у незакрытой сессии, уходит с телом (9.10)', async () => {
-    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+  it('удаление сессии: confirm → DELETE с id сессии (v2)', async () => {
+    setAuth(['ROLE_D_COMPETENCY_SESSION'])
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
-    // сессия 20/20 пунктов версии — «закрытая», кнопки нет; делаем незакрытую
-    ;(competenciesApi.sessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      { type_code: 'soft', date: '2026-10-01', assessor_kind: 'manager', assessor: 'Рук',
-        marks: 3, user_marks: 3, system_marks: 0, matrix_id: 9, version: 2, is_current: true },
-    ])
-    await w.vm.$forceUpdate()
-    // перезагрузка через смену типа
-    await w.findAllComponents({ name: 'SelectButton' })[0].vm.$emit('update:modelValue', 'soft')
+    const icon = w.find('.pi-trash.act')
+    expect(icon.exists()).toBe(true)
+    await icon.trigger('click')
     await settle()
-    const btn = w.find('[data-testid="session-force-close"]')
-    expect(btn.exists()).toBe(true)
-    await btn.trigger('click')
-    await settle()
-    expect(reassessmentApi.forceClose).toHaveBeenCalledWith({
-      employee_id: 5, matrix_id: 9, assessor_kind: 'manager' })
+    // useAppConfirm в спеке замокан (возвращает 'soft') — уходит soft-удаление по id
+    expect(competenciesApi.deleteSession).toHaveBeenCalledWith(3, false)
   })
 
   it('форма разметки — черновик сессии без выбора даты (v2, фидбек 18.11)', async () => {
