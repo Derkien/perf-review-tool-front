@@ -1283,6 +1283,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/schemas/{matrix_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Schema */
+        post: operations["archive_schema_api_v1_competencies_schemas__matrix_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/assessors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assessors Assign
+         * @description Назначить ответственных за оценку по типу (добавление, идемпотентно).
+         */
+        post: operations["assessors_assign_api_v1_competencies_schemas__matrix_id__assessors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/assessors/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assessors Copy
+         * @description Перенести ответственных с предыдущей версии (уволенных — с пометкой).
+         */
+        post: operations["assessors_copy_api_v1_competencies_schemas__matrix_id__assessors_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Assessors Remove */
+        delete: operations["assessors_remove_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/schemas/{matrix_id}/demo": {
         parameters: {
             query?: never;
@@ -1316,6 +1390,60 @@ export interface paths {
         get: operations["schema_export_api_v1_competencies_schemas__matrix_id__export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Schema Readiness
+         * @description Чек-лист готовности черновика + реестр ответственных с derived-статусами.
+         */
+        get: operations["schema_readiness_api_v1_competencies_schemas__matrix_id__readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark Schema Ready */
+        post: operations["mark_schema_ready_api_v1_competencies_schemas__matrix_id__ready_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Visibility */
+        post: operations["set_visibility_api_v1_competencies_schemas__matrix_id__visibility_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2515,6 +2643,18 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** AssessorsCopyIn */
+        AssessorsCopyIn: {
+            /** From Matrix Id */
+            from_matrix_id: number;
+        };
+        /** AssessorsIn */
+        AssessorsIn: {
+            /** Employee Ids */
+            employee_ids: number[];
+            /** Type Code */
+            type_code: string;
+        };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
             /** File */
@@ -3199,6 +3339,11 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VisibilityIn */
+        VisibilityIn: {
+            /** Is Visible */
+            is_visible: boolean;
         };
         /** VoteIn */
         VoteIn: {
@@ -5421,6 +5566,140 @@ export interface operations {
             };
         };
     };
+    archive_schema_api_v1_competencies_schemas__matrix_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessors_assign_api_v1_competencies_schemas__matrix_id__assessors_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessorsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessors_copy_api_v1_competencies_schemas__matrix_id__assessors_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessorsCopyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessors_remove_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+                type_code: string;
+                employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     schema_demo_api_v1_competencies_schemas__matrix_id__demo_get: {
         parameters: {
             query?: never;
@@ -5462,6 +5741,103 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schema_readiness_api_v1_competencies_schemas__matrix_id__readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_schema_ready_api_v1_competencies_schemas__matrix_id__ready_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_visibility_api_v1_competencies_schemas__matrix_id__visibility_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisibilityIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
