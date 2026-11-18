@@ -64,8 +64,7 @@
         </TabPanel>
 
         <TabPanel v-if="perms.efficiency" value="eff">
-          <EfficiencyTab :card="emp" :perms="perms" :eff-labels="effLabels"
-                         @card-refresh="reloadCard" />
+          <EfficiencyTab :card="emp" :perms="perms" :eff-labels="effLabels" />
         </TabPanel>
 
         <TabPanel value="review">
@@ -119,11 +118,6 @@ onMounted(async () => {
   perms.value = emp.value.permissions || {}
   cycles.value = await reviewsApi.cycles()
 })
-
-async function reloadCard() {
-  emp.value = await staffApi.card(String(route.params.id))
-  perms.value = emp.value.permissions || {}
-}
 
 /** Сигнал из ReviewTab: правка селф-ревью уходит активным циклом. */
 async function saveSelfEdit(draft: { text: string; self_rating?: string | null }[]) {

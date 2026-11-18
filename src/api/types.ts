@@ -2625,6 +2625,8 @@ export interface components {
             functional_group: string;
             /** Functional Manager */
             functional_manager: string | null;
+            /** Functional Manager Id */
+            functional_manager_id?: number | null;
             /** Grade */
             grade: string;
             /** Hire Date */
@@ -2637,6 +2639,8 @@ export interface components {
             is_active: boolean;
             /** Manager */
             manager: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
             /** Org Unit */
             org_unit: string | null;
             /**

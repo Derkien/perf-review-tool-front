@@ -1,9 +1,8 @@
 <template>
   <div>
     <div class="comp-head">
-      <SelectButton v-model="effKind" :options="effKinds" option-label="label" option-value="value" />
-      <Button v-if="effKind === 'traffic' && canEditTraffic" icon="pi pi-pencil" label="Внести"
-              size="small" @click="trafficDialog = true" />
+      <SelectButton v-if="effKinds.length > 1" v-model="effKind" :options="effKinds"
+                    option-label="label" option-value="value" />
     </div>
     <template v-if="effKind === 'efficiency'">
       <Card style="max-width: 820px">
@@ -74,50 +73,26 @@
         </template>
       </Card>
     </template>
-
-    <!-- ручной светофор -->
-    <Dialog v-model:visible="trafficDialog" modal header="Внести значение светофора" style="width: 480px">
-      <div class="traffic-form">
-        <label>Месяц <InputText v-model="trafficForm.month" placeholder="2026-08" size="small" /></label>
-        <label>Значение <InputNumber v-model="trafficForm.value" :min-fraction-digits="2" :max-fraction-digits="2" size="small" /></label>
-        <label>Комментарий (обязателен) <Textarea v-model="trafficForm.comment" rows="2" class="w100" /></label>
-        <label>План коррекции (при жёлтом) <Textarea v-model="trafficForm.correction_plan" rows="2" class="w100" /></label>
-        <label>Дата расставания (при красном) <InputText v-model="trafficForm.dismissal_date" type="date" size="small" /></label>
-        <Button label="Сохранить" size="small" :loading="busy" @click="saveTraffic" />
-        <span class="muted small">Жёлтый требует план коррекции, красный — дату расставания. Всё фиксируется в аудите.</span>
-      </div>
-    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import { computed, ref } from 'vue'
-import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
-import Dialog from 'primevue/dialog'
-import InputNumber from 'primevue/inputnumber'
-import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
-import Textarea from 'primevue/textarea'
 import SparkLine from './SparkLine.vue'
-import { staffApi } from '../api/endpoints'
 import type { EmployeeCard, PublicSettings } from '../api/endpoints'
-import { errMsg } from '../api/errors'
-import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ card: EmployeeCard; perms: Record<string, boolean>
   effLabels: Record<string, string> }>()
-const emit = defineEmits<{ (e: 'card-refresh'): void }>()
 
-const toast = useToast()
 const effKind = ref('efficiency')
-const effKinds = [{ label: 'Эффективность', value: 'efficiency' }, { label: 'Светофор', value: 'traffic' }]
-const trafficDialog = ref(false)
-const busy = ref(false)
-const trafficForm = ref<any>({ month: '', value: null, comment: '', correction_plan: '', dismissal_date: '' })
-const canEditTraffic = computed(() => !!props.perms.edit_traffic)
+// подвкладка «Светофор» — только при праве просмотра светофора
+const effKinds = computed(() => props.perms.traffic
+  ? [{ label: 'Эффективность', value: 'efficiency' }, { label: 'Светофор', value: 'traffic' }]
+  : [{ label: 'Эффективность', value: 'efficiency' }])
 
 const effRows = computed(() => (props.card as any).efficiency || [])
 const trafficRows = computed(() => (props.card as any).traffic || [])
@@ -170,23 +145,6 @@ function trafficLabel(t: any): string {
   if (t.label) return t.label
   return t.value >= 5.2 ? 'зелёный' : t.value >= 4.2 ? 'жёлтый' : 'красный'
 }
-
-async function saveTraffic() {
-  busy.value = true
-  try {
-    await staffApi.setTraffic(String(props.card.id), {
-      month: trafficForm.value.month, value: trafficForm.value.value,
-      comment: trafficForm.value.comment, correction_plan: trafficForm.value.correction_plan,
-      dismissal_date: trafficForm.value.dismissal_date || null,
-    })
-    toast.add({ severity: 'success', summary: 'Светофор сохранён', life: 4000 })
-    trafficDialog.value = false
-    trafficForm.value = { month: '', value: null, comment: '', correction_plan: '', dismissal_date: '' }
-    emit('card-refresh')
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
-}
 </script>
 
 <style scoped>
@@ -194,10 +152,6 @@ async function saveTraffic() {
 .trend-line { margin: 8px 0; }
 .reco { margin-top: 10px; }
 .reco ul { margin: 6px 0 0 18px; padding: 0; }
-.traffic-form { display: flex; flex-direction: column; gap: 10px; }
-.traffic-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .traffic-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
 .t-green { background: #16a34a; } .t-yellow { background: #eab308; } .t-red { background: #dc2626; }
-.w100 { width: 100%; box-sizing: border-box; }
-.small { font-size: 0.78rem; }
 </style>
