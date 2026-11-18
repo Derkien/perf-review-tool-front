@@ -80,14 +80,23 @@
             <Column header="Действия">
               <template #body="{ data: v }">
                 <span class="acts">
+                  <Button v-if="['draft', 'ready', 'deprecated'].includes(v.status)"
+                          icon="pi pi-users" text rounded size="small"
+                          aria-label="Ответственные"
+                          v-tooltip.top="'Ответственные за оценку: назначение, перенос, чек-лист готовности'"
+                          data-testid="version-assessors" @click.stop="openAssessors(g, v)" />
                   <Button v-if="v.status === 'draft'" icon="pi pi-check-circle" text rounded
                           size="small" severity="success" aria-label="Активировать"
-                          v-tooltip.top="'Активировать версию: прежняя активная уйдёт в архив'"
+                          v-tooltip.top="'Активировать версию: прежняя активная уйдёт в устаревшие'"
                           data-testid="version-activate" @click.stop="confirmActivate(g, v)" />
-                  <Button v-if="v.status === 'archived'" icon="pi pi-undo" text rounded
+                  <Button v-if="v.status === 'deprecated'" icon="pi pi-undo" text rounded
                           size="small" severity="secondary"
                           v-tooltip.top="'Вернуть активной'"
                           data-testid="version-reactivate" @click.stop="confirmActivate(g, v)" />
+                  <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
+                          size="small" severity="secondary" aria-label="В архив"
+                          v-tooltip.top="'Перенести в архив (руками)'"
+                          data-testid="version-archive" @click.stop="confirmArchive(v)" />
                   <Button v-if="v.status === 'draft'" icon="pi pi-trash" text rounded
                           size="small" severity="danger" aria-label="Удалить черновик"
                           v-tooltip.top="'Удалить черновик'"
@@ -260,6 +269,65 @@
     <ImportErrorsDialog v-model:visible="importErrorsVisible"
                         :message="importErrors?.message || ''"
                         :errors="importErrors?.errors || []" />
+
+    <!-- реестр ответственных за оценку + чек-лист готовности (change 4) -->
+    <Dialog v-model:visible="assessorsVisible" modal
+            :header="`Ответственные · ${assessorsGroup?.specialty || ''} · v${assessorsVersion?.version ?? ''}`"
+            style="width: 720px" data-testid="assessors-dialog">
+      <div v-if="readiness" class="assessors-body">
+        <!-- чек-лист готовности -->
+        <div class="readiness-block" data-testid="readiness-checks">
+          <b>Чек-лист готовности к активации</b>
+          <div v-for="(ok, key) in readiness.checks" :key="key" class="check-row">
+            <i class="pi" :class="ok ? 'pi-check-circle ok' : 'pi-times-circle bad'" />
+            <span>{{ checkLabel(String(key)) }}</span>
+          </div>
+          <div v-if="readiness.org_fallback_types.length" class="muted small">
+            Переходный режим: типы без реестра ({{ readiness.org_fallback_types.join(', ') }})
+            маршрутизируются по орг-структуре.
+          </div>
+        </div>
+        <!-- назначение по типу -->
+        <div class="assign-row">
+          <Select v-model="assessorsType" :options="readiness.types" size="small"
+                  data-testid="assessors-type" class="grow" />
+          <MultiSelect v-model="assessorsPick" :options="employeeOptions" size="small"
+                       option-label="label" option-value="value" filter
+                       placeholder="Добавить сотрудников" class="grow"
+                       data-testid="assessors-pick" />
+          <Button label="Назначить" size="small" :loading="assessorsBusy"
+                  :disabled="!assessorsPick.length" data-testid="assessors-assign"
+                  @click="assignPicked" />
+        </div>
+        <!-- список назначенных -->
+        <AppTable :value="readiness.assessors[assessorsType] || []" size="small">
+          <Column field="name" header="Оценщик" />
+          <Column field="email" header="Email" />
+          <Column header="Статус">
+            <template #body="{ data: a }">
+              <Tag v-if="a.needs_replacement" value="требует замены" severity="danger"
+                   v-tooltip.top="'Уволен/деактивирован — замените до активации'" />
+              <Tag v-else value="активен" severity="success" />
+            </template>
+          </Column>
+          <Column header="">
+            <template #body="{ data: a }">
+              <Button icon="pi pi-ban" text rounded size="small" severity="danger"
+                      aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
+                      :disabled="assessorsBusy" @click="removeAssessorRow(a.employee_id)" />
+            </template>
+          </Column>
+        </AppTable>
+        <div class="dialog-actions">
+          <Button label="Скопировать с предыдущей версии" size="small" text
+                  :loading="assessorsBusy" @click="copyFromPrevious" />
+          <Button v-if="assessorsVersion?.status === 'draft'" label="Готова к активации"
+                  size="small" severity="success" :disabled="!readiness.ready"
+                  v-tooltip.top="readiness.ready ? '' : 'Закройте пункты чек-листа'"
+                  data-testid="mark-ready" @click="markReady" />
+        </div>
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -273,9 +341,11 @@ import Dialog from 'primevue/dialog'
 import FileUpload from 'primevue/fileupload'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import MultiSelect from 'primevue/multiselect'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import RadarChart from './RadarChart.vue'
-import { competenciesApi, competencyTypesApi } from '../api/endpoints'
+import { competenciesApi, competencyTypesApi, staffApi } from '../api/endpoints'
 import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
 import type { CompetencyTypeAllRow, RadarData, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
@@ -286,6 +356,24 @@ import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+
+/** сотрудники для выбора оценщиков (лениво — при открытии реестра) */
+const employeeOptions = ref<{ label: string; value: number }[]>([])
+
+async function loadEmployeeOptions() {
+  if (employeeOptions.value.length) return
+  try {
+    const rows = await staffApi.listEmployees()
+    employeeOptions.value = rows.map((e: { id: number; full_name: string }) =>
+      ({ label: e.full_name, value: e.id }))
+  } catch { employeeOptions.value = [] }
+}
+
+function checkLabel(key: string): string {
+  return ({ items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
+            assessors_assigned: 'Ответственные назначены по типам',
+            no_fired_assessors: 'Уволенных оценщиков нет' } as Record<string, string>)[key] || key
+}
 
 const overview = ref<SchemasOverview | null>(null)
 const registryTypes = ref<CompetencyTypeAllRow[]>([])
@@ -328,10 +416,12 @@ function activeVersion(g: SchemaGroup): SchemaVersion | undefined {
 }
 
 function statusLabel(status: string): string {
-  return { draft: 'черновик', active: 'активная', archived: 'архивная' }[status] || status
+  return ({ draft: 'черновик', ready: 'готова', active: 'активная',
+            deprecated: 'устаревшая', archived: 'архивная' } as Record<string, string>)[status] || status
 }
-function statusSeverity(status: string): 'warn' | 'success' | 'secondary' {
-  return ({ draft: 'warn', active: 'success', archived: 'secondary' } as const)[status as 'draft'] || 'secondary'
+function statusSeverity(status: string): 'warn' | 'success' | 'secondary' | 'info' {
+  return ({ draft: 'warn', ready: 'info', active: 'success',
+            deprecated: 'secondary', archived: 'secondary' } as const)[status as 'draft'] || 'secondary'
 }
 
 async function selectVersion(g: GroupRow, v: SchemaVersion) {
@@ -532,9 +622,10 @@ async function confirmActivate(g: GroupRow, v: SchemaVersion) {
   const ok = await confirmDialog.ask({
     header: `Активировать схему «${g.specialty}» (${g.type_code})?`,
     message:
-      'Заполнение перейдёт на эту версию; прежняя активная уйдёт в архив, история сохранится.\n\n'
+      'Заполнение перейдёт на эту версию; прежняя активная уйдёт в устаревшие, история сохранится.\n\n'
       + `Активировать версию: v${v.version}\n`
-      + `Сейчас активна: ${active ? `v${active.version}` : 'нет'}`,
+      + `Сейчас активна: ${active ? `v${active.version}` : 'нет'}\n`
+      + 'Автозапуск переоценки при активации отключён — запускайте вручную',
     okLabel: 'Активировать',
   })
   if (ok === null) return
@@ -547,6 +638,102 @@ async function confirmActivate(g: GroupRow, v: SchemaVersion) {
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Не удалось активировать', detail: errMsg(e), life: 8000 })
   }
+}
+
+async function confirmArchive(v: SchemaVersion) {
+  const ok = await confirmDialog.ask({
+    header: `Перенести v${v.version} в архив?`,
+    message: `Версия: v${v.version} (устаревшая)\nАрхивная версия неизменяема; вернуть можно повторной активацией.`,
+    okLabel: 'В архив',
+  })
+  if (ok === null) return
+  try {
+    await competenciesApi.archiveSchema(v.id)
+    toast.add({ severity: 'success', summary: `Версия v${v.version} в архиве`, life: 4000 })
+    await load()
+  } catch { /* raise уже показал ошибку */ }
+}
+
+// --- реестр ответственных за оценку (change 4) ---
+
+type Readiness = Awaited<ReturnType<typeof competenciesApi.schemaReadiness>>
+
+const assessorsVisible = ref(false)
+const assessorsVersion = ref<SchemaVersion | null>(null)
+const assessorsGroup = ref<GroupRow | null>(null)
+const readiness = ref<Readiness | null>(null)
+const assessorsBusy = ref(false)
+const assessorsType = ref('')
+const assessorsPick = ref<number[]>([])
+
+function openAssessors(g: GroupRow, v: SchemaVersion) {
+  assessorsGroup.value = g
+  assessorsVersion.value = v
+  assessorsVisible.value = true
+  assessorsType.value = readiness.value?.types[0] || g.type_code
+  void loadReadiness(v.id)
+  void loadEmployeeOptions()
+}
+
+async function loadReadiness(matrixId: number) {
+  readiness.value = await competenciesApi.schemaReadiness(matrixId)
+  if (!assessorsType.value && readiness.value.types.length) {
+    assessorsType.value = readiness.value.types[0]
+  }
+}
+
+async function refreshAssessors() {
+  if (assessorsVersion.value) await loadReadiness(assessorsVersion.value.id)
+}
+
+async function assignPicked() {
+  if (!assessorsVersion.value || !assessorsPick.value.length) return
+  assessorsBusy.value = true
+  try {
+    await competenciesApi.assignAssessors(assessorsVersion.value.id,
+      assessorsType.value, assessorsPick.value)
+    assessorsPick.value = []
+    await refreshAssessors()
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function removeAssessorRow(employeeId: number) {
+  if (!assessorsVersion.value) return
+  assessorsBusy.value = true
+  try {
+    await competenciesApi.removeAssessor(assessorsVersion.value.id,
+      assessorsType.value, employeeId)
+    await refreshAssessors()
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function copyFromPrevious() {
+  if (!assessorsVersion.value || !assessorsGroup.value) return
+  const prev = assessorsGroup.value.versions
+    .filter((v) => v.id !== assessorsVersion.value?.id)
+    .sort((a, b) => b.version - a.version)[0]
+  if (!prev) {
+    toast.add({ severity: 'warn', summary: 'Предыдущей версии нет', life: 4000 })
+    return
+  }
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.copyAssessors(assessorsVersion.value.id, prev.id)
+    toast.add({ severity: 'success', summary: `Скопировано: ${r.copied}`, life: 4000 })
+    await refreshAssessors()
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function markReady() {
+  if (!assessorsVersion.value) return
+  assessorsBusy.value = true
+  try {
+    await competenciesApi.markSchemaReady(assessorsVersion.value.id)
+    toast.add({ severity: 'success', summary: 'Версия готова к активации', life: 4000 })
+    if (assessorsGroup.value) assessorsGroup.value.versions
+      .find((v) => v.id === assessorsVersion.value?.id)!.status = 'ready'
+    await load()
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
 async function confirmDelete(g: GroupRow, v: SchemaVersion) {
@@ -590,6 +777,15 @@ async function confirmDelete(g: GroupRow, v: SchemaVersion) {
 .type-form { display: flex; flex-direction: column; gap: 10px; }
 .type-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .type-form .switch-row { flex-direction: row; align-items: center; }
+.assessors-body { display: flex; flex-direction: column; gap: 12px; }
+.readiness-block { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px;
+  display: flex; flex-direction: column; gap: 4px; }
+.check-row { display: flex; gap: 8px; align-items: center; }
+.check-row .ok { color: #16a34a; }
+.check-row .bad { color: #dc2626; }
+.assign-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.assign-row .grow { flex: 1; min-width: 180px; }
+.dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .small { font-size: 0.78rem; }
 :deep(.row-selected) { background: #eff6ff !important; }
 @media (max-width: 900px) { .demo-grid { grid-template-columns: 1fr; } }

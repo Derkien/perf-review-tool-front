@@ -16,8 +16,21 @@ PY=$API_DIR/.venv/bin/python
 
 if ! $DOCKER image inspect perf-review-tool-api-api:latest >/dev/null 2>&1 \
    || ! $DOCKER image inspect perf-review-tool-api-front:latest >/dev/null 2>&1; then
-  echo "Образы api/front не найдены — собери live-стек: (cd $API_DIR && DOCKER_BUILDKIT=0 $DOCKER compose build)" >&2
-  exit 1
+  echo "Образы api/front не найдены — собираю live-стек"
+  REBUILD=1
+fi
+
+# Образы собираются из исходников: грязное рабочее дерево = протухший образ,
+# e2e погонит старый код (грабля ×3: «e2e красный, код зелёный»). Пересобираем.
+for repo in . $API_DIR; do
+  if [ -n "$(git -C "$repo" status --porcelain 2>/dev/null)" ]; then
+    echo "== $repo: незакоммиченные изменения — пересборка образов =="
+    REBUILD=1
+  fi
+done
+if [ -n "${REBUILD:-}" ]; then
+  (cd $API_DIR && DOCKER_BUILDKIT=0 $DOCKER compose build >/dev/null) \
+    || { echo "не удалось собрать образы" >&2; exit 1; }
 fi
 
 cleanup() {

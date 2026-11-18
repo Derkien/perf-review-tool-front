@@ -66,7 +66,8 @@ export type RadarData = {
   summary?: { overestimated: string[]; growth_zones: string[]; avg_self: number; avg_manager: number }
 }
 export type SchemaVersion = {
-  id: number; version: number; status: 'draft' | 'active' | 'archived'
+  id: number; version: number
+  status: 'draft' | 'ready' | 'active' | 'deprecated' | 'archived'
   items_count: number; created_at: string | null
 }
 export type SchemaGroup = {
@@ -630,11 +631,75 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/schemas/{matrix_id}/export')
     return data as Blob
   },
-  async activateSchema(matrixId: number): Promise<{ id: number; status: string; version: number; former_active_archived: boolean }> {
+  async activateSchema(matrixId: number): Promise<{ id: number; status: string; version: number; former_active_deprecated?: boolean }> {
     const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/activate', {
       params: { path: { matrix_id: matrixId } },
     })
     if (error) raise(error, '/competencies/schemas/{matrix_id}/activate')
+    return data as never
+  },
+  /** Чек-лист готовности версии + реестр ответственных (change 4). */
+  async schemaReadiness(matrixId: number): Promise<{
+    checks: Record<'items_imported' | 'norms_filled' | 'assessors_assigned'
+      | 'no_fired_assessors', boolean>
+    ready: boolean
+    types: string[]
+    org_fallback_types: string[]
+    assessors: Record<string, { employee_id: number; name: string; email: string
+      active: boolean; needs_replacement: boolean }[]>
+  }> {
+    const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/readiness', {
+      params: { path: { matrix_id: matrixId } },
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/readiness')
+    return data as never
+  },
+  async markSchemaReady(matrixId: number): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/ready', {
+      params: { path: { matrix_id: matrixId } },
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/ready')
+    return data as never
+  },
+  async archiveSchema(matrixId: number): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/archive', {
+      params: { path: { matrix_id: matrixId } },
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/archive')
+    return data as never
+  },
+  async setSchemaVisibility(matrixId: number, isVisible: boolean): Promise<{ id: number; is_visible: boolean }> {
+    const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/visibility', {
+      params: { path: { matrix_id: matrixId } },
+      body: { is_visible: isVisible } as never,
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/visibility')
+    return data as never
+  },
+  async assignAssessors(matrixId: number, typeCode: string,
+                        employeeIds: number[]): Promise<{ added: number }> {
+    const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors', {
+      params: { path: { matrix_id: matrixId } },
+      body: { type_code: typeCode, employee_ids: employeeIds } as never,
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/assessors')
+    return data as never
+  },
+  async removeAssessor(matrixId: number, typeCode: string,
+                       employeeId: number): Promise<{ removed: boolean }> {
+    const { data, error } = await client.DELETE('/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}', {
+      params: { path: { matrix_id: matrixId, type_code: typeCode, employee_id: employeeId } },
+    })
+    if (error) raise(error, 'DELETE assessors')
+    return data as never
+  },
+  async copyAssessors(matrixId: number,
+                      fromMatrixId: number): Promise<{ copied: number }> {
+    const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors/copy', {
+      params: { path: { matrix_id: matrixId } },
+      body: { from_matrix_id: fromMatrixId } as never,
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/assessors/copy')
     return data as never
   },
   async deleteSchemaDraft(matrixId: number): Promise<{ ok: boolean }> {

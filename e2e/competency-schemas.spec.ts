@@ -48,7 +48,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
 
     // 5. активация через модалку подтверждения
     await schemas.openActivate(draftRow)
-    await expect(page.getByRole('dialog')).toContainText('уйдёт в архив')
+    await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await expect(page.getByRole('dialog')).toContainText(`Активировать версию: v${nextVersion}`)
     await page.screenshot({ path: 'e2e/screenshots/03-activate-confirm.png' })
     await schemas.confirmActivate()
@@ -114,7 +114,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
 
     // селектор версий: архивная — график по ней (сравнение пар — юнит 6.3)
     await expect(card.versionSelect).toBeVisible()
-    await card.selectVersion(/v1 — архивная/)
+    await card.selectVersion(/v1 — (архивная|устаревшая)/)
     await expect(card.versionBadge).toHaveText('схема v1')
     await page.screenshot({ path: 'e2e/screenshots/05b-archive-version-history.png', fullPage: true })
   })

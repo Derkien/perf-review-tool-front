@@ -330,7 +330,8 @@ describe('CompetencySchemasTab: активация/удаление через �
     await settle(5)
     const modal = w.find('.p-dialog')
     expect(modal.exists()).toBe(true)
-    expect(modal.text()).toContain('прежняя активная уйдёт в архив, история сохранится')
+    expect(modal.text()).toContain('прежняя активная уйдёт в устаревшие, история сохранится')
+    expect(modal.text()).toContain('Автозапуск переоценки при активации отключён')
     expect(modal.text()).toContain('Активировать версию: v3')   // объект действия
     expect(modal.text()).toContain('Сейчас активна: v2')
     const ok = w.findAll('button').find((b) => b.text() === 'Активировать' && b.attributes('severity') !== 'secondary')

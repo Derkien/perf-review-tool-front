@@ -46,7 +46,7 @@ test.describe.serial('Реестр типов: e2e', () => {
     await schemas.expandGroup(groupRow)
     const draftRow = schemas.draftRow()
     await schemas.openActivate(draftRow)
-    await expect(page.getByRole('dialog')).toContainText('уйдёт в архив')
+    await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await schemas.confirmActivate()
     await expect(page.getByText(/Версия v\d+ активна/)).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/type-registry/03-product-active.png', fullPage: true })
@@ -111,7 +111,7 @@ test.describe.serial('Реестр типов: e2e', () => {
     // дефолт — последняя актуальная; история показывает только текущую версию
     await expect(card.versionSelect).toContainText('Текущая')
     // выбор архивной версии v1 (боевой состав 25 пунктов): бейдж и график — по ней
-    await card.selectVersion(/v1 — архивная/)
+    await card.selectVersion(/v1 — (архивная|устаревшая)/)
     await expect(card.versionBadge).toHaveText('схема v1')
     await page.screenshot({ path: 'e2e/screenshots/type-registry/05-version-selector.png', fullPage: true })
   })
