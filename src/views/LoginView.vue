@@ -5,12 +5,17 @@
       <template #content>
         <div v-if="mode === 'dev'" class="flex-col gap-8">
           <label class="flex-col">
-            <span>Email</span>
+            <span>Тестовый пользователь (демо-мир сида)</span>
+            <Select v-model="demoUser" :options="DEMO_USERS" option-label="label"
+                    placeholder="Выберите — email и роль подставятся" @change="onDemoPick" />
+          </label>
+          <label class="flex-col">
+            <span>Или email вручную</span>
             <InputText v-model="email" placeholder="you@itgri.ru" />
           </label>
           <label class="flex-col">
             <span>Роль (локальный режим)</span>
-            <Select v-model="role" :options="roles" @change="onRoleChange" />
+            <Select v-model="role" :options="roles" />
           </label>
           <Button label="Войти" :loading="busy" @click="login" />
           <small class="muted">Роль применяется к вашему пользователю в локальной БД.</small>
@@ -44,14 +49,29 @@ const toast = useToast()
 const mode = ref('dev')
 const email = ref('admin@itgri.ru')
 const role = ref('admin')
-// ВРЕМЕННО (выпилю): employee в dev-режиме — тест под Дзюбой
-const DZUBA = 'dziuba_v_s@itgri.ru'
 
-function onRoleChange() {
-  if (role.value === 'employee' && email.value === 'admin@itgri.ru') {
-    email.value = DZUBA
+// демо-мир scripts/seed_demo.py (api): выбор подставляет email+роль
+const DEMO_USERS = [
+  { label: 'CTO — Ванков Сергей', email: 'cto_v@itgri.ru', role: 'cto' },
+  { label: 'Head/функц. — Самородский Иван', email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' },
+  { label: 'Тимлид Android — Ковалёв Тимур', email: 'kovalev_t_p@itgri.ru', role: 'line-manager' },
+  { label: 'Тимлид QA — Гриценко Ольга', email: 'gritsenko_o_v@itgri.ru', role: 'line-manager' },
+  { label: 'Тимлид Backend — Логинов Пётр', email: 'loginov_p_a@itgri.ru', role: 'line-manager' },
+  { label: 'Backend-разработчик — Бэкендов Борис', email: 'backendov_b_b@itgri.ru', role: 'employee' },
+  { label: 'Android-разработчик — Дзюба Владимир', email: 'dziuba_v_s@itgri.ru', role: 'employee' },
+  { label: 'Android-разработчик — Маслов Егор', email: 'maslov_e_d@itgri.ru', role: 'employee' },
+  { label: 'Тестировщик — Косарев Иван', email: 'kosarev_i_n@itgri.ru', role: 'employee' },
+  { label: 'Админ', email: 'admin@itgri.ru', role: 'admin' },
+]
+const demoUser = ref<{ label: string; email: string; role: string } | null>(null)
+
+function onDemoPick() {
+  if (demoUser.value) {
+    email.value = demoUser.value.email
+    role.value = demoUser.value.role
   }
 }
+
 const roles = ['admin', 'cto', 'line-manager', 'functional-manager', 'employee']
 const busy = ref(false)
 
