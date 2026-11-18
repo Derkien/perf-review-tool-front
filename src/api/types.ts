@@ -831,6 +831,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Close Assessment Session
+         * @description Закрыть сессию (админ/руководитель): незаполненное — системные отметки по норме.
+         */
+        patch: operations["close_assessment_session_api_v1_competencies_assessment_sessions__session_id__close_patch"];
+        trace?: never;
+    };
     "/competencies/employees/{employee_id}/assessment-sessions": {
         parameters: {
             query?: never;
@@ -4558,6 +4578,37 @@ export interface operations {
         };
     };
     assessment_session_detail_api_v1_competencies_assessment_sessions__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_assessment_session_api_v1_competencies_assessment_sessions__session_id__close_patch: {
         parameters: {
             query?: never;
             header?: never;
