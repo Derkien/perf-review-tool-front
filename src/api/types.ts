@@ -812,6 +812,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/xlsx-compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assessment Sessions Compare Xlsx
+         * @description Сравнение двух сессий-пар: обе стороны каждой пары + дельта manager-весов.
+         */
+        post: operations["assessment_sessions_compare_xlsx_api_v1_competencies_assessment_sessions_xlsx_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}": {
         parameters: {
             query?: never;
@@ -826,7 +846,12 @@ export interface paths {
         get: operations["assessment_session_detail_api_v1_competencies_assessment_sessions__session_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Assessment Session Delete
+         * @description Soft delete сессии ассесмента (скрыть отметки). hard=True — окончательное
+         *     удаление (по праву ROLE_D_COMPETENCY_SESSION).
+         */
+        delete: operations["assessment_session_delete_api_v1_competencies_assessment_sessions__session_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -893,6 +918,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assessment Session Restore */
+        post: operations["assessment_session_restore_api_v1_competencies_assessment_sessions__session_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}/return": {
         parameters: {
             query?: never;
@@ -908,6 +950,27 @@ export interface paths {
          *     в том числе из approved (откат ошибочного утверждения); комментарий обязателен.
          */
         post: operations["return_session_side_api_v1_competencies_assessment_sessions__session_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/assessment-sessions/{session_id}/xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessment Session Xlsx
+         * @description Результат сессии одним файлом: пункты | self | manager | норма | зачёты
+         *     + вкладка-радар (Excel-график) + шапка (цель/статус/дедлайн).
+         */
+        get: operations["assessment_session_xlsx_api_v1_competencies_assessment_sessions__session_id__xlsx_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1001,76 +1064,9 @@ export interface paths {
         };
         /**
          * Employee Mark Sessions
-         * @description Сессии разметки: строка = тип+дата+кто заполнял (для чекбоксов сравнения).
+         * @description История разметок — сессии ассесмента парами (замена date-based списка 18.11).
          */
         get: operations["employee_mark_sessions_api_v1_competencies_employees__employee_id__sessions_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Session Detail
-         * @description Сессия по пунктам своей версии схемы (исторические версии — read-only на фронте)
-         *     + соответствие норме грейда сотрудника: зачёт по пункту и сводка по категориям.
-         */
-        get: operations["session_detail_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__get"];
-        put?: never;
-        post?: never;
-        /**
-         * Session Delete
-         * @description Soft delete сессии (скрыть). hard=True — окончательное удаление (по праву).
-         */
-        delete: operations["session_delete_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Session Edit
-         * @description Редактирование разметки сессии — только руководитель, изменения в аудите.
-         */
-        patch: operations["session_edit_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__patch"];
-        trace?: never;
-    };
-    "/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Session Restore */
-        post: operations["session_restore_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__restore_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/competencies/employees/{employee_id}/sessions/{type_code}/{date_str}/xlsx": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Session Xlsx
-         * @description Выгрузка сессии по шаблону разметки: Категория | Оценка разработчика | Вес грейда |
-         *     Оценка Head of func | Вес грейда | Макс. вес + вкладка с радаром (Excel-график).
-         */
-        get: operations["session_xlsx_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__xlsx_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2561,6 +2557,11 @@ export interface components {
             /** Ids */
             ids: number[];
         };
+        /** CompareIn */
+        CompareIn: {
+            /** Session Ids */
+            session_ids: number[];
+        };
         /** CoveragePairs */
         CoveragePairs: {
             /** Pairs */
@@ -3125,13 +3126,6 @@ export interface components {
             cycle_id: number;
             /** Employee Ids */
             employee_ids: number[];
-        };
-        /** SessionPatch */
-        SessionPatch: {
-            /** Levels */
-            levels: {
-                [key: string]: string;
-            };
         };
         /** SettingsIn */
         SettingsIn: {
@@ -4665,9 +4659,75 @@ export interface operations {
             };
         };
     };
+    assessment_sessions_compare_xlsx_api_v1_competencies_assessment_sessions_xlsx_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assessment_session_detail_api_v1_competencies_assessment_sessions__session_id__get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessment_session_delete_api_v1_competencies_assessment_sessions__session_id__delete: {
+        parameters: {
+            query?: {
+                hard?: boolean;
+            };
             header?: never;
             path: {
                 session_id: number;
@@ -4793,6 +4853,37 @@ export interface operations {
             };
         };
     };
+    assessment_session_restore_api_v1_competencies_assessment_sessions__session_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     return_session_side_api_v1_competencies_assessment_sessions__session_id__return_post: {
         parameters: {
             query?: never;
@@ -4807,6 +4898,37 @@ export interface operations {
                 "application/json": components["schemas"]["ReturnIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessment_session_xlsx_api_v1_competencies_assessment_sessions__session_id__xlsx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4929,7 +5051,7 @@ export interface operations {
         parameters: {
             query?: {
                 type_code?: string | null;
-                compare_sessions?: string | null;
+                compare_session_ids?: string | null;
                 norm_grade?: string | null;
                 matrix_id?: number | null;
             };
@@ -4969,177 +5091,6 @@ export interface operations {
             header?: never;
             path: {
                 employee_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    session_detail_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: number;
-                type_code: string;
-                date_str: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    session_delete_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__delete: {
-        parameters: {
-            query?: {
-                hard?: boolean;
-            };
-            header?: never;
-            path: {
-                employee_id: number;
-                type_code: string;
-                date_str: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    session_edit_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: number;
-                type_code: string;
-                date_str: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SessionPatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    session_restore_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__restore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: number;
-                type_code: string;
-                date_str: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    session_xlsx_api_v1_competencies_employees__employee_id__sessions__type_code___date_str__xlsx_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: number;
-                type_code: string;
-                date_str: string;
             };
             cookie?: never;
         };
