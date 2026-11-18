@@ -53,14 +53,12 @@ const role = ref('admin')
 // демо-мир scripts/seed_demo.py (api): выбор подставляет email+роль
 const DEMO_USERS = [
   { label: 'CTO — Ванков Сергей', email: 'cto_v@itgri.ru', role: 'cto' },
-  { label: 'Head/функц. — Самородский Иван', email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' },
+  { label: 'Head разработки — Самородский Иван', email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' },
+  { label: 'Функц. руководитель (Android) — Гриценко Ольга', email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' },
   { label: 'Тимлид Android — Ковалёв Тимур', email: 'kovalev_t_p@itgri.ru', role: 'line-manager' },
-  { label: 'Тимлид QA — Гриценко Ольга', email: 'gritsenko_o_v@itgri.ru', role: 'line-manager' },
   { label: 'Тимлид Backend — Логинов Пётр', email: 'loginov_p_a@itgri.ru', role: 'line-manager' },
   { label: 'Backend-разработчик — Бэкендов Борис', email: 'backendov_b_b@itgri.ru', role: 'employee' },
   { label: 'Android-разработчик — Дзюба Владимир', email: 'dziuba_v_s@itgri.ru', role: 'employee' },
-  { label: 'Android-разработчик — Маслов Егор', email: 'maslov_e_d@itgri.ru', role: 'employee' },
-  { label: 'Тестировщик — Косарев Иван', email: 'kosarev_i_n@itgri.ru', role: 'employee' },
   { label: 'Админ', email: 'admin@itgri.ru', role: 'admin' },
 ]
 const demoUser = ref<{ label: string; email: string; role: string } | null>(null)

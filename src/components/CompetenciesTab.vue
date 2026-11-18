@@ -12,18 +12,42 @@
       </div>
       <div class="comp-actions">
         <!-- change 3: разметка — только внутри сессии; без открытой сессии
-             руководителю/админу доступен запуск «Приступить к ассесменту» -->
+             руководителю/админу доступен запуск «Приступить к ассесменту»;
+             подтверждённая сторона заморожена (v2: подтверждение вместо автозакрытия) -->
         <Button v-if="canMarkThisType && perms.edit_marks && !activeSession"
                 label="Приступить к ассесменту" severity="primary" size="small"
                 data-testid="start-assessment-btn" @click="startAssessment" />
-        <Button v-else-if="canMarkThisType && (perms.edit_marks || perms.is_self)"
-                :label="markMode ? 'Закрыть разметку' : 'Внести разметку'"
-                :severity="markMode ? 'secondary' : 'primary'" size="small" @click="markMode = !markMode" />
+        <Button v-else-if="canMarkThisType && mySideDraft && (perms.edit_marks || perms.is_self)"
+                label="Внести разметку" severity="primary" size="small"
+                data-testid="open-mark-form-btn" @click="markMode = true" />
+        <Button v-if="canMarkThisType && mySideDraft" label="Подтвердить мою сторону"
+                severity="success" size="small" outlined data-testid="confirm-side-btn"
+                v-tooltip.top="'Полнота обязательна: подтвердить можно только заполненную сторону'"
+                @click="confirmMySide" />
+        <Button v-if="approvalHere && activeSession?.status === 'pending_approval'"
+                label="Утвердить сессию" severity="success" size="small"
+                data-testid="approve-session-btn" @click="approveSession" />
+        <Button v-if="approvalHere && activeSession?.status === 'pending_approval'"
+                label="Вернуть анкету" severity="warn" size="small" outlined
+                data-testid="return-side-btn" @click="returnVisible = true" />
         <Tag v-else-if="(props.perms.edit_marks || props.perms.is_self) && !canMarkThisType" value="разметка этого типа — не ваша роль"
              severity="secondary" v-tooltip.top="orgMarkHint" />
         <Tag v-else-if="perms.is_self && !perms.edit_marks && !activeSession"
              value="нет открытой сессии — запуск у руководителя" severity="secondary" />
       </div>
+    </div>
+
+    <!-- панель активной сессии: статус, стороны, утверждающий (v2) -->
+    <div v-if="activeSession" class="session-panel" data-testid="session-panel">
+      <b>Сессия #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
+      дедлайн {{ activeSession.deadline }} ·
+      <Tag :value="sessionStatusLabel(activeSession.status)"
+           :severity="activeSession.status === 'pending_approval' ? 'warn'
+                      : activeSession.status === 'approved' ? 'success' : 'info'" />
+      <span v-for="(s, i) in activeSession.sides || []" :key="i" class="side-chip"
+            v-tooltip.top="s.return_comment ? `Возврат: ${s.return_comment}` : undefined">
+        <Tag :value="sideLabel(s)" :severity="s.status === 'submitted' ? 'success' : 'secondary'" />
+      </span>
     </div>
     <!-- построчная сетка: типы → заметка о весах/степени → чипы → графики в одну
          строку (холсты на одном уровне, легенды в линию) → комментарии → история -->
@@ -84,20 +108,14 @@
       </Message>
     </div>
 
-    <!-- форма разметки -->
+    <!-- форма разметки: дата не выбирается — отметки относятся к сессии (v2) -->
     <Card v-if="markMode" style="margin-top: 12px">
       <template #title>Разметка ({{ perms.is_self && !perms.edit_marks ? 'самооценка' : 'руководитель' }})</template>
       <template #content>
-        <div class="mark-form-head">
-          <label>Дата <InputText v-model="markDate" type="date" size="small" /></label>
-          <span class="muted small" data-testid="date-freshness-hint">
-            дата влияет на свежесть оценки — оставьте сегодняшнюю
-          </span>
-        </div>
-        <Message v-if="staleDateWarning" severity="warn" data-testid="stale-date-warning"
-                 style="margin-bottom: 8px">
-          {{ staleDateWarning }}
-        </Message>
+        <p class="muted small" style="margin-top:0">
+          Отметки сохраняются в сессию #{{ activeSession?.id }} как черновик; после
+          «Подтвердить мою сторону» правка закрывается до возврата утверждающим.
+        </p>
         <div class="mark-table">
           <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
             <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
@@ -106,9 +124,29 @@
                     size="small" class="mark-select" />
           </div>
         </div>
-        <Button label="Сохранить разметку" size="small" :loading="busy" @click="saveMarks" />
+        <div class="mark-actions">
+          <Button label="Сохранить черновик" size="small" :loading="busy" @click="saveMarks" />
+          <Button label="Закрыть" size="small" text @click="markMode = false" />
+        </div>
       </template>
     </Card>
+
+    <!-- возврат анкеты утверждающим: сторона + комментарий -->
+    <Dialog v-model:visible="returnVisible" modal header="Вернуть анкету в работу"
+            style="width: 480px">
+      <div class="return-form">
+        <label>Анкета
+          <Select v-model="returnSide" :options="returnOptions" option-label="label"
+                  option-value="value" placeholder="Сторона" size="small" class="w100" />
+        </label>
+        <label>Комментарий (обязателен)
+          <Textarea v-model="returnComment" rows="3" class="w100"
+                    placeholder="Что нужно перепроверить — увидит исполнитель анкеты" />
+        </label>
+        <Button label="Вернуть" severity="warn" size="small" :loading="busy"
+                @click="submitReturn" />
+      </div>
+    </Dialog>
 
     <!-- история разметок -->
     <h2 style="display:inline-block">История разметок</h2>
@@ -235,11 +273,11 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
+import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
 import type { CompetencyTypeRow, MatrixRow, RadarData, RadarVersion } from '../api/endpoints'
@@ -251,7 +289,8 @@ import { useToast } from 'primevue/usetoast'
 const props = defineProps<{ employeeId: string | number
   perms: Record<string, boolean>
   gradeOptions: { label: string; value: string }[]
-  grade?: string }>()
+  grade?: string
+  empName?: string }>()
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
@@ -260,39 +299,114 @@ const auth = useAuth()
 /** вкладки типов — из реестра (порядок order_no), дефолт — первый активный */
 const types = ref<CompetencyTypeRow[]>([])
 const kind = ref('')
-/** Открытая сессия ассесмента (change 3): разметка только внутри неё. */
-const activeSession = ref<{ id: number; goal: string; deadline: string } | null>(null)
+/** Активная сессия ассесмента (change 3 v2): open или pending_approval —
+ *  разметка только внутри неё; стороны с подтверждением, утверждающий. */
+type SessionSide = { role: string; type_code: string | null; status: string
+  return_comment?: string }
+const activeSession = ref<{ id: number; goal: string; deadline: string
+  status: string; sides: SessionSide[]; approver_user_id?: number | null } | null>(null)
 
 async function loadActiveSession() {
   try {
     const pairs: any[] = await competenciesApi.assessmentSessions(Number(props.employeeId))
-    const open = pairs.find((p) => p.status === 'open')
-    activeSession.value = open ? { id: open.id, goal: open.goal, deadline: open.deadline } : null
+    const open = pairs.find((p) => p.status === 'open' || p.status === 'pending_approval')
+    activeSession.value = open
+      ? { id: open.id, goal: open.goal, deadline: open.deadline,
+          status: open.status, sides: open.sides || [],
+          approver_user_id: open.approver_user_id }
+      : null
   } catch { activeSession.value = null }
 }
 
+const GOAL_LABELS: Record<string, string> = {
+  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
+  promotion: 'на повышение', review: 'перф-ревью',
+}
+function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
+
+function sessionStatusLabel(status: string): string {
+  return ({ open: 'в работе', pending_approval: 'на утверждении', approved: 'утверждена',
+            completed: 'завершена', expired: 'истекла' } as Record<string, string>)[status] || status
+}
+
+function sideLabel(s: SessionSide): string {
+  return s.role === 'self' ? 'Самооценка'
+    : `Оценка (${s.type_code || ''})${s.status === 'submitted' ? ' ✓' : ''}`
+}
+
+/** моя сторона в активной сессии: self — у сотрудника, manager — по текущему типу */
+const mySide = computed<SessionSide | null>(() => {
+  const s = activeSession.value
+  if (!s) return null
+  const role = props.perms.is_self && !props.perms.edit_marks ? 'self' : 'manager'
+  return (s.sides || []).find((x) =>
+    x.role === role && (role === 'self' || x.type_code === kind.value)) || null
+})
+const mySideDraft = computed(() =>
+  activeSession.value?.status === 'open' && mySide.value?.status === 'draft')
+
+async function confirmMySide() {
+  const side = mySide.value
+  if (!activeSession.value || !side) return
+  busy.value = true
+  try {
+    await competenciesApi.confirmSessionSide(activeSession.value.id, side.role, side.type_code)
+    toast.add({ severity: 'success', summary: 'Сторона подтверждена', life: 4000 })
+    markMode.value = false
+    await Promise.all([loadActiveSession(), load()])
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+}
+
+async function approveSession() {
+  if (!activeSession.value) return
+  busy.value = true
+  try {
+    await competenciesApi.approveSession(activeSession.value.id)
+    toast.add({ severity: 'success', summary: 'Сессия утверждена', life: 4000 })
+    await Promise.all([loadActiveSession(), load()])
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+}
+
+/** возврат анкеты утверждающим */
+const returnVisible = ref(false)
+const returnSide = ref<{ role: string; type_code: string | null } | null>(null)
+const returnComment = ref('')
+const returnOptions = computed(() =>
+  ((activeSession.value?.sides || []) as SessionSide[]).map((s) => ({
+    label: sideLabel(s), value: { role: s.role, type_code: s.type_code },
+  })))
+
+async function submitReturn() {
+  if (!activeSession.value || !returnSide.value || !returnComment.value.trim()) return
+  busy.value = true
+  try {
+    await competenciesApi.returnSessionSide(activeSession.value.id,
+      returnSide.value.role, returnSide.value.type_code, returnComment.value.trim())
+    toast.add({ severity: 'success', summary: 'Анкета возвращена в работу', life: 4000 })
+    returnVisible.value = false
+    returnComment.value = ''
+    await Promise.all([loadActiveSession(), load()])
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+}
+
+/** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
+const approvalHere = ref(false)
+
 async function startAssessment() {
-  const goals = [
-    { label: 'Плановый', value: 'regular' },
-    { label: 'Задать базу', value: 'baseline' },
-    { label: 'Испытательный срок', value: 'probation' },
-    { label: 'На повышение', value: 'promotion' },
-    { label: 'Перф-ревью', value: 'review' },
-  ]
-  const goal = goals[0].value // плановый по умолчанию (упрощаем — выбор цели отдельной итерацией)
   const ok = await confirmDialog.ask({
     header: 'Приступить к ассесменту',
-    message: `Кого: ${props.employeeId}\nЦель: плановый\nДедлайн: 90 дней`,
+    message: `Кого: ${props.empName || 'сотрудник'}\nЦель: плановый\nДедлайн: 90 дней (по умолчанию)`,
     okLabel: 'Запустить',
   })
   if (ok === null) return
   try {
     // админ обходит мин-период с причиной (гейт запуска): фиксируем цель запуска
     const reason = auth.me?.role === 'admin' ? 'цель: плановый (обход мин-периода)' : ''
-    const sess = await competenciesApi.createSession(Number(props.employeeId), goal, reason)
-    activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline }
+    const sess = await competenciesApi.createSession(Number(props.employeeId), 'regular', reason)
+    activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
+      status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
     await load()  // сессия пинит версии — строки под её снапшот
-    toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена`, life: 4000 })
+    toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена — задания разосланы`, life: 4000 })
   } catch { /* raise уже показал ошибку */ }
 }
 
@@ -323,15 +437,12 @@ const matrixRows = ref<MatrixRow[]>([])
 const sessions = ref<any[]>([])
 const compareInfoVisible = ref(false)
 const markMode = ref(false)
-const markDate = ref(new Date().toISOString().slice(0, 10))
 const markDraft = ref<Record<number, string>>({})
 const radarBig = ref(false)
 const compareKeys = ref<string[]>([])
 const sessionSeries = ref<any[]>([null, null])
 /** системные значения сравниваемых сессий — полые точки на паутинке */
 const sessionDefaults = ref<(boolean[] | null)[]>([null, null])
-/** моё открытое задание переоценки по этому сотруднику (предупреждение о дате, 9.8) */
-const openAssignmentHere = ref<boolean>(false)
 const sessionEditVisible = ref(false)
 const sessionEditRows = ref<SessionDetailRow[]>([])
 const sessionEditDraft = ref<Record<number, string>>({})
@@ -349,19 +460,6 @@ const nextNormMode = ref(false)
 
 const canHardDelete = computed(() => auth.can('ROLE_D_COMPETENCY_SESSION'))
 const canReassess = computed(() => auth.can('ROLE_U_COMPETENCY_REASSESSMENT'))
-/** вид разметки, которым сохраняет этот пользователь (для предупреждения о дате) */
-const myAssessorKind = computed(() =>
-  props.perms.is_self && !props.perms.edit_marks ? 'self' : 'manager')
-
-/** предупреждение 9.8: открыто задание переоценки, а дата — уже существующей сессии */
-const staleDateWarning = computed(() => {
-  if (!openAssignmentHere.value) return ''
-  if (markDate.value === new Date().toISOString().slice(0, 10)) return ''
-  const clash = sessions.value.some((s: any) => s.date === markDate.value
-    && s.assessor_kind === myAssessorKind.value)
-  if (!clash) return ''
-  return 'Разметка этой датой не закроет задание: отметки на уже созданную дату обновляются, а не создаются'
-})
 
 /** счётчик полноты сессии: «X/Y» — покрыто пунктов версии (X ≤ Y), без лишних слов */
 function completenessText(s: any): string {
@@ -504,14 +602,14 @@ async function load() {
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]
-  // есть ли открытое задание переоценки по этому сотруднику у меня (9.8)
+  // назначено ли мне утверждение сессии этого сотрудника (kind assessment-approval)
   try {
     const mine = await assignmentsApi.mine()
-    openAssignmentHere.value = mine.some((a) =>
+    approvalHere.value = mine.some((a) =>
       ['pending', 'notified'].includes(a.status)
-      && a.kind.startsWith('competency-')
+      && a.kind === 'assessment-approval'
       && a.subject?.id === Number(props.employeeId))
-  } catch { openAssignmentHere.value = false }
+  } catch { approvalHere.value = false }
 }
 
 function sessionKey(s: any): string { return `${s.type_code}|${s.date}` }
@@ -563,15 +661,15 @@ async function saveMarks() {
       const level = markDraft.value[row.item_id]
       if (!level) continue
       await competenciesApi.createMark({
-      session_id: activeSession.value?.id,
+        session_id: activeSession.value?.id,
         employee_id: Number(props.employeeId), item_id: row.item_id, level,
-        assessed_on: markDate.value, assessor_kind: assessorKind,
+        assessor_kind: assessorKind,
       })
       saved++
     }
-    toast.add({ severity: 'success', summary: `Разметка сохранена (${saved} пунктов)`, life: 4000 })
+    toast.add({ severity: 'success', summary: `Черновик сохранён (${saved} пунктов)`, life: 4000 })
     markMode.value = false
-    await load()
+    await Promise.all([loadActiveSession(), load()])
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
   } finally { busy.value = false }
@@ -608,13 +706,16 @@ async function openSessionEdit(s: any) {
   sessionEditSession.value = s
   sessionEditReadonly.value = isClosedSession(s)
   sessionEditDraft.value = {}
-  // сессия показывается по пунктам своей версии схемы (у архивной — свои пункты)
+  // сессия показывается по пунктам своей версии схемы (у архивной — свои пункты);
+  // дедуп по item_id — date-based выборка может вернуть строку пункта дважды
   const body = await competenciesApi.sessionDetail(props.employeeId, s.type_code, s.date)
   sessionEditCategories.value = body.categories || {}
+  const seen = new Set<number>()
   sessionEditRows.value = body.rows
     .filter((r: SessionDetailRow) => r.assessor_kind === s.assessor_kind)
-  body.rows.forEach((r: SessionDetailRow) => {
-    if (r.assessor_kind === s.assessor_kind) sessionEditDraft.value[r.item_id] = r.level
+    .filter((r: SessionDetailRow) => (seen.has(r.item_id) ? false : seen.add(r.item_id)))
+  sessionEditRows.value.forEach((r: SessionDetailRow) => {
+    sessionEditDraft.value[r.item_id] = r.level
   })
   sessionEditVisible.value = true
 }
@@ -696,6 +797,14 @@ async function deleteSession(s: any) {
 </script>
 
 <style scoped>
+.session-panel { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; margin: 10px 0;
+  background: #f8fafc; }
+.side-chip { display: inline-flex; }
+.mark-actions { display: flex; gap: 10px; margin-top: 10px; }
+.return-form { display: flex; flex-direction: column; gap: 10px; }
+.return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+.w100 { width: 100%; box-sizing: border-box; }
 .comp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
 .kind-row { display: flex; align-items: center; gap: 10px; }
 .info-ico { cursor: help; margin-left: 8px; font-size: 0.9rem; }

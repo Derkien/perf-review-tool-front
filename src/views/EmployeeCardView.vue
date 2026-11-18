@@ -56,7 +56,8 @@
 
         <TabPanel value="comp">
           <CompetenciesTab :employee-id="String(route.params.id)" :perms="perms"
-                           :grade-options="gradeOptions" :grade="emp?.grade || ''" />
+                           :grade-options="gradeOptions" :grade="emp?.grade || ''"
+                           :emp-name="emp?.full_name || ''" />
         </TabPanel>
 
         <TabPanel v-if="perms.pay" value="pay">

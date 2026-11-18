@@ -81,18 +81,11 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await expect(card.versionBadge).toHaveText(`схема v${nextVersion}`)
     await page.screenshot({ path: 'e2e/screenshots/04-employee-new-version.png', fullPage: true })
 
-    // разметка: форма по пунктам новой версии (порядок строк — по алфавиту, не по «Порядку»).
-    // Дата — уникальная в прошлом: сессии группируются по (тип, дата, заполнявший),
-    // повторная разметка сегодняшним числом сольётся со сессией прошлой версии.
-    const iso = new Date(Date.now() - (Date.now() % 300 + 1) * 86_400_000)
-      .toISOString()
-      .slice(0, 10)
-    // change 3: сначала «Приступить к ассесменту» (создаёт сессию; админ обходит
-    // мин-период причиной), подтверждение запуска, затем форма
+    // change 3 v2: сначала «Приступить к ассесменту» (создаёт сессию; админ обходит
+    // мин-период причиной), подтверждение запуска, затем форма черновика
     await card.startAssessmentIfNeeded()
-    // запуск не открывает форму сам: после сессии кнопка становится
-    // «Внести разметку» (авто-вейтPlaywright ждёт её появления) — кликаем
-    await card.openMarkForm(iso)
+    // запуск не открывает форму сам: после сессии кнопка «Внести разметку» — кликаем
+    await card.openMarkForm()
     await expect(card.markRows).toHaveCount(3)
     await expect(card.markRows.filter({ hasText: 'E2E: пункт один' })).toHaveCount(1)
     await expect(card.markRows.filter({ hasText: 'E2E: пункт три' })).toHaveCount(1)
@@ -103,10 +96,10 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
       await expect(card.markRows.nth(i)).toContainText(grades[i])
     }
     await card.saveMarks()
-    await expect(page.getByText('Разметка сохранена (3 пунктов)')).toBeVisible()
+    await expect(page.getByText('Черновик сохранён (3 пунктов)')).toBeVisible()
 
     // история: по умолчанию — только сессии текущей (активной) версии
-    const newSessionRow = card.historyRow(iso).filter({ hasText: `v${nextVersion}` })
+    const newSessionRow = card.historyRow(`v${nextVersion}`)
     await expect(newSessionRow.first()).toBeVisible()
     await expect(card.historyRow('архив')).toHaveCount(0)
     await page.screenshot({ path: 'e2e/screenshots/05-employee-history.png', fullPage: true })
@@ -131,7 +124,8 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     const id = await employeeId(page, USERS.employee.email)
     await page.goto(`/#/staff/${id}`)
     await expect(page.locator('h1')).toHaveText('Бэкендов Борис')
-    await page.getByRole('link', { name: 'Самородский Иван' }).click()
-    await expect(page.locator('h1')).toHaveText('Самородский Иван')
+    // функц-рукль Бэкендова в демо-мире — Гриценко (лин-рукль = Логинов)
+    await page.getByRole('link', { name: 'Гриценко Ольга' }).click()
+    await expect(page.locator('h1')).toHaveText('Гриценко Ольга')
   })
 })

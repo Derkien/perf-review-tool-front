@@ -68,11 +68,10 @@ export class EmployeeCardPage {
     }
   }
 
-  /** Открыть форму разметки и проставить дату. */
-  async openMarkForm(isoDate: string) {
+  /** Открыть форму разметки (черновик сессии; даты в форме нет — v2). */
+  async openMarkForm() {
     await this.page.getByRole('button', { name: 'Внести разметку' }).click()
-    await this.dateInput.waitFor()
-    await this.dateInput.fill(isoDate)
+    await this.markRows.first().waitFor()
   }
 
   /** Выбрать грейд в строке разметки: список своего оверлея — через aria-controls. */
@@ -85,7 +84,7 @@ export class EmployeeCardPage {
   }
 
   async saveMarks() {
-    await this.page.getByRole('button', { name: 'Сохранить разметку' }).click()
+    await this.page.getByRole('button', { name: 'Сохранить черновик' }).click()
   }
 
   /** Открыть сессию из истории (иконка просмотра / строка). */

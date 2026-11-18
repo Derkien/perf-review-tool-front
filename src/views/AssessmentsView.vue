@@ -10,90 +10,92 @@
       </TabList>
       <TabPanels>
         <TabPanel value="mine">
-          <div class="flex gap-8 align-center" style="margin-bottom: 10px">
+          <!-- фильтры: дефолт — требующее действий; история/сотрудник/подразделение/поиск -->
+          <div class="filters">
             <ToggleSwitch v-model="showHistory" input-id="hist" />
             <label for="hist" class="muted">история выполненных</label>
+            <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" />
+            <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
+                    option-value="value" placeholder="Сотрудник" show-clear size="small"
+                    class="grow" />
+            <Select v-model="fUnit" :options="unitOptions" placeholder="Подразделение"
+                    show-clear size="small" class="grow" />
           </div>
 
-          <!-- карточка селф-ревью -->
-          <AssignmentCard v-for="a in selfReviewRows" :key="a.id" :assignment="a"
-                          title="Карточка селф-ревью" icon="pi pi-pencil"
-                          @open="$router.push('/my-review')" />
+          <AppTable :value="tableRows" data-testid="assignments-table">
+            <Column header="ФИО">
+              <template #body="{ data: a }">{{ person(a) }}</template>
+            </Column>
+            <Column header="Специализация">
+              <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
+            </Column>
+            <Column header="Грейд">
+              <template #body="{ data: a }">{{ a.subject?.grade || '—' }}</template>
+            </Column>
+            <Column header="Команда">
+              <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
+            </Column>
+            <Column header="Тип задания">
+              <template #body="{ data: a }">
+                {{ typeTitle(a) }}
+                <Tag v-if="a.blocked_reason" value="заблокировано" severity="warn"
+                     class="tag-gap" v-tooltip="`Причина: ${a.blocked_reason}`" />
+                <Tag v-else-if="a.overdue" value="просрочено" severity="danger" class="tag-gap" />
+                <span v-if="progressText(a)" class="muted small"> · {{ progressText(a) }}</span>
+              </template>
+            </Column>
+            <Column header="Действие">
+              <template #body="{ data: a }">
+                <template v-if="isOpen(a)">
+                  <Button v-if="a.blocked_reason" icon="pi pi-lock" text rounded
+                          severity="secondary" disabled
+                          v-tooltip="a.blocked_reason" aria-label="Заблокировано" />
+                  <Button v-else icon="pi pi-pencil" text rounded severity="primary"
+                          v-tooltip="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
+                          :aria-label="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
+                          @click="openAssignment(a)" />
+                </template>
+                <span v-else class="muted small">
+                  {{ a.status === 'done' ? 'выполнено' : a.status }}
+                </span>
+              </template>
+            </Column>
+          </AppTable>
 
-          <!-- самооценка компетенций -->
-          <AssignmentCard v-for="a in selfRows" :key="a.id" :assignment="a"
-                          :title="`Самооценка компетенций — ${progressText(a)}`"
-                          icon="pi pi-star" @open="goEmployee(myEmployeeId)" />
-
-          <!-- руководительские: одна карточка на вид с прогрессбаром и раскрытием -->
-          <div v-for="g in managerGroups" :key="g.key" class="card group-card">
-            <div class="group-head" @click="g.open = !g.open">
-              <i class="pi pi-users" />
-              <div class="group-title">
-                <b>Оценка подчинённых ({{ g.label }})</b>
-                <div class="muted small">заполнено {{ g.done }} из {{ g.total }} сотрудников</div>
-              </div>
-              <ProgressBar :value="g.total ? Math.round((g.done * 100) / g.total) : 0"
-                           :show-value="false" style="width: 160px" />
-              <i :class="g.open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" class="chev" />
-            </div>
-            <div v-if="g.open" class="group-rows">
-              <div v-for="row in g.rows" :key="row.id" class="group-row">
-                <span class="row-name">{{ row.subject?.name }}</span>
-                <span class="muted small">{{ subjectProgress(row) }}</span>
-                <Tag v-if="row.overdue" value="просрочено" severity="danger" />
-                <Button label="Разметить" size="small" text
-                        @click="goEmployee(row.subject?.id)" />
-              </div>
-            </div>
-          </div>
-
-          <!-- оценка коллег -->
-          <div v-if="peerRows.length" class="card">
-            <b>Оценка коллег</b>
-            <div v-for="a in peerRows" :key="a.id" class="group-row">
-              <span class="row-name">{{ a.subject?.name }}</span>
-              <Tag :value="roleLabel(a.context?.assessor_role as string)" severity="info" />
-              <Tag v-if="a.overdue" value="просрочено" severity="danger" />
-              <Button label="Оценить" size="small" text @click="openPeer(a)" />
-            </div>
-          </div>
-
-          <Message v-if="loaded && !openCount" severity="info" data-testid="empty-queue">
+          <Message v-if="loaded && !showHistory && !openCount" severity="info"
+                   data-testid="empty-queue">
             Ничего не ждёт: всё заполнено или переоценка ещё не запускалась
           </Message>
-
-          <!-- история -->
-          <AppTable v-if="showHistory && historyRows.length" :value="historyRows" size="small" style="margin-top: 12px">
-            <Column header="Тип"><template #body="{ data: a }">{{ a.kind_title }}</template></Column>
-            <Column header="Кого"><template #body="{ data: a }">{{ a.subject?.name || a.assignee?.name }}</template></Column>
-            <Column header="Статус"><template #body="{ data: a }">
-              <Tag :value="a.status === 'done' ? 'выполнено' : 'отменено'"
-                   :severity="a.status === 'done' ? 'success' : 'secondary'" />
-            </template></Column>
-          </AppTable>
         </TabPanel>
 
         <TabPanel v-if="subRows.length" value="subordinates">
-          <div v-for="g in subGroups" :key="g.key" class="card group-card">
-            <div class="group-head" @click="g.open = !g.open">
-              <i class="pi pi-users" />
-              <div class="group-title">
-                <b>{{ g.title }}</b>
-                <div class="muted small">{{ g.subtitle }}</div>
-              </div>
-              <i :class="g.open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" class="chev" />
-            </div>
-            <div v-if="g.open" class="group-rows">
-              <div v-for="row in g.rows" :key="row.id" class="group-row">
-                <span class="row-name">{{ row.subject?.name || row.assignee?.name }}</span>
-                <span class="muted small">{{ row.kind_title }}</span>
-                <Tag v-if="row.overdue" value="просрочено" severity="danger" />
-                <Button v-if="row.subject?.id" label="К анкете" size="small" text
-                        @click="goEmployee(row.subject?.id)" />
-              </div>
-            </div>
-          </div>
+          <AppTable :value="subTableRows" data-testid="subordinates-table">
+            <Column header="ФИО">
+              <template #body="{ data: a }">{{ a.subject?.name || a.assignee?.name }}</template>
+            </Column>
+            <Column header="Специализация">
+              <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
+            </Column>
+            <Column header="Грейд">
+              <template #body="{ data: a }">{{ a.subject?.grade || '—' }}</template>
+            </Column>
+            <Column header="Команда">
+              <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
+            </Column>
+            <Column header="Тип задания">
+              <template #body="{ data: a }">
+                {{ typeTitle(a) }}
+                <Tag v-if="a.overdue" value="просрочено" severity="danger" class="tag-gap" />
+              </template>
+            </Column>
+            <Column header="Действие">
+              <template #body="{ data: a }">
+                <Button v-if="a.subject?.id" icon="pi pi-arrow-up-left" text rounded
+                        v-tooltip="'К анкете сотрудника'" aria-label="К анкете сотрудника"
+                        @click="goEmployee(a.subject?.id)" />
+              </template>
+            </Column>
+          </AppTable>
         </TabPanel>
       </TabPanels>
     </Tabs>
@@ -128,14 +130,15 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Badge from 'primevue/badge'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
-import ProgressBar from 'primevue/progressbar'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
@@ -146,93 +149,96 @@ import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { useToast } from 'primevue/usetoast'
-import AssignmentCard from '../components/AssignmentCard.vue'
 import AssignmentGuide from '../components/AssignmentGuide.vue'
 import { assignmentsApi, type AssignmentDto } from '../api/endpoints'
 import { reviewsApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
-import { useAuth } from '../stores/auth'
 
 const router = useRouter()
 const toast = useToast()
-const auth = useAuth()
 const mineRows = ref<AssignmentDto[]>([])
 const subRows = ref<AssignmentDto[]>([])
 const showHistory = ref(false)
+const q = ref('')
+const fEmployee = ref<number | null>(null)
+const fUnit = ref<string | null>(null)
 const loaded = ref(false)
-const myEmployeeId = computed(() => (auth.me as any)?.employee_id)
 
 const OPEN = ['pending', 'notified']
 const isOpen = (a: AssignmentDto) => OPEN.includes(a.status)
 const openCount = computed(() => mineRows.value.filter(isOpen).length)
-const historyRows = computed(() => mineRows.value.filter((a) => !isOpen(a)))
 
-const selfReviewRows = computed(() => mineRows.value.filter(
-  (a) => a.kind === 'self-review' && isOpen(a)))
-const selfRows = computed(() => mineRows.value.filter(
-  (a) => a.kind === 'competency-self' && isOpen(a)))
-const peerRows = computed(() => mineRows.value.filter(
-  (a) => a.kind === 'peer-review' && isOpen(a)))
+function person(a: AssignmentDto): string {
+  return a.subject?.name || a.assignee?.name || '—'
+}
 
-// группировка руководительских заданий: одна карточка на вид матрицы (реш. 12)
-const managerGroups = computed(() => {
-  const rows = mineRows.value.filter(
-    (a) => a.kind === 'competency-manager' && a.status !== 'cancelled')
-  const groups: Record<string, { id: number; status: string; subject: AssignmentDto['subject'];
-                                 overdue: boolean; progress?: AssignmentDto['progress'] }[]> = {}
-  for (const a of rows) {
-    const key = String(a.context?.matrix_kind || 'soft')
-    ;(groups[key] ||= []).push({ id: a.id, status: a.status, subject: a.subject,
-                                 overdue: a.overdue, progress: a.progress })
+function typeTitle(a: AssignmentDto): string {
+  if (a.kind === 'competency-manager' && a.context?.matrix_kind) {
+    return `${a.kind_title} · ${a.context.matrix_kind}`
   }
-  return Object.entries(groups).map(([key, all]) => {
-    const done = all.filter((r) => r.status === 'done').length
-    return reactive({
-      key, label: key, total: all.length, done,
-      rows: all.filter((r) => r.status !== 'done'),
-      open: false,
-    })
-  })
-})
+  if (a.kind === 'peer-review') {
+    const role = String(a.context?.assessor_role || '')
+    return roleLabel(role) ? `Оценка коллеги · ${roleLabel(role)}` : 'Оценка коллеги'
+  }
+  return a.kind_title
+}
 
-// анкеты подчинённых: мои manager-задания + очереди подчинённых, тоже с группировкой
-const subGroups = computed(() => {
-  const groups: { key: string; title: string; subtitle: string; rows: AssignmentDto[] }[] = []
-  const mineManager = subRows.value.filter((a) => a.kind === 'competency-manager' && isOpen(a))
-  for (const [kind, label] of [['soft', 'soft'], ['hard', 'hard']] as const) {
-    const rows = mineManager.filter((a) => a.context?.matrix_kind === kind)
-    if (rows.length) {
-      groups.push({ key: `mine-${kind}`, title: `Оценка подчинённых (${label}) — мои задания`,
-                    subtitle: `${rows.length} незаполненных`, rows })
-    }
-  }
-  const others = subRows.value.filter((a) => a.kind !== 'competency-manager' || !isOpen(a))
-  const openOthers = others.filter(isOpen)
-  if (openOthers.length) {
-    groups.push({ key: 'sub-queues', title: 'Очереди подчинённых',
-                  subtitle: 'открытые задания команды', rows: openOthers })
-  }
-  return groups.map((g) => reactive({ ...g, open: g.key === 'sub-queues' }))
-})
+function roleLabel(role: string): string {
+  return ({ 'line-manager': 'как лин. рукль', 'functional-manager': 'как функц. рукль', peer: 'как пир' } as Record<string, string>)[role] || ''
+}
 
 function progressText(a: AssignmentDto): string {
-  const parts = (a.progress?.matrices || []).map((m) =>
-    m.complete ? `${m.type_code}: ${m.specialty} — заполнено` : `${m.type_code}: ${m.specialty} — осталось ${m.total - m.covered} п.`)
-  return parts.join('; ') || 'нет активных схем'
+  if (a.status === 'done') return ''
+  const ms = a.progress?.matrices || []
+  if (!ms.length) return ''
+  const covered = ms.reduce((s, m) => s + (m as any).covered, 0)
+  const total = ms.reduce((s, m) => s + (m as any).total, 0)
+  return total ? `${covered}/${total}` : ''
 }
 
-function subjectProgress(a: { progress?: AssignmentDto['progress'] }): string {
-  const parts = (a.progress?.matrices || []).map((m) =>
-    m.complete ? '✓' : `${m.covered}/${m.total}`)
-  return parts.join(' · ')
-}
+// варианты фильтров — по текущим строкам (мои + история)
+const employeeOptions = computed(() => {
+  const seen = new Map<number, string>()
+  for (const a of mineRows.value) {
+    if (a.subject?.id) seen.set(a.subject.id, a.subject.name || '')
+  }
+  return [...seen.entries()].map(([value, label]) => ({ label, value }))
+})
+const unitOptions = computed(() => {
+  const units = new Set<string>()
+  for (const a of mineRows.value) {
+    if (a.subject?.org_unit) units.add(a.subject.org_unit)
+  }
+  return [...units]
+})
 
-function roleLabel(role: unknown): string {
-  return ({ 'line-manager': 'как лин. рукль', 'functional-manager': 'как функц. рукль', peer: 'как пир' } as Record<string, string>)[String(role)] || String(role || '')
-}
+const tableRows = computed(() => {
+  let rows = mineRows.value.filter((a) => (showHistory.value ? true : isOpen(a)))
+  if (q.value.trim()) {
+    const needle = q.value.trim().toLowerCase()
+    rows = rows.filter((a) =>
+      person(a).toLowerCase().includes(needle)
+      || typeTitle(a).toLowerCase().includes(needle))
+  }
+  if (fEmployee.value) rows = rows.filter((a) => a.subject?.id === fEmployee.value)
+  if (fUnit.value) rows = rows.filter((a) => a.subject?.org_unit === fUnit.value)
+  return rows
+})
+const subTableRows = computed(() => subRows.value.filter(isOpen))
 
 function goEmployee(id?: number | null) {
   if (id) router.push(`/staff/${id}`)
+}
+
+function openAssignment(a: AssignmentDto) {
+  if (a.kind === 'self-review') {
+    router.push('/my-review')
+  } else if (a.kind === 'peer-review') {
+    openPeer(a)
+  } else {
+    // competency-self/manager и утверждение сессии — карточка сотрудника
+    goEmployee(a.subject?.id)
+  }
 }
 
 // ---- форма оценки коллеги ----
@@ -294,13 +300,9 @@ onMounted(load)
 </script>
 
 <style scoped>
-.card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #fff; }
-.group-card .group-head { display: flex; gap: 10px; align-items: center; cursor: pointer; }
-.group-title { flex: 1; }
-.chev { color: #94a3b8; }
-.group-rows { margin-top: 10px; border-top: 1px solid #f1f5f9; padding-top: 8px; }
-.group-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
-.row-name { min-width: 180px; }
+.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.filters .grow { min-width: 160px; }
+.tag-gap { margin-left: 6px; }
 .ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }
 .rate-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

@@ -559,6 +559,33 @@ export const competenciesApi = {
     if (error) raise(error, 'GET /competencies/assessment-sessions')
     return data as never
   },
+  /** Подтверждение стороны-анкеты исполнителем (v2: вместо автозакрытия по полноте). */
+  async confirmSessionSide(sessionId: number, role: string, typeCode: string | null) {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/confirm', {
+      params: { path: { session_id: sessionId } },
+      body: { role, type_code: typeCode },
+    })
+    if (error) raise(error, 'POST /competencies/assessment-sessions/confirm')
+    return data as never
+  },
+  /** Утверждение сессии утверждающим/админом. */
+  async approveSession(sessionId: number) {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/approve', {
+      params: { path: { session_id: sessionId } },
+    })
+    if (error) raise(error, 'POST /competencies/assessment-sessions/approve')
+    return data as never
+  },
+  /** Возврат анкеты в работу (комментарий обязателен). */
+  async returnSessionSide(sessionId: number, role: string, typeCode: string | null,
+                          comment: string) {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/return', {
+      params: { path: { session_id: sessionId } },
+      body: { role, type_code: typeCode, comment },
+    })
+    if (error) raise(error, 'POST /competencies/assessment-sessions/return')
+    return data as never
+  },
   async assessmentSessionDetail(sessionId: number) {
     const { data, error } = await client.GET('/competencies/assessment-sessions/{session_id}', {
       params: { path: { session_id: sessionId } },
@@ -1060,8 +1087,11 @@ export type AssignmentDto = {
   status: 'pending' | 'notified' | 'done' | 'cancelled'
   due_date: string | null
   overdue: boolean
+  blocked_reason: string | null
   assignee: { id: number; name: string | null }
-  subject: { id: number; name: string | null } | null
+  subject: { id: number; name: string | null; grade: string | null
+             functional_group: string | null; org_unit: string | null
+             position: string | null } | null
   context: Record<string, unknown>
   created_at: string | null
   done_at: string | null

@@ -11,20 +11,20 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
 /**
  * Группа 10 change competency-reassessment-notifications, сквозной через nginx стенда.
- * Команда: Дзюба (android, employee), Косарев (qa, employee), Шваркунов (line-manager
- * Косарева), admin. Мир создаёт scripts/seed_demo.py (staff-seed + схемы + история v1):
+ * Команда: Дзюба (android, employee; лин — Ковалёв), Бэкендов (backend, employee; лин — Логинов),
+ * функц — Гриценко; admin. Мир создаёт scripts/seed_demo.py (staff-seed + схемы + история v1):
  * тесты самодостаточны, id сотрудников вычисляются, живая база не используется.
  * Попутно снимаем сценарий заказчика в e2e/screenshots/reassessment/ (tasks.md 15.2).
  */
 
 let DZIUBA = 0
-let KOSAREV = 0
+let DZUBA = 0
 const today = () => new Date().toISOString().slice(0, 10)
 
 test.beforeAll(async ({ request }) => {
   // e2e-мир создан сидом (scripts/seed_demo.py); id вычисляем, не хардкодим
   DZIUBA = await employeeId(request, USERS.employee.email)
-  KOSAREV = await employeeId(request, 'kosarev_i_n@itgri.ru')
+  DZUBA = await employeeId(request, 'dziuba_v_s@itgri.ru')
 })
 
 async function adminLogin(r: APIRequestContext) {
@@ -51,6 +51,34 @@ async function launchReassessment(r: APIRequestContext, employeeIds: number[]) {
  * прогона иначе держат launch-скип «свежая оценка» (грабля 11.11: reset только сегодня).
  * Soft-delete не годится — оживил бы старые created_at, а правило «задним числом
  * не закрывается» оставило бы задания открытыми. */
+/** Одиночный запуск сессии от админа (v2: задания исполнителям парой всегда;
+ *  reason обходит мин-период после недавней закрытой сессии). */
+async function createSession(r: APIRequestContext, employeeId: number): Promise<number> {
+  const auth = await adminLogin(r)
+  const resp = await r.post('/api/v1/competencies/assessment-sessions', {
+    headers: auth,
+    data: { employee_id: employeeId, goal: 'regular', reason: 'e2e: повторный запуск' },
+  })
+  expect(resp.status(), `create session ${employeeId}: ${resp.text()}`).toBe(201)
+  return (await resp.json()).id as number
+}
+
+/** Подтвердить сторону-анкету исполнителем (v2: подтверждение закрывает задание). */
+async function confirmSide(r: APIRequestContext, user: { email: string; role: string },
+                           employeeId: number, role: 'self' | 'manager',
+                           typeCode: string | null = null): Promise<boolean> {
+  const { access_token } = (await (await r.post('/api/v1/auth/dev-token',
+    { data: user })).json()) as { access_token: string }
+  const h = { Authorization: `Bearer ${access_token}` }
+  const sessions = await (await r.get(
+    `/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: h })).json()
+  const open = (sessions as { id: number; status: string }[]).find((s) => s.status === 'open')
+  if (!open) return false
+  const resp = await r.post(`/api/v1/competencies/assessment-sessions/${open.id}/confirm`,
+    { headers: h, data: { role, type_code: typeCode } })
+  return resp.status() === 200
+}
+
 async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
   const auth = await adminLogin(r)
   // change 3: закрыть открытые сессии ассесмента — их снапшот схем устаревает
@@ -180,51 +208,60 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await notifications.item('переоценк').click()
     await expect(page).toHaveURL(/#\/assessments/)
 
-    // частичное заполнение: прогресс «осталось N» уменьшается
+    // частичное заполнение: прогресс покрытия в формате «X/Y»
     const before = await myAssignments(request, USERS.employee)
     const self = before.find((a) => a.kind === 'competency-self')
     expect(self, 'задание самооценки открыто').toBeTruthy()
     await fillMarks(request, USERS.employee, DZIUBA, 'self', 2) // все, кроме двух пунктов
     await page.reload()
-    await expect(page.getByText('осталось', { exact: false }).first()).toBeVisible()
+    await expect(page.getByText(/\d+\/\d+/).first()).toBeVisible()
 
-    // дозаполнение последних — задание закрывается, очередь пустеет, счётчик уходит
+    // v2: полнота не закрывает задание — закрывает ПОДТВЕРЖДЕНИЕ стороны
+    // исполнителем; после него очередь пустеет, счётчик уходит
     await fillMarks(request, USERS.employee, DZIUBA, 'self', 0)
+    expect(await confirmSide(request, USERS.employee, DZIUBA, 'self')).toBe(true)
     await page.reload()
     await expect(hub.emptyQueue).toBeVisible()
     await expect(hub.menuBadge).toHaveCount(0)
   })
 
-  test('10.4: руководитель — групповая карточка с прогрессом; полная разметка закрывает', async ({ page, request }) => {
-    await resetTodaySessions(request, KOSAREV)
-    await launchReassessment(request, [KOSAREV])
-    const manager = { email: 'gritsenko_o_v@itgri.ru', role: 'line-manager' }
+  test('10.4: руководитель — таблица заданий и анкеты подчинённых; подтверждение закрывает', async ({ page, request }) => {
+    await resetTodaySessions(request, DZUBA)
+    // одиночный запуск: bulk-launch скипает «свежего» после reset сотрудника,
+    // а одиночный создаёт задания парой всегда (v2)
+    await createSession(request, DZUBA)
+    const manager = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
     await login(page, manager)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
-    // одна карточка на вид с прогрессбаром «заполнено X из Y сотрудников»
-    // (X/Y зависит от истории прогонов — done-задания остаются в группе)
-    await expect(page.getByText(/заполнено \d+ из \d+ сотрудников/).first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/04-manager-groups.png' })
-    // «Анкеты подчинённых»: очередь Косарева
+    // классическая таблица: колонки и строка Дзюбы с типом задания
+    // (Дзюбу ищем внутри таблицы: в скрытых опциях фильтра-Select имя встречается раньше)
+    await expect(page.getByText('Тип задания')).toBeVisible()
+    const table = page.getByTestId('assignments-table')
+    await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
+    await page.screenshot({ path: 'e2e/screenshots/reassessment/04-manager-table.png' })
+    // «Анкеты подчинённых»: очередь Дзюбы (несколько строк-заданий — не strict)
     await hub.subordinatesTab.click()
-    await expect(page.getByText('Косарев', { exact: false }).first()).toBeVisible()
+    await expect(page.getByTestId('subordinates-table')
+      .getByText('Дзюба', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
 
-    // полная manager-разметка soft — открытое задание закрывается, счётчик уходит
-    await fillMarks(request, manager, KOSAREV, 'manager', 0)
+    // полная manager-разметка soft + ПОДТВЕРЖДЕНИЕ стороны (v2) — задание
+    // закрывается, счётчик уходит
+    await fillMarks(request, manager, DZUBA, 'manager', 0)
+    expect(await confirmSide(request, manager, DZUBA, 'manager', 'soft')).toBe(true)
     await page.reload()
     await expect(hub.menuBadge).toHaveCount(0)
   })
 
   test('10.7: принудительное закрытие — бейджи «по умолчанию» и счётчик в сессии', async ({ page, request }) => {
     // самооценка Косарева не свежая → запуск создаёт self-задание; заполняем 15/20-стиль (без 2 пунктов)
-    await resetTodaySessions(request, KOSAREV)
-    await launchReassessment(request, [KOSAREV])
-    const manager = { email: 'gritsenko_o_v@itgri.ru', role: 'line-manager' }
+    await resetTodaySessions(request, DZUBA)
+    await launchReassessment(request, [DZUBA])
+    const manager = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
     // manager-разметка полная — единственное незаполненное в запуске: self с 2 пробелами
-    await fillMarks(request, manager, KOSAREV, 'manager', 0)
-    await fillMarks(request, { email: 'kosarev_i_n@itgri.ru', role: 'employee' }, KOSAREV, 'self', 2)
+    await fillMarks(request, manager, DZUBA, 'manager', 0)
+    await fillMarks(request, { email: 'dziuba_v_s@itgri.ru', role: 'employee' }, DZUBA, 'self', 2)
 
     await login(page, USERS.admin)
     const reassessment = new ReassessmentPage(page)
@@ -248,7 +285,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
 
     // сессия сотрудника: бейджи «по умолчанию» у системных значений и счётчик полноты
     const card = new EmployeeCardPage(page)
-    await card.open(KOSAREV)
+    await card.open(DZUBA)
     await expect(page.getByText('по норме грейда', { exact: false }).first()).toBeVisible()
     await card.openSessionView()
     await expect(page.getByTestId('default-mark-badge').first()).toBeVisible()
