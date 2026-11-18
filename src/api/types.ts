@@ -802,7 +802,8 @@ export interface paths {
          * Create Assessment Session
          * @description Запуск сессии ассесмента: гейты — открытая сессия, минимальный период
          *     (90д настраивается), админ-исключение с причиной; снапшот matrix_ids —
-         *     активные схемы скоупа сотрудника на момент запуска.
+         *     активные схемы скоупа сотрудника на момент запуска; задания исполнителям
+         *     парой, утверждающий — по умолчанию вышестоящий рукль запустившего.
          */
         post: operations["create_assessment_session_api_v1_competencies_assessment_sessions_post"];
         delete?: never;
@@ -831,6 +832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Session
+         * @description Утверждение сессии утверждающим/админом: результат вступает в силу.
+         */
+        post: operations["approve_session_api_v1_competencies_assessment_sessions__session_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}/close": {
         parameters: {
             query?: never;
@@ -849,6 +870,48 @@ export interface paths {
          * @description Закрыть сессию (админ/руководитель): незаполненное — системные отметки по норме.
          */
         patch: operations["close_assessment_session_api_v1_competencies_assessment_sessions__session_id__close_patch"];
+        trace?: never;
+    };
+    "/competencies/assessment-sessions/{session_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Session Side
+         * @description Подтверждение стороны-анкеты исполнителем (полнота обязательна); все
+         *     стороны подтверждены — сессия уходит на утверждение.
+         */
+        post: operations["confirm_session_side_api_v1_competencies_assessment_sessions__session_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/assessment-sessions/{session_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Session Side
+         * @description Возврат анкеты в работу: утверждающий — из pending_approval, админ —
+         *     в том числе из approved (откат ошибочного утверждения); комментарий обязателен.
+         */
+        post: operations["return_session_side_api_v1_competencies_assessment_sessions__session_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/competencies/employees/{employee_id}/assessment-sessions": {
@@ -3007,6 +3070,18 @@ export interface components {
             /** Org Unit Id */
             org_unit_id?: number | null;
         };
+        /** ReturnIn */
+        ReturnIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Role */
+            role: string;
+            /** Type Code */
+            type_code?: string | null;
+        };
         /** RevoteIn */
         RevoteIn: {
             /** Comment */
@@ -3064,6 +3139,13 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
+        };
+        /** SideRef */
+        SideRef: {
+            /** Role */
+            role: string;
+            /** Type Code */
+            type_code?: string | null;
         };
         /** TrafficMarkIn */
         TrafficMarkIn: {
@@ -3157,6 +3239,8 @@ export interface components {
         };
         /** SessionIn */
         app__competencies__router__SessionIn: {
+            /** Approver User Id */
+            approver_user_id?: number | null;
             /** Deadline */
             deadline?: string | null;
             /** Employee Id */
@@ -4612,6 +4696,37 @@ export interface operations {
             };
         };
     };
+    approve_session_api_v1_competencies_assessment_sessions__session_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_assessment_session_api_v1_competencies_assessment_sessions__session_id__close_patch: {
         parameters: {
             query?: never;
@@ -4622,6 +4737,76 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_session_side_api_v1_competencies_assessment_sessions__session_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SideRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_session_side_api_v1_competencies_assessment_sessions__session_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
