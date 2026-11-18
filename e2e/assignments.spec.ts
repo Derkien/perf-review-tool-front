@@ -45,6 +45,15 @@ async function launchReassessment(r: APIRequestContext, employeeIds: number[]) {
  * не закрывается» оставило бы задания открытыми. */
 async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
   const auth = await adminLogin(r)
+  // change 3: закрыть открытые сессии ассесмента — их снапшот схем устаревает
+  // после активации новой версии (launch открытую не заменяет)
+  const aSessions = await (await r.get(
+    `/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: auth })).json()
+  for (const s of (aSessions as { id: number; status: string }[]).filter((x) => x.status === 'open')) {
+    const cl = await r.patch(`/api/v1/competencies/assessment-sessions/${s.id}/close`,
+      { headers: auth })
+    expect(cl.status(), `close сессии ${s.id}`).toBe(200)
+  }
   const windowStart = new Date(Date.now() - 35 * 86_400_000).toISOString().slice(0, 10)
   const sessions = await (await r.get(`/api/v1/competencies/employees/${employeeId}/sessions`,
                                       { headers: auth })).json()
@@ -89,6 +98,22 @@ async function fillMarks(r: APIRequestContext, who: typeof USERS.employee,
   const headers = { Authorization: `Bearer ${access_token}` }
   const card = await (await r.get(`/api/v1/staff/employees/${employeeId}`, { headers })).json()
   const grade = card.grade
+  // change 3: разметка только внутри сессии — найти открытую (создаётся launch'ем)
+  const sessResp = await r.get(`/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers })
+  const sessions = await sessResp.json()
+  let openSession = (sessions as { id: number; status: string }[]).find((s) => s.status === 'open')
+  if (!openSession) {
+    // change 3: создать сессию (launch мог не создать — напр., задание уже было открыто)
+    const admResp = await r.post('/api/v1/auth/dev-token', {
+      data: { email: 'admin@itgri.ru', role: 'admin' } })
+    const admTok = (await admResp.json()).access_token
+    const createResp = await r.post('/api/v1/competencies/assessment-sessions', {
+      headers: { Authorization: `Bearer ${admTok}` },
+      data: { employee_id: employeeId, goal: 'baseline', reason: 'e2e: fillMarks' },
+    })
+    if (createResp.status() === 201) openSession = await createResp.json()
+  }
+  const sessionId = openSession?.id
   for (const kind of kinds) {
     const rows = await (await r.get(`/api/v1/competencies/employees/${employeeId}/matrix`, {
       headers, params: { type_code: kind },
@@ -98,7 +123,7 @@ async function fillMarks(r: APIRequestContext, who: typeof USERS.employee,
       const mark = await r.post('/api/v1/competencies/marks', {
         headers,
         data: { employee_id: employeeId, item_id: row.item_id, level: grade,
-                assessed_on: today(), assessor_kind: assessorKind },
+                session_id: sessionId, assessed_on: today(), assessor_kind: assessorKind },
       })
       expect(mark.status(), `createMark ${row.item}`).toBeLessThan(300)
     }

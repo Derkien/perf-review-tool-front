@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, USERS, employeeId } from './helpers'
+import { login, USERS, employeeId, adminAuth } from './helpers'
 
 /**
  * Сценарий 7.3 (change configurable-competency-matrix), сквозной через nginx e2e-стенда (:8081, scripts/e2e.sh):
@@ -77,10 +77,20 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     expect(exported.suggestedFilename()).toMatch(/^schema-hard-backend-v\d+\.xlsx$/)
   })
 
-  test('карточка сотрудника: разметка по новой версии, история, сравнение', async ({ page }) => {
+  test('карточка сотрудника: разметка по новой версии, история, сравнение', async ({ page, request }) => {
     test.skip(!nextVersion, 'первый тест не дошёл до активации')
     await login(page, USERS.admin)
     const id = await employeeId(page, USERS.employee.email)
+    // change 3: сид оставляет открытую сессию со снапшотом старой версии — она
+    // пинит форму разметки; закрываем, чтобы «Приступить» создал сессию новой версии
+    const auth = await adminAuth(request)
+    const openList = (await (await request.get(
+      `/api/v1/competencies/employees/${id}/assessment-sessions`, { headers: auth })).json()) as { id: number; status: string }[]
+    for (const s of openList.filter((x) => x.status === 'open')) {
+      const cl = await request.patch(`/api/v1/competencies/assessment-sessions/${s.id}/close`,
+        { headers: auth })
+      expect(cl.status(), `close сессии ${s.id}`).toBe(200)
+    }
     await page.goto(`/#/staff/${id}`)
     await page.getByRole('tab', { name: 'Компетенции' }).click()
 
@@ -94,8 +104,19 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     const iso = new Date(Date.now() - (Date.now() % 300 + 1) * 86_400_000)
       .toISOString()
       .slice(0, 10)
+    // change 3: сначала «Приступить к ассесменту» (создаёт сессию; админ обходит
+    // мин-период причиной), подтверждение запуска, затем форма
+    const startBtn = page.getByTestId('start-assessment-btn')
+    if (await startBtn.count() > 0) {
+      await startBtn.click()
+      await page.getByRole('button', { name: 'Запустить' }).click()
+    }
+    // запуск не открывает форму сам: после сессии кнопка становится
+    // «Внести разметку» (авто-вейтPlaywright ждёт её появления) — кликаем
+    const dateInput = page.locator('input[type="date"]')
     await page.getByRole('button', { name: 'Внести разметку' }).click()
-    await page.locator('input[type="date"]').fill(iso)
+    await expect(dateInput).toBeVisible()
+    await dateInput.fill(iso)
     const markRows = page.locator('.mark-row')
     await expect(markRows).toHaveCount(3)
     await expect(markRows.filter({ hasText: 'E2E: пункт один' })).toHaveCount(1)

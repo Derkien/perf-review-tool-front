@@ -11,11 +11,18 @@
              data-testid="schema-version-badge" />
       </div>
       <div class="comp-actions">
-        <Button v-if="canMarkThisType && (perms.edit_marks || perms.is_self)"
+        <!-- change 3: разметка — только внутри сессии; без открытой сессии
+             руководителю/админу доступен запуск «Приступить к ассесменту» -->
+        <Button v-if="canMarkThisType && perms.edit_marks && !activeSession"
+                label="Приступить к ассесменту" severity="primary" size="small"
+                data-testid="start-assessment-btn" @click="startAssessment" />
+        <Button v-else-if="canMarkThisType && (perms.edit_marks || perms.is_self)"
                 :label="markMode ? 'Закрыть разметку' : 'Внести разметку'"
                 :severity="markMode ? 'secondary' : 'primary'" size="small" @click="markMode = !markMode" />
         <Tag v-else-if="(props.perms.edit_marks || props.perms.is_self) && !canMarkThisType" value="разметка этого типа — не ваша роль"
              severity="secondary" v-tooltip.top="orgMarkHint" />
+        <Tag v-else-if="perms.is_self && !perms.edit_marks && !activeSession"
+             value="нет открытой сессии — запуск у руководителя" severity="secondary" />
       </div>
     </div>
     <!-- построчная сетка: типы → заметка о весах/степени → чипы → графики в одну
@@ -280,9 +287,11 @@ async function startAssessment() {
   })
   if (ok === null) return
   try {
-    const sess = await competenciesApi.createSession(Number(props.employeeId), goal)
+    // админ обходит мин-период с причиной (гейт запуска): фиксируем цель запуска
+    const reason = auth.me?.role === 'admin' ? 'цель: плановый (обход мин-периода)' : ''
+    const sess = await competenciesApi.createSession(Number(props.employeeId), goal, reason)
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline }
-    markMode.value = true
+    await load()  // сессия пинит версии — строки под её снапшот
     toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена`, life: 4000 })
   } catch { /* raise уже показал ошибку */ }
 }

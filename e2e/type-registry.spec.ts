@@ -72,11 +72,31 @@ test.describe.serial('Реестр типов: e2e', () => {
       `/api/v1/competencies/employees/${dzuba}/matrix`,
       { headers: fmHeaders, params: { type_code: 'product' } })).json()
     const day = new Date(Date.now() - 45 * 86_400_000).toISOString().slice(0, 10)
+    // change 3: создать сессию для product-разметки (bypass мин.периода)
+    const adminHeaders = {
+      Authorization: `Bearer ${(await (await page.request.post('/api/v1/auth/dev-token',
+        { data: { email: USERS.admin.email, role: 'admin' } })).json()).access_token}`,
+    }
+    // закрыть открытые сессии (сид оставляет v2-сессию с −1 пунктом)
+    const existing = await (await page.request.get(
+      `/api/v1/competencies/employees/${dzuba}/assessment-sessions`, { headers: adminHeaders })).json()
+    for (const sess of existing as { id: number; status: string }[]) {
+      if (sess.status === 'open') {
+        await page.request.patch(
+          `/api/v1/competencies/assessment-sessions/${sess.id}/close`, { headers: adminHeaders })
+      }
+    }
+    const sessResp = await page.request.post('/api/v1/competencies/assessment-sessions', {
+      headers: adminHeaders,
+      data: { employee_id: dzuba, goal: 'baseline', reason: 'e2e: product-разметка' },
+    })
+    const sess = await sessResp.json()
+    expect(sessResp.status(), `session creation: ${JSON.stringify(sess)}`).toBe(201)
     for (const row of rows as { item_id: number }[]) {
       const mark = await page.request.post('/api/v1/competencies/marks', {
         headers: fmHeaders,
         data: { employee_id: dzuba, item_id: row.item_id, level: 'Основной 1',
-                assessed_on: day, assessor_kind: 'manager' } })
+                session_id: sess.id, assessed_on: day, assessor_kind: 'manager' } })
       expect(mark.status(), `product-разметка ${day}`).toBeLessThan(300)
     }
   })

@@ -97,6 +97,13 @@ vi.mock('../src/api/endpoints', () => ({
         marks: 20, user_marks: 15, system_marks: 5, matrix_id: 9, version: 2, is_current: true },
     ]),
     matrixItems: vi.fn(async () => Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }))),
+    // change 3: открытая сессия ассесмента — гейт кнопки «Внести разметку»
+    assessmentSessions: vi.fn(async () => [
+      { id: 3, goal: 'baseline', status: 'open', deadline: '2026-12-01',
+        matrix_ids: [9], items_count: 1, self_marks: 0, manager_marks: 0, closed_at: null },
+    ]),
+    createSession: vi.fn(async () => (
+      { id: 4, goal: 'baseline', deadline: '2027-01-01', matrix_ids: [9], bypass_reason: null })),
     sessionDetail: vi.fn(async () => [
       { item_id: 1, item: 'Пункт A', category: '', descriptions: {},
         assessor_kind: 'manager', level: 'Старший 1', weight: 6, is_default: true },
