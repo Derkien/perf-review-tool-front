@@ -1,5 +1,5 @@
-import { describe, expect, it, config } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import EfficiencyTab from '../src/components/EfficiencyTab.vue'
