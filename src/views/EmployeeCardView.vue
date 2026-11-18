@@ -77,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Card from 'primevue/card'
 import Tab from 'primevue/tab'
@@ -108,7 +108,7 @@ const effLabels = ref<Record<string, string>>({})
 
 const canLinkManagers = computed(() => perms.value.is_manager_view || perms.value.is_self)
 
-onMounted(async () => {
+async function load() {
   const id = String(route.params.id)
   const pub = await reviewsApi.publicSettings()
   limits.value = pub
@@ -117,7 +117,11 @@ onMounted(async () => {
   emp.value = await staffApi.card(id)
   perms.value = emp.value.permissions || {}
   cycles.value = await reviewsApi.cycles()
-})
+}
+
+onMounted(load)
+// переход по ссылке руководителя (/staff/9 → /staff/5) реиспользует компонент — перезагружаем данные
+watch(() => route.params.id, (id) => { if (id) load() })
 
 /** Сигнал из ReviewTab: правка селф-ревью уходит активным циклом. */
 async function saveSelfEdit(draft: { text: string; self_rating?: string | null }[]) {

@@ -123,4 +123,15 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await card.compare(archivedRow)
     await page.screenshot({ path: 'e2e/screenshots/05b-archive-version-history.png', fullPage: true })
   })
+
+  // регрессия 18.11: ссылки руководителей в обзоре меняли URL, но карточка
+  // не перечитывалась (route /staff/9 → /staff/5 реиспользует компонент)
+  test('карточка: клик по руководителю открывает его карточку', async ({ page }) => {
+    await login(page, USERS.lineManager)
+    const id = await employeeId(page, USERS.employee.email)
+    await page.goto(`/#/staff/${id}`)
+    await expect(page.locator('h1')).toHaveText('Бэкендов Борис')
+    await page.getByRole('link', { name: 'Самородский Иван' }).click()
+    await expect(page.locator('h1')).toHaveText('Самородский Иван')
+  })
 })

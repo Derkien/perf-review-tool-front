@@ -5,6 +5,8 @@ export const USERS = {
   admin: { email: 'admin@itgri.ru', role: 'admin' },
   // backend-сотрудник с историей разметок по архивной v1 (тестовый мир сида)
   employee: { email: 'backendov_b_b@itgri.ru', role: 'employee' },
+  // тимлид Backend — линейный рукль Бэкендова (ссылки руководителей кликабельны)
+  lineManager: { email: 'loginov_p_a@itgri.ru', role: 'line-manager' },
 }
 
 /**
