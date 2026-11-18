@@ -77,6 +77,12 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     }
     await card.open(id)
 
+    // вкладки карточки — маршруты (18.11): клик вкладки ведёт на /staff/:id/comp,
+    // рефреш сохраняет вкладку
+    await expect(page).toHaveURL(/#\/staff\/\d+\/comp/)
+    await page.reload()
+    await expect(card.versionBadge).toBeVisible()
+
     // радар и бейдж — по активной версии с новыми пунктами
     await expect(card.versionBadge).toHaveText(`схема v${nextVersion}`)
     await page.screenshot({ path: 'e2e/screenshots/04-employee-new-version.png', fullPage: true })

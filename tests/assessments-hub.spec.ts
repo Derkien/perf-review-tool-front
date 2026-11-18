@@ -318,6 +318,57 @@ describe('CompetenciesTab: свежесть и системные значени
     expect(w.text()).toContain('черновик')
     expect(w.text()).toContain('Сохранить черновик')
   })
+
+  it('запуск ассесмента — модалка выбора цели; подтверждение шлёт выбранную цель', async () => {
+    setAuth()
+    const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades,
+                                                 empName: 'Иванов И.И.' } })
+    await settle()
+    expect(w.find('[data-testid="start-assessment-btn"]').exists()).toBe(false) // есть открытая
+    // отдельный компонент без открытой сессии (mockResolvedValue: once съест
+    // первый mount того же теста; в конце возвращаем базовый мок)
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const baseSessions = sessionsMock.getMockImplementation()
+    sessionsMock.mockResolvedValue([{ id: 99, goal: 'x', status: 'closed', deadline: '2026-12-01',
+      matrix_ids: [], items_count: 0, self_marks: 0, manager_marks: 0, closed_at: null,
+      sides: [], approver_user_id: null }])
+    const w2 = mount(CompetenciesTab, { props: { employeeId: 7, perms, gradeOptions: grades,
+                                                 empName: 'Сидоров С.С.' },
+                                         global: { stubs: { teleport: true } } })
+    await settle()
+    sessionsMock.mockImplementation(baseSessions!)
+    await w2.find('[data-testid="start-assessment-btn"]').trigger('click')
+    await settle()
+    const dialog = w2.find('[data-testid="start-assessment-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Кого')
+    expect(dialog.text()).toContain('Сидоров С.С.')  // объект действия — ФИО, не id
+    expect(dialog.text()).toContain('Дедлайн: 90 дней')  // подсказка по цели-умолчанию
+    // confirm шлёт дефолтную цель (выбор опции — реальный браузер, e2e)
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
+    await w2.find('[data-testid="start-confirm-btn"]').trigger('click')
+    await settle()
+    expect(competenciesApi.createSession).toHaveBeenCalledWith(
+      7, 'regular', expect.any(String))
+  })
+
+  it('предзаполнение: пустая история → уровень грейда сотрудника (норма грейда)', async () => {
+    setAuth()
+    // матрица без разметок (self/manager null) — дефолт из props.grade
+    ;(competenciesApi.matrix as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { type_code: 'hard', specialty: 'backend', item_id: 1, item: 'Пункт A', category: '',
+        descriptions: {}, self: null, manager: null },
+    ])
+    const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades,
+                                                 grade: 'Старший 1' } })
+    await settle()
+    await w.find('[data-testid="open-mark-form-btn"]').trigger('click')
+    await settle()
+    // текущий уровень виден рядом с пунктом; select предзаполнен грейдом
+    expect(w.find('[data-testid="mark-current-level"]').text()).toBe('—')
+    const sel = w.find('.mark-select')
+    expect(sel.text()).toContain('Старший 1')
+  })
 })
 
 describe('WorkflowSchema: значок заданий перехода (14.2)', () => {

@@ -18,7 +18,7 @@ const routes = [
         meta: { perm: 'ROLE_R_DASHBOARD' } },
       { path: 'staff', component: () => import('../views/StaffListView.vue'),
         meta: { perm: 'ROLE_R_STAFF' } },
-      { path: 'staff/:id', component: () => import('../views/EmployeeCardView.vue') },
+      { path: 'staff/:id/:tab(overview|comp|pay|eff|review)?', component: () => import('../views/EmployeeCardView.vue') },
       { path: 'my-review', component: () => import('../views/MyReviewView.vue') },
       // хаб заданий (переоценка, селф-ревью, оценка коллег); старый адрес — редирект
       { path: 'assessments', component: () => import('../views/AssessmentsView.vue') },

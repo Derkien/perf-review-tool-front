@@ -2,10 +2,13 @@
   <div class="page" v-if="emp">
     <AppBreadcrumbs :items="[{ label: 'Сотрудники', to: '/staff' }, { label: emp.full_name }]" />
     <h1>{{ emp.full_name }}</h1>
-    <Tabs value="overview">
+    <Tabs :value="activeTab" @update:value="goTab">
       <TabList>
         <Tab value="overview"><i class="pi pi-id-card" />&nbsp; Обзор</Tab>
-        <Tab value="comp"><i class="pi pi-bolt" />&nbsp; Компетенции</Tab>
+        <Tab value="comp"><i class="pi pi-bolt" />&nbsp; Компетенции
+          <Badge v-if="compActions" :value="compActions"
+                 v-tooltip.top="'Есть действия по сессиям: разметка/подтверждение/утверждение'"
+                 data-testid="comp-tab-badge" /></Tab>
         <Tab v-if="perms.pay" value="pay"><i class="pi pi-wallet" />&nbsp; Проплачен­ность</Tab>
         <Tab v-if="perms.efficiency" value="eff"><i class="pi pi-chart-line" />&nbsp; Эффективность</Tab>
         <Tab value="review"><i class="pi pi-history" />&nbsp; Ревью</Tab>
@@ -79,7 +82,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import Badge from 'primevue/badge'
 import Card from 'primevue/card'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
@@ -92,13 +96,14 @@ import CompetenciesTab from '../components/CompetenciesTab.vue'
 import EfficiencyTab from '../components/EfficiencyTab.vue'
 import PayTab from '../components/PayTab.vue'
 import ReviewTab from '../components/ReviewTab.vue'
-import { reviewsApi, staffApi } from '../api/endpoints'
+import { reviewsApi, staffApi, assignmentsApi } from '../api/endpoints'
 import type { PublicSettings } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { isActiveCycle } from '../domain/cycle'
 import { useToast } from 'primevue/usetoast'
 
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 const emp = ref<any>(null)
 const perms = ref<any>({})
@@ -106,8 +111,17 @@ const cycles = ref<any[]>([])
 const limits = ref<any>({ self_min_ach: 2, self_max_ach: 4, self_max_chars: 300 })
 const gradeOptions = ref<{ label: string; value: string }[]>([])
 const effLabels = ref<Record<string, string>>({})
+/** мои действия по ассесментам этого сотрудника (маркер вкладки) */
+const compActions = ref(0)
 
 const canLinkManagers = computed(() => perms.value.is_manager_view || perms.value.is_self)
+
+/** вкладки карточки — маршруты: рефреш/прямая ссылка сохраняют вкладку */
+const activeTab = computed(() => String(route.params.tab || 'overview'))
+function goTab(tab: string | number) {
+  const id = String(route.params.id)
+  if (String(tab) !== activeTab.value) router.push(`/staff/${id}/${tab}`)
+}
 
 async function load() {
   const id = String(route.params.id)
@@ -118,6 +132,14 @@ async function load() {
   emp.value = await staffApi.card(id)
   perms.value = emp.value.permissions || {}
   cycles.value = await reviewsApi.cycles()
+  // маркер вкладки «Компетенции»: мои открытые задания по этому сотруднику
+  try {
+    const mine = await assignmentsApi.mine()
+    compActions.value = mine.filter((a) =>
+      ['pending', 'notified'].includes(a.status)
+      && ['competency-self', 'competency-manager', 'assessment-approval'].includes(a.kind)
+      && a.subject?.id === Number(id)).length
+  } catch { compActions.value = 0 }
 }
 
 onMounted(load)

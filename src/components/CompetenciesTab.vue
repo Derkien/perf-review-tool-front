@@ -119,6 +119,10 @@
         <div class="mark-table">
           <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
             <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
+            <span class="muted small mark-current" data-testid="mark-current-level"
+                  v-tooltip.top="'Текущий уровень (последняя разметка)'">
+              {{ currentLevel(row) }}
+            </span>
             <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
                     option-label="label" option-value="value" filter placeholder="—"
                     size="small" class="mark-select" />
@@ -145,6 +149,26 @@
         </label>
         <Button label="Вернуть" severity="warn" size="small" :loading="busy"
                 @click="submitReturn" />
+      </div>
+    </Dialog>
+
+    <!-- запуск ассесмента: выбор цели (объект действия + дедлайн по цели) -->
+    <Dialog v-model:visible="startVisible" modal header="Запуск ассесмента"
+            style="width: 480px" data-testid="start-assessment-dialog">
+      <div class="return-form">
+        <div class="kv"><span>Кого</span><b>{{ props.empName || 'сотрудник' }}</b></div>
+        <label>Цель запуска
+          <Select v-model="startGoal" :options="GOAL_OPTIONS" option-label="label"
+                  option-value="value" placeholder="Цель" class="w100"
+                  data-testid="start-goal-select" />
+        </label>
+        <p class="muted small" style="margin: 0">
+          Дедлайн: {{ goalDeadlineHint }}. Исполнителям уйдут задания парой:
+          самооценка сотруднику, оценки руководителям по типам схем; утверждающий —
+          вышестоящий руководитель.
+        </p>
+        <Button label="Запустить" severity="primary" size="small" :loading="busy"
+                data-testid="start-confirm-btn" @click="confirmStart" />
       </div>
     </Dialog>
 
@@ -392,22 +416,38 @@ async function submitReturn() {
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
 const approvalHere = ref(false)
 
+/** запуск ассесмента: модалка выбора цели (объект действия + дедлайн по цели) */
+const startVisible = ref(false)
+const startGoal = ref('regular')
+const GOAL_OPTIONS = [
+  { label: 'Плановый', value: 'regular' },
+  { label: 'Задать базу (30 дней)', value: 'baseline' },
+  { label: 'Испытательный срок (30 дней)', value: 'probation' },
+  { label: 'На повышение', value: 'promotion' },
+  { label: 'Перф-ревью', value: 'review' },
+]
+const goalDeadlineHint = computed(() =>
+  ['baseline', 'probation'].includes(startGoal.value) ? '30 дней' : '90 дней (по умолчанию)')
+
 async function startAssessment() {
-  const ok = await confirmDialog.ask({
-    header: 'Приступить к ассесменту',
-    message: `Кого: ${props.empName || 'сотрудник'}\nЦель: плановый\nДедлайн: 90 дней (по умолчанию)`,
-    okLabel: 'Запустить',
-  })
-  if (ok === null) return
+  startGoal.value = 'regular'
+  startVisible.value = true
+}
+
+async function confirmStart() {
+  busy.value = true
   try {
     // админ обходит мин-период с причиной (гейт запуска): фиксируем цель запуска
-    const reason = auth.me?.role === 'admin' ? 'цель: плановый (обход мин-периода)' : ''
-    const sess = await competenciesApi.createSession(Number(props.employeeId), 'regular', reason)
+    const reason = auth.me?.role === 'admin'
+      ? `цель: ${goalLabel(startGoal.value)} (обход мин-периода)` : ''
+    const sess = await competenciesApi.createSession(Number(props.employeeId),
+      startGoal.value, reason)
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
       status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
+    startVisible.value = false
     await load()  // сессия пинит версии — строки под её снапшот
     toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена — задания разосланы`, life: 4000 })
-  } catch { /* raise уже показал ошибку */ }
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 
 /** Орг-семантика разметки (правило бэка save_mark): line-manager — только soft,
@@ -584,7 +624,12 @@ async function load() {
   try {
     matrixRows.value = await competenciesApi.matrix(props.employeeId, kind.value)
     matrixRows.value.forEach((r) => {
-      markDraft.value[r.item_id] = (props.perms.edit_marks ? r.manager?.level : r.self?.level) || ''
+      // предзаполнение: последняя разметка, при её отсутствии — уровень грейда
+      // сотрудника (норма грейда, как у системных отметок)
+      const last = (props.perms.edit_marks ? r.manager?.level : r.self?.level) || ''
+      const normGrade = props.grade && props.gradeOptions.some((g) => g.value === props.grade)
+        ? props.grade : ''
+      markDraft.value[r.item_id] = last || normGrade
     })
   } catch { matrixRows.value = [] }
   try {
@@ -625,6 +670,13 @@ function sessionRowClass(data: any) {
 function rowLevel(row: any): string {
   const lvl = row.manager?.level || row.self?.level
   return (lvl && row.descriptions?.[lvl]) || 'описания нет'
+}
+
+/** текущий уровень пункта (последняя разметка) — контекст у формы оценки */
+function currentLevel(row: any): string {
+  const lvl = props.perms.edit_marks
+    ? (row.manager?.level || row.self?.level) : (row.self?.level || row.manager?.level)
+  return lvl || '—'
 }
 
 async function toggleCompare(s: any) {
@@ -804,6 +856,8 @@ async function deleteSession(s: any) {
 .mark-actions { display: flex; gap: 10px; margin-top: 10px; }
 .return-form { display: flex; flex-direction: column; gap: 10px; }
 .return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
+.kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
+.mark-current { min-width: 90px; text-align: right; }
 .w100 { width: 100%; box-sizing: border-box; }
 .comp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
 .kind-row { display: flex; align-items: center; gap: 10px; }
