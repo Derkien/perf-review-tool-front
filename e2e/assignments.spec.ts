@@ -1,5 +1,13 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import { login, USERS, employeeId } from './helpers'
+import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
+import { NotificationsPage } from './pages/NotificationsPage'
+import { MyReviewPage } from './pages/MyReviewPage'
+import { ReassessmentPage } from './pages/ReassessmentPage'
+import { AssignmentsPage } from './pages/AssignmentsPage'
+import { OutboxPage } from './pages/OutboxPage'
+import { CycleSettingsPage } from './pages/CycleSettingsPage'
+import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
 /**
  * Группа 10 change competency-reassessment-notifications, сквозной через nginx стенда.
@@ -147,16 +155,16 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await resetTodaySessions(request, DZIUBA)
     await launchReassessment(request, [DZIUBA])
     await login(page, USERS.employee)
-    await page.goto('/#/peer-review')
+    const hub = new AssessmentsHubPage(page)
+    await hub.openFromLegacyPeerReview()
     await expect(page).toHaveURL(/#\/assessments/)
     // карточка самооценки с типом и адресатом из API
     await expect(page.getByText('Самооценка компетенций', { exact: false })).toBeVisible()
     // счётчик ожидающих в меню
-    const menuBadge = page.locator('a[href="#/assessments"] .p-badge')
-    await expect(menuBadge.first()).toBeVisible()
+    await expect(hub.menuBadge.first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/01-hub-queue.png' })
     // гайд «Как это работает» сворачивается (14.1 e2e-часть 10.10)
-    await page.locator('.guide-head').click()
+    await hub.guideHead.click()
     await expect(page.getByText('Типы заданий:')).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/02-hub-guide.png', fullPage: true })
   })
@@ -164,10 +172,12 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
   test('10.3: клик по уведомлению ведёт в хаб; разметка закрывает задание, счётчик падает', async ({ page, request }) => {
     // уведомление о запуске со ссылкой
     await login(page, USERS.employee)
-    await page.goto('/#/notifications')
+    const notifications = new NotificationsPage(page)
+    const hub = new AssessmentsHubPage(page)
+    await notifications.open()
     await expect(page.getByText('переоценк', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/03-notification.png' })
-    await page.locator('.item', { hasText: 'переоценк' }).first().click()
+    await notifications.item('переоценк').click()
     await expect(page).toHaveURL(/#\/assessments/)
 
     // частичное заполнение: прогресс «осталось N» уменьшается
@@ -181,9 +191,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // дозаполнение последних — задание закрывается, очередь пустеет, счётчик уходит
     await fillMarks(request, USERS.employee, DZIUBA, 'self', 0)
     await page.reload()
-    await expect(page.getByTestId('empty-queue')).toBeVisible()
-    const menuBadge = page.locator('a[href="#/assessments"] .p-badge')
-    await expect(menuBadge).toHaveCount(0)
+    await expect(hub.emptyQueue).toBeVisible()
+    await expect(hub.menuBadge).toHaveCount(0)
   })
 
   test('10.4: руководитель — групповая карточка с прогрессом; полная разметка закрывает', async ({ page, request }) => {
@@ -191,21 +200,21 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await launchReassessment(request, [KOSAREV])
     const manager = { email: 'gritsenko_o_v@itgri.ru', role: 'line-manager' }
     await login(page, manager)
-    await page.goto('/#/assessments')
+    const hub = new AssessmentsHubPage(page)
+    await hub.open()
     // одна карточка на вид с прогрессбаром «заполнено X из Y сотрудников»
     // (X/Y зависит от истории прогонов — done-задания остаются в группе)
     await expect(page.getByText(/заполнено \d+ из \d+ сотрудников/).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/04-manager-groups.png' })
     // «Анкеты подчинённых»: очередь Косарева
-    await page.getByRole('tab', { name: 'Анкеты подчинённых' }).click()
+    await hub.subordinatesTab.click()
     await expect(page.getByText('Косарев', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
 
     // полная manager-разметка soft — открытое задание закрывается, счётчик уходит
     await fillMarks(request, manager, KOSAREV, 'manager', 0)
     await page.reload()
-    const menuBadge = page.locator('a[href="#/assessments"] .p-badge')
-    await expect(menuBadge).toHaveCount(0)
+    await expect(hub.menuBadge).toHaveCount(0)
   })
 
   test('10.7: принудительное закрытие — бейджи «по умолчанию» и счётчик в сессии', async ({ page, request }) => {
@@ -218,32 +227,30 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await fillMarks(request, { email: 'kosarev_i_n@itgri.ru', role: 'employee' }, KOSAREV, 'self', 2)
 
     await login(page, USERS.admin)
-    await page.goto('/#/admin')
-    await page.getByRole('tab', { name: 'Переоценка компетенций' }).click()
+    const reassessment = new ReassessmentPage(page)
+    await reassessment.open()
     // раскрыть последний запуск → незаполненное задание → кнопка на каждую схему с пробелами
-    await page.locator('.launch-head').first().click()
+    await reassessment.expandFirstLaunch()
     // по кнопке на каждую незакрытую схему (пробелы в soft и hard — закрываем все)
-    let remaining = await page.getByTestId('btn-force-close').count()
+    let remaining = await reassessment.forceCloseBtns().count()
     expect(remaining).toBeGreaterThan(0)
     while (remaining > 0) {
-      await page.getByTestId('btn-force-close').first().click()
-      const modal = page.locator('.p-dialog')
+      await reassessment.openForceClose()
       // число непокрытых зависит от мира (e2e-сид: 3 из 3) — проверяем форму текста
-      await expect(modal).toContainText(/Непокрыто: \d+ из \d+/)
-      await expect(modal).toContainText('Будет проставлен грейд')
+      await expect(page.getByRole('dialog')).toContainText(/Непокрыто: \d+ из \d+/)
+      await expect(page.getByRole('dialog')).toContainText('Будет проставлен грейд')
       await page.screenshot({ path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
-      await modal.getByRole('button', { name: 'Закрыть принудительно' }).click()
+      await reassessment.confirmForceClose()
       await expect(page.getByText('Проставлено системных отметок').first()).toBeVisible()
       remaining -= 1
-      await expect(page.getByTestId('btn-force-close')).toHaveCount(remaining)
+      await expect(reassessment.forceCloseBtns()).toHaveCount(remaining)
     }
 
     // сессия сотрудника: бейджи «по умолчанию» у системных значений и счётчик полноты
-    await page.goto(`/#/staff/${KOSAREV}`)
-    await page.getByRole('tab', { name: 'Компетенции' }).click()
+    const card = new EmployeeCardPage(page)
+    await card.open(KOSAREV)
     await expect(page.getByText('по норме грейда', { exact: false }).first()).toBeVisible()
-    // .act — экшн-иконка в таблице сессий (голый .pi-pencil ловит пункт меню «Моё ревью»)
-    await page.locator('[data-testid="session-view"], .pi-pencil.act').first().click()
+    await card.openSessionView()
     await expect(page.getByTestId('default-mark-badge').first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
   })
@@ -264,88 +271,80 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     }
 
     await login(page, USERS.admin)
-    await page.goto('/#/admin')
-    await page.getByRole('tab', { name: 'Переоценка компетенций' }).click()
+    const reassessment = new ReassessmentPage(page)
+    await reassessment.open()
 
     // фильтр по функциональной группе android
-    const group = page.getByTestId('filter-group')
-    await group.click()
-    await page.getByRole('option', { name: 'android' }).click()
-    await page.getByTestId('btn-preview').click()
-    await expect(page.getByTestId('preview-block')).toBeVisible()
+    await reassessment.selectGroup('android')
+    await reassessment.preview()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/08-pipeline-preview.png' })
 
     // запуск через модалку с объектом действия
-    await page.getByTestId('btn-launch').click()
-    const modal = page.locator('.p-dialog')
-    await expect(modal).toContainText('Окно свежести:')
+    await reassessment.openLaunch()
+    await expect(page.getByRole('dialog')).toContainText('Окно свежести:')
     await page.screenshot({ path: 'e2e/screenshots/reassessment/09-launch-modal.png' })
-    await modal.getByRole('button', { name: 'Запустить' }).click()
-    await expect(page.getByTestId('launch-summary')).toBeVisible()
+    await reassessment.confirmLaunch()
+    await expect(reassessment.launchSummary).toBeVisible()
 
     // запуск появился в списке с прогрессом; массовая отмена незаполненных
     await expect(page.getByText('выполнено', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/10-launch-summary.png' })
-    await page.locator('.launch-head').first().click()
-    await page.getByTestId('btn-cancel-launch').first().click()
-    await expect(page.locator('.p-dialog')).toContainText('открытых заданий запуска')
-    await page.locator('.p-dialog').getByRole('button', { name: 'Отменить' }).click()
+    await reassessment.expandFirstLaunch()
+    await reassessment.openCancelLaunch()
+    await expect(page.getByRole('dialog')).toContainText('открытых заданий запуска')
+    await reassessment.confirmCancelLaunch()
     await expect(page.getByText('Задания отменены')).toBeVisible()
 
     // лог рассылки: строки со статусами; фильтр по каналу сужает таблицу
     // (уведомления дедупятся «раз в сутки» — на событие запуска полагаться нельзя)
-    await page.getByRole('tab', { name: 'Лог рассылки' }).click()
-    const outbox = page.getByTestId('outbox-table')
-    await expect(outbox).toBeVisible()
-    await expect(outbox.locator('tbody tr').first()).toBeVisible()
-    await page.getByTestId('filter-channel').click()
-    await page.getByRole('option', { name: 'log' }).click()
-    await expect(outbox.locator('tbody tr').first()).toContainText('log')
+    const outbox = new OutboxPage(page)
+    await outbox.open()
+    await expect(outbox.firstRow()).toBeVisible()
+    await outbox.selectChannel('log')
+    await expect(outbox.firstRow()).toContainText('log')
     await page.screenshot({ path: 'e2e/screenshots/reassessment/11-outbox.png' })
     // настройки группы reassessment присутствуют и сохраняются
-    await page.getByRole('tab', { name: 'Настройки цикла' }).click()
-    await expect(page.getByTestId('reassessment-settings')).toBeVisible()
+    const settings = new CycleSettingsPage(page)
+    await settings.open()
+    await expect(settings.reassessmentSettings).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/12-settings-reassessment.png', fullPage: true })
   })
 
-  test('10.8: реестр заданий — фильтры сужают, отмена через модалку, без права вкладка скрыта', async ({ page, request }) => {
+  test('10.8: реестр заданий — фильтры сужают, отмена через модалку, без права вкладка скрыта', async ({ page }) => {
     // данные: один запуск из 10.5 отменён частично, но реестр покажет историю
     await login(page, USERS.admin)
-    await page.goto('/#/admin')
-    await page.getByRole('tab', { name: 'Задания' }).click()
-    await expect(page.getByTestId('assignments-table')).toBeVisible()
+    const assignments = new AssignmentsPage(page)
+    await assignments.open()
 
-    // фильтр по статусу «отменено» (filter-status есть и в «Логе рассылки» — скоупим вкладкой)
-    const status = page.getByRole('tabpanel', { name: 'Задания' }).getByTestId('filter-status')
-    await status.click()
-    await page.getByRole('option', { name: 'отменено' }).click()
+    // фильтр по статусу «отменено»
+    await assignments.selectStatus('отменено')
     await expect(page.getByText('отменено').first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/13-registry.png' })
 
     // сброс и отмена открытого задания из строки через модалку
-    await status.click()
-    await page.getByRole('option', { name: 'открыто (уведомлено)' }).click()
-    const row = page.locator('[data-testid="row-cancel"]').first()
-    if (await row.count()) {
-      await row.click()
-      await expect(page.locator('.p-dialog')).toContainText('Что: отмена задания')
-      await page.locator('.p-dialog').getByRole('button', { name: 'Отменить задание' }).click()
+    await assignments.selectStatus('открыто (уведомлено)')
+    const rowCancel = assignments.rowCancel()
+    if (await rowCancel.count()) {
+      await rowCancel.click()
+      await expect(page.getByRole('dialog')).toContainText('Что: отмена задания')
+      await page.getByRole('dialog').getByRole('button', { name: 'Отменить задание' }).click()
       await expect(page.getByText('Задание отменено')).toBeVisible()
     }
   })
 
   test('10.10: значок заданий на схеме ревью и строка в info; гайд админки', async ({ page }) => {
     await login(page, USERS.admin)
-    await page.goto('/#/admin')
-    await page.getByRole('tab', { name: 'Настройки цикла' }).click()
+    const settings = new CycleSettingsPage(page)
+    const assignments = new AssignmentsPage(page)
+    await settings.open()
     // значок ✓ на каждом переходе, создающем задания (на стенде их два) + info-строка
-    await expect(page.getByTestId('wf-assignment-badge').first()).toBeVisible()
-    await page.getByTestId('wf-assignment-badge').first().click()
-    await expect(page.getByTestId('wf-assignment-line')).toContainText('Создаёт задания:')
+    await expect(settings.assignmentBadge()).toBeVisible()
+    await settings.assignmentBadge().click()
+    await expect(settings.assignmentLine()).toContainText('Создаёт задания:')
     await page.screenshot({ path: 'e2e/screenshots/reassessment/14-workflow-badges.png' })
     // вкладка «Задания» — тот же гайд сверху (14.1)
-    await page.getByRole('tab', { name: 'Задания' }).click()
-    await expect(page.getByTestId('assignment-guide')).toBeVisible()
+    await assignments.open()
+    await expect(assignments.guide).toBeVisible()
   })
 
   test('10.9: старт цикла создаёт задания карточки; отправка селф-ревью закрывает', async ({ page, request }) => {
@@ -370,29 +369,24 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
 
     // у участника появилось задание селф-ревью в хабе
     await login(page, USERS.employee)
-    await page.goto('/#/assessments')
+    const hub = new AssessmentsHubPage(page)
+    const myReview = new MyReviewPage(page)
+    await hub.open()
     await expect(page.getByText('Карточка селф-ревью')).toBeVisible()
 
     // отправка селф-ревью закрывает задание (заполняем все строки черновика,
     // иначе пустая строка достижения валит валидацию отправки)
-    await page.goto('/#/my-review')
-    // дождаться отрисовки черновика — иначе count() словит 0 строк до загрузки
-    const areas = page.getByPlaceholder(/Что сделал/)
-    await areas.first().waitFor()
+    await myReview.open()
+    const areas = myReview.achievementFields
     for (let i = 0; i < await areas.count(); i++) {
-      await areas.nth(i).fill('E2E: достижение по заданию селф-ревью')
-      await page.locator('.rating-select').nth(i).click()
-      // оверлей прошлого селекта может остаться открытым — берём последний и закрываем за собой
-      await page.locator('.p-select-overlay').last()
-        .getByRole('option', { name: 'выше ожиданий' }).click()
-      await page.keyboard.press('Escape')
+      await myReview.fillAchievement(i, 'E2E: достижение по заданию селф-ревью')
+      await myReview.setRating(i, 'выше ожиданий')
     }
-    await page.getByRole('button', { name: 'Отправить', exact: true }).click()
-    await page.getByRole('button', { name: 'Да, отправить' }).click()
+    await myReview.submit()
     await expect(page.getByText('Селф-ревью отправлено')).toBeVisible()
 
     // задание закрылось — карточки селф-ревью в хабе больше нет
-    await page.goto('/#/assessments')
+    await hub.open()
     await expect(page.getByText('Карточка селф-ревью')).toHaveCount(0)
 
     // убрать за собой: отменить цикл и созданные им задания

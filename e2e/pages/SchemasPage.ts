@@ -1,0 +1,117 @@
+import { Download, Locator } from '@playwright/test'
+import { AdminPage } from './AdminPage'
+
+/**
+ * Вкладка «Матрицы компетенций»: реестр типов, импорт схемы с дифф-предпросмотром,
+ * черновики и активация версий. Переиспользуется четырьмя спеками — единственное
+ * место, где живут локаторы импорта и версий.
+ */
+export class SchemasPage extends AdminPage {
+  readonly root: Locator
+  readonly typesTable: Locator
+
+  constructor(page: import('@playwright/test').Page) {
+    super(page)
+    this.root = page.getByTestId('competency-schemas')
+    this.typesTable = page.getByTestId('types-table')
+  }
+
+  async open() {
+    await this.gotoSection('/admin')
+    await this.tab('Матрицы компетенций').click()
+    await this.root.waitFor()
+  }
+
+  /** «Скачать шаблон» — ждём скачивание и клик в одном шаге (гонка). */
+  async downloadTemplate(): Promise<Download> {
+    const [download] = await Promise.all([
+      this.page.waitForEvent('download'),
+      this.page.getByRole('button', { name: 'Скачать шаблон' }).click(),
+    ])
+    return download
+  }
+
+  /** Выбрать файл и открыть предпросмотр (диалог остаётся в спеке для ассертов). */
+  async importSchema(file: string) {
+    await this.panel('Матрицы компетенций').locator('input[type="file"]').setInputFiles(file)
+    await this.page.getByRole('button', { name: 'Загрузить схему' }).click()
+    await this.dialog().waitFor()
+  }
+
+  /** Повторный прогон: контент совпадает с активной версией. */
+  async isUnchanged(): Promise<boolean> {
+    return (await this.dialog().getByText('без изменений — версия не поднимется').count()) > 0
+  }
+
+  /** Override администратора на «без изменений». */
+  async forceUpload() {
+    await this.dialog().locator('#force-upload').check()
+  }
+
+  /** Номер будущего черновика из текста предпросмотра («черновик vN»). */
+  async draftVersion(): Promise<number> {
+    const summary = await this.dialog().getByText(/черновик v(\d+)/).first().textContent()
+    return Number(summary!.match(/v(\d+)/)![1])
+  }
+
+  /** Применить импорт и дождаться тоста об успехе. */
+  async apply() {
+    await this.dialog().getByRole('button', { name: 'Применить (создать черновики)' }).click()
+    await this.page.getByText('созданы черновики').waitFor()
+  }
+
+  /** Отмена предпросмотра (rerun-ветки). */
+  async cancel() {
+    await this.dialog().getByRole('button', { name: 'Отмена' }).click()
+  }
+
+  /** Строка группы (type_code + specialty), например 'backend' или 'product'. */
+  groupRow(name: string): Locator {
+    return this.page.getByRole('row').filter({ hasText: name }).first()
+  }
+
+  async expandGroup(row: Locator) {
+    await row.locator('.p-datatable-row-toggle-button').click()
+  }
+
+  /** Строка черновика в раскрытой таблице версий. */
+  draftRow(): Locator {
+    return this.page.locator('.versions-table').getByRole('row').filter({ hasText: 'черновик' }).first()
+  }
+
+  /** Открыть подтверждение активации черновика; подтверждение жмёт спек. */
+  async openActivate(row: Locator) {
+    await row.getByRole('button', { name: 'Активировать' }).click()
+    await this.dialog().waitFor()
+  }
+
+  async confirmActivate() {
+    await this.dialog().getByRole('button', { name: 'Активировать' }).click()
+  }
+
+  /** «Скачать текущую схему» из строки группы — активная версия в формате импорта. */
+  async downloadActive(row: Locator): Promise<Download> {
+    const download = this.page.waitForEvent('download')
+    await row.getByRole('button', { name: 'Скачать текущую схему' }).click()
+    return download
+  }
+
+  // — реестр типов (change competency-type-registry) —
+
+  async hasType(code: string): Promise<boolean> {
+    return (await this.typesTable.getByRole('row').filter({ hasText: code }).count()) > 0
+  }
+
+  async createType(code: string, title: string) {
+    await this.page.getByTestId('type-create-btn').click()
+    await this.page.getByTestId('type-code-input').fill(code)
+    await this.page.getByTestId('type-title-input').fill(title)
+    await this.page.getByTestId('type-submit').click()
+    await this.typesTable.getByRole('row').filter({ hasText: code }).waitFor()
+  }
+
+  /** Единственная версия группы (без черновиков) — для rerun-проверок. */
+  versionRows(): Locator {
+    return this.page.locator('.versions-table').locator('tbody').getByRole('row')
+  }
+}
