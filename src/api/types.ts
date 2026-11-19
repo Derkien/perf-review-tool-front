@@ -191,6 +191,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/cycles/{cycle_id}/competency-preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Preflight
+         * @description Preflight-отчёт по ассесментам участников цикла (change 5): хвосты по
+         *     старым версиям, свежие пары, дубли заданий — с предложениями решений.
+         *     Побочных эффектов нет; карту применяет POST transition (start_self_review)
+         *     или /preflight/apply (до-джойн).
+         */
+        get: operations["competency_preflight_api_v1_admin_cycles__cycle_id__competency_preflight_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycles/{cycle_id}/competency-preflight/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Competency Preflight Apply
+         * @description До-джойн: применить решение preflight одному сотруднику в начатый цикл
+         *     (run — сессия цель review + включение, accept — включение, force_close —
+         *     админ: закрыть хвост + запустить, exclude — не включать).
+         */
+        post: operations["competency_preflight_apply_api_v1_admin_cycles__cycle_id__competency_preflight_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/dictionaries/export": {
         parameters: {
             query?: never;
@@ -1444,6 +1489,27 @@ export interface paths {
         put?: never;
         /** Set Visibility */
         post: operations["set_visibility_api_v1_competencies_schemas__matrix_id__visibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/subordinate-open-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subordinate Open Sessions
+         * @description Открытые сессии ассесмента подчинённых (line/func ветки) — подсветка
+         *     хвостов на дашборде руководителя (change 5).
+         */
+        get: operations["subordinate_open_sessions_api_v1_competencies_subordinate_open_sessions_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3197,6 +3263,13 @@ export interface components {
             /** Employee Ids */
             employee_ids: number[];
         };
+        /** PreflightApplyIn */
+        PreflightApplyIn: {
+            /** Decision */
+            decision: string;
+            /** Employee Id */
+            employee_id: number;
+        };
         /** ReassessmentLaunchIn */
         ReassessmentLaunchIn: {
             /** Due Date */
@@ -3297,6 +3370,13 @@ export interface components {
             /** Value */
             value: number;
         };
+        /** TransitionIn */
+        TransitionIn: {
+            /** Preflight Decisions */
+            preflight_decisions?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
         /** TypeIn */
         TypeIn: {
             /** Code */
@@ -3380,6 +3460,10 @@ export interface components {
         app__competencies__router__SessionIn: {
             /** Approver User Id */
             approver_user_id?: number | null;
+            /** Conflict Resolution */
+            conflict_resolution?: string | null;
+            /** Cycle Id */
+            cycle_id?: number | null;
             /** Deadline */
             deadline?: string | null;
             /** Employee Id */
@@ -3727,6 +3811,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReassessmentLaunchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_preflight_api_v1_admin_cycles__cycle_id__competency_preflight_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_preflight_apply_api_v1_admin_cycles__cycle_id__competency_preflight_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreflightApplyIn"];
             };
         };
         responses: {
@@ -5859,6 +6009,26 @@ export interface operations {
             };
         };
     };
+    subordinate_open_sessions_api_v1_competencies_subordinate_open_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     list_types_api_v1_competencies_types_get: {
         parameters: {
             query?: never;
@@ -6872,7 +7042,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TransitionIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -7169,7 +7343,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TransitionIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
