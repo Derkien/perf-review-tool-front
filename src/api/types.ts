@@ -7852,6 +7852,8 @@ export interface operations {
                 active?: boolean;
                 q?: string | null;
                 scope?: string | null;
+                /** @description Фильтр «можно запустить ассесмент»: нет открытой сессии и не действует мин-период (change 3, задача 3.5) */
+                can_start_assessment?: boolean | null;
             };
             header?: never;
             path?: never;
