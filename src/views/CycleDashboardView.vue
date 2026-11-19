@@ -21,6 +21,14 @@
           <div v-if="cycle.period_start || cycle.period_end" class="muted" style="margin-top:4px">
             период: {{ cycle.period_start || '…' }} — {{ cycle.period_end || '…' }}
           </div>
+          <!-- до-джойн: применить решение preflight отложенному участнику
+               в начатый цикл (change 5) -->
+          <Button v-if="cycle.stage !== 'preparation' && cycle.stage !== 'cancelled'
+                        && auth.can('ROLE_U_CYCLE_STAGE')"
+                  label="Ассесменты цикла (до-джойн)" size="small" text
+                  icon="pi pi-user-plus" data-testid="dojoin-btn"
+                  v-tooltip.top="'Preflight-отчёт по участникам; применить решение одному — включить в начатый цикл'"
+                  @click="openDoJoin" />
           <!-- переходы стейт-машины: кнопки из каталога, причины блокировки — в тултипе -->
           <div class="transitions">
             <template v-for="trItem in transitions" :key="trItem.name">
@@ -155,12 +163,20 @@
                           :options="decisionOptions(r)" option-label="label"
                           option-value="value" size="small"
                           :data-testid="`preflight-decision-${r.employee_id}`" />
+            <Button v-if="doJoinMode" icon="pi pi-user-plus" text rounded size="small"
+                    severity="success" aria-label="Применить решение"
+                    v-tooltip.top="'До-джойн: применить решение сотруднику и включить его в цикл'"
+                    :data-testid="`preflight-apply-${r.employee_id}`"
+                    :loading="busy && applyTarget === r.employee_id"
+                    :disabled="!preflightDecisions[r.employee_id]"
+                    @click="applyDoJoin(r)" />
           </template>
         </Column>
       </AppTable>
       <div class="dialog-actions" style="margin-top:10px">
         <Button label="Отмена" text @click="preflightVisible = false" />
-        <Button :label="`Начать сбор ачивок (${appliedCount})`" severity="success"
+        <Button v-if="!doJoinMode" :label="`Начать сбор ачивок (${appliedCount})`"
+                severity="success"
                 :loading="busy" data-testid="preflight-start"
                 :disabled="Object.keys(preflightDecisions).length < preflightRows.length"
                 v-tooltip.top="Object.keys(preflightDecisions).length < preflightRows.length
@@ -236,6 +252,9 @@ const preflightVisible = ref(false)
 const preflightRows = ref<Awaited<ReturnType<typeof reviewsApi.competencyPreflight>>['rows']>([])
 const preflightDecisions = ref<Record<number, string>>({})
 const pendingTransition = ref('')
+/** режим до-джойна: цикл уже стартовал, решения применяются по одному */
+const doJoinMode = ref(false)
+const applyTarget = ref(0)
 
 function decisionOptions(r: { suggested: string; open_sessions: unknown[]
                                 min_period_blocked?: boolean }) {
@@ -263,6 +282,29 @@ async function openPreflight() {
   preflightVisible.value = true
 }
 
+/** до-джойн: тот же отчёт, но решения применяются по одному в начатый цикл */
+async function openDoJoin() {
+  doJoinMode.value = true
+  await openPreflight()
+}
+
+async function applyDoJoin(r: { employee_id: number }) {
+  if (!cycleId.value) return
+  const decision = preflightDecisions.value[r.employee_id]
+  if (!decision) return
+  applyTarget.value = r.employee_id
+  busy.value = true
+  try {
+    await reviewsApi.preflightApply(cycleId.value, r.employee_id, decision)
+    toast.add({ severity: 'success',
+                summary: `Решение применено (${decision})`, life: 4000 })
+    await openPreflight()  // отчёт обновился (сессия создана/участник включён)
+  } catch { /* raise уже показал ошибку */ } finally {
+    busy.value = false
+    applyTarget.value = 0
+  }
+}
+
 async function applyPreflightAndTransition() {
   if (!cycleId.value) return
   busy.value = true
@@ -282,6 +324,8 @@ async function applyPreflightAndTransition() {
     await load()
   } finally { busy.value = false }
 }
+
+watch(preflightVisible, (v) => { if (!v) doJoinMode.value = false })
 const stageLabel = computed(() => CYCLE_STAGE_NAMES[cycle.value?.stage || ''] || cycle.value?.stage)
 const colors: Record<string, string> = { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }
 

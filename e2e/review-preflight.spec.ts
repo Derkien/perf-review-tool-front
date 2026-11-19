@@ -50,10 +50,28 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
       `/api/v1/competencies/employees/${maslov}/assessment-sessions`, { headers: auth })).json()
     expect((maslovSessions as { goal: string }[]).some((s) => s.goal === 'review')).toBe(true)
     const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
-    const dzubaSessions = await (await request.get(
+    let dzubaSessions = await (await request.get(
       `/api/v1/competencies/employees/${dzuba}/assessment-sessions`, { headers: auth })).json()
     expect((dzubaSessions as { goal: string }[]).filter((s) => s.goal === 'review').length)
       .toBe(0)
+
+    // до-джойн кнопкой: цикл стартовал — «Ассесменты цикла (до-джойн)» открывает
+    // отчёт с per-row применением; Дзюбе меняем решение на force_close (админ)
+    // и применяем — хвост закрывается, сессия review создаётся
+    await page.getByTestId('dojoin-btn').click()
+    const doJoinDialog = page.getByTestId('preflight-dialog')
+    await expect(doJoinDialog).toBeVisible()
+    await expect(page.getByTestId('preflight-start')).toHaveCount(0)  // режима старта нет
+    // решение Дзюбы → «Закрыть хвост» (force_close, доступно админу)
+    const dzubaDecision = page.getByTestId(`preflight-decision-${dzuba}`)
+    await dzubaDecision.getByText('Закрыть хвост').click()
+    const applyResp = page.waitForResponse((r) => r.url().includes('/apply'))
+    await page.getByTestId(`preflight-apply-${dzuba}`).click()
+    expect((await applyResp).status()).toBe(200)
+    await page.screenshot({ path: 'e2e/screenshots/preflight/03-dojoin.png', fullPage: true })
+    dzubaSessions = await (await request.get(
+      `/api/v1/competencies/employees/${dzuba}/assessment-sessions`, { headers: auth })).json()
+    expect((dzubaSessions as { goal: string }[]).some((s) => s.goal === 'review')).toBe(true)
   })
 
   test('конфликт ручного запуска: 409 → force_close закрывает прежнюю и запускает новую', async ({ request }) => {
