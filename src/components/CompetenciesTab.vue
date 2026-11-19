@@ -605,12 +605,15 @@ async function load() {
   try {
     matrixRows.value = await competenciesApi.matrix(props.employeeId, kind.value)
     matrixRows.value.forEach((r) => {
-      // предзаполнение: последняя разметка, при её отсутствии — уровень грейда
-      // сотрудника (норма грейда, как у системных отметок)
+      // предзаполнение: последняя разметка, при её отсутствии — уровень нормы
+      // пункта (минимальный грейд, покрывающий норму; при отсутствии нормы в
+      // матрице — уровень грейда сотрудника, как у системных отметок)
       const last = (props.perms.edit_marks ? r.manager?.level : r.self?.level) || ''
-      const normGrade = props.grade && props.gradeOptions.some((g) => g.value === props.grade)
+      const normLevel = (r as any).norm_level && props.gradeOptions.some((g) => g.value === (r as any).norm_level)
+        ? (r as any).norm_level : ''
+      const fallbackGrade = props.grade && props.gradeOptions.some((g) => g.value === props.grade)
         ? props.grade : ''
-      markDraft.value[r.item_id] = last || normGrade
+      markDraft.value[r.item_id] = last || normLevel || fallbackGrade
     })
   } catch { matrixRows.value = [] }
   try {
