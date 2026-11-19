@@ -122,6 +122,9 @@ async function refreshUnread() {
   } catch { /* тихо */ }
 }
 watch(() => route.path, refreshUnread)
+// масс-действия (рассылка/задания) шлют событие — счётчик обновляется сразу,
+// не ждём поллинга 60 с (долг №9)
+onMounted(() => window.addEventListener('prtool:refresh-unread', refreshUnread))
 watch(() => errorLogVisible.value, refreshErrors)
 onMounted(() => window.addEventListener('prtool:error-logged', refreshErrors))
 onMounted(refreshUnread)

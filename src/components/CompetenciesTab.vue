@@ -365,6 +365,7 @@ async function confirmMySide() {
   try {
     await competenciesApi.confirmSessionSide(activeSession.value.id, side.role, side.type_code)
     toast.add({ severity: 'success', summary: 'Сторона подтверждена', life: 4000 })
+    window.dispatchEvent(new Event('prtool:refresh-unread'))
     markMode.value = false
     await Promise.all([loadActiveSession(), load()])
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
@@ -435,6 +436,7 @@ async function confirmStart() {
     startVisible.value = false
     await load()  // сессия пинит версии — строки под её снапшот
     toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена — задания разосланы`, life: 4000 })
+    window.dispatchEvent(new Event('prtool:refresh-unread'))
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 

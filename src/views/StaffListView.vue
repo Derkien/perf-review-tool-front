@@ -373,6 +373,7 @@ async function sendTo(ids: number[]) {
     const r = await reviewsApi.sendAssignments({
       cycle_id: cycle.id, employee_ids: ids,
     })
+    window.dispatchEvent(new Event('prtool:refresh-unread'))
     trackAction('/staff', { action: 'send-assignments', cycle_id: cycle.id, count: ids.length })
     toast.add({
       severity: 'success', life: 6000,
@@ -395,6 +396,7 @@ async function sendNotify() {
     })
     trackAction('/staff', { action: 'broadcast', cycle_id: cycleId.value,
       template: notifyTemplate.value, sent: r.sent })
+    window.dispatchEvent(new Event('prtool:refresh-unread'))
     toast.add({ severity: 'success', summary: `Уведомление отправлено (${r.sent})`, life: 4000 })
     notifyTargets.value = null
     notifyText.value = ''
