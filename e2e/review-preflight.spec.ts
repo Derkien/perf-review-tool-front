@@ -21,16 +21,28 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
     await page.getByRole('option', { name: /Тестовый цикл · preparation/ }).click()
 
     // клик «Начать сбор ачивок» → preflight-диалог с находками
+    // (GET preflight — маркер, что фронт реально запросил отчёт)
+    const preflightResp = page.waitForResponse(
+      (r) => r.url().includes('competency-preflight') && !r.url().includes('apply'))
     await page.getByRole('button', { name: 'Начать сбор ачивок' }).click()
+    expect((await preflightResp).status()).toBe(200)
     const dialog = page.getByTestId('preflight-dialog')
     await expect(dialog).toBeVisible()
     // хвост Дзюбы (открытая сессия сида) подсвечен
     await expect(dialog.getByText(/открыта:/).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/preflight/01-dialog.png', fullPage: true })
 
-    // старт с предзаполненными решениями (suggested)
-    await page.getByTestId('preflight-start').click()
-    await expect(page.getByText('Стадия: Сбор ачивок')).toBeVisible()
+    // старт с предзаполненными решениями (suggested): строки прогрузились —
+    // кнопка активна (до применения отчёта она disabled и клик — noop)
+    const start = page.getByTestId('preflight-start')
+    await expect(start).toBeEnabled()
+    const transitionResp = page.waitForResponse(
+      (r) => r.url().includes('/transition/'))
+    await start.click()
+    const tr = await transitionResp
+    expect(tr.status(), `transition: ${await tr.text()}`).toBe(200)
+    // цикл перешёл: тег стадии в карточке цикла сменился на «сбор ачивок»
+    await expect(page.locator('.cards .p-tag').first()).toHaveText(/сбор ачивок/i)
     await page.screenshot({ path: 'e2e/screenshots/preflight/02-started.png', fullPage: true })
 
     // Маслов (run) получил сессию цель review; у Дзюбы (notify) — не создана новая
