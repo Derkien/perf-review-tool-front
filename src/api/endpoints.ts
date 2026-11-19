@@ -306,7 +306,7 @@ export const reviewsApi = {
   async competencyPreflight(cycleId: number): Promise<{
     cycle_id: number; freshness_days: number
     rows: { employee_id: number; name: string; grade: string
-            suggested: string
+            suggested: string; min_period_blocked?: boolean
             open_sessions: { session_id: number; goal: string; deadline: string
                              age_days: number | null; stale_versions: number
                              urgent: boolean }[]

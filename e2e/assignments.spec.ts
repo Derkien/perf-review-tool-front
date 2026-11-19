@@ -394,7 +394,10 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     expect(exclude.status(), 'исключение остальных участников').toBeLessThan(300)
 
     const advance = await request.post(
-      `/api/v1/reviews/cycles/${cycle.id}/advance-stage`, { headers: auth })
+      `/api/v1/reviews/cycles/${cycle.id}/advance-stage`, {
+        headers: auth,
+        data: { preflight_decisions: [{ employee_id: DZIUBA, decision: 'accept' }] },
+      })
     expect(advance.status()).toBe(200)
 
     // у участника появилось задание селф-ревью в хабе

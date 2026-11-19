@@ -237,13 +237,18 @@ const preflightRows = ref<Awaited<ReturnType<typeof reviewsApi.competencyPreflig
 const preflightDecisions = ref<Record<number, string>>({})
 const pendingTransition = ref('')
 
-function decisionOptions(r: { suggested: string }) {
+function decisionOptions(r: { suggested: string; open_sessions: unknown[]
+                                min_period_blocked?: boolean }) {
   const opts = [
     { label: 'Зачесть', value: 'accept' },
-    { label: 'Запустить', value: 'run' },
     { label: 'Не включать', value: 'exclude' },
     { label: 'Оповестить', value: 'notify' },
   ]
+  // «Запустить» недоступен при открытой сессии (гейт: одна открытая на
+  // сотрудника — сначала force_close) и при неистёкшем мин-периоде (422)
+  if (!r.open_sessions.length && !r.min_period_blocked) {
+    opts.splice(1, 0, { label: 'Запустить', value: 'run' })
+  }
   if (auth.me?.role === 'admin') opts.push({ label: 'Закрыть хвост', value: 'force_close' })
   return opts
 }
