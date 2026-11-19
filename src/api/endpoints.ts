@@ -213,7 +213,7 @@ export const authApi = {
 }
 
 export const staffApi = {
-  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all' }): Promise<Employee[]> {
+  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
     const { data, error } = await client.GET('/staff/employees', { params: { query: params as never } })
     if (error) raise(error, '/staff/employees')
     return data as never

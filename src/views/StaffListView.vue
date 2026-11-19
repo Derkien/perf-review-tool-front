@@ -21,6 +21,11 @@
       <label v-if="auth.me?.has_subordinates" class="mine-toggle">
         <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
       </label>
+      <label v-if="canLaunchAssessment" class="mine-toggle"
+             v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет открытой сессии и истёк мин-период'">
+        <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
+                  @update:model-value="load" /> можно запустить
+      </label>
       <SelectButton v-if="cycleId" v-model="participantFilter" :options="pfOptions"
                     option-label="label" option-value="value" size="small"
                     @change="applyParticipantFilter" />
@@ -159,6 +164,8 @@ const grade = ref<string | null>(null)
 // руководителю сразу показываем ПОДЧИНЁННЫХ (боль заказчика 17.11: «как найти
 // своих»); переключатель в фильтрах возвращает всех
 const mineOnly = ref(false)
+// фильтр «можно запустить» (change 3, 3.5): только непротиворечащие правилам
+const startableOnly = ref(false)
 const peersFor = ref<any>(null)
 const busy = ref(false)
 const notifyTargets = ref<number[] | null>(null)
@@ -176,6 +183,9 @@ function groupLabel(g: string): string { return groupLabels[g] || g }
 // --- контекст цикла ---
 const canManageCycle = computed(() =>
   auth.can('ROLE_U_CYCLE_PARTICIPANTS') || auth.can('ROLE_C_CYCLE'))
+/** фильтр запуска — руклям/админам (кто вправе запускать ассесменты) */
+const canLaunchAssessment = computed(() =>
+  auth.me?.has_subordinates || auth.can('ROLE_U_COMPETENCY_REASSESSMENT'))
 const cycles = ref<any[]>([])
 const cycleId = ref<number | null>(null)
 const excludedIds = ref<Set<number>>(new Set())
@@ -288,6 +298,7 @@ async function load() {
   if (group.value) params.functional_group = group.value
   if (grade.value) params.grade = grade.value
   if (mineOnly.value) params.scope = 'mine'
+  if (startableOnly.value) params.can_start_assessment = true
   baseRows.value = await staffApi.listEmployees(
     canManageCycle.value ? { ...params, scope: 'all' } : params)
   applyParticipantFilter()
