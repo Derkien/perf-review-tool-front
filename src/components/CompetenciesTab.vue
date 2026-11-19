@@ -119,9 +119,13 @@
         <div class="mark-table">
           <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
             <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
-            <span class="muted small mark-current" data-testid="mark-current-level"
-                  v-tooltip.top="'Текущий уровень (последняя разметка)'">
-              {{ currentLevel(row) }}
+            <span class="mark-current-wrap" data-testid="mark-current-level"
+                  v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
+              <span class="current-bar" data-testid="current-bar">
+                <i v-for="i in 10" :key="i" class="tick"
+                   :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
+              </span>
+              <span class="muted small">{{ currentLevel(row) }}</span>
             </span>
             <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
                     option-label="label" option-value="value" filter placeholder="—"
@@ -662,6 +666,13 @@ function currentLevel(row: any): string {
   return lvl || '—'
 }
 
+/** вес текущего уровня пункта (для мини-шкалы 1–10) */
+function currentWeight(row: any): number {
+  return (props.perms.edit_marks
+    ? (row.manager?.weight ?? row.self?.weight)
+    : (row.self?.weight ?? row.manager?.weight)) ?? 0
+}
+
 async function toggleCompare(s: any) {
   const key = sessionKey(s)
   if (compareKeys.value.includes(key)) {
@@ -781,7 +792,12 @@ async function deleteSessionRow(s: any) {
 .return-form { display: flex; flex-direction: column; gap: 10px; }
 .return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
-.mark-current { min-width: 90px; text-align: right; }
+.mark-current-wrap { min-width: 150px; display: inline-flex; align-items: center; gap: 6px; }
+.current-bar { display: inline-flex; gap: 1px; }
+.current-bar .tick { width: 5px; height: 12px; border-radius: 1px;
+  background: #e2e8f0; display: inline-block; }
+.current-bar .tick.on { background: #2563eb; }
+.current-bar .tick.norm { outline: 2px solid #f59e0b; outline-offset: 0; }
 .w100 { width: 100%; box-sizing: border-box; }
 .comp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
 .kind-row { display: flex; align-items: center; gap: 10px; }

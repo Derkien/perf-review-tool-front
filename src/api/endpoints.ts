@@ -103,6 +103,7 @@ export type SchemaPreview = {
 export type MatrixRow = {
   type_code: string; specialty: string; item_id: number; item: string; category: string
   descriptions: Record<string, string>
+  norm: number; norm_level: string | null
   self: { level: string; weight: number; date: string } | null
   manager: { level: string; weight: number; date: string } | null
 }
