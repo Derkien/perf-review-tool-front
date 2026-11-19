@@ -61,6 +61,22 @@
           </p>
         </template>
       </Card>
+      <Card v-if="tailRows.length" class="tails-card" data-testid="subordinate-tails">
+        <template #title>Хвосты ассесментов подчинённых</template>
+        <template #content>
+          <div v-for="t in tailRows" :key="t.session_id" class="tail-row">
+            <span class="tail-name">{{ t.name }}</span>
+            <Tag :value="`цель: ${goalName(t.goal)}`" severity="secondary" />
+            <span class="muted small">{{ t.age_days }} дн.</span>
+            <Tag v-if="t.urgent" value="завершить как можно скорее" severity="danger"
+                 data-testid="tail-urgent" />
+          </div>
+          <p class="muted small" style="margin:6px 0 0">
+            Открытые сессии ассесментов ваших подчинённых; «как можно скорее» —
+            сессия по устаревшей версии схемы.
+          </p>
+        </template>
+      </Card>
     </div>
     <div class="grid-2">
       <Card>
@@ -103,6 +119,55 @@
                 @click="createCycle" />
       </div>
     </Dialog>
+
+    <!-- preflight-отчёт ассесментов перед стартом сбора ачивок (change 5) -->
+    <Dialog v-model:visible="preflightVisible" modal header="Ассесменты перед стартом ревью"
+            :style="{ width: '780px' }" data-testid="preflight-dialog">
+      <p class="muted small" style="margin-top:0">
+        По каждому участнику — находки (хвосты, свежие результаты, дубли) и ваше
+        решение. «Зачесть» — свежий результат используется без переоценки;
+        «Запустить» — сессия с целью «перф-ревью»; «Не включать» — сотрудник не
+        входит в стартовый состав; «Оповестить» — уведомление о хвосте.
+      </p>
+      <AppTable :value="preflightRows" size="small" data-testid="preflight-table">
+        <Column header="Участник">
+          <template #body="{ data: r }">
+            <b>{{ r.name }}</b>
+            <span v-if="r.grade" class="muted small"> · {{ r.grade }}</span>
+          </template>
+        </Column>
+        <Column header="Находки">
+          <template #body="{ data: r }">
+            <Tag v-for="s in r.open_sessions" :key="s.session_id"
+                 :value="`открыта: ${s.goal}${s.age_days != null ? `, ${s.age_days} дн.` : ''}`"
+                 :severity="s.urgent ? 'danger' : 'warn'"
+                 v-tooltip.top="s.urgent ? 'Устаревшая версия схемы — завершить как можно скорее' : ''" />
+            <Tag v-for="f in r.fresh_sessions" :key="f.session_id"
+                 :value="`свежая: ${f.goal} (${f.closed_at})`" severity="success"
+                 v-tooltip.top="`В пределах окна свежести — кандидат на зачёт без переоценки`" />
+            <span v-if="!r.open_sessions.length && !r.fresh_sessions.length"
+                  class="muted small">ассесментов нет</span>
+          </template>
+        </Column>
+        <Column header="Решение">
+          <template #body="{ data: r }">
+            <SelectButton v-model="preflightDecisions[r.employee_id]"
+                          :options="decisionOptions(r)" option-label="label"
+                          option-value="value" size="small"
+                          :data-testid="`preflight-decision-${r.employee_id}`" />
+          </template>
+        </Column>
+      </AppTable>
+      <div class="dialog-actions" style="margin-top:10px">
+        <Button label="Отмена" text @click="preflightVisible = false" />
+        <Button :label="`Начать сбор ачивок (${appliedCount})`" severity="success"
+                :loading="busy" data-testid="preflight-start"
+                :disabled="Object.keys(preflightDecisions).length < preflightRows.length"
+                v-tooltip.top="Object.keys(preflightDecisions).length < preflightRows.length
+                  ? 'Выберите решение по каждому участнику' : ''"
+                @click="applyPreflightAndTransition" />
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -117,7 +182,7 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { reviewsApi } from '../api/endpoints'
+import { competenciesApi, reviewsApi } from '../api/endpoints'
 import type { Cycle, CycleAction, CycleTransition } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
@@ -157,6 +222,61 @@ const distHint = computed(() => ({
   calibrated: 'Подтверждённые буквы калибровочных сессий',
 }[distKind.value] || ''))
 const canBroadcast = computed(() => auth.can('ROLE_C_CYCLE_BROADCAST'))
+
+// --- хвосты ассесментов подчинённых (change 5) ---
+const tailRows = ref<Awaited<ReturnType<typeof competenciesApi.subordinateOpenSessions>>>([])
+const GOAL_NAMES: Record<string, string> = {
+  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
+  promotion: 'на повышение', review: 'перф-ревью',
+}
+function goalName(goal: string): string { return GOAL_NAMES[goal] || goal }
+
+// --- preflight перед стартом сбора ачивок (change 5) ---
+const preflightVisible = ref(false)
+const preflightRows = ref<Awaited<ReturnType<typeof reviewsApi.competencyPreflight>>['rows']>([])
+const preflightDecisions = ref<Record<number, string>>({})
+const pendingTransition = ref('')
+
+function decisionOptions(r: { suggested: string }) {
+  const opts = [
+    { label: 'Зачесть', value: 'accept' },
+    { label: 'Запустить', value: 'run' },
+    { label: 'Не включать', value: 'exclude' },
+    { label: 'Оповестить', value: 'notify' },
+  ]
+  if (auth.me?.role === 'admin') opts.push({ label: 'Закрыть хвост', value: 'force_close' })
+  return opts
+}
+const appliedCount = computed(() => Object.keys(preflightDecisions.value).length)
+
+async function openPreflight() {
+  if (!cycleId.value) return
+  const report = await reviewsApi.competencyPreflight(cycleId.value)
+  preflightRows.value = report.rows
+  preflightDecisions.value = Object.fromEntries(
+    report.rows.map((r) => [r.employee_id, r.suggested]))
+  preflightVisible.value = true
+}
+
+async function applyPreflightAndTransition() {
+  if (!cycleId.value) return
+  busy.value = true
+  try {
+    const decisions = Object.entries(preflightDecisions.value)
+      .map(([employee_id, decision]) =>
+        ({ employee_id: Number(employee_id), decision }))
+    await reviewsApi.applyTransition(cycleId.value, pendingTransition.value, decisions)
+    preflightVisible.value = false
+    toast.add({ severity: 'success',
+                summary: `Стадия: ${CYCLE_STAGE_NAMES.self_review}`, life: 4000 })
+    await refreshCycles()
+    await load()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Переход не выполнен',
+                detail: errMsg(e), life: 10000 })
+    await load()
+  } finally { busy.value = false }
+}
 const stageLabel = computed(() => CYCLE_STAGE_NAMES[cycle.value?.stage || ''] || cycle.value?.stage)
 const colors: Record<string, string> = { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }
 
@@ -197,10 +317,25 @@ async function load() {
   data.value = dash
   transitions.value = tr.transitions
   actions.value = (dash as any).actions || []
+  competenciesApi.subordinateOpenSessions()
+    .then((rows) => { tailRows.value = rows })
+    .catch(() => { tailRows.value = [] })
 }
 
 async function applyTransition(trItem: CycleTransition) {
   if (!cycleId.value) return
+  // старт сбора ачивок идёт через preflight-диалог: решения по ассесментам
+  // обязательны (change 5) — слепого автозапуска больше нет
+  if (trItem.name === 'start_self_review') {
+    pendingTransition.value = trItem.name
+    try {
+      await openPreflight()
+    } catch (e) {
+      toast.add({ severity: 'warn', summary: 'Preflight недоступен',
+                  detail: errMsg(e), life: 8000 })
+    }
+    return
+  }
   if (trItem.name === 'cancel') {
     const okCancel = await confirmDialog.ask({
       header: 'Отменить цикл',
@@ -267,6 +402,10 @@ async function createCycle() {
 .dist-bar { flex: 1; background: #f1f5f9; border-radius: 4px; height: 14px; }
 .dist-bar > div { height: 100%; border-radius: 4px; }
 .transitions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tails-card { border-color: #fca5a5; }
+.tail-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; flex-wrap: wrap; }
+.tail-name { min-width: 160px; }
+.dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .create-form { display: flex; flex-direction: column; gap: 10px; }
 .create-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .w100 { width: 100%; box-sizing: border-box; }

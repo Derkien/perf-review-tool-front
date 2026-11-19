@@ -425,14 +425,38 @@ async function confirmStart() {
     // админ обходит мин-период с причиной (гейт запуска): фиксируем цель запуска
     const reason = auth.me?.role === 'admin'
       ? `цель: ${goalLabel(startGoal.value)} (обход мин-периода)` : ''
-    const sess = await competenciesApi.createSession(Number(props.employeeId),
-      startGoal.value, reason)
+    const sess = await startOrResolve(reason)
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
       status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
     startVisible.value = false
     await load()  // сессия пинит версии — строки под её снапшот
     toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена — задания разосланы`, life: 4000 })
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+}
+
+/** запуск с разрешением конфликта открытой сессии (change 5): админ выбирает
+ *  оповестить о хвосте / принудительно завершить прежнюю; не-админ — отказ */
+async function startOrResolve(reason: string) {
+  try {
+    return await competenciesApi.createSession(Number(props.employeeId),
+      startGoal.value, reason)
+  } catch (e) {
+    const msg = errMsg(e)
+    if (!msg.includes('conflict_resolution') || auth.me?.role !== 'admin') throw e
+    const choice = await confirmDialog.ask({
+      header: 'Открытая сессия уже есть',
+      message: `${msg.split(';')[0]}\n\nСотруднику и руководителю уйдёт уведомление, `
+        + 'либо прежняя сессия закроется по нормам грейда и запустится новая.',
+      choices: [
+        { label: 'Оповестить о хвосте', value: 'notify' },
+        { label: 'Завершить прежнюю и запустить', value: 'force_close' },
+      ],
+      okLabel: 'Применить',
+    })
+    if (choice === null) throw e
+    return await competenciesApi.createSession(Number(props.employeeId),
+      startGoal.value, reason, choice as 'notify' | 'force_close')
+  }
 }
 
 /** Орг-семантика разметки (правило бэка save_mark): line-manager — только soft,

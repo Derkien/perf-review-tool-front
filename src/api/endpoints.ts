@@ -291,11 +291,42 @@ export const reviewsApi = {
     if (error) raise(error, '/reviews/cycles/{cycle_id}/transitions')
     return data as never
   },
-  async applyTransition(cycleId: number, name: string): Promise<{ id: number; stage: string; transition: string }> {
+  async applyTransition(cycleId: number, name: string,
+                        preflightDecisions?: { employee_id: number; decision: string }[])
+    : Promise<{ id: number; stage: string; transition: string }> {
     const { data, error } = await client.POST('/reviews/cycles/{cycle_id}/transition/{name}', {
       params: { path: { cycle_id: cycleId, name } },
+      body: (preflightDecisions
+        ? { preflight_decisions: preflightDecisions } : undefined) as never,
     })
     if (error) raise(error, '/reviews/cycles/{cycle_id}/transition/{name}')
+    return data as never
+  },
+  /** Preflight-отчёт по ассесментам участников цикла (change 5). */
+  async competencyPreflight(cycleId: number): Promise<{
+    cycle_id: number; freshness_days: number
+    rows: { employee_id: number; name: string; grade: string
+            suggested: string
+            open_sessions: { session_id: number; goal: string; deadline: string
+                             age_days: number | null; stale_versions: number
+                             urgent: boolean }[]
+            fresh_sessions: { session_id: number; goal: string; closed_at: string }[]
+            duplicate_assignment_ids: number[] }[]
+  }> {
+    const { data, error } = await client.GET('/admin/cycles/{cycle_id}/competency-preflight', {
+      params: { path: { cycle_id: cycleId } },
+    })
+    if (error) raise(error, '/admin/cycles/{cycle_id}/competency-preflight')
+    return data as never
+  },
+  /** До-джойн: применить решение preflight одному сотруднику в начатый цикл. */
+  async preflightApply(cycleId: number, employeeId: number,
+                       decision: string): Promise<{ applied: Record<string, number[]> }> {
+    const { data, error } = await client.POST('/admin/cycles/{cycle_id}/competency-preflight/apply', {
+      params: { path: { cycle_id: cycleId } },
+      body: { employee_id: employeeId, decision } as never,
+    })
+    if (error) raise(error, '/admin/cycles/{cycle_id}/competency-preflight/apply')
     return data as never
   },
   async cancelCycle(cycleId: number): Promise<{ id: number; stage: string; transition: string }> {
@@ -550,11 +581,23 @@ export const competenciesApi = {
     return data as never
   },
   /** Сессии ассесмента (change 3): запуск с целью и гейтами. */
-  async createSession(employeeId: number, goal: string, reason: string = ''): Promise<{ id: number; goal: string; deadline: string; matrix_ids: number[]; bypass_reason: string | null }> {
+  async createSession(employeeId: number, goal: string, reason: string = '',
+                      conflictResolution?: 'notify' | 'force_close')
+    : Promise<{ id: number; goal: string; deadline: string; matrix_ids: number[]
+                bypass_reason: string | null }> {
     const { data, error } = await client.POST('/competencies/assessment-sessions', {
-      body: { employee_id: employeeId, goal, reason },
+      body: { employee_id: employeeId, goal, reason,
+              conflict_resolution: conflictResolution } as never,
     })
     if (error) raise(error, 'POST /competencies/assessment-sessions')
+    return data as never
+  },
+  /** Открытые сессии ассесмента подчинённых (line/func) — хвосты дашборда. */
+  async subordinateOpenSessions(): Promise<
+    { session_id: number; employee_id: number; name: string; goal: string
+      deadline: string; age_days: number | null; urgent: boolean }[]> {
+    const { data, error } = await client.GET('/competencies/subordinate-open-sessions')
+    if (error) raise(error, '/competencies/subordinate-open-sessions')
     return data as never
   },
   async assessmentSessions(employeeId: number) {

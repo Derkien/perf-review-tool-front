@@ -138,8 +138,8 @@ const totalCreated = computed(() => preview.value
   ? Object.values(preview.value.created).reduce((s, n) => s + n, 0) : 0)
 
 function sourceLabel(source: string): string {
-  return ({ manual: 'вручную', schema_activation: 'активация схемы',
-            cycle_start: 'цикл' } as Record<string, string>)[source] || source
+  return ({ manual: 'вручную', schema_activation: 'активация схемы (устар.)',
+            cycle_start: 'автоматический, цикл' } as Record<string, string>)[source] || source
 }
 
 function summaryTotal(s: ReassessmentSummary): number {
