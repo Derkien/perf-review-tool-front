@@ -112,22 +112,34 @@ vi.mock('../src/api/endpoints', () => ({
         sides: [], approver_user_id: null, closed_at: '2026-11-01T10:00:00' },
     ]),
     matrixItems: vi.fn(async () => Array.from({ length: 20 }, (_, i) => ({ id: i + 1 }))),
-    // change 3 v2: активная сессия со сторонами-анкетами
+    // change 3 v2/v3: активная сессия со сторонами-анкетами, полнота по этапам
     assessmentSessions: vi.fn(async () => [
       { id: 3, goal: 'baseline', status: 'open', deadline: '2026-12-01',
-        matrix_ids: [9], items_count: 1, self_marks: 0, manager_marks: 0, closed_at: null,
+        matrix_ids: [9], items_count: 2, self_marks: 1, manager_marks: 1, closed_at: null,
         sides: [
           { role: 'self', type_code: null, status: 'draft' },
           { role: 'manager', type_code: 'soft', status: 'draft' },
           { role: 'manager', type_code: 'hard', status: 'draft' },
-        ], approver_user_id: null },
+        ], approver_user_id: null,
+        completeness: {
+          self: { covered: 1, total: 2, stages: [
+            { type_code: 'hard', covered: 0, total: 1, missing: ['H-пункт'] },
+            { type_code: 'soft', covered: 1, total: 1, missing: [] },
+          ] },
+          manager: {
+            hard: { covered: 1, total: 1, stages: [{ type_code: 'hard', covered: 1, total: 1, missing: [] }] },
+            soft: { covered: 0, total: 1, stages: [{ type_code: 'soft', covered: 0, total: 1, missing: ['S-пункт'] }] },
+          },
+        },
+        managers: { soft: [{ id: 7, full_name: 'Гриценко Ольга' }], hard: [] },
+        status_history: [{ status: 'open', at: '2026-11-20T10:00:00' }] },
     ]),
     createSession: vi.fn(async () => (
       { id: 4, goal: 'baseline', deadline: '2027-01-01', matrix_ids: [9], bypass_reason: null })),
-    sessionDetail: vi.fn(async () => [
-      { item_id: 1, item: 'Пункт A', category: '', descriptions: {},
-        assessor_kind: 'manager', level: 'Старший 1', weight: 6, is_default: true },
-    ]),
+    sessionDetail: vi.fn(async () => ({ rows: [
+      { item_id: 1, item: 'Пункт A', category: '', self_level: null,
+        manager_level: 'Старший 1', norm: 5 },
+    ] })),
     createMark: vi.fn(async () => ({ ok: true })),
     deleteSession: vi.fn(async () => ({ ok: true, action: 'delete-soft' })),
     restoreSession: vi.fn(async () => ({ ok: true })),
@@ -278,11 +290,37 @@ describe('CompetenciesTab: свежесть и системные значени
 
   beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
 
-  it('полнота пары из API: self/manager против пунктов (9.9, v2)', async () => {
+  it('плашка сессии: этапы self/manager с полнотой и галочками (v3)', async () => {
     setAuth()
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
-    expect(w.find('[data-testid="session-completeness"]').text()).toBe('20/20 · 20/20')
+    const card = w.find('[data-testid="session-card"]')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('Session #3')
+    expect(card.text()).toContain('«задать базу»')
+    // самооценка раздельно по этапам: hard не полон, soft полон (галочка)
+    const selfHard = w.find('[data-testid="self-stage-hard"]')
+    expect(selfHard.text()).toContain('0/1')
+    expect(selfHard.find('.pi-check-circle').exists()).toBe(false)
+    const selfSoft = w.find('[data-testid="self-stage-soft"]')
+    expect(selfSoft.text()).toContain('1/1')
+    expect(selfSoft.find('.pi-check-circle').exists()).toBe(true)
+    // менеджер: hard полон, soft нет; у этапа виден оценивающий
+    expect(w.find('[data-testid="manager-stage-hard"]').text()).toContain('1/1')
+    const mgrSoft = w.find('[data-testid="manager-stage-soft"]')
+    expect(mgrSoft.find('.pi-check-circle').exists()).toBe(false)
+    expect(mgrSoft.text()).toContain('Гриценко Ольга')
+    // общие счётчики «Полнота (self / manager)» больше не показываем (v3)
+    expect(w.text()).not.toContain('Полнота (self / manager)')
+  })
+
+  it('селектор версий постоянен: одна версия — неактивен (v3)', async () => {
+    setAuth()
+    const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
+    await settle()
+    const sel = w.find('[data-testid="version-select"]')
+    expect(sel.exists()).toBe(true)  // блок не исчезает при единственной версии
+    expect(sel.classes()).toContain('p-disabled')
   })
 
   it('удаление сессии: confirm → DELETE с id сессии (v2)', async () => {
@@ -297,21 +335,25 @@ describe('CompetenciesTab: свежесть и системные значени
     expect(competenciesApi.deleteSession).toHaveBeenCalledWith(3, false)
   })
 
-  it('форма разметки — черновик сессии без выбора даты (v2, фидбек 18.11)', async () => {
+  it('форма разметки — черновик сессии без выбора даты (v2/v3)', async () => {
     setAuth()
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
-    // панель активной сессии со сторонами
-    expect(w.find('[data-testid="session-panel"]').exists()).toBe(true)
-    // кнопка гейтится draft-стороной активной сессии
+    // единая плашка сессии с кнопками управления
+    expect(w.find('[data-testid="session-card"]').exists()).toBe(true)
+    expect(w.find('[data-testid="confirm-side-btn"]').text()).toContain('Завершить')
+    // кнопка гейтится draft-стороной активной сессии («Продолжить»)
     const openBtn = w.find('[data-testid="open-mark-form-btn"]')
     expect(openBtn.exists()).toBe(true)
+    expect(openBtn.text()).toContain('Продолжить')
     await openBtn.trigger('click')
     await settle()
     // дата не выбирается — отметки относятся к сессии
     expect(w.find('input[type="date"]').exists()).toBe(false)
     expect(w.text()).toContain('черновик')
     expect(w.text()).toContain('Сохранить черновик')
+    // маркер заполненности: пункт сохранён в сессии менеджером (v3)
+    expect(w.find('[data-testid="mark-saved-1"]').classes()).toContain('pi-check-circle')
   })
 
   it('запуск ассесмента — модалка выбора цели; подтверждение шлёт выбранную цель', async () => {

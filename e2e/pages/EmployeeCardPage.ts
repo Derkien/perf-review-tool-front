@@ -68,9 +68,10 @@ export class EmployeeCardPage {
     }
   }
 
-  /** Открыть форму разметки (черновик сессии; даты в форме нет — v2). */
+  /** Открыть форму разметки (черновик сессии; даты в форме нет — v2, кнопка
+   *  «Продолжить» в плашке сессии — v3). */
   async openMarkForm() {
-    await this.page.getByRole('button', { name: 'Внести разметку' }).click()
+    await this.page.getByRole('button', { name: 'Продолжить' }).click()
     await this.markRows.first().waitFor()
   }
 

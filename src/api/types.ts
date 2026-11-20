@@ -1031,7 +1031,8 @@ export interface paths {
         };
         /**
          * List Assessment Sessions
-         * @description История сессий сотрудника парами: цель, статус, стороны, полнота X/Y.
+         * @description История сессий сотрудника парами: цель, статус, стороны, полнота X/Y;
+         *     активные — с полнотой по этапам, оценивающими и историей статусов.
          */
         get: operations["list_assessment_sessions_api_v1_competencies_employees__employee_id__assessment_sessions_get"];
         put?: never;

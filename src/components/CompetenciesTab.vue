@@ -2,52 +2,101 @@
   <div>
     <div class="comp-head">
       <div class="kind-row">
-        <Select v-if="versionOptions.length > 1" v-model="selectedMatrixId"
-                :options="versionSelectOptions" option-label="label" option-value="value"
-                size="small" data-testid="version-select" @update:model-value="onVersionChange" />
+        <!-- селектор версий постоянен: одна версия — неактивен, компоновка
+             вкладки не «пляшет» при смене этапа (v3) -->
+        <Select v-model="selectedMatrixId" :options="versionSelectOptions"
+                option-label="label" option-value="value" size="small"
+                :disabled="versionSelectOptions.length < 2"
+                data-testid="version-select" @update:model-value="onVersionChange" />
         <SelectButton v-model="kind" :options="types" option-label="title" option-value="code"
                       data-testid="type-tabs" />
         <Tag v-if="currentVersionBadge" :value="currentVersionBadge" severity="secondary"
              data-testid="schema-version-badge" />
       </div>
       <div class="comp-actions">
-        <!-- change 3: разметка — только внутри сессии; без открытой сессии
-             руководителю/админу доступен запуск «Приступить к ассесменту»;
-             подтверждённая сторона заморожена (v2: подтверждение вместо автозакрытия) -->
-        <Button v-if="canMarkThisType && perms.edit_marks && !activeSession"
-                label="Приступить к ассесменту" severity="primary" size="small"
-                data-testid="start-assessment-btn" @click="startAssessment" />
-        <Button v-else-if="canMarkThisType && mySideDraft && (perms.edit_marks || perms.is_self)"
-                label="Внести разметку" severity="primary" size="small"
-                data-testid="open-mark-form-btn" @click="markMode = true" />
-        <Button v-if="canMarkThisType && mySideDraft" label="Подтвердить мою сторону"
-                severity="success" size="small" outlined data-testid="confirm-side-btn"
-                v-tooltip.top="'Полнота обязательна: подтвердить можно только заполненную сторону'"
-                @click="confirmMySide" />
-        <Button v-if="approvalHere && activeSession?.status === 'pending_approval'"
-                label="Утвердить сессию" severity="success" size="small"
-                data-testid="approve-session-btn" @click="approveSession" />
-        <Button v-if="approvalHere && activeSession?.status === 'pending_approval'"
-                label="Вернуть анкету" severity="warn" size="small" outlined
-                data-testid="return-side-btn" @click="returnVisible = true" />
+        <Tag v-if="(perms.edit_marks || perms.is_self) && canMarkThisType && !activeSession" value="сессии нет — запустите ассесмент"
+             severity="secondary" />
         <Tag v-else-if="(props.perms.edit_marks || props.perms.is_self) && !canMarkThisType" value="разметка этого типа — не ваша роль"
              severity="secondary" v-tooltip.top="orgMarkHint" />
-        <Tag v-else-if="perms.is_self && !perms.edit_marks && !activeSession"
-             value="нет открытой сессии — запуск у руководителя" severity="secondary" />
       </div>
     </div>
 
-    <!-- панель активной сессии: статус, стороны, утверждающий (v2) -->
-    <div v-if="activeSession" class="session-panel" data-testid="session-panel">
-      <b>Сессия #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
-      дедлайн {{ activeSession.deadline }} ·
-      <Tag :value="sessionStatusLabel(activeSession.status)"
-           :severity="activeSession.status === 'pending_approval' ? 'warn'
-                      : activeSession.status === 'approved' ? 'success' : 'info'" />
-      <span v-for="(s, i) in activeSession.sides || []" :key="i" class="side-chip"
-            v-tooltip.top="s.return_comment ? `Возврат: ${s.return_comment}` : undefined">
-        <Tag :value="sideLabel(s)" :severity="s.status === 'submitted' ? 'success' : 'secondary'" />
-      </span>
+    <!-- единая плашка сессии (v3): шапка с кнопками / самооценка по этапам /
+         менеджеры по этапам с оценивающими; без сессии — запуск -->
+    <div class="session-card" data-testid="session-card">
+      <div v-if="activeSession" class="sc-row sc-head">
+        <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
+        дедлайн {{ activeSession.deadline }}
+        <Tag :value="sessionStatusLabel(activeSession.status)"
+             :severity="activeSession.status === 'pending_approval' ? 'warn'
+                        : activeSession.status === 'approved' ? 'success' : 'info'"
+             data-testid="session-status-tag" />
+        <span class="sc-actions">
+          <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
+               «Завершить» (подтверждение, полнота обязательна) -->
+          <Button v-if="canMarkThisType && mySideDraft && (perms.edit_marks || perms.is_self)"
+                  label="Продолжить" severity="primary" size="small"
+                  data-testid="open-mark-form-btn" @click="openMarkForm" />
+          <Button v-if="canMarkThisType && mySideDraft" label="Завершить"
+                  severity="success" size="small" outlined data-testid="confirm-side-btn"
+                  v-tooltip.top="'Полнота обязательна: завершить можно только заполненную сторону — этапы с галочками'"
+                  @click="confirmMySide" />
+          <Button v-if="approvalHere && activeSession.status === 'pending_approval'"
+                  label="Утвердить сессию" severity="success" size="small"
+                  data-testid="approve-session-btn" @click="approveSession" />
+          <Button v-if="approvalHere && activeSession.status === 'pending_approval'"
+                  label="Вернуть анкету" severity="warn" size="small" outlined
+                  data-testid="return-side-btn" @click="returnVisible = true" />
+        </span>
+      </div>
+      <div v-else class="sc-row sc-head">
+        <span class="muted">Сессии ассесмента нет</span>
+        <span class="sc-actions">
+          <!-- разметка — только внутри сессии (change 3); подтверждённая сторона
+               заморожена (v2: подтверждение вместо автозакрытия) -->
+          <Button v-if="canMarkThisType && perms.edit_marks && !activeSession"
+                  label="Приступить к ассесменту" severity="primary" size="small"
+                  data-testid="start-assessment-btn" @click="startAssessment" />
+          <Tag v-else-if="perms.is_self && !perms.edit_marks"
+               value="нет открытой сессии — запуск у руководителя" severity="secondary" />
+        </span>
+      </div>
+      <!-- самооценка по этапам: галочка = этап полон или вся сторона подтверждена -->
+      <div v-if="activeSession" class="sc-row" data-testid="self-stages">
+        <span class="sc-label">Самооценка:</span>
+        <span v-for="st in selfStages" :key="st.type_code" class="sc-stage"
+              :data-testid="`self-stage-${st.type_code}`"
+              v-tooltip.top="`покрыто ${st.covered} из ${st.total} пунктов этапа`">
+          <i class="pi" :class="selfStageDone(st) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+          {{ st.type_code }} <b>{{ st.covered }}/{{ st.total }}</b>
+          <span v-if="st.missing?.length" class="muted small sc-missing"
+            >не размечено: {{ st.missing.slice(0, 3).join(', ') }}{{ st.missing.length > 3 ? '…' : '' }}</span>
+        </span>
+        <Tag v-if="selfSide?.status === 'submitted'" value="подтверждена ✓" severity="success" />
+      </div>
+      <!-- менеджеры по этапам: галочка + оценивающий (имя — утверждающим ролям) -->
+      <div v-if="activeSession" class="sc-row" data-testid="manager-stages">
+        <span class="sc-label">Менеджер:</span>
+        <span v-for="sd in managerSides" :key="sd.type_code || '—'" class="sc-stage"
+              :data-testid="`manager-stage-${sd.type_code}`">
+          <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+          {{ sd.type_code }}
+          <b v-if="managerComp(sd)">{{ managerComp(sd)!.covered }}/{{ managerComp(sd)!.total }}</b>
+          <span v-if="sd.return_comment" class="sc-missing"
+                v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
+          <template v-if="managerNames(sd.type_code).length">
+            <template v-for="m in managerNames(sd.type_code)" :key="m.id || Math.random()">
+              <router-link v-if="m.id" :to="`/staff/${m.id}`" class="sc-mgr">
+                <i class="pi pi-user" /> {{ m.full_name }}
+              </router-link>
+              <span v-else class="muted small sc-mgr"
+                    v-tooltip.top="'Оценивающий скрыт: имена видят утверждающие роли'">
+                <i class="pi pi-user" /> оценивающий
+              </span>
+            </template>
+          </template>
+        </span>
+      </div>
     </div>
     <!-- построчная сетка: типы → заметка о весах/степени → чипы → графики в одну
          строку (холсты на одном уровне, легенды в линию) → комментарии → история -->
@@ -119,6 +168,12 @@
         <div class="mark-table">
           <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
             <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
+            <!-- маркер заполненности: сохранено в сессии или предзаполнение (v3) -->
+            <i class="pi mark-saved"
+               :class="markSavedIds.has(row.item_id) ? 'pi-check-circle sc-ok' : 'pi-circle muted'"
+               :data-testid="`mark-saved-${row.item_id}`"
+               v-tooltip.top="markSavedIds.has(row.item_id)
+                 ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
             <span class="mark-current-wrap" data-testid="mark-current-level"
                   v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
               <span class="current-bar" data-testid="current-bar">
@@ -209,14 +264,6 @@
       <Column header="Версии">
         <template #body="{ data: s }">
           <Tag v-for="v in sessionVersions(s)" :key="v" :value="v" severity="secondary" />
-        </template>
-      </Column>
-      <Column header="Полнота (self / manager)">
-        <template #body="{ data: s }">
-          <span data-testid="session-completeness">{{ s.self_marks }}/{{ s.items_count }} · {{ s.manager_marks }}/{{ s.items_count }}</span>
-          <Tag v-if="s.defaults" value="по норме грейда" severity="warn"
-               style="margin-left: 6px" data-testid="norm-grade-tag"
-               v-tooltip.top="'часть пунктов закрыта системными значениями — принудительное закрытие/истечение срока'" />
         </template>
       </Column>
       <Column field="deadline" header="Дедлайн" />
@@ -313,11 +360,18 @@ const auth = useAuth()
 const types = ref<CompetencyTypeRow[]>([])
 const kind = ref('')
 /** Активная сессия ассесмента (change 3 v2): open или pending_approval —
- *  разметка только внутри неё; стороны с подтверждением, утверждающий. */
+ *  разметка только внутри неё; стороны с подтверждением, утверждающий.
+ *  v3: полнота по этапам, оценивающие этапов, история статусов. */
 type SessionSide = { role: string; type_code: string | null; status: string
   return_comment?: string }
+type StageComp = { type_code: string; covered: number; total: number; missing: string[] }
+type ManagerRef = { id: number | null; full_name: string | null }
 const activeSession = ref<{ id: number; goal: string; deadline: string
-  status: string; sides: SessionSide[]; approver_user_id?: number | null } | null>(null)
+  status: string; sides: SessionSide[]; approver_user_id?: number | null
+  completeness?: { self: { covered: number; total: number; stages: StageComp[] } | null
+    manager: Record<string, { covered: number; total: number; stages: StageComp[] } | undefined> } | null
+  managers?: Record<string, ManagerRef[]>
+  status_history?: { status: string; at: string }[] } | null>(null)
 
 async function loadActiveSession() {
   try {
@@ -326,7 +380,10 @@ async function loadActiveSession() {
     activeSession.value = open
       ? { id: open.id, goal: open.goal, deadline: open.deadline,
           status: open.status, sides: open.sides || [],
-          approver_user_id: open.approver_user_id }
+          approver_user_id: open.approver_user_id,
+          completeness: open.completeness ?? null,
+          managers: open.managers ?? {},
+          status_history: open.status_history || [] }
       : null
   } catch { activeSession.value = null }
 }
@@ -357,6 +414,43 @@ const mySide = computed<SessionSide | null>(() => {
 })
 const mySideDraft = computed(() =>
   activeSession.value?.status === 'open' && mySide.value?.status === 'draft')
+
+/** этапы плашки (v3): самооценка — все типы снапшота, менеджер — по сторонам;
+ *  галочка этапа = полнота или вся сторона подтверждена */
+const selfSide = computed<SessionSide | null>(() =>
+  (activeSession.value?.sides || []).find((x) => x.role === 'self') || null)
+const selfStages = computed<StageComp[]>(() =>
+  activeSession.value?.completeness?.self?.stages || [])
+function selfStageDone(st: StageComp): boolean {
+  return selfSide.value?.status === 'submitted' || st.covered >= st.total
+}
+const managerSides = computed<SessionSide[]>(() =>
+  (activeSession.value?.sides || []).filter((x) => x.role === 'manager'))
+function managerComp(sd: SessionSide) {
+  return activeSession.value?.completeness?.manager?.[sd.type_code || ''] || null
+}
+function managerStageDone(sd: SessionSide): boolean {
+  const comp = managerComp(sd)
+  return sd.status === 'submitted' || (!!comp && comp.covered >= comp.total)
+}
+function managerNames(tc: string | null): ManagerRef[] {
+  return (tc && activeSession.value?.managers?.[tc]) || []
+}
+
+/** открыть форму разметки; маркеры «уже в сессии» — какие пункты стороны
+ *  реально сохранены (v3), предзаполнение видно как незаполненное */
+const markSavedIds = ref<Set<number>>(new Set())
+async function openMarkForm() {
+  markMode.value = true
+  markSavedIds.value = new Set()
+  if (!activeSession.value) return
+  try {
+    const body = await competenciesApi.sessionDetail(activeSession.value.id)
+    const key = props.perms.is_self && !props.perms.edit_marks ? 'self_level' : 'manager_level'
+    markSavedIds.value = new Set((body.rows || [])
+      .filter((r: any) => r[key]).map((r: any) => r.item_id as number))
+  } catch { /* маркеры не критичны — форма работает и без них */ }
+}
 
 async function confirmMySide() {
   const side = mySide.value
@@ -786,10 +880,20 @@ async function deleteSessionRow(s: any) {
 </script>
 
 <style scoped>
-.session-panel { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; margin: 10px 0;
-  background: #f8fafc; }
-.side-chip { display: inline-flex; }
+.session-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px;
+  margin: 10px 0; background: #f8fafc; display: flex; flex-direction: column; gap: 6px; }
+.sc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sc-head { font-size: 0.92rem; }
+.sc-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sc-label { min-width: 96px; color: #64748b; font-size: 0.85rem; }
+.sc-stage { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px;
+  border: 1px solid #cbd5e1; border-radius: 14px; background: #fff; font-size: 0.82rem; }
+.sc-ok { color: #16a34a; }
+.sc-mgr { display: inline-flex; align-items: center; gap: 3px; color: #2563eb;
+  text-decoration: none; font-size: 0.8rem; }
+.sc-mgr:hover { color: #1d4ed8; }
+.sc-missing { color: #b45309; font-size: 0.72rem; }
+.mark-saved { flex-shrink: 0; font-size: 0.85rem; }
 .mark-actions { display: flex; gap: 10px; margin-top: 10px; }
 .return-form { display: flex; flex-direction: column; gap: 10px; }
 .return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
