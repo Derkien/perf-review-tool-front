@@ -90,7 +90,13 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // change 3 v2: сначала «Приступить к ассесменту» (создаёт сессию; админ обходит
     // мин-период причиной), подтверждение запуска, затем форма черновика
     await card.startAssessmentIfNeeded()
-    // запуск не открывает форму сам: после сессии кнопка «Внести разметку» — кликаем
+    // v3: единая плашка сессии — шапка, этапы self с полнотой, кнопки управления
+    const sessionCard = page.locator('[data-testid="session-card"]')
+    await expect(sessionCard).toBeVisible()
+    await expect(sessionCard).toContainText(/Session #\d+/)
+    await expect(page.locator('[data-testid="self-stages"] .sc-stage').first()).toBeVisible()
+    await page.screenshot({ path: 'e2e/screenshots/04b-session-card.png', fullPage: true })
+    // запуск не открывает форму сам: «Продолжить» в плашке — кликаем
     await card.openMarkForm()
     await expect(card.markRows).toHaveCount(3)
     await expect(card.markRows.filter({ hasText: 'E2E: пункт один' })).toHaveCount(1)

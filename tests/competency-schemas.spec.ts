@@ -460,7 +460,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     const rows = w.findAll('tr')
     expect(rows.length).toBeGreaterThanOrEqual(3) // все пары в истории
     const row21 = rows.find((r) => r.text().includes('#21'))!
-    expect(row21.find('[data-testid="session-completeness"]').text()).toBe('2/2 · 2/2')
+    // цель в строке-паре; общие счётчики полноты убраны (v3): непокрытое —
+    // этапами в плашке активной сессии и матрицей соответствий (глазок)
+    expect(row21.text()).toContain('задать базу')
+    expect(row21.find('[data-testid="session-completeness"]').exists()).toBe(false)
     // просмотр — глаз с матрицей соответствий, правки из истории нет (форма сессии)
     expect(row21.find('[data-testid="session-view"]').exists()).toBe(true)
     expect(row21.find('.pi-pencil').exists()).toBe(false)
@@ -469,11 +472,12 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     expect(competenciesApi.sessionDetail).toHaveBeenCalledWith(21)
   })
 
-  it('полнота пары: неполная сессия показывает 1/2 (3.3 v2)', async () => {
+  it('история пар: общие счётчики полноты не показываются (3.3 v3)', async () => {
     const w = mountTab()
     await settle()
     const row22 = w.findAll('tr').find((r) => r.text().includes('#22'))!
-    expect(row22.find('[data-testid="session-completeness"]').text()).toBe('1/2 · 1/2')
+    expect(row22.exists()).toBe(true)
+    expect(w.find('[data-testid="session-completeness"]').exists()).toBe(false)
   })
 
   it('сравнение: клик по строке добавляет сессию на паутинку, ≤2 (6.3 v2)', async () => {

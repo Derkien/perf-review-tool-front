@@ -259,6 +259,10 @@
                :severity="s.status === 'approved' ? 'success'
                           : s.status === 'pending_approval' ? 'warn'
                           : s.status === 'open' ? 'info' : 'secondary'" />
+          <!-- системные отметки: признак живёт у статуса (колонка полноты удалена v3) -->
+          <Tag v-if="s.defaults" value="по норме грейда" severity="warn"
+               style="margin-left: 6px" data-testid="norm-grade-tag"
+               v-tooltip.top="'часть пунктов закрыта системными значениями — принудительное закрытие/истечение срока'" />
         </template>
       </Column>
       <Column header="Версии">
@@ -528,7 +532,8 @@ async function confirmStart() {
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
       status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
     startVisible.value = false
-    await load()  // сессия пинит версии — строки под её снапшот
+    // перечитываем и сессию: ответ создания не несёт полноту по этапам (v3)
+    await Promise.all([loadActiveSession(), load()])
     toast.add({ severity: 'success', summary: `Сессия #${sess.id} запущена — задания разосланы`, life: 4000 })
     window.dispatchEvent(new Event('prtool:refresh-unread'))
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
