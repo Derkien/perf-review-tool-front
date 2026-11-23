@@ -64,6 +64,7 @@ export type StageRow = { type_code: string; covered: number; total: number; miss
 export type SessionRow = {
   id: number; status: string; closed_at: string | null; approver_user_id: number | null
   status_history: { status: string; at: string }[]
+  sides: { role: string; type_code: string | null; status: string }[]
   completeness: {
     self: { covered: number; total: number; stages: StageRow[] } | null
     manager: Record<string, { covered: number; total: number }> | null

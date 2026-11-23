@@ -257,15 +257,16 @@ const doJoinMode = ref(false)
 const applyTarget = ref(0)
 
 function decisionOptions(r: { suggested: string; open_sessions: unknown[]
-                                min_period_blocked?: boolean }) {
+                                min_period_blocked?: boolean; no_assessor_types?: string[] }) {
   const opts = [
     { label: 'Зачесть', value: 'accept' },
     { label: 'Не включать', value: 'exclude' },
     { label: 'Оповестить', value: 'notify' },
   ]
   // «Запустить» недоступен при открытой сессии (гейт: одна открытая на
-  // сотрудника — сначала force_close) и при неистёкшем мин-периоде (422)
-  if (!r.open_sessions.length && !r.min_period_blocked) {
+  // сотрудника — сначала force_close), при неистёкшем мин-периоде и когда по
+  // типу нет назначенного ответственного (гейт покрытия — 422)
+  if (!r.open_sessions.length && !r.min_period_blocked && !r.no_assessor_types?.length) {
     opts.splice(1, 0, { label: 'Запустить', value: 'run' })
   }
   if (auth.me?.role === 'admin') opts.push({ label: 'Закрыть хвост', value: 'force_close' })

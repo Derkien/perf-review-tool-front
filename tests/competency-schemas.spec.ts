@@ -20,6 +20,8 @@ vi.mock('../src/api/endpoints', () => ({
           { id: 11, version: 1, status: 'archived', items_count: 2, created_at: '2026-09-01T10:00:00' },
           { id: 12, version: 2, status: 'active', items_count: 2, created_at: '2026-10-01T10:00:00' },
           { id: 13, version: 3, status: 'draft', items_count: 3, created_at: '2026-11-05T10:00:00' },
+          // активация — только из «готова» (новая версия проходит чек-лист ответственных)
+          { id: 14, version: 4, status: 'ready', ready: true, items_count: 3, created_at: '2026-11-06T10:00:00' },
         ],
       }],
     })),
@@ -332,15 +334,15 @@ describe('CompetencySchemasTab: активация/удаление через �
     expect(modal.exists()).toBe(true)
     expect(modal.text()).toContain('прежняя активная уйдёт в устаревшие, история сохранится')
     expect(modal.text()).toContain('Автозапуск переоценки при активации отключён')
-    expect(modal.text()).toContain('Активировать версию: v3')   // объект действия
+    expect(modal.text()).toContain('Активировать версию: v4')   // объект действия (готовая версия)
     expect(modal.text()).toContain('Сейчас активна: v2')
     const ok = w.findAll('button').find((b) => b.text() === 'Активировать' && b.attributes('severity') !== 'secondary')
     // ОК в футере модалки — текстовая кнопка внутри диалога (в таблице — иконки)
     await modal.findAll('button').find((b) => b.text() === 'Активировать')!.trigger('click')
     await settle()
-    expect(competenciesApi.activateSchema).toHaveBeenCalledWith(13)
+    expect(competenciesApi.activateSchema).toHaveBeenCalledWith(14)
     expect(trackAction).toHaveBeenCalledWith('admin.competency-schemas',
-      { action: 'activate', matrix_id: 13 })
+      { action: 'activate', matrix_id: 14 })
     expect(ok).toBeTruthy()
   })
 

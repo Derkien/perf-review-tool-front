@@ -85,16 +85,18 @@
                           aria-label="Ответственные"
                           v-tooltip.top="'Ответственные за оценку: назначение, перенос, чек-лист готовности'"
                           data-testid="version-assessors" @click.stop="openAssessors(g, v)" />
-                  <!-- активация — из черновика и из ready: «Готова к активации»
-                       переводит версию в ready, кнопка не должна пропадать
-                       (бэк: активация из ready|draft) -->
-                  <Button v-if="['draft', 'ready'].includes(v.status)" icon="pi pi-check-circle" text rounded
+                  <!-- активация — только из «готова» (новая версия проходит
+                       «Готова к активации» в диалоге ответственных); устаревшую и
+                       архивную возвращают повторной активацией. Чек-лист проверяется
+                       при каждой активации: неготовая версия — действие недоступно
+                       с причиной (regression: ready-версия застревала без кнопки) -->
+                  <Button v-if="v.status === 'ready'" icon="pi pi-check-circle" text rounded
                           size="small" severity="success" aria-label="Активировать"
-                          v-tooltip.top="'Активировать версию: прежняя активная уйдёт в устаревшие'"
+                          :disabled="!v.ready" v-tooltip.top="activateHint(v)"
                           data-testid="version-activate" @click.stop="confirmActivate(g, v)" />
                   <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
                           size="small" severity="secondary" aria-label="Вернуть активной"
-                          v-tooltip.top="'Вернуть активной'"
+                          :disabled="!v.ready" v-tooltip.top="activateHint(v, true)"
                           data-testid="version-reactivate" @click.stop="confirmActivate(g, v)" />
                   <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
                           size="small" severity="secondary" aria-label="В архив"
@@ -285,9 +287,9 @@
             <i class="pi" :class="ok ? 'pi-check-circle ok' : 'pi-times-circle bad'" />
             <span>{{ checkLabel(String(key)) }}</span>
           </div>
-          <div v-if="readiness.org_fallback_types.length" class="muted small">
-            Переходный режим: типы без реестра ({{ readiness.org_fallback_types.join(', ') }})
-            маршрутизируются по орг-структуре.
+          <div class="muted small">
+            Оценщики получают задания оценки; без назначенных по типу версия не
+            активируется, а сессии сотрудникам не запускаются.
           </div>
         </div>
         <!-- назначение по типу -->
@@ -372,10 +374,24 @@ async function loadEmployeeOptions() {
   } catch { employeeOptions.value = [] }
 }
 
+const CHECK_LABELS: Record<string, string> = {
+  items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
+  assessors_assigned: 'Ответственные назначены по типам',
+  no_fired_assessors: 'Уволенных оценщиков нет',
+}
+
+/** подсказка действия активации: причина недоступности — незакрытые пункты чек-листа */
+function activateHint(v: SchemaVersion, reactivate = false): string {
+  const what = reactivate ? 'Вернуть активной' : 'Активировать версию'
+  if (v.ready === false) {
+    return `${what} недоступно: не закрыто — ${(v.failed_checks || [])
+      .map((k) => (CHECK_LABELS[k] || k).toLowerCase()).join(', ')}`
+  }
+  return `${what}: прежняя активная уйдёт в устаревшие`
+}
+
 function checkLabel(key: string): string {
-  return ({ items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
-            assessors_assigned: 'Ответственные назначены по типам',
-            no_fired_assessors: 'Уволенных оценщиков нет' } as Record<string, string>)[key] || key
+  return CHECK_LABELS[key] || key
 }
 
 const overview = ref<SchemasOverview | null>(null)
@@ -696,7 +712,10 @@ async function assignPicked() {
     await competenciesApi.assignAssessors(assessorsVersion.value.id,
       assessorsType.value, assessorsPick.value)
     assessorsPick.value = []
-    await refreshAssessors()
+    toast.add({ severity: 'success', summary: 'Ответственные назначены', life: 4000 })
+    // целевое действие выполнено — модальное окно закрывается без ручного крестика
+    assessorsVisible.value = false
+    await load()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
@@ -722,7 +741,21 @@ async function copyFromPrevious() {
   assessorsBusy.value = true
   try {
     const r = await competenciesApi.copyAssessors(assessorsVersion.value.id, prev.id)
-    toast.add({ severity: 'success', summary: `Скопировано: ${r.copied}`, life: 4000 })
+    // «0» — не успех: объясняем, почему ничего не перенесено
+    if (r.copied > 0) {
+      const fired = Object.values(readiness.value?.assessors || {}).flat()
+        .filter((a) => a.needs_replacement).length
+      toast.add({ severity: 'success', summary: `Скопировано ответственных: ${r.copied}`,
+        detail: fired ? `Из них требует замены (деактивированы): ${fired}` : undefined, life: 6000 })
+      assessorsVisible.value = false
+      await load()
+    } else if (r.already > 0) {
+      toast.add({ severity: 'info', summary: 'Уже скопировано',
+        detail: `Все ответственные предыдущей версии (${r.already}) уже перенесены`, life: 6000 })
+    } else {
+      toast.add({ severity: 'warn', summary: 'Нечего копировать',
+        detail: 'В предыдущей версии нет назначенных ответственных — назначите вручную', life: 6000 })
+    }
     await refreshAssessors()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
@@ -733,8 +766,8 @@ async function markReady() {
   try {
     await competenciesApi.markSchemaReady(assessorsVersion.value.id)
     toast.add({ severity: 'success', summary: 'Версия готова к активации', life: 4000 })
-    if (assessorsGroup.value) assessorsGroup.value.versions
-      .find((v) => v.id === assessorsVersion.value?.id)!.status = 'ready'
+    // целевое действие выполнено — окно закрывается, «Активировать» уже на месте
+    assessorsVisible.value = false
     await load()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }

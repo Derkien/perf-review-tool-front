@@ -69,6 +69,9 @@ export type SchemaVersion = {
   id: number; version: number
   status: 'draft' | 'ready' | 'active' | 'deprecated' | 'archived'
   items_count: number; created_at: string | null
+  /** неактивная версия: чек-лист готовности — действие активации недоступно,
+   *  пока ready=false (причины — failed_checks) */
+  ready?: boolean; failed_checks?: string[]
 }
 export type SchemaGroup = {
   type_code: string; specialty: string
@@ -608,6 +611,18 @@ export const competenciesApi = {
     if (error) raise(error, 'GET /competencies/assessment-sessions')
     return data as never
   },
+  /** Сессии на утверждении для хаба: утверждающему — его, админу — все. */
+  async approvalQueue(): Promise<ApprovalQueueRow[]> {
+    const { data, error } = await client.GET('/competencies/approval-queue')
+    if (error) raise(error, 'GET /competencies/approval-queue')
+    return data as never
+  },
+  /** Анкеты ассесментов (активные сессии с полнотой сторон): подчинённые, админу — все. */
+  async questionnaires(): Promise<QuestionnaireRow[]> {
+    const { data, error } = await client.GET('/competencies/questionnaires')
+    if (error) raise(error, 'GET /competencies/questionnaires')
+    return data as never
+  },
   /** Подтверждение стороны-анкеты исполнителем (v2: вместо автозакрытия по полноте). */
   async confirmSessionSide(sessionId: number, role: string, typeCode: string | null) {
     const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/confirm', {
@@ -688,7 +703,6 @@ export const competenciesApi = {
       | 'no_fired_assessors', boolean>
     ready: boolean
     types: string[]
-    org_fallback_types: string[]
     assessors: Record<string, { employee_id: number; name: string; email: string
       active: boolean; needs_replacement: boolean }[]>
   }> {
@@ -738,7 +752,7 @@ export const competenciesApi = {
     return data as never
   },
   async copyAssessors(matrixId: number,
-                      fromMatrixId: number): Promise<{ copied: number }> {
+                      fromMatrixId: number): Promise<{ copied: number; already: number; source_total: number }> {
     const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors/copy', {
       params: { path: { matrix_id: matrixId } },
       body: { from_matrix_id: fromMatrixId } as never,
@@ -1193,6 +1207,44 @@ export type AssignmentProgressMatrix = {
   covered: number; total: number; complete: boolean
 }
 
+/** Сторона-анкета сессии ассесмента (change 3): статус подтверждения, атрибуция;
+ *  can_confirm — вердикт бэка, кто вправе подтвердить сторону (отдаётся только
+ *  для открытой сессии и авторизованного зрителя). */
+export type SessionSide = {
+  role: 'self' | 'manager'; type_code: string | null
+  status: 'draft' | 'submitted'
+  return_comment?: string
+  assigned_employee_ids?: number[]
+  can_confirm?: boolean
+  proxy_saves?: { employee_id: number; user_id: number; at: string }[]
+  confirmed_by?: number
+}
+export type StageRow = { type_code: string; covered: number; total: number
+  done: { name: string; level: string }[]; missing: string[] }
+export type SideCompleteness = { covered: number; total: number; stages: StageRow[] }
+/** Админ-вид «кто что подтвердил»: назначенные, фактический исполнитель, статус. */
+export type ParticipantRow = {
+  role: 'self' | 'manager'; type_code: string | null; status: string
+  assigned: { id: number; full_name: string }[]
+  confirmed_by: string | null
+  proxy_saves: { id: number; full_name: string }[]
+}
+export type ApprovalQueueRow = {
+  session_id: number
+  employee: { id: number; name: string; grade: string | null
+              functional_group: string | null; org_unit: string | null }
+  goal: string; deadline: string
+  sides: { role: 'self' | 'manager'; type_code: string | null; status: string }[]
+  participants: ParticipantRow[] | null
+}
+export type QuestionnaireRow = {
+  session_id: number
+  employee: { id: number; name: string; grade: string | null
+              functional_group: string | null; org_unit: string | null }
+  goal: string; deadline: string; status: string
+  sides: { role: 'self' | 'manager'; type_code: string | null; status: string
+           covered: number; total: number; returned: boolean }[]
+}
 export type AssignmentDto = {
   id: number
   kind: string
@@ -1201,6 +1253,8 @@ export type AssignmentDto = {
   due_date: string | null
   overdue: boolean
   blocked_reason: string | null
+  session_id?: number | null
+  session_status?: string | null
   assignee: { id: number; name: string | null }
   subject: { id: number; name: string | null; grade: string | null
              functional_group: string | null; org_unit: string | null

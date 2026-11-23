@@ -8,103 +8,146 @@
                 option-label="label" option-value="value" size="small"
                 :disabled="versionSelectOptions.length < 2"
                 data-testid="version-select" @update:model-value="onVersionChange" />
+        <!-- табы типов: ровно один активен — повторный клик не сбрасывает выбор (v4) -->
         <SelectButton v-model="kind" :options="types" option-label="title" option-value="code"
-                      data-testid="type-tabs" />
+                      :allow-empty="false" data-testid="type-tabs" />
         <Tag v-if="currentVersionBadge" :value="currentVersionBadge" severity="secondary"
              data-testid="schema-version-badge" />
       </div>
-      <div class="comp-actions">
-        <Tag v-if="(perms.edit_marks || perms.is_self) && canMarkThisType && !activeSession" value="сессии нет — запустите ассесмент"
-             severity="secondary" />
-        <Tag v-else-if="(props.perms.edit_marks || props.perms.is_self) && !canMarkThisType" value="разметка этого типа — не ваша роль"
-             severity="secondary" v-tooltip.top="orgMarkHint" />
-      </div>
     </div>
 
-    <!-- единая плашка сессии (v3): шапка с кнопками / самооценка по этапам /
-         менеджеры по этапам с оценивающими; без сессии — запуск -->
-    <div class="session-card" data-testid="session-card">
-      <div v-if="activeSession" class="sc-row sc-head">
-        <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
-        дедлайн {{ activeSession.deadline }}
-        <Tag :value="sessionStatusLabel(activeSession.status)"
-             :severity="activeSession.status === 'pending_approval' ? 'warn'
-                        : activeSession.status === 'approved' ? 'success' : 'info'"
-             data-testid="session-status-tag" />
-        <span class="sc-actions">
-          <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
-               «Завершить» (подтверждение, полнота обязательна) -->
-          <Button v-if="canMarkThisType && mySideDraft && (perms.edit_marks || perms.is_self)"
-                  label="Продолжить" severity="primary" size="small"
-                  data-testid="open-mark-form-btn" @click="openMarkForm" />
-          <Button v-if="canMarkThisType && mySideDraft" label="Завершить"
-                  severity="success" size="small" outlined data-testid="confirm-side-btn"
-                  v-tooltip.top="'Полнота обязательна: завершить можно только заполненную сторону — этапы с галочками'"
-                  @click="confirmMySide" />
-          <!-- утверждающий — по заданию утверждения; админ — на любой сессии
-               (паритет с бэком: без утверждающего — запуск админом, сид — задание
-               не создаётся, сессия иначе висла бы «на утверждении») -->
-          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
-                  label="Утвердить сессию" severity="success" size="small"
-                  data-testid="approve-session-btn" @click="approveSession" />
-          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
-                  label="Вернуть анкету" severity="warn" size="small" outlined
-                  data-testid="return-side-btn" @click="returnVisible = true" />
-        </span>
-      </div>
+    <!-- ЕДИНЫЙ БЛОК СЕССИИ (v4): статус, полнота по этапам, управление, разметка
+         и уведомления о роли — всё здесь, над графиком; без сессии — запуск -->
+    <section class="session-card" data-testid="session-card">
+      <template v-if="activeSession">
+        <div class="sc-row sc-head">
+          <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
+          дедлайн {{ activeSession.deadline }}
+          <Tag :value="sessionStatusLabel(activeSession.status)"
+               :severity="activeSession.status === 'pending_approval' ? 'warn'
+                          : activeSession.status === 'approved' ? 'success' : 'info'"
+               data-testid="session-status-tag" />
+          <span class="sc-actions">
+            <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
+                 «Завершить» (подтверждение, полнота обязательна); кнопки — только
+                 исполнителю стороны (вердикт бэка can_confirm) -->
+            <Button v-if="mySideDraft" label="Продолжить" severity="primary" size="small"
+                    data-testid="open-mark-form-btn" @click="toggleMarkForm" />
+            <Button v-if="mySideDraft" label="Завершить" :disabled="busy"
+                    severity="success" size="small" outlined data-testid="confirm-side-btn"
+                    v-tooltip.top="'Завершить можно только полностью размеченную сторону'"
+                    @click="confirmMySide" />
+            <!-- утверждающий — по заданию утверждения; админ — на любой сессии
+                 (без утверждающего — запуск админом, сид — задание не создаётся) -->
+            <Button v-if="canApprove && activeSession.status === 'pending_approval'"
+                    label="Утвердить" severity="success" size="small"
+                    data-testid="approve-session-btn" @click="approveSession" />
+            <Button v-if="canApprove && activeSession.status === 'pending_approval'"
+                    label="Вернуть на доработку" severity="warn" size="small" outlined
+                    data-testid="return-side-btn" @click="returnVisible = true" />
+          </span>
+        </div>
+
+        <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты -->
+        <div class="sc-row" data-testid="self-stages">
+          <span class="sc-label">Самооценка:</span>
+          <button v-for="st in selfStages" :key="st.type_code" type="button"
+                  class="sc-stage sc-click" :data-testid="`self-stage-${st.type_code}`"
+                  @click="openCompleteness('self', st)">
+            <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+            {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
+          </button>
+          <!-- статус подтверждения — отдельно от признака заполненности -->
+          <Tag v-if="selfSide?.status === 'submitted'" value="Подтверждена" severity="success"
+               data-testid="self-confirmed" />
+          <span v-else-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
+                v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
+        </div>
+
+        <!-- менеджеры: по типу — заполненность, статус «Подтверждена» и (только
+             администратору) назначенные исполнители этапа -->
+        <div class="sc-row" data-testid="manager-stages">
+          <span class="sc-label">Менеджер:</span>
+          <span v-for="sd in managerSides" :key="sd.type_code || '—'" class="sc-group"
+                :data-testid="`manager-group-${sd.type_code}`">
+            <button type="button" class="sc-stage sc-click"
+                    :data-testid="`manager-stage-${sd.type_code}`"
+                    @click="openCompleteness('manager', managerStageOf(sd))">
+              <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+              {{ sd.type_code }}
+              <b v-if="managerStageOf(sd).total">{{ managerStageOf(sd).covered }} из {{ managerStageOf(sd).total }}</b>
+            </button>
+            <Tag v-if="sd.status === 'submitted'" value="Подтверждена" severity="success"
+                 :data-testid="`manager-confirmed-${sd.type_code}`" />
+            <span v-else-if="sd.return_comment" class="sc-missing"
+                  v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
+            <router-link v-for="m in managerNames(sd.type_code)" :key="m.id"
+                         :to="`/staff/${m.id}`" class="sc-mgr">
+              <i class="pi pi-user" /> {{ m.full_name }}
+            </router-link>
+          </span>
+        </div>
+
+        <!-- уведомление о роли — внутри блока сессии -->
+        <div v-if="roleNotice" class="sc-row" data-testid="role-notice">
+          <Tag :value="roleNotice" severity="secondary" v-tooltip.top="orgMarkHint" />
+        </div>
+
+        <!-- администратору: кто из участников какую сторону не подтвердил -->
+        <div v-if="unconfirmed.length" class="sc-row sc-note" data-testid="unconfirmed-list">
+          <span class="sc-label">Не подтвердили:</span>
+          <span>{{ unconfirmed.join(' · ') }}</span>
+        </div>
+
+        <!-- форма разметки — внутри блока сессии (дата не выбирается: отметки
+             относятся к сессии) -->
+        <div v-if="markMode" class="mark-form" data-testid="mark-form">
+          <div class="mark-form-head">
+            <b>Разметка · {{ perms.is_self ? 'самооценка' : 'руководитель' }} · {{ typeTitle(kind) }}</b>
+            <span class="muted small">
+              Черновик сессии #{{ activeSession.id }}: «Сохранить черновик» фиксирует внесённое,
+              «Завершить» — подтверждает сторону окончательно.
+            </span>
+          </div>
+          <div class="mark-table">
+            <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
+              <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
+              <!-- маркер заполненности: сохранено в сессии или предзаполнение (v3) -->
+              <i class="pi mark-saved"
+                 :class="markSavedIds.has(row.item_id) ? 'pi-check-circle sc-ok' : 'pi-circle muted'"
+                 :data-testid="`mark-saved-${row.item_id}`"
+                 v-tooltip.top="markSavedIds.has(row.item_id)
+                   ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
+              <span class="mark-current-wrap" data-testid="mark-current-level"
+                    v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
+                <span class="current-bar" data-testid="current-bar">
+                  <i v-for="i in 10" :key="i" class="tick"
+                     :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
+                </span>
+                <span class="muted small">{{ currentLevel(row) }}</span>
+              </span>
+              <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
+                      option-label="label" option-value="value" filter placeholder="—"
+                      size="small" class="mark-select" />
+            </div>
+          </div>
+          <div class="mark-actions">
+            <Button label="Сохранить черновик" size="small" :loading="busy" @click="saveMarks" />
+            <Button label="Закрыть" size="small" text @click="markMode = false" />
+          </div>
+        </div>
+      </template>
       <div v-else class="sc-row sc-head">
         <span class="muted">Сессии ассесмента нет</span>
         <span class="sc-actions">
-          <!-- разметка — только внутри сессии (change 3); подтверждённая сторона
-               заморожена (v2: подтверждение вместо автозакрытия) -->
-          <Button v-if="canMarkThisType && perms.edit_marks && !activeSession"
-                  label="Приступить к ассесменту" severity="primary" size="small"
+          <!-- разметка — только внутри сессии (change 3) -->
+          <Button v-if="canStartAssessment" label="Приступить к ассесменту" severity="primary" size="small"
                   data-testid="start-assessment-btn" @click="startAssessment" />
-          <Tag v-else-if="perms.is_self && !perms.edit_marks"
+          <Tag v-else-if="perms.is_self"
                value="нет открытой сессии — запуск у руководителя" severity="secondary" />
         </span>
       </div>
-      <!-- самооценка по этапам: галочка = этап полон или вся сторона подтверждена -->
-      <div v-if="activeSession" class="sc-row" data-testid="self-stages">
-        <span class="sc-label">Самооценка:</span>
-        <!-- чип этапа компактен (счётчик непокрытых): перечень пунктов — в тултипе,
-             иначе чип с длинным списком разъезжается на всю строку -->
-        <span v-for="st in selfStages" :key="st.type_code" class="sc-stage"
-              :data-testid="`self-stage-${st.type_code}`"
-              v-tooltip.top="`покрыто ${st.covered} из ${st.total} пунктов этапа`"
-              :title="st.missing?.length ? `Не размечено: ${st.missing.join(', ')}` : undefined">
-          <i class="pi" :class="selfStageDone(st) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
-          {{ st.type_code }} <b>{{ st.covered }}/{{ st.total }}</b>
-          <span v-if="st.missing?.length" class="sc-missing">не размечено: {{ st.missing.length }}</span>
-        </span>
-        <span v-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
-              v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
-        <Tag v-if="selfSide?.status === 'submitted'" value="подтверждена ✓" severity="success" />
-      </div>
-      <!-- менеджеры по этапам: галочка + оценивающий (имя — утверждающим ролям) -->
-      <div v-if="activeSession" class="sc-row" data-testid="manager-stages">
-        <span class="sc-label">Менеджер:</span>
-        <span v-for="sd in managerSides" :key="sd.type_code || '—'" class="sc-stage"
-              :data-testid="`manager-stage-${sd.type_code}`">
-          <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
-          {{ sd.type_code }}
-          <b v-if="managerComp(sd)">{{ managerComp(sd)!.covered }}/{{ managerComp(sd)!.total }}</b>
-          <span v-if="sd.return_comment" class="sc-missing"
-                v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
-          <template v-if="managerNames(sd.type_code).length">
-            <template v-for="m in managerNames(sd.type_code)" :key="m.id || Math.random()">
-              <router-link v-if="m.id" :to="`/staff/${m.id}`" class="sc-mgr">
-                <i class="pi pi-user" /> {{ m.full_name }}
-              </router-link>
-              <span v-else class="muted small sc-mgr"
-                    v-tooltip.top="'Оценивающий скрыт: имена видят утверждающие роли'">
-                <i class="pi pi-user" /> оценивающий
-              </span>
-            </template>
-          </template>
-        </span>
-      </div>
-    </div>
+    </section>
     <!-- построчная сетка: типы → заметка о весах/степени → чипы → графики в одну
          строку (холсты на одном уровне, легенды в линию) → комментарии → история -->
     <div class="radar-toolbar">
@@ -137,7 +180,7 @@
                     :session2-label="compareKeys[1]?.split('|')[1]"
                     height="520px" @axis-click="onAxisClick" />
         <p v-else class="muted">Разметок по этому типу пока нет{{
-          markMode ? '' : ' — нажмите «Внести разметку»' }}.</p>
+          markMode || !mySideDraft ? '' : ' — нажмите «Продолжить»' }}.</p>
       </div>
       <div v-if="detail" class="comp-detail" data-testid="cat-detail">
         <RadarChart :axis="detail.items.map((i) => i.name)"
@@ -163,60 +206,6 @@
         Зоны роста (рукль выше самооценки): {{ radar.summary.growth_zones.join(', ') }}
       </Message>
     </div>
-
-    <!-- форма разметки: дата не выбирается — отметки относятся к сессии (v2) -->
-    <Card v-if="markMode" style="margin-top: 12px">
-      <template #title>Разметка ({{ perms.is_self && !perms.edit_marks ? 'самооценка' : 'руководитель' }})</template>
-      <template #content>
-        <p class="muted small" style="margin-top:0">
-          Отметки сохраняются в сессию #{{ activeSession?.id }} как черновик; после
-          «Подтвердить мою сторону» правка закрывается до возврата утверждающим.
-        </p>
-        <div class="mark-table">
-          <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
-            <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
-            <!-- маркер заполненности: сохранено в сессии или предзаполнение (v3) -->
-            <i class="pi mark-saved"
-               :class="markSavedIds.has(row.item_id) ? 'pi-check-circle sc-ok' : 'pi-circle muted'"
-               :data-testid="`mark-saved-${row.item_id}`"
-               v-tooltip.top="markSavedIds.has(row.item_id)
-                 ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
-            <span class="mark-current-wrap" data-testid="mark-current-level"
-                  v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
-              <span class="current-bar" data-testid="current-bar">
-                <i v-for="i in 10" :key="i" class="tick"
-                   :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
-              </span>
-              <span class="muted small">{{ currentLevel(row) }}</span>
-            </span>
-            <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
-                    option-label="label" option-value="value" filter placeholder="—"
-                    size="small" class="mark-select" />
-          </div>
-        </div>
-        <div class="mark-actions">
-          <Button label="Сохранить черновик" size="small" :loading="busy" @click="saveMarks" />
-          <Button label="Закрыть" size="small" text @click="markMode = false" />
-        </div>
-      </template>
-    </Card>
-
-    <!-- возврат анкеты утверждающим: сторона + комментарий -->
-    <Dialog v-model:visible="returnVisible" modal header="Вернуть анкету в работу"
-            style="width: 480px">
-      <div class="return-form">
-        <label>Анкета
-          <Select v-model="returnSide" :options="returnOptions" option-label="label"
-                  option-value="value" placeholder="Сторона" size="small" class="w100" />
-        </label>
-        <label>Комментарий (обязателен)
-          <Textarea v-model="returnComment" rows="3" class="w100"
-                    placeholder="Что нужно перепроверить — увидит исполнитель анкеты" />
-        </label>
-        <Button label="Вернуть" severity="warn" size="small" :loading="busy"
-                @click="submitReturn" />
-      </div>
-    </Dialog>
 
     <!-- запуск ассесмента: выбор цели (объект действия + дедлайн по цели) -->
     <Dialog v-model:visible="startVisible" modal header="Запуск ассесмента"
@@ -334,6 +323,55 @@
         </Message>
       </div>
     </Dialog>
+
+    <!-- модальное окно полноты этапа: что отмечено / не отмечено (v4) -->
+    <Dialog v-model:visible="completenessVisible" modal :header="completenessHeader"
+            style="width: 700px" data-testid="completeness-dialog">
+      <div v-if="completeness" class="cmp">
+        <div class="cmp-cols">
+          <div data-testid="completeness-done">
+            <h4>Отмечено ({{ completeness.stage.done.length }})</h4>
+            <ul>
+              <li v-for="d in completeness.stage.done" :key="d.name">
+                {{ d.name }} <span class="muted">· {{ d.level }}</span>
+              </li>
+            </ul>
+            <p v-if="!completeness.stage.done.length" class="muted">Пока ничего не отмечено</p>
+          </div>
+          <div data-testid="completeness-missing">
+            <h4>Не отмечено ({{ completeness.stage.missing.length }})</h4>
+            <ul class="cmp-missing">
+              <li v-for="n in completeness.stage.missing" :key="n">{{ n }}</li>
+            </ul>
+            <p v-if="!completeness.stage.missing.length" class="sc-ok">Все пункты отмечены</p>
+          </div>
+        </div>
+        <!-- администратору: кто назначен, кто фактически внёс/завершил, статус -->
+        <template v-if="showParticipants">
+          <h4>Участники и подтверждения</h4>
+          <div class="view-table" data-testid="participants-table">
+            <div class="view-row view-head muted small">
+              <span>Сторона</span><span>Кому назначена</span><span>Кто внёс / завершил</span><span>Статус</span>
+            </div>
+            <div v-for="(p, i) in activeSession?.participants || []" :key="i" class="view-row">
+              <span>{{ p.role === 'self' ? 'Самооценка' : `Оценка · ${p.type_code}` }}</span>
+              <span>{{ p.assigned.map((a) => a.full_name).join(', ') || '—' }}</span>
+              <span>
+                <span v-if="p.proxy_saves.length">внёс не назначенный: {{ p.proxy_saves.map((a) => a.full_name).join(', ') }}</span>
+                <span v-if="p.confirmed_by">завершил {{ p.confirmed_by }}</span>
+                <span v-if="!p.proxy_saves.length && !p.confirmed_by" class="muted">—</span>
+              </span>
+              <span>{{ p.status === 'submitted' ? 'Подтверждена' : 'в работе' }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </Dialog>
+
+    <!-- возврат на доработку: общий диалог (стороны + комментарий) -->
+    <SessionReturnDialog v-model:visible="returnVisible" :session-id="activeSession?.id || 0"
+                         :sides="activeSession?.sides || []" :executors="returnExecutors"
+                         :employee-name="props.empName" @done="onReturned" />
   </div>
 </template>
 
@@ -341,17 +379,17 @@
 import AppTable from './AppTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import Card from 'primevue/card'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
+import SessionReturnDialog from './SessionReturnDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
-import type { CompetencyTypeRow, MatrixRow, RadarData, RadarVersion } from '../api/endpoints'
+import type { CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
+  SessionSide as SessionSideDto, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -370,18 +408,19 @@ const auth = useAuth()
 /** вкладки типов — из реестра (порядок order_no), дефолт — первый активный */
 const types = ref<CompetencyTypeRow[]>([])
 const kind = ref('')
-/** Активная сессия ассесмента (change 3 v2): open или pending_approval —
- *  разметка только внутри неё; стороны с подтверждением, утверждающий.
- *  v3: полнота по этапам, оценивающие этапов, история статусов. */
-type SessionSide = { role: string; type_code: string | null; status: string
-  return_comment?: string }
-type StageComp = { type_code: string; covered: number; total: number; missing: string[] }
-type ManagerRef = { id: number | null; full_name: string | null }
+/** Активная сессия ассесмента (change 3): open или pending_approval — разметка
+ *  только внутри неё. sides несут вердикт бэка can_confirm (кто вправе подтвердить
+ *  сторону), полноту по этапам и атрибуцию; participants (кто назначен / кто
+ *  фактически выполнил) приходят только администратору. */
+type SessionSide = SessionSideDto
+type StageComp = StageRow
+type ManagerRef = { id: number; full_name: string }
 const activeSession = ref<{ id: number; goal: string; deadline: string
   status: string; sides: SessionSide[]; approver_user_id?: number | null
   completeness?: { self: { covered: number; total: number; stages: StageComp[] } | null
     manager: Record<string, { covered: number; total: number; stages: StageComp[] } | undefined> } | null
   managers?: Record<string, ManagerRef[]>
+  participants?: ParticipantRow[] | null
   status_history?: { status: string; at: string }[] } | null>(null)
 
 async function loadActiveSession() {
@@ -394,6 +433,7 @@ async function loadActiveSession() {
           approver_user_id: open.approver_user_id,
           completeness: open.completeness ?? null,
           managers: open.managers ?? {},
+          participants: open.participants ?? null,
           status_history: open.status_history || [] }
       : null
   } catch { activeSession.value = null }
@@ -410,21 +450,62 @@ function sessionStatusLabel(status: string): string {
             completed: 'завершена', expired: 'истекла' } as Record<string, string>)[status] || status
 }
 
-function sideLabel(s: SessionSide): string {
-  return s.role === 'self' ? 'Самооценка'
-    : `Оценка (${s.type_code || ''})${s.status === 'submitted' ? ' ✓' : ''}`
-}
+const isAdmin = computed(() => auth.me?.role === 'admin')
 
-/** моя сторона в активной сессии: self — у сотрудника, manager — по текущему типу */
+/** моя сторона для действий — только та, которую бэк разрешает мне подтвердить
+ *  (can_confirm): оцениваемый — самооценка (кем бы он ни был по роли), иначе —
+ *  сторона оценки текущего типа. Кнопок, заведомо дающих 403, не показываем. */
 const mySide = computed<SessionSide | null>(() => {
   const s = activeSession.value
   if (!s) return null
-  const role = props.perms.is_self && !props.perms.edit_marks ? 'self' : 'manager'
+  if (props.perms.is_self) return (s.sides || []).find((x) => x.role === 'self') || null
   return (s.sides || []).find((x) =>
-    x.role === role && (role === 'self' || x.type_code === kind.value)) || null
+    x.role === 'manager' && x.type_code === kind.value && x.can_confirm === true) || null
 })
 const mySideDraft = computed(() =>
   activeSession.value?.status === 'open' && mySide.value?.status === 'draft')
+
+/** уведомление о роли — внутри блока сессии: держатель права разметки смотрит
+ *  сторону оценки, которую подтверждает не он (например, функц. рукль — soft) */
+const roleNotice = computed(() => {
+  const s = activeSession.value
+  if (!s || props.perms.is_self || !props.perms.edit_marks || mySide.value) return ''
+  const side = (s.sides || []).find((x) => x.role === 'manager' && x.type_code === kind.value)
+  return side && side.status !== 'submitted' ? `разметка ${kind.value} — не ваша роль` : ''
+})
+
+/** этапы моей стороны, которые пока нельзя завершить (полнота обязательна) */
+const incompleteStages = computed<StageComp[]>(() => {
+  const s = activeSession.value
+  const side = mySide.value
+  if (!s || !side) return []
+  const comp = side.role === 'self'
+    ? s.completeness?.self
+    : s.completeness?.manager?.[side.type_code || '']
+  return (comp?.stages || []).filter((st) => st.covered < st.total)
+})
+
+/** администратору: кто из участников какую сторону ещё не подтвердил */
+const unconfirmed = computed(() => (activeSession.value?.participants || [])
+  .filter((p) => p.status !== 'submitted')
+  .map((p) => p.role === 'self'
+    ? `${p.assigned[0]?.full_name || 'сотрудник'} — самооценка`
+    : `${p.type_code} — ${p.assigned.map((a) => a.full_name).join(', ') || 'исполнитель не назначен'}`))
+
+/** модальное окно полноты этапа: что отмечено / не отмечено (клик по счётчику) */
+const completenessVisible = ref(false)
+const completeness = ref<{ role: 'self' | 'manager'; stage: StageComp } | null>(null)
+function openCompleteness(role: 'self' | 'manager', st: StageComp) {
+  completeness.value = { role, stage: st }
+  completenessVisible.value = true
+}
+const completenessHeader = computed(() => {
+  const c = completeness.value
+  return c ? `${c.role === 'self' ? 'Самооценка' : 'Оценка'} · ${c.stage.type_code}: `
+    + `${c.stage.covered} из ${c.stage.total}` : ''
+})
+const showParticipants = computed(() =>
+  isAdmin.value && !!activeSession.value?.participants?.length)
 
 /** этапы плашки (v3): самооценка — все типы снапшота, менеджер — по сторонам;
  *  галочка этапа = полнота или вся сторона подтверждена */
@@ -432,32 +513,44 @@ const selfSide = computed<SessionSide | null>(() =>
   (activeSession.value?.sides || []).find((x) => x.role === 'self') || null)
 const selfStages = computed<StageComp[]>(() =>
   activeSession.value?.completeness?.self?.stages || [])
-function selfStageDone(st: StageComp): boolean {
-  return selfSide.value?.status === 'submitted' || st.covered >= st.total
-}
 const managerSides = computed<SessionSide[]>(() =>
   (activeSession.value?.sides || []).filter((x) => x.role === 'manager'))
 function managerComp(sd: SessionSide) {
   return activeSession.value?.completeness?.manager?.[sd.type_code || ''] || null
 }
+/** этап стороны оценки одного типа (в окне полноты — те же пункты, что в счётчике) */
+function managerStageOf(sd: SessionSide): StageComp {
+  return managerComp(sd)?.stages?.[0]
+    || { type_code: sd.type_code || '', covered: 0, total: 0, done: [], missing: [] }
+}
+/** этап заполнен (признак заполненности; статус «Подтверждена» — отдельный) */
 function managerStageDone(sd: SessionSide): boolean {
   const comp = managerComp(sd)
-  return sd.status === 'submitted' || (!!comp && comp.covered >= comp.total)
+  return !!comp && comp.covered >= comp.total
 }
+/** исполнители этапа — только администратору (бэк отдаёт имена лишь ему; фронт
+ *  не рендерит иконку/имя остальным даже если данные пришли) */
 function managerNames(tc: string | null): ManagerRef[] {
+  if (!isAdmin.value) return []
   return (tc && activeSession.value?.managers?.[tc]) || []
 }
 
 /** открыть форму разметки; маркеры «уже в сессии» — какие пункты стороны
  *  реально сохранены (v3), предзаполнение видно как незаполненное */
 const markSavedIds = ref<Set<number>>(new Set())
+/** «Продолжить» открывает форму внутри блока (повторный клик — сворачивает) */
+async function toggleMarkForm() {
+  if (markMode.value) { markMode.value = false; return }
+  await openMarkForm()
+}
+
 async function openMarkForm() {
   markMode.value = true
   markSavedIds.value = new Set()
   if (!activeSession.value) return
   try {
     const body = await competenciesApi.sessionDetail(activeSession.value.id)
-    const key = props.perms.is_self && !props.perms.edit_marks ? 'self_level' : 'manager_level'
+    const key = props.perms.is_self ? 'self_level' : 'manager_level'
     markSavedIds.value = new Set((body.rows || [])
       .filter((r: any) => r[key]).map((r: any) => r.item_id as number))
   } catch { /* маркеры не критичны — форма работает и без них */ }
@@ -465,15 +558,34 @@ async function openMarkForm() {
 
 async function confirmMySide() {
   const side = mySide.value
-  if (!activeSession.value || !side) return
+  if (!activeSession.value || !side || busy.value) return
   busy.value = true
   try {
+    await loadActiveSession()
+    // сторону тем временем подтвердили/вернули или сессия ушла из «в работе»
+    if (mySideDraft.value !== true) return
+    // мягкая проверка до запроса: «Завершить» неполной стороны — предупреждение
+    // с этапами и пунктами, а не ошибка сервера (защита бэка остаётся на месте).
+    // Полнота берётся со свежим payload: сразу после «Сохранить черновик»
+    // данные в блоке могли ещё не обновиться
+    const gaps = incompleteStages.value
+    if (gaps.length) {
+      toast.add({
+        severity: 'warn', life: 9000,
+        summary: 'Нельзя завершить, пока не размечены',
+        detail: gaps.map((st) => `${st.type_code}: покрыто ${st.covered} из ${st.total}`
+          + (st.missing.length
+            ? ` — ${st.missing.slice(0, 5).join(', ')}${st.missing.length > 5 ? '…' : ''}` : '')).join('; '),
+      })
+      openCompleteness(side.role === 'self' ? 'self' : 'manager', gaps[0])
+      return
+    }
     await competenciesApi.confirmSessionSide(activeSession.value.id, side.role, side.type_code)
     toast.add({ severity: 'success', summary: 'Сторона подтверждена', life: 4000 })
     window.dispatchEvent(new Event('prtool:refresh-unread'))
     markMode.value = false
-    await Promise.all([loadActiveSession(), load()])
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+  await Promise.all([loadActiveSession(), load()])
 }
 
 async function approveSession() {
@@ -486,27 +598,18 @@ async function approveSession() {
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 
-/** возврат анкеты утверждающим */
+/** возврат на доработку утверждающим/админом — общий диалог (стороны + комментарий);
+ *  администратору рядом со стороной видны назначенные исполнители */
 const returnVisible = ref(false)
-const returnSide = ref<{ role: string; type_code: string | null } | null>(null)
-const returnComment = ref('')
-const returnOptions = computed(() =>
-  ((activeSession.value?.sides || []) as SessionSide[]).map((s) => ({
-    label: sideLabel(s), value: { role: s.role, type_code: s.type_code },
-  })))
-
-async function submitReturn() {
-  if (!activeSession.value || !returnSide.value || !returnComment.value.trim()) return
-  busy.value = true
-  try {
-    await competenciesApi.returnSessionSide(activeSession.value.id,
-      returnSide.value.role, returnSide.value.type_code, returnComment.value.trim())
-    toast.add({ severity: 'success', summary: 'Анкета возвращена в работу', life: 4000 })
-    returnVisible.value = false
-    returnComment.value = ''
-    await Promise.all([loadActiveSession(), load()])
-  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
-}
+const returnExecutors = computed<Record<string, string[]>>(() => {
+  const out: Record<string, string[]> = {}
+  if (!isAdmin.value) return out
+  for (const p of activeSession.value?.participants || []) {
+    out[p.role === 'self' ? 'self' : `manager-${p.type_code}`] = p.assigned.map((a) => a.full_name)
+  }
+  return out
+})
+async function onReturned() { await Promise.all([loadActiveSession(), load()]) }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
 const approvalHere = ref(false)
@@ -574,22 +677,15 @@ async function startOrResolve(reason: string) {
   }
 }
 
-/** Орг-семантика разметки (правило бэка save_mark): line-manager — только soft,
- *  functional-manager — только hard; прочие держатели ROLE_U_COMPETENCY_MARKS —
- *  любые типы; self-разметка — сам сотрудник по любому типу. Кнопка недоступного
- *  типа не предлагается (инцидент 17.11: активная кнопка → 403 на сохранении). */
-const canMarkThisType = computed(() => {
-  if (props.perms.is_self && !props.perms.edit_marks) return true
-  if (!props.perms.edit_marks) return false
-  const role = auth.me?.role
-  if (role === 'line-manager') return kind.value === 'soft'
-  if (role === 'functional-manager') return kind.value === 'hard'
-  return true
-})
+/** запуск доступен держателям права разметки (не самому сотруднику): гейты —
+ *  открытая сессия, мин-период, назначенные ответственные — решает бэк */
+const canStartAssessment = computed(() => !!props.perms.edit_marks && !props.perms.is_self)
 const orgMarkHint = computed(() =>
   auth.me?.role === 'line-manager'
     ? 'Линейный руководитель размечает только soft-компетенции'
-    : 'Функциональный руководитель размечает только hard-компетенции')
+    : auth.me?.role === 'functional-manager'
+      ? 'Функциональный руководитель размечает только hard-компетенции'
+      : 'Подтвердить сторону вправе только её исполнитель')
 /** селектор версий: 0 = последняя актуальная, иначе matrix_id версии */
 const selectedMatrixId = ref(0)
 const versionOptions = ref<RadarVersion[]>([])
@@ -690,7 +786,12 @@ onMounted(async () => {
   kind.value = types.value[0]?.code || ''
   if (kind.value) await load()
 })
-watch(kind, () => { selectedMatrixId.value = 0; load() })
+watch(kind, (k) => {
+  // ровно один активен: пустого состояния нет, дефолт — первый тип
+  if (!k) { kind.value = types.value[0]?.code || ''; return }
+  selectedMatrixId.value = 0
+  load()
+})
 
 /** норма чьего грейда рисуется полигоном (режим «следующая степень» — грейд N+1) */
 function normGradeParam(): string | undefined {
@@ -723,7 +824,7 @@ async function load() {
       // предзаполнение: последняя разметка, при её отсутствии — уровень нормы
       // пункта (минимальный грейд, покрывающий норму; при отсутствии нормы в
       // матрице — уровень грейда сотрудника, как у системных отметок)
-      const last = (props.perms.edit_marks ? r.manager?.level : r.self?.level) || ''
+      const last = (props.perms.is_self ? r.self?.level : r.manager?.level) || ''
       const normLevel = (r as any).norm_level && props.gradeOptions.some((g) => g.value === (r as any).norm_level)
         ? (r as any).norm_level : ''
       const fallbackGrade = props.grade && props.gradeOptions.some((g) => g.value === props.grade)
@@ -772,16 +873,16 @@ function rowLevel(row: any): string {
 
 /** текущий уровень пункта (последняя разметка) — контекст у формы оценки */
 function currentLevel(row: any): string {
-  const lvl = props.perms.edit_marks
-    ? (row.manager?.level || row.self?.level) : (row.self?.level || row.manager?.level)
+  const lvl = props.perms.is_self
+    ? (row.self?.level || row.manager?.level) : (row.manager?.level || row.self?.level)
   return lvl || '—'
 }
 
 /** вес текущего уровня пункта (для мини-шкалы 1–10) */
 function currentWeight(row: any): number {
-  return (props.perms.edit_marks
-    ? (row.manager?.weight ?? row.self?.weight)
-    : (row.self?.weight ?? row.manager?.weight)) ?? 0
+  return (props.perms.is_self
+    ? (row.self?.weight ?? row.manager?.weight)
+    : (row.manager?.weight ?? row.self?.weight)) ?? 0
 }
 
 async function toggleCompare(s: any) {
@@ -810,7 +911,7 @@ async function refreshCompareSeries() {
 
 async function saveMarks() {
   busy.value = true
-  const assessorKind = props.perms.is_self && !props.perms.edit_marks ? 'self' : 'manager'
+  const assessorKind = props.perms.is_self ? 'self' : 'manager'
   try {
     let saved = 0
     for (const row of matrixRows.value) {
@@ -902,7 +1003,22 @@ async function deleteSessionRow(s: any) {
 .sc-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sc-label { min-width: 96px; color: #64748b; font-size: 0.85rem; }
 .sc-stage { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px;
-  border: 1px solid #cbd5e1; border-radius: 14px; background: #fff; font-size: 0.82rem; }
+  border: 1px solid #cbd5e1; border-radius: 14px; background: #fff; font-size: 0.82rem;
+  color: inherit; font-family: inherit; line-height: inherit; }
+.sc-stage b { font-weight: 600; }
+.sc-click { cursor: pointer; }
+.sc-click:hover { border-color: #2563eb; }
+.sc-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sc-note { font-size: 0.82rem; color: #b45309; }
+/* форма разметки — внутри блока сессии */
+.mark-form { border-top: 1px solid #e2e8f0; margin-top: 4px; padding: 10px 12px;
+  background: #fff; border-radius: 8px; }
+.mark-form-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+/* модальное окно полноты */
+.cmp h4 { margin: 8px 0 4px; }
+.cmp ul { margin: 0; padding-left: 18px; }
+.cmp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.cmp-missing li { color: #b45309; }
 .sc-ok { color: #16a34a; }
 .sc-mgr { display: inline-flex; align-items: center; gap: 3px; color: #2563eb;
   text-decoration: none; font-size: 0.8rem; }

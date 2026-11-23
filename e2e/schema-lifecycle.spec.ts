@@ -17,27 +17,29 @@ test('change 4: черновик → ответственные → готова
   await expect(schemas.versionRow('черновик')).toContainText('v2')
   await expect(schemas.versionRow('активная')).toContainText('v1')
 
-  // «Ответственные»: чек-лист закрыт, но тип без реестра — переходный режим
+  // черновик без «Активировать»: новая версия проходит «Готова к активации» (ЖЦ change 4)
+  await expect(schemas.draftRow().getByRole('button', { name: 'Активировать' })).toHaveCount(0)
+
+  // «Ответственные»: непокрытый тип — незакрытый пункт чек-листа; реестр —
+  // единственный источник исполнителей, «переходного режима» нет
   await schemas.versionRow('черновик').getByTestId('version-assessors').click()
   const registry = page.getByTestId('assessors-dialog')
   await expect(registry).toContainText('Чек-лист готовности к активации')
-  await expect(registry).toContainText('Переходный режим')
-  await expect(registry.locator('.pi-times-circle')).toHaveCount(0)
+  await expect(registry.locator('.pi-times-circle')).toHaveCount(1)
+  await expect(registry.getByTestId('mark-ready')).toBeDisabled()
 
-  // назначить оценщика soft: реестр версии заполнен — переходный режим уходит
+  // назначить оценщика soft — целевое действие: окно закрывается без крестика
   await registry.getByTestId('assessors-pick').click()
   await page.getByRole('option', { name: 'Логинов Пётр' }).click()
   await page.keyboard.press('Escape')
   await registry.getByTestId('assessors-assign').click()
-  await expect(registry.getByRole('row').filter({ hasText: 'Логинов Пётр' })).toContainText('активен')
-  await expect(registry).not.toContainText('Переходный режим')
-  await page.screenshot({ path: 'e2e/screenshots/schema-lifecycle/01-registry.png' })
+  await registry.waitFor({ state: 'hidden' })
 
-  // «Готова к активации» → статус «готова»; «Активировать» остаётся на месте
+  // «Готова к активации» → статус «готова»; «Активировать» на месте (окно закрылось)
+  await schemas.versionRow('черновик').getByTestId('version-assessors').click()
   await registry.getByTestId('mark-ready').click()
+  await registry.waitFor({ state: 'hidden' })
   await expect(schemas.versionRow('готова')).toContainText('v2')
-  await page.keyboard.press('Escape')
-  await expect(registry).toBeHidden()
   await schemas.versionRow('готова').getByRole('button', { name: 'Активировать' }).click()
   await schemas.confirmActivate()
   await expect(schemas.versionRow('активная')).toContainText('v2')
@@ -50,20 +52,35 @@ test('change 4: черновик → ответственные → готова
   await expect(schemas.versionRow('архивная').getByRole('button', { name: 'Вернуть активной' })).toBeVisible()
   await page.screenshot({ path: 'e2e/screenshots/schema-lifecycle/02-lifecycle.png', fullPage: true })
 
-  // маршрутизация по реестру: новая сессия Гриценко шлёт soft-оценку назначенному
-  // Логинову, а не орг-руклю (Самородскому); hard — по-прежнему по орг-структуре
+  // маршрутизация только по реестру: новая сессия Самородского (не состоит ни в одном
+  // реестре) шлёт hard-оценку назначенной Гриценко, soft — назначенному Логинову
   const auth = await adminAuth(request)
-  const grischenko = await employeeId(request, 'gritsenko_o_v@itgri.ru')
-  await resetFreshSessions(request, auth, grischenko) // preflight-спек мог открыть ей сессию
+  const samorodskiy = await employeeId(request, 'samorodskiy_i_v@itgri.ru')
+  await resetFreshSessions(request, auth, samorodskiy) // preflight-спек мог открыть ему сессию
   const launched = await request.post('/api/v1/competencies/assessment-sessions', {
-    headers: auth, data: { employee_id: grischenko, goal: 'regular', reason: 'e2e: маршрут по реестру' } })
+    headers: auth, data: { employee_id: samorodskiy, goal: 'regular', reason: 'e2e: маршрут по реестру' } })
   expect(launched.status()).toBe(201)
   const sessionId = (await launched.json() as { id: number }).id
-  await login(page, { email: 'loginov_p_a@itgri.ru', role: 'line-manager' })
-  const mine = (await (await request.get('/api/v1/assignments/mine', { headers: apiAuth() })).json()) as
-    { kind: string; subject?: { id: number }; context?: { assessment_session_id?: number; matrix_kind?: string } }[]
-  const softTasks = mine.filter((a) => a.kind === 'competency-manager'
-    && a.context?.assessment_session_id === sessionId && a.context?.matrix_kind === 'soft')
+  const tasksOf = async (who: { email: string; role: string }) => {
+    await login(page, who)
+    return (await (await request.get('/api/v1/assignments/mine', { headers: apiAuth() })).json()) as
+      { kind: string; subject?: { id: number }; context?: { assessment_session_id?: number; matrix_kind?: string } }[]
+  }
+  const softTasks = (await tasksOf({ email: 'loginov_p_a@itgri.ru', role: 'line-manager' })).filter((a) =>
+    a.kind === 'competency-manager' && a.context?.assessment_session_id === sessionId
+    && a.context?.matrix_kind === 'soft')
   expect(softTasks).toHaveLength(1)
-  expect(softTasks[0].subject?.id).toBe(grischenko)
+  expect(softTasks[0].subject?.id).toBe(samorodskiy)
+  const hardTasks = (await tasksOf({ email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' })).filter((a) =>
+    a.kind === 'competency-manager' && a.context?.assessment_session_id === sessionId
+    && a.context?.matrix_kind === 'hard')
+  expect(hardTasks).toHaveLength(1)
+  // гейт запуска: Гриценко — единственный ответственный за hard, задание оценки на
+  // себя не создаётся → сессия ей не запускается с причиной
+  const grischenko = await employeeId(request, 'gritsenko_o_v@itgri.ru')
+  await resetFreshSessions(request, auth, grischenko)
+  const blocked = await request.post('/api/v1/competencies/assessment-sessions', {
+    headers: auth, data: { employee_id: grischenko, goal: 'regular', reason: 'e2e: гейт' } })
+  expect(blocked.status()).toBe(422)
+  expect((await blocked.json()).detail).toContain('нет назначенного ответственного по типу: hard')
 })

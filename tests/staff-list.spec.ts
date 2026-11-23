@@ -7,7 +7,8 @@ import { nextTick } from 'vue'
 
 // мок API-слоя и роутера/тостов для интеграционного теста страницы
 vi.mock('../src/api/endpoints', () => ({
-  competenciesApi: { schemasCoverage: vi.fn(async () => []) },
+  competenciesApi: { schemasCoverage: vi.fn(async () => []),
+    questionnaires: vi.fn(async () => []) },
   reviewsApi: {
     cycles: vi.fn(async () => [
       { id: 7, name: 'Тест-цикл', stage: 'self-review' },
@@ -41,7 +42,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import StaffRowActions from '../src/components/StaffRowActions.vue'
 import MassActionBar from '../src/components/MassActionBar.vue'
 import StaffListView from '../src/views/StaffListView.vue'
-import { reviewsApi, staffApi, trackAction } from '../src/api/endpoints'
+import { competenciesApi, reviewsApi, staffApi, trackAction } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 function mountPage() {
@@ -335,5 +336,49 @@ describe('StaffListView: панель в фильтре «Исключены»',
     const bar = w.find('.mass-bar')
     expect(bar.text()).toContain('Исключить из цикла')
     expect(bar.text()).toContain('Вернуть в цикл')
+  })
+})
+
+describe('StaffListView: анкеты ассесментов (перенесены из хаба «Оценки»)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useAuth().me = { id: 3, email: 'k@itgri.ru', full_name: 'K', role: 'line-manager',
+      roles: ['line-manager'], permissions: ['ROLE_R_STAFF'], has_subordinates: true } as any
+  })
+
+  it('руководителю — стороны с полнотой и «Подтверждена»; фильтр по состоянию', async () => {
+    ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { session_id: 4, goal: 'baseline', deadline: '2026-12-23', status: 'open',
+        employee: { id: 6, name: 'Дзюба Владимир', grade: 'Основной 1',
+                    functional_group: 'android', org_unit: 'Android' },
+        sides: [
+          { role: 'self', type_code: null, status: 'draft', covered: 0, total: 13, returned: false },
+          { role: 'manager', type_code: 'hard', status: 'submitted', covered: 9, total: 9, returned: false },
+          { role: 'manager', type_code: 'soft', status: 'draft', covered: 2, total: 4, returned: true },
+        ] },
+      { session_id: 5, goal: 'regular', deadline: '2026-12-23', status: 'pending_approval',
+        employee: { id: 7, name: 'Бэкендов Борис', grade: 'Старший 1',
+                    functional_group: 'backend', org_unit: 'Backend' },
+        sides: [{ role: 'self', type_code: null, status: 'submitted', covered: 1, total: 1,
+                  returned: false }] },
+    ])
+    const w = mountPage()
+    await new Promise((r) => setTimeout(r, 20))
+    await w.findAll('button').find((b) => b.text() === 'Анкеты ассесментов')!.trigger('click')
+    await nextTick()
+    const table = w.find('[data-testid="questionnaires"]')
+    expect(table.exists()).toBe(true)
+    const text = table.text()
+    // неподтверждённая сторона — «N из M» (и «возвращена»), подтверждённая — статус
+    for (const expected of ['Оценка · hard', 'Оценка · soft', 'Дзюба Владимир', '0 из 13', '2 из 4',
+                            'возвращена', 'на утверждении']) {
+      expect(text).toContain(expected)
+    }
+    expect(table.text().match(/Подтверждена/g)?.length).toBe(2)  // hard Дзюбы + самооценка Бэкендова
+    ;(w.vm as any).anketaState = 'approval'  // состояние: только «на утверждении»
+    await nextTick()
+    expect(table.text()).toContain('Бэкендов Борис')
+    expect(table.text()).not.toContain('Дзюба Владимир')
   })
 })

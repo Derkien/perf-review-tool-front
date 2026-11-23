@@ -43,6 +43,8 @@ export class EmployeeCardPage {
     this.finishBtn = page.getByTestId('confirm-side-btn')
     this.approveBtn = page.getByTestId('approve-session-btn')
     this.returnBtn = page.getByTestId('return-side-btn')
+    this.completenessDialog = page.getByTestId('completeness-dialog')
+    this.markForm = page.getByTestId('mark-form')
   }
 
   /** Вкладка компетенций напрямую (маршрут /staff/:id/comp) — плашка сессии. */
@@ -80,14 +82,28 @@ export class EmployeeCardPage {
     await this.page.getByText(/Черновик сохранён \(\d+ пунктов\)/).waitFor()
   }
 
-  /** Вернуть анкету утверждающим: сторона + обязательный комментарий. */
-  async returnSide(sideLabel: string, comment: string) {
+  readonly completenessDialog: Locator
+  readonly markForm: Locator
+
+  /** Клик по счётчику этапа — модальное окно полноты (отмечено / не отмечено). */
+  async openCompleteness(stage: Locator) {
+    await stage.click()
+    await this.completenessDialog.waitFor()
+  }
+
+  /** «Вернуть на доработку»: по умолчанию отмечены все подтверждённые стороны —
+   *  оставляем те, чья подпись проходит фильтр, и пишем общий комментарий. */
+  async returnOnRework(keep: RegExp, comment: string) {
     await this.returnBtn.click()
-    const dialog = this.page.getByRole('dialog')
-    await dialog.locator('.p-select').click()
-    await this.page.getByRole('option', { name: sideLabel }).click()
+    const dialog = this.page.getByTestId('return-dialog')
+    await dialog.waitFor()
+    const sides = dialog.locator('[data-testid^="return-side-"]')
+    for (let i = 0; i < await sides.count(); i++) {
+      const side = sides.nth(i)
+      if (!keep.test((await side.textContent()) || '')) await side.click()
+    }
     await dialog.locator('textarea').fill(comment)
-    await dialog.getByRole('button', { name: 'Вернуть', exact: true }).click()
+    await dialog.getByTestId('return-confirm').click()
   }
 
   async open(employeeId: number) {

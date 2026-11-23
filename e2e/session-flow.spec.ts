@@ -63,19 +63,33 @@ test.describe('Сессия ассесмента: плашка с этапами
     // 1. самооценка: этапы раздельны, ничего не размечено
     await card.openCompAs(DZUBA, dzuba)
     await expect(card.sessionCard).toContainText(`Session #${sess.id}`)
-    await expect(card.selfStage('hard')).toContainText(`0/${hardN}`)
-    await expect(card.selfStage('soft')).toContainText(`0/${softN}`)
+    await expect(card.selfStage('hard')).toContainText(`0 из ${hardN}`)
+    await expect(card.selfStage('soft')).toContainText(`0 из ${softN}`)
+    // счётчик «N из M» — клик открывает модальное окно полноты
+    await card.openCompleteness(card.selfStage('hard'))
+    await expect(page.getByTestId('completeness-missing')).toContainText(/\S/)
+    await page.waitForTimeout(400)  // анимация открытия диалога
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/01b-completeness-modal.png' })
+    await page.keyboard.press('Escape')
     await page.screenshot({ path: 'e2e/screenshots/session-flow/01-stages-empty.png', fullPage: true })
 
     // черновик только hard-этапа → hard с галочкой, soft — со счётчиком непокрытых
     await card.saveDraftPrefilled()
-    await expect(card.selfStage('hard')).toContainText(`${hardN}/${hardN}`)
+    await expect(card.selfStage('hard')).toContainText(`${hardN} из ${hardN}`)
     await expect(card.selfStage('hard').locator('.pi-check-circle')).toHaveCount(1)
-    await expect(card.selfStage('soft')).toContainText('не размечено')
+    // перечня неразмеченных пунктов в блоке нет — только счётчик «N из M»
+    await expect(card.selfStage('soft')).toContainText(`0 из ${softN}`)
+    await expect(card.selfStage('soft')).not.toContainText('не размечено')
 
     // «Завершить» неполной стороны: ошибка объясняет, какой этап не покрыт
     await card.finishBtn.click()
+    // мягкое предупреждение (не ошибка сервера) + окно полноты непокрытого этапа
+    await expect(toast(page)).toContainText('Нельзя завершить, пока не размечены')
     await expect(toast(page)).toContainText(`soft: покрыто 0 из ${softN}`)
+    await expect(page.getByTestId('completeness-missing')).toContainText(/\S/)
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/02b-completeness-modal.png' })
+    await page.keyboard.press('Escape')
     await expect(card.sessionStatus).toContainText('в работе')
     await page.screenshot({ path: 'e2e/screenshots/session-flow/02-incomplete-side-error.png' })
 
@@ -84,22 +98,25 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
     await expect(card.selfStage('soft').locator('.pi-check-circle')).toHaveCount(1)
-    await expect(card.sessionCard.getByText('подтверждена ✓')).toBeVisible()
+    await expect(page.getByTestId('self-confirmed')).toBeVisible()
     await expect(card.sessionStatus).toContainText('в работе')
 
     // 2. линейный рукль: только soft — на hard-вкладке кнопок разметки нет
     await card.openCompAs(KOVALEV, dzuba)
     await expect(card.continueBtn).toHaveCount(0)
+    // пояснение «не ваша роль» — внутри блока сессии
+    await expect(card.sessionCard.getByTestId('role-notice')).toBeVisible()
     await card.selectType('Софты')
-    await expect(card.managerStage('soft')).toContainText(`0/${softN}`)
+    await expect(card.managerStage('soft')).toContainText(`0 из ${softN}`)
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
-    await expect(card.managerStage('soft').locator('.pi-check-circle')).toHaveCount(1)
+    // подтверждённая сторона — статус «Подтверждена» (не только галочка заполненности)
+    await expect(page.getByTestId('manager-confirmed-soft')).toBeVisible()
     await expect(card.sessionStatus).toContainText('в работе') // одна сторона не завершает
 
     // 3. функц. рукль: hard-этап — последняя сторона, сессия уходит на утверждение
     await card.openCompAs(GRITSENKO, dzuba)
-    await expect(card.managerStage('hard')).toContainText(`0/${hardN}`)
+    await expect(card.managerStage('hard')).toContainText(`0 из ${hardN}`)
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
     await expect(card.sessionStatus).toContainText('на утверждении')
@@ -114,7 +131,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(card.approveBtn).toBeVisible()
     await expect(card.returnBtn).toBeVisible()
     await expect(card.sessionCard).not.toContainText('Ковалёв') // имена оценивающих — admin/CTO
-    await card.returnSide('Самооценка', 'Уточните самооценку по наставничеству')
+    await card.returnOnRework(/Самооценка/, 'Уточните самооценку по наставничеству')
     await expect(card.sessionStatus).toContainText('в работе')
     await expect(card.historyRow('в работе')).toBeVisible()
 
@@ -158,23 +175,25 @@ test.describe('Сессия ассесмента: плашка с этапами
     const card = new EmployeeCardPage(page)
 
     await card.openCompAs(GRITSENKO, backendov)
-    await expect(card.managerStage('hard')).toContainText(`${hardN - 1}/${hardN}`)
+    await expect(card.managerStage('hard')).toContainText(`${hardN - 1} из ${hardN}`)
     await card.openMarkForm()
+    // форма разметки — внутри блока сессии, над графиком
+    await expect(card.sessionCard.locator('[data-testid="mark-form"]')).toBeVisible()
     await expect(card.markRows).toHaveCount(hardN)
     // маркеры заполненности: пункты уже в сессии, один — только предзаполнение
     await expect(page.locator('.mark-saved.pi-check-circle')).toHaveCount(hardN - 1)
     await expect(page.locator('.mark-saved.pi-circle')).toHaveCount(1)
     await page.screenshot({ path: 'e2e/screenshots/session-flow/05-saved-markers.png' })
     await card.saveMarks()
-    await expect(card.managerStage('hard')).toContainText(`${hardN}/${hardN}`)
+    await expect(card.managerStage('hard')).toContainText(`${hardN} из ${hardN}`)
     await card.finishBtn.click()
-    await expect(card.managerStage('hard').locator('.pi-check-circle')).toHaveCount(1)
+    await expect(page.getByTestId('manager-confirmed-hard')).toBeVisible()
 
     await card.openCompAs(USERS.lineManager, backendov)
     await card.selectType('Софты')
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
-    await expect(card.managerStage('soft').locator('.pi-check-circle')).toHaveCount(1)
+    await expect(page.getByTestId('manager-confirmed-soft')).toBeVisible()
 
     await card.openCompAs(BACKENDOV, backendov)
     await card.finishBtn.click() // самооценка заполнена по обоим этапам

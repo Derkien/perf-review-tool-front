@@ -171,6 +171,31 @@ async function myAssignments(r: APIRequestContext, who: typeof USERS.employee) {
 
 test.describe.serial('Задания: хаб «Оценки» и жизненный цикл', () => {
 
+  test('10.1: хаб — единый список; тип задания и состояние отдельно; ждущее условия задание неактивно', async ({ page }) => {
+    // сид: пайр-оценки Бэкендова для Логинова ждут его селф-ревью (запрос правки) —
+    // задание видно неактивным, с причиной и без действий; слово «заблокировано» ушло
+    await login(page, USERS.lineManager)
+    const hub = new AssessmentsHubPage(page)
+    await hub.open()
+    await expect(hub.table.getByText('Тип задания')).toBeVisible()
+    await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
+    const waiting = hub.table.locator('tr')
+      .filter({ hasText: 'Оценка коллеги' }).filter({ has: page.getByTestId('state-inactive') }).first()
+    await expect(waiting).toBeVisible()
+    await expect(waiting.getByTestId('state-reason')).toContainText('селф-ревью не отправлено')
+    await expect(waiting.locator('button')).toHaveCount(0)
+    await expect(hub.table.getByText('заблокировано', { exact: false })).toHaveCount(0)
+    // активное задание — с действием и прогрессом «N из M» (оценка soft Дзюбы)
+    const active = hub.table.locator('tr').filter({ hasText: 'Дзюба' })
+      .filter({ hasText: 'Оценка · soft' }).first()
+    await expect(active.getByTestId('state-active')).toBeVisible()
+    await expect(active.getByRole('button', { name: 'Заполнить' })).toBeVisible()
+    await expect(active.getByText(/0 из \d+/)).toBeVisible()
+    // анкеты подчинённых — не в хабе
+    await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
+    await page.screenshot({ path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
+  })
+
   test('10.2: /peer-review редиректит в /assessments; очередь рендерится, значок в меню', async ({ page, request }) => {
     await resetTodaySessions(request, DZIUBA)
     await launchReassessment(request, [DZIUBA])
@@ -206,7 +231,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     expect(self, 'задание самооценки открыто').toBeTruthy()
     await fillMarks(request, USERS.employee, DZIUBA, 'self', 2) // все, кроме двух пунктов
     await page.reload()
-    await expect(page.getByText(/\d+\/\d+/).first()).toBeVisible()
+    await expect(page.getByText(/\d+ из \d+/).first()).toBeVisible()
 
     // v2: полнота не закрывает задание — закрывает ПОДТВЕРЖДЕНИЕ стороны
     // исполнителем; после него очередь пустеет, счётчик уходит
@@ -228,22 +253,39 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await hub.open()
     // классическая таблица: колонки и строка Дзюбы с типом задания
     // (Дзюбу ищем внутри таблицы: в скрытых опциях фильтра-Select имя встречается раньше)
-    await expect(page.getByText('Тип задания')).toBeVisible()
     const table = page.getByTestId('assignments-table')
+    await expect(table.getByText('Тип задания')).toBeVisible()
     await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/04-manager-table.png' })
-    // «Анкеты подчинённых»: очередь Дзюбы (несколько строк-заданий — не strict)
-    await hub.subordinatesTab.click()
-    await expect(page.getByTestId('subordinates-table')
-      .getByText('Дзюба', { exact: false }).first()).toBeVisible()
+    // состояние — отдельная колонка: задание Дзюбы требует действия
+    const row = table.locator('tr').filter({ hasText: 'Дзюба' }).first()
+    await expect(row.getByTestId('state-active')).toBeVisible()
+    // анкеты подчинённых живут в разделе «Сотрудники» (не в хабе)
+    await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
+    await page.goto('/#/staff')
+    await page.getByTestId('staff-view').getByRole('button', { name: 'Анкеты ассесментов' }).click()
+    const anketas = page.getByTestId('questionnaires')
+    await expect(anketas.getByText('Дзюба', { exact: false }).first()).toBeVisible()
+    await expect(anketas.getByText('Оценка · soft', { exact: false }).first()).toBeVisible()
     await page.screenshot({ path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
+    await hub.open()
+    await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
 
     // полная manager-разметка soft + ПОДТВЕРЖДЕНИЕ стороны (v2) — задание
     // закрывается, счётчик уходит
     await fillMarks(request, manager, DZUBA, 'manager', 0)
     expect(await confirmSide(request, manager, DZUBA, 'manager', 'soft')).toBe(true)
     await page.reload()
-    await expect(hub.menuBadge).toHaveCount(0)
+    // моя часть готова, сессия в работе: задание Дзюбы остаётся на виду
+    // неактивной строкой (вместе с заданием второго назначенного за soft) — без действий
+    const done = table.locator('tr').filter({ hasText: 'Дзюба' }).first()
+    await expect(done.getByTestId('state-waiting')).toBeVisible()
+    await expect(done.getByText('моя часть готова · сессия в работе')).toBeVisible()
+    await expect(done.locator('button')).toHaveCount(0)
+    // оно же — в «Решённых»
+    await page.getByTestId('state-filter').getByRole('button', { name: 'Решённые' }).click()
+    await expect(table.locator('tr').filter({ hasText: 'Дзюба' }).first()
+      .getByText('моя часть готова · сессия в работе')).toBeVisible()
   })
 
   test('10.7: принудительное закрытие — бейджи «по умолчанию» и счётчик в сессии', async ({ page, request }) => {

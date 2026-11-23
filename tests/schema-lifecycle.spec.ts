@@ -2,26 +2,30 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
-import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
 
-// change 4: реестр оценщиков и ЖЦ версии. Мокается только API-слой —
-// клики проверяются по уходящим запросам с точными id. Данные фабрик моков —
-// через vi.hoisted (сами vi.mock поднимаются выше импортов).
-const { ask, versions, readiness } = vi.hoisted(() => ({
-  ask: vi.fn(async () => true),
-  versions: [
-    { id: 31, version: 1, status: 'archived', items_count: 4, created_at: '2026-08-01T10:00:00' },
-    { id: 32, version: 2, status: 'deprecated', items_count: 4, created_at: '2026-09-01T10:00:00' },
-    { id: 33, version: 3, status: 'active', items_count: 4, created_at: '2026-10-01T10:00:00' },
-    { id: 34, version: 4, status: 'ready', items_count: 4, created_at: '2026-11-01T10:00:00' },
-    { id: 35, version: 5, status: 'draft', items_count: 4, created_at: '2026-11-02T10:00:00' },
-  ],
-  readiness: { checks: { items_imported: true, norms_filled: true, assessors_assigned: true,
-    no_fired_assessors: true }, ready: true, types: ['soft'], assessors: { soft: [] },
-    org_fallback_types: ['soft'] },
-}))
+// change 4: реестр оценщиков и ЖЦ версии. Мокается только API-слой — клики
+// проверяются по уходящим запросам с точными id.
+const { ask, toastAdd, versions, readyAll, notReady } = vi.hoisted(() => {
+  const v = (id: number, version: number, status: string, extra: Record<string, unknown> = {}) =>
+    ({ id, version, status, items_count: 4, created_at: '2026-11-01T10:00:00', ...extra })
+  return {
+    ask: vi.fn(async () => true),
+    toastAdd: vi.fn(),
+    versions: [
+      v(31, 1, 'archived', { ready: true }),
+      v(32, 2, 'deprecated', { ready: true }),
+      v(33, 3, 'active'),
+      v(34, 4, 'ready', { ready: true }),
+      v(35, 5, 'draft', { ready: false, failed_checks: ['assessors_assigned'] }),
+    ],
+    readyAll: { checks: { items_imported: true, norms_filled: true, assessors_assigned: true,
+      no_fired_assessors: true }, ready: true, types: ['soft'], assessors: { soft: [] } },
+    notReady: { checks: { items_imported: true, norms_filled: true, assessors_assigned: false,
+      no_fired_assessors: true }, ready: false, types: ['soft'], assessors: { soft: [] } },
+  }
+})
 
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({ useAppConfirm: () => ({ ask }) }))
 
 vi.mock('../src/api/endpoints', () => ({
@@ -34,13 +38,13 @@ vi.mock('../src/api/endpoints', () => ({
       { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
         has_draft: true, versions },
     ] })),
-    schemaReadiness: vi.fn(async () => readiness),
+    schemaReadiness: vi.fn(async () => readyAll),
     markSchemaReady: vi.fn(async () => ({ id: 35, status: 'ready' })),
     activateSchema: vi.fn(async () => ({ id: 34, status: 'active' })),
     archiveSchema: vi.fn(async () => ({ id: 32, status: 'archived' })),
     assignAssessors: vi.fn(async () => ({ added: 1 })),
     removeAssessor: vi.fn(async () => ({ removed: true })),
-    copyAssessors: vi.fn(async () => ({ copied: 0 })),
+    copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2 })),
     matrixItems: vi.fn(async () => []), schemaDemo: vi.fn(), schemaTemplate: vi.fn(),
     schemaExport: vi.fn(), previewSchemaImport: vi.fn(), applySchemaImport: vi.fn(),
     deleteSchemaDraft: vi.fn(async () => ({ ok: true })),
@@ -50,16 +54,20 @@ vi.mock('../src/api/endpoints', () => ({
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
-import { competenciesApi, staffApi } from '../src/api/endpoints'
+import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
+import { competenciesApi } from '../src/api/endpoints'
 
 async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
+type Wrapper = ReturnType<typeof mount>
 /** строка таблицы версий с текстом статуса (expansion рендерится только у раскрытой группы) */
-function versionRow(w: ReturnType<typeof mount>, statusText: string) {
+function versionRow(w: Wrapper, statusText: string) {
   return w.findAll('.versions-table tr').find((r) => r.text().includes(statusText))!
 }
+
+const dialog = (w: Wrapper) => w.find('[data-testid="assessors-dialog"]')
 
 describe('CompetencySchemasTab: ЖЦ версии и реестр оценщиков (change 4)', () => {
   beforeEach(() => { vi.clearAllMocks() })
@@ -72,15 +80,16 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     return w
   }
 
-  it('ready-версия активируется: «Готова к активации» не прячет кнопку (регрессия тупика)', async () => {
+  it('«Активировать» — только у готовой версии (черновик проходит «Готова к активации»)', async () => {
     const w = await mountExpanded()
-    // до фикса кнопка была только у draft — ready-версия застревала навсегда
+    // регрессия тупика: после «Готова к активации» кнопка не должна пропадать
     const ready = versionRow(w, 'готова')
-    expect(ready.find('[data-testid="version-activate"]').exists()).toBe(true)
+    expect(ready.find('[data-testid="version-activate"]').attributes('disabled')).toBeUndefined()
     await ready.find('[data-testid="version-activate"]').trigger('click')
     await settle()
     expect(competenciesApi.activateSchema).toHaveBeenCalledWith(34)
-    // у активной версии кнопок активации/возврата нет
+    // у черновика и активной версии действия активации нет
+    expect(versionRow(w, 'черновик').find('[data-testid="version-activate"]').exists()).toBe(false)
     expect(versionRow(w, 'активная').find('[data-testid="version-activate"]').exists()).toBe(false)
   })
 
@@ -95,51 +104,86 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(competenciesApi.archiveSchema).toHaveBeenCalledWith(32)
   })
 
-  it('реестр: чек-лист готовности, назначение и копирование — запросы с id версии', async () => {
+  it('неготовая версия: возврат активной недоступен с причиной (кейс «сломанной V2»)', async () => {
+    // активировали → откатились → удалили последнего ответственного: повторная
+    // активация не предлагается, пока чек-лист не закрыт
+    const broken = [
+      { id: 31, version: 1, status: 'archived', items_count: 4, created_at: '2026-11-01T10:00:00',
+        ready: true },
+      { id: 32, version: 2, status: 'deprecated', items_count: 4, created_at: '2026-11-02T10:00:00',
+        ready: false, failed_checks: ['assessors_assigned'] },
+      { id: 33, version: 3, status: 'active', items_count: 4, created_at: '2026-11-03T10:00:00' },
+    ]
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
+        has_draft: false, versions: broken }] })
+    const w = await mountExpanded()
+    const btn = versionRow(w, 'устаревшая').find('[data-testid="version-reactivate"]')
+    expect(btn.attributes('disabled')).toBeDefined()
+  })
+
+  it('реестр: непокрытый тип — незакрытый пункт; назначение закрывает окно', async () => {
+    ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValueOnce(notReady)
     const w = await mountExpanded()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
-    const dialog = w.find('[data-testid="assessors-dialog"]')
-    expect(dialog.text()).toContain('Чек-лист готовности к активации')
-    expect(dialog.text()).toContain('Переходный режим')  // тип без реестра — орг-маршрутизация
-    expect(staffApi.listEmployees).toHaveBeenCalled()  // список для назначения — лениво
-    expect(w.find('[data-testid="mark-ready"]').attributes('disabled')).toBeUndefined()
+    expect(dialog(w).text()).toContain('Чек-лист готовности к активации')
+    // непокрытый тип — незакрытый пункт чек-листа; «переходного режима» нет
+    expect(dialog(w).findAll('.pi-times-circle').length).toBe(1)
+    expect(dialog(w).text()).not.toContain('Переходный режим')
+    expect(w.find('[data-testid="mark-ready"]').attributes('disabled')).toBeDefined()
 
     // MultiSelect-оверлей в jsdom не открывается — выбор подставляем в состояние,
     // проверяем уходящий запрос: (версия, тип, id сотрудников)
     ;(w.vm as any).assessorsPick = [5]
-    await settle()  // кнопка «Назначить» включается после перерисовки
+    await settle()
     await w.find('[data-testid="assessors-assign"]').trigger('click')
     await settle()
     expect(competenciesApi.assignAssessors).toHaveBeenCalledWith(35, 'soft', [5])
-
-    await w.findAll('button').find((b) => b.text().includes('Скопировать с предыдущей'))!.trigger('click')
-    await settle()
-    expect(competenciesApi.copyAssessors).toHaveBeenCalledWith(35, 34)  // предыдущая = v4
+    expect(dialog(w).exists()).toBe(false)  // целевое действие — окно закрылось
   })
 
-  it('«Готова к активации»: клик шлёт mark-ready; неготовая по чек-листу — disabled', async () => {
-    (competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValue({
-      ...readiness, ready: false,
-      checks: { ...readiness.checks, no_fired_assessors: false },
-      assessors: { soft: [{ employee_id: 9, name: 'Уволенный У.', email: 'u@x.ru',
-                            active: false, needs_replacement: true }] },
-      org_fallback_types: [] })
+  it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех', async () => {
+    const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
+    const w = await mountExpanded()
+    const open = async () => {
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+    }
+    const pressCopy = async () => {
+      await w.findAll('button').find((b) => b.text().includes('Скопировать с предыдущей'))!.trigger('click')
+      await settle()
+    }
+    const lastToast = () => toastAdd.mock.calls.at(-1)![0]
+    await open()
+    await pressCopy()
+    expect(copy).toHaveBeenCalledWith(35, 34)  // предыдущая = v4
+    expect(lastToast().severity).toBe('success')
+
+    copy.mockResolvedValueOnce({ copied: 0, already: 2, source_total: 2 })
+    await open(); await pressCopy()
+    expect(lastToast().severity).toBe('info')     // повторный клик — не «успех с нулём»
+    expect(lastToast().summary).toContain('Уже скопировано')
+
+    copy.mockResolvedValueOnce({ copied: 0, already: 0, source_total: 0 })
+    await open(); await pressCopy()
+    expect(lastToast().severity).toBe('warn')
+    expect(lastToast().summary).toContain('Нечего копировать')
+  })
+
+  it('«Готова к активации»: неготовая — disabled; готовая — запрос, окно закрывается', async () => {
+    ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValueOnce(notReady)
     const w = await mountExpanded()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
-    expect(w.text()).toContain('требует замены')
     expect(w.find('[data-testid="mark-ready"]').attributes('disabled')).toBeDefined()
-
-    // убираем уволенного → чек-лист закрыт → mark-ready уходит с id черновика
-    await w.find('button[aria-label="Убрать"]').trigger('click')
+    await w.find('[data-testid="assessors-dialog"]').find('.p-dialog-close-button').trigger('click')
     await settle()
-    expect(competenciesApi.removeAssessor).toHaveBeenCalledWith(35, 'soft', 9)
-    ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValue(readiness)
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     await w.find('[data-testid="mark-ready"]').trigger('click')
     await settle()
     expect(competenciesApi.markSchemaReady).toHaveBeenCalledWith(35)
+    expect(dialog(w).exists()).toBe(false)
   })
 })

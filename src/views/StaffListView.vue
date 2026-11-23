@@ -5,6 +5,11 @@
       <Select v-if="canManageCycle" v-model="cycleId" :options="cycleOptions"
                 option-label="label" option-value="id" placeholder="Цикл"
                 style="min-width: 230px" show-clear @change="onCycleChange" />
+      <!-- анкеты подчинённых живут здесь (не в хабе «Оценки»): руководителю —
+           подчинённые, админу — все -->
+      <SelectButton v-if="canSeeQuestionnaires" v-model="view" :options="viewOptions"
+                    option-label="label" option-value="value" size="small" :allow-empty="false"
+                    data-testid="staff-view" @update:model-value="onViewChange" />
     </div>
 
     <!-- фильтры: лаконичная шапка над таблицей, всё в одной линии -->
@@ -18,20 +23,26 @@
                 showClear class="filter-field" @change="load" />
       <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
                 showClear class="filter-field" @change="load" />
-      <label v-if="auth.me?.has_subordinates" class="mine-toggle">
+      <template v-if="view === 'anketas'">
+        <Select v-model="team" :options="teamOptions" placeholder="Команда" size="small"
+                showClear class="filter-field" />
+        <Select v-model="anketaState" :options="anketaStateOptions" option-label="label"
+                option-value="value" size="small" class="filter-field" data-testid="anketa-state" />
+      </template>
+      <label v-if="auth.me?.has_subordinates && view === 'staff'" class="mine-toggle">
         <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
       </label>
-      <label v-if="canLaunchAssessment" class="mine-toggle"
+      <label v-if="canLaunchAssessment && view === 'staff'" class="mine-toggle"
              v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет открытой сессии и истёк мин-период'">
         <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
                   @update:model-value="load" /> можно запустить
       </label>
-      <SelectButton v-if="cycleId" v-model="participantFilter" :options="pfOptions"
+      <SelectButton v-if="cycleId && view === 'staff'" v-model="participantFilter" :options="pfOptions"
                     option-label="label" option-value="value" size="small"
                     @change="applyParticipantFilter" />
     </div>
 
-    <AppTable :value="rows" size="small" row-key="id" table-testid="staff"
+    <AppTable v-if="view === 'staff'" :value="rows" size="small" row-key="id" table-testid="staff"
                :selected-keys="selectedKeys" scrollable stripedRows
                @toggle-key="toggleKey" @toggle-all="toggleAll">
       <Column field="full_name" header="ФИО" sortable>
@@ -65,9 +76,54 @@
       </Column>
     </AppTable>
 
+    <!-- анкеты ассесментов: по сессии — полнота и подтверждение сторон по типам -->
+    <AppTable v-else :value="anketaRows" size="small" row-key="session_id" stripedRows
+              table-testid="questionnaires" data-testid="questionnaires-table">
+      <Column header="ФИО">
+        <template #body="{ data: r }">{{ r.employee.name }}</template>
+      </Column>
+      <Column header="Специализация">
+        <template #body="{ data: r }">
+          <Tag v-if="r.employee.functional_group" :value="groupLabel(r.employee.functional_group)"
+               severity="secondary" />
+          <span v-else class="muted">—</span>
+        </template>
+      </Column>
+      <Column header="Грейд">
+        <template #body="{ data: r }">{{ r.employee.grade || '—' }}</template>
+      </Column>
+      <Column header="Команда">
+        <template #body="{ data: r }">{{ r.employee.org_unit || '—' }}</template>
+      </Column>
+      <Column header="Ассесмент">
+        <template #body="{ data: r }">
+          <b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }} · до {{ r.deadline }}
+          <Tag :value="r.status === 'pending_approval' ? 'на утверждении' : 'в работе'"
+               :severity="r.status === 'pending_approval' ? 'warn' : 'info'" class="tag-gap" />
+        </template>
+      </Column>
+      <Column header="Самооценка">
+        <template #body="{ data: r }">
+          <AnketaSideCell :side="r.sides.find((x: any) => x.role === 'self')" />
+        </template>
+      </Column>
+      <Column v-for="t in anketaTypes" :key="t" :header="`Оценка · ${t}`">
+        <template #body="{ data: r }">
+          <AnketaSideCell :side="r.sides.find((x: any) => x.role === 'manager' && x.type_code === t)" />
+        </template>
+      </Column>
+      <Column header="Действия" style="width: 70px">
+        <template #body="{ data: r }">
+          <Button icon="pi pi-arrow-up-left" text rounded severity="secondary"
+                  v-tooltip="'К блоку сессии сотрудника'" aria-label="К блоку сессии сотрудника"
+                  @click="router.push(`/staff/${r.employee.id}/comp`)" />
+        </template>
+      </Column>
+    </AppTable>
+
     <!-- плавающая панель: кнопки по составу выбранных (исключённым не предлагают
          исключиться, участникам — вернуться) — меню непротиворечиво -->
-    <MassActionBar :count="selectedKeys.size" :busy="busy"
+    <MassActionBar v-if="view === 'staff'" :count="selectedKeys.size" :busy="busy"
                    :can-exclude="auth.can('ROLE_U_CYCLE_PARTICIPANTS') && hasIncludedInSelection"
                    :can-include="auth.can('ROLE_U_CYCLE_PARTICIPANTS') && hasExcludedInSelection"
                    :can-broadcast="auth.can('ROLE_C_CYCLE_BROADCAST') && hasIncludedInSelection"
@@ -111,7 +167,7 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, h, onMounted, ref, type FunctionalComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
@@ -125,7 +181,8 @@ import Textarea from 'primevue/textarea'
 import MassActionBar from '../components/MassActionBar.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
 import StaffRowActions from '../components/StaffRowActions.vue'
-import { reviewsApi, staffApi, trackAction } from '../api/endpoints'
+import { competenciesApi, reviewsApi, staffApi, trackAction } from '../api/endpoints'
+import type { QuestionnaireRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
@@ -264,6 +321,63 @@ async function loadCycles() {
   if (cycleId.value) await reloadParticipants()
 }
 
+// --- режим «Анкеты ассесментов» (перенесён из хаба «Оценки»): руководитель видит
+//     подчинённых, админ — всех; фильтры общие с разделом + команда и состояние ---
+type SideState = QuestionnaireRow['sides'][number]
+const view = ref<'staff' | 'anketas'>('staff')
+const viewOptions = [{ label: 'Сотрудники', value: 'staff' },
+                     { label: 'Анкеты ассесментов', value: 'anketas' }]
+const canSeeQuestionnaires = computed(() =>
+  !!auth.me?.has_subordinates || auth.can('ROLE_U_COMPETENCY_REASSESSMENT'))
+const anketas = ref<QuestionnaireRow[]>([])
+const team = ref<string | null>(null)
+const anketaState = ref<'todo' | 'approval' | 'all'>('all')
+const anketaStateOptions = [
+  { label: 'Требует действий', value: 'todo' },
+  { label: 'На утверждении', value: 'approval' },
+  { label: 'Все состояния', value: 'all' },
+]
+const GOAL_LABELS: Record<string, string> = {
+  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
+  promotion: 'на повышение', review: 'перф-ревью',
+}
+function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
+/** колонки типов оценок — по данным (hard, soft, … в порядке появления) */
+const anketaTypes = computed(() => {
+  const out: string[] = []
+  for (const r of anketas.value) {
+    for (const sd of r.sides) {
+      if (sd.role === 'manager' && sd.type_code && !out.includes(sd.type_code)) out.push(sd.type_code)
+    }
+  }
+  return out
+})
+const teamOptions = computed(() =>
+  [...new Set(anketas.value.map((r) => r.employee.org_unit).filter(Boolean) as string[])])
+const anketaRows = computed(() => {
+  const needle = q.value.trim().toLowerCase()
+  return anketas.value.filter((r) => {
+    if (needle && !r.employee.name.toLowerCase().includes(needle)) return false
+    if (group.value && r.employee.functional_group !== group.value) return false
+    if (grade.value && r.employee.grade !== grade.value) return false
+    if (team.value && r.employee.org_unit !== team.value) return false
+    if (anketaState.value === 'todo' && r.status !== 'open') return false
+    if (anketaState.value === 'approval' && r.status !== 'pending_approval') return false
+    return true
+  })
+})
+/** сторона анкеты: «Подтверждена» либо «N из M» (ноль — подсвечен) и «возвращена» */
+const AnketaSideCell: FunctionalComponent<{ side?: SideState }> = (props) => {
+  const sd = props.side
+  if (!sd) return h('span', { class: 'muted' }, '—')
+  if (sd.status === 'submitted') return h(Tag, { value: 'Подтверждена', severity: 'success' })
+  return h('span', { class: sd.covered ? '' : 'side-empty', 'data-testid': 'anketa-progress' }, [
+    `${sd.covered} из ${sd.total}`,
+    sd.returned ? h('span', { class: 'muted side-note' }, ' · возвращена') : null,
+  ])
+}
+function onViewChange() { clearSelection() }
+
 const canSeeParticipants = computed(() =>
   auth.can('ROLE_U_CYCLE_PARTICIPANTS') || auth.can('ROLE_C_CYCLE_BROADCAST'))
 
@@ -302,6 +416,8 @@ async function load() {
   baseRows.value = await staffApi.listEmployees(
     canManageCycle.value ? { ...params, scope: 'all' } : params)
   applyParticipantFilter()
+  anketas.value = canSeeQuestionnaires.value
+    ? await competenciesApi.questionnaires().catch(() => []) : []
 }
 
 function openCard(e: any) {
@@ -421,6 +537,9 @@ async function sendNotify() {
   flex: 1; min-width: 220px; display: flex; align-items: center; gap: 8px;
 }
 .filter-field.grow .pi { color: #94a3b8; }
+.side-empty { color: #b45309; font-weight: 600; }
+.side-note { font-weight: 400; }
+.tag-gap { margin-left: 6px; }
 .mine-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; cursor: pointer; white-space: nowrap; }
 /* fixes9: панель масс-действий не перекрывает пагинацию */
 .has-mass-bar { padding-bottom: 120px; }

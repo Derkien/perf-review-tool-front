@@ -84,8 +84,37 @@ export class SchemasPage extends AdminPage {
     return this.page.locator('.versions-table').getByRole('row').filter({ hasText: statusText }).first()
   }
 
-  /** Открыть подтверждение активации черновика; подтверждение жмёт спек. */
+  /** Назначить первого сотрудника ответственным по типу версии (диалог
+   *  «Ответственные» закрывается после назначения). */
+  async assignFirstAssessor(row: Locator) {
+    await row.getByTestId('version-assessors').click()
+    const registry = this.page.getByTestId('assessors-dialog')
+    await registry.getByTestId('assessors-pick').click()
+    // функц. руководитель: не сам субъект сценариев (Бэкендов) — иначе гейт запуска
+    // «единственный ответственный — сам сотрудник» закроет ему сессию
+    await this.page.getByRole('option', { name: 'Гриценко Ольга' }).click()
+    await this.page.keyboard.press('Escape')
+    await registry.getByTestId('assessors-assign').click()
+    await registry.waitFor({ state: 'hidden' })
+  }
+
+  /** Открыть подтверждение активации; подтверждение жмёт спек.
+   *  ЖЦ по спеке change 4: новая версия активируется только из «готова» — черновик
+   *  сначала проходит «Ответственные» (реестр обязателен) и «Готова к активации».
+   *  Строка ищется по номеру версии: подпись статуса по пути меняется. */
   async openActivate(row: Locator) {
+    if (!(await row.getByRole('button', { name: 'Активировать' }).count())) {
+      const version = (await row.locator('td').first().innerText()).trim()
+      const byVersion = this.page.locator('.versions-table tr')
+        .filter({ hasText: new RegExp(`^\\s*${version}(?!\\d)`) })
+      await this.assignFirstAssessor(byVersion)
+      await byVersion.getByTestId('version-assessors').click()
+      await this.page.getByTestId('mark-ready').click()
+      await this.page.getByTestId('assessors-dialog').waitFor({ state: 'hidden' })
+      await byVersion.getByRole('button', { name: 'Активировать' }).click()
+      await this.dialog().waitFor()
+      return
+    }
     await row.getByRole('button', { name: 'Активировать' }).click()
     await this.dialog().waitFor()
   }
