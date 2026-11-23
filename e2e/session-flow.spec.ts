@@ -195,6 +195,11 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.finishBtn.click()
     await expect(page.getByTestId('manager-confirmed-soft')).toBeVisible()
 
+    // администратор: исполнители этапов и кто ещё не подтвердил
+    await card.openCompAs(USERS.admin, backendov)
+    await expect(page.getByTestId('unconfirmed-list')).toContainText('самооценка')
+    await expect(card.managerStage('hard').locator('..')).toContainText('Гриценко Ольга')
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/06-admin-view.png' })
     await card.openCompAs(BACKENDOV, backendov)
     await card.finishBtn.click() // самооценка заполнена по обоим этапам
     await expect(card.sessionStatus).toContainText('на утверждении')
