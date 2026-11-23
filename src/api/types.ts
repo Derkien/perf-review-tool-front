@@ -834,6 +834,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/approval-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Approval Queue
+         * @description Сессии на утверждении для хаба «Оценки»: утверждающему — назначенные ему,
+         *     администратору — все; с действиями «Утвердить»/«Вернуть на доработку».
+         */
+        get: operations["approval_queue_api_v1_competencies_approval_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions": {
         parameters: {
             query?: never;
@@ -1164,6 +1185,27 @@ export interface paths {
         };
         /** List Items */
         get: operations["list_items_api_v1_competencies_matrices__matrix_id__items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/questionnaires": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Questionnaires
+         * @description Анкеты ассесментов (активные сессии с полнотой сторон) — обзор
+         *     руководителя в разделе «Сотрудники»: подчинённые, админу — все.
+         */
+        get: operations["questionnaires_api_v1_competencies_questionnaires_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4922,6 +4964,26 @@ export interface operations {
             };
         };
     };
+    approval_queue_api_v1_competencies_approval_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     create_assessment_session_api_v1_competencies_assessment_sessions_post: {
         parameters: {
             query?: never;
@@ -5492,6 +5554,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    questionnaires_api_v1_competencies_questionnaires_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
