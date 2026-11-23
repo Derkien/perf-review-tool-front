@@ -963,6 +963,27 @@ export interface paths {
         patch: operations["close_assessment_session_api_v1_competencies_assessment_sessions__session_id__close_patch"];
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/comment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Session Side Comment
+         * @description Комментарий оценивающего к этапу стороны (1–500 символов; пустой — снять,
+         *     допустим в черновике); обязателен к завершению стороны.
+         */
+        put: operations["save_session_side_comment_api_v1_competencies_assessment_sessions__session_id__comment_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}/confirm": {
         parameters: {
             query?: never;
@@ -2805,6 +2826,18 @@ export interface components {
             action: string;
             /** Ids */
             ids: number[];
+        };
+        /** CommentIn */
+        CommentIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Role */
+            role: string;
+            /** Type Code */
+            type_code?: string | null;
         };
         /** CompareIn */
         CompareIn: {
@@ -5155,6 +5188,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_session_side_comment_api_v1_competencies_assessment_sessions__session_id__comment_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
