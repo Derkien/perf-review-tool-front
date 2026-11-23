@@ -41,7 +41,7 @@
                     data-testid="open-mark-form-btn" @click="toggleMarkForm" />
             <Button v-if="mySideDraft" label="Завершить" :disabled="busy"
                     severity="success" size="small" outlined data-testid="confirm-side-btn"
-                    v-tooltip.top="'Завершить можно только полностью размеченную сторону'"
+                    v-tooltip.top="'Завершить можно полностью размеченную сторону с комментарием к каждому этапу'"
                     @click="confirmMySide" />
             <!-- утверждающий — по заданию утверждения; админ — на любой сессии
                  (без утверждающего — запуск админом, сид — задание не создаётся) -->
