@@ -41,10 +41,13 @@
                   severity="success" size="small" outlined data-testid="confirm-side-btn"
                   v-tooltip.top="'Полнота обязательна: завершить можно только заполненную сторону — этапы с галочками'"
                   @click="confirmMySide" />
-          <Button v-if="approvalHere && activeSession.status === 'pending_approval'"
+          <!-- утверждающий — по заданию утверждения; админ — на любой сессии
+               (паритет с бэком: без утверждающего — запуск админом, сид — задание
+               не создаётся, сессия иначе висла бы «на утверждении») -->
+          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
                   label="Утвердить сессию" severity="success" size="small"
                   data-testid="approve-session-btn" @click="approveSession" />
-          <Button v-if="approvalHere && activeSession.status === 'pending_approval'"
+          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
                   label="Вернуть анкету" severity="warn" size="small" outlined
                   data-testid="return-side-btn" @click="returnVisible = true" />
         </span>
@@ -64,14 +67,18 @@
       <!-- самооценка по этапам: галочка = этап полон или вся сторона подтверждена -->
       <div v-if="activeSession" class="sc-row" data-testid="self-stages">
         <span class="sc-label">Самооценка:</span>
+        <!-- чип этапа компактен (счётчик непокрытых): перечень пунктов — в тултипе,
+             иначе чип с длинным списком разъезжается на всю строку -->
         <span v-for="st in selfStages" :key="st.type_code" class="sc-stage"
               :data-testid="`self-stage-${st.type_code}`"
-              v-tooltip.top="`покрыто ${st.covered} из ${st.total} пунктов этапа`">
+              v-tooltip.top="`покрыто ${st.covered} из ${st.total} пунктов этапа`"
+              :title="st.missing?.length ? `Не размечено: ${st.missing.join(', ')}` : undefined">
           <i class="pi" :class="selfStageDone(st) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
           {{ st.type_code }} <b>{{ st.covered }}/{{ st.total }}</b>
-          <span v-if="st.missing?.length" class="muted small sc-missing"
-            >не размечено: {{ st.missing.slice(0, 3).join(', ') }}{{ st.missing.length > 3 ? '…' : '' }}</span>
+          <span v-if="st.missing?.length" class="sc-missing">не размечено: {{ st.missing.length }}</span>
         </span>
+        <span v-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
+              v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
         <Tag v-if="selfSide?.status === 'submitted'" value="подтверждена ✓" severity="success" />
       </div>
       <!-- менеджеры по этапам: галочка + оценивающий (имя — утверждающим ролям) -->
@@ -503,6 +510,9 @@ async function submitReturn() {
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
 const approvalHere = ref(false)
+/** утверждающий по заданию либо админ (бэк: «утвердить вправе утверждающий
+ *  или администратор»; без утверждающего задание не создаётся) */
+const canApprove = computed(() => approvalHere.value || auth.me?.role === 'admin')
 
 /** запуск ассесмента: модалка выбора цели (объект действия + дедлайн по цели) */
 const startVisible = ref(false)

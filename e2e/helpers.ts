@@ -51,6 +51,55 @@ export async function adminAuth(r: Page | APIRequestContext): Promise<{ Authoriz
   return { Authorization: `Bearer ${access_token}` }
 }
 
+/** Заголовки произвольного пользователя (dev-token) — без захода в UI. */
+export async function userAuth(r: Page | APIRequestContext, user: { email: string; role: string }) {
+  const req = 'request' in r ? r.request : r
+  const resp = await req.post('/api/v1/auth/dev-token', { data: user })
+  const { access_token } = (await resp.json()) as { access_token: string }
+  return { Authorization: `Bearer ${access_token}` }
+}
+
+export type StageRow = { type_code: string; covered: number; total: number; missing: string[] }
+/** Строка истории сессий ассесмента; полнота по этапам — у активных (change 3 v3). */
+export type SessionRow = {
+  id: number; status: string; closed_at: string | null; approver_user_id: number | null
+  status_history: { status: string; at: string }[]
+  completeness: {
+    self: { covered: number; total: number; stages: StageRow[] } | null
+    manager: Record<string, { covered: number; total: number }> | null
+  } | null
+}
+
+export async function sessions(r: APIRequestContext, auth: { Authorization: string },
+                               employeeId: number): Promise<SessionRow[]> {
+  const resp = await r.get(`/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: auth })
+  return (await resp.json()) as SessionRow[]
+}
+
+/** Спек сам готовит себе мир: свежие сессии сотрудника (открытые и закрытые за
+ *  последние 35 дн) — hard-delete админом. Более ранние спеки успевают поменять сид
+ *  (сброс сессий заданий, новые версии схем, preflight-запуски). Старые остаются — история. */
+export async function resetFreshSessions(r: APIRequestContext, auth: { Authorization: string },
+                                         employeeId: number) {
+  const windowStart = Date.now() - 35 * 86_400_000
+  for (const s of await sessions(r, auth, employeeId)) {
+    if (s.closed_at && new Date(s.closed_at).getTime() < windowStart) continue
+    const del = await r.delete(`/api/v1/competencies/assessment-sessions/${s.id}`,
+      { headers: auth, params: { hard: true } })
+    if (del.status() !== 200) throw new Error(`hard-delete сессии ${s.id} (${s.status}): HTTP ${del.status()}`)
+  }
+  // и отменить его открытые задания по ассесментам прошлых прогонов — иначе висят
+  // сиротами в хабе (сессии удалены)
+  const reg = (await (await r.get('/api/v1/admin/assignments', {
+    headers: auth, params: { page_size: 500 } })).json()) as {
+      items: { id: number; kind: string; status: string; subject?: { id: number } }[] }
+  const ids = reg.items.filter((a) => ['pending', 'notified'].includes(a.status) && a.subject?.id === employeeId
+    && (a.kind.startsWith('competency-') || a.kind === 'assessment-approval')).map((a) => a.id)
+  if (ids.length) {
+    await r.post('/api/v1/admin/assignments/bulk', { headers: auth, data: { action: 'cancel', ids } })
+  }
+}
+
 /** id сотрудника по email — e2e-мир создаётся сидом, id не хардкодятся.
  * Справочник кадров требует ROLE_R_STAFF — зовём админским токеном сами. */
 export async function employeeId(r: Page | APIRequestContext, email: string): Promise<number> {

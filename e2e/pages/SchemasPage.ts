@@ -76,7 +76,12 @@ export class SchemasPage extends AdminPage {
 
   /** Строка черновика в раскрытой таблице версий. */
   draftRow(): Locator {
-    return this.page.locator('.versions-table').getByRole('row').filter({ hasText: 'черновик' }).first()
+    return this.versionRow('черновик')
+  }
+
+  /** Строка версии по статусу в раскрытой таблице версий ('готова', 'устаревшая', …). */
+  versionRow(statusText: string): Locator {
+    return this.page.locator('.versions-table').getByRole('row').filter({ hasText: statusText }).first()
   }
 
   /** Открыть подтверждение активации черновика; подтверждение жмёт спек. */

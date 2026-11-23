@@ -143,6 +143,9 @@ vi.mock('../src/api/endpoints', () => ({
     createMark: vi.fn(async () => ({ ok: true })),
     deleteSession: vi.fn(async () => ({ ok: true, action: 'delete-soft' })),
     restoreSession: vi.fn(async () => ({ ok: true })),
+    approveSession: vi.fn(async () => ({ id: 3, status: 'approved' })),
+    returnSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
+    confirmSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
     sessionXlsx: vi.fn(async () => new Blob()),
     xlsxCompare: vi.fn(async () => new Blob()),
   },
@@ -182,11 +185,11 @@ async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-function setAuth(perms: string[] = []) {
+function setAuth(perms: string[] = [], role = 'employee') {
   setActivePinia(createPinia())
   const auth = useAuth()
   auth.me = {
-    id: 1, email: 'ivanov@x.ru', full_name: 'Иванов И.И.', role: 'employee', roles: ['employee'],
+    id: 1, email: 'ivanov@x.ru', full_name: 'Иванов И.И.', role, roles: [role],
     permissions: perms, has_subordinates: true, employee_id: 5,
   } as any
   return auth
@@ -312,6 +315,39 @@ describe('CompetenciesTab: свежесть и системные значени
     expect(mgrSoft.text()).toContain('Гриценко Ольга')
     // общие счётчики «Полнота (self / manager)» больше не показываем (v3)
     expect(w.text()).not.toContain('Полнота (self / manager)')
+  })
+
+  /** сессия «на утверждении»: подменяем статус в первом ответе (setup читает его один раз) */
+  async function mockPendingSession() {
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const baseImpl = sessionsMock.getMockImplementation() as unknown as () => Promise<any[]>
+    const base = (await baseImpl())[0]
+    sessionsMock.mockResolvedValueOnce([{ ...base, status: 'pending_approval' }])
+  }
+
+  it('утверждение: админ видит кнопки и без задания утверждения (сессия без утверждающего)', async () => {
+    // регрессия: сессии сида/запуска админом не имеют утверждающего → задание не
+    // создаётся → сессия висла «на утверждении», кнопок в UI не было
+    await mockPendingSession()
+    setAuth([], 'admin')
+    const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
+    await settle()
+    expect(w.find('[data-testid="session-status-tag"]').text()).toContain('на утверждении')
+    expect(w.find('[data-testid="confirm-side-btn"]').exists()).toBe(false)  // стороны заморожены
+    expect(w.find('[data-testid="return-side-btn"]').exists()).toBe(true)
+    await w.find('[data-testid="approve-session-btn"]').trigger('click')
+    await settle()
+    expect(competenciesApi.approveSession).toHaveBeenCalledWith(3)
+  })
+
+  it('утверждение: не-админ без задания утверждения кнопок не видит', async () => {
+    await mockPendingSession()
+    setAuth()
+    const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
+    await settle()
+    expect(w.find('[data-testid="session-status-tag"]').text()).toContain('на утверждении')
+    expect(w.find('[data-testid="approve-session-btn"]').exists()).toBe(false)
+    expect(w.find('[data-testid="return-side-btn"]').exists()).toBe(false)
   })
 
   it('селектор версий постоянен: одна версия — неактивен (v3)', async () => {

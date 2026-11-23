@@ -1,9 +1,10 @@
-import { Locator, Page } from '@playwright/test'
+import { expect, Locator, Page } from '@playwright/test'
+import { login } from '../helpers'
 
 /**
  * Карточка сотрудника, вкладка «Компетенции»: версии схем, история сессий и
  * сравнение, радар по категориям с детализацией, форма разметки. Общий экран
- * трёх спеков (schemas / norms / type-registry).
+ * трёх спеков (schemas / norms / type-registry) и плашки сессии (session-flow).
  */
 export class EmployeeCardPage {
   readonly page: Page
@@ -17,6 +18,12 @@ export class EmployeeCardPage {
   readonly startAssessmentBtn: Locator
   readonly markRows: Locator
   readonly dateInput: Locator
+  readonly sessionCard: Locator
+  readonly sessionStatus: Locator
+  readonly continueBtn: Locator
+  readonly finishBtn: Locator
+  readonly approveBtn: Locator
+  readonly returnBtn: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -30,6 +37,57 @@ export class EmployeeCardPage {
     this.startAssessmentBtn = page.getByTestId('start-assessment-btn')
     this.markRows = page.locator('.mark-row')
     this.dateInput = page.locator('input[type="date"]')
+    this.sessionCard = page.getByTestId('session-card')
+    this.sessionStatus = page.getByTestId('session-status-tag')
+    this.continueBtn = page.getByTestId('open-mark-form-btn')
+    this.finishBtn = page.getByTestId('confirm-side-btn')
+    this.approveBtn = page.getByTestId('approve-session-btn')
+    this.returnBtn = page.getByTestId('return-side-btn')
+  }
+
+  /** Вкладка компетенций напрямую (маршрут /staff/:id/comp) — плашка сессии. */
+  async openComp(employeeId: number) {
+    await this.page.goto(`/#/staff/${employeeId}/comp`)
+    await this.sessionCard.waitFor()
+  }
+
+  /** Открыть карточку под другой ролью. login() кладёт токен init-скриптом —
+   *  он срабатывает только при реальной загрузке документа; hash-переход на тот же
+   *  адрес документ не перезагружает (в спеке роли сменяются на одной странице). */
+  async openCompAs(user: { email: string; role: string }, employeeId: number) {
+    await login(this.page, user)
+    await this.page.goto('about:blank')
+    await this.openComp(employeeId)
+  }
+
+  /** Вкладка типа схемы — заголовок из реестра типов («Харды» / «Софты»). */
+  async selectType(title: string) {
+    await this.page.getByTestId('type-tabs').getByRole('button', { name: title }).click()
+  }
+
+  /** Чип этапа стороны в плашке (self / manager × тип схемы). */
+  selfStage(typeCode: string): Locator {
+    return this.page.getByTestId(`self-stage-${typeCode}`)
+  }
+  managerStage(typeCode: string): Locator {
+    return this.page.getByTestId(`manager-stage-${typeCode}`)
+  }
+
+  /** «Продолжить» → форма; сохранить черновик предзаполненных строк → тост. */
+  async saveDraftPrefilled() {
+    await this.openMarkForm()
+    await this.saveMarks()
+    await this.page.getByText(/Черновик сохранён \(\d+ пунктов\)/).waitFor()
+  }
+
+  /** Вернуть анкету утверждающим: сторона + обязательный комментарий. */
+  async returnSide(sideLabel: string, comment: string) {
+    await this.returnBtn.click()
+    const dialog = this.page.getByRole('dialog')
+    await dialog.locator('.p-select').click()
+    await this.page.getByRole('option', { name: sideLabel }).click()
+    await dialog.locator('textarea').fill(comment)
+    await dialog.getByRole('button', { name: 'Вернуть', exact: true }).click()
   }
 
   async open(employeeId: number) {

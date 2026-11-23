@@ -85,12 +85,15 @@
                           aria-label="Ответственные"
                           v-tooltip.top="'Ответственные за оценку: назначение, перенос, чек-лист готовности'"
                           data-testid="version-assessors" @click.stop="openAssessors(g, v)" />
-                  <Button v-if="v.status === 'draft'" icon="pi pi-check-circle" text rounded
+                  <!-- активация — из черновика и из ready: «Готова к активации»
+                       переводит версию в ready, кнопка не должна пропадать
+                       (бэк: активация из ready|draft) -->
+                  <Button v-if="['draft', 'ready'].includes(v.status)" icon="pi pi-check-circle" text rounded
                           size="small" severity="success" aria-label="Активировать"
                           v-tooltip.top="'Активировать версию: прежняя активная уйдёт в устаревшие'"
                           data-testid="version-activate" @click.stop="confirmActivate(g, v)" />
-                  <Button v-if="v.status === 'deprecated'" icon="pi pi-undo" text rounded
-                          size="small" severity="secondary"
+                  <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
+                          size="small" severity="secondary" aria-label="Вернуть активной"
                           v-tooltip.top="'Вернуть активной'"
                           data-testid="version-reactivate" @click.stop="confirmActivate(g, v)" />
                   <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
