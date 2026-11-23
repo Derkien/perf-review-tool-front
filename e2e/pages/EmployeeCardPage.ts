@@ -75,11 +75,14 @@ export class EmployeeCardPage {
     return this.page.getByTestId(`manager-stage-${typeCode}`)
   }
 
-  /** «Продолжить» → форма; сохранить черновик предзаполненных строк → тост. */
-  async saveDraftPrefilled() {
+  /** «Продолжить» → форма; комментарий к этапу (обязателен к завершению стороны)
+   *  → сохранить черновик предзаполненных строк → тост. Комментарий — отдельный
+   *  на каждый тип, поэтому вызов — на каждой вкладке типа своей стороны. */
+  async saveDraftPrefilled(comment = 'E2E: комментарий к этапу') {
     await this.openMarkForm()
+    await this.page.getByTestId('side-comment').fill(comment)
     await this.saveMarks()
-    await this.page.getByText(/Черновик сохранён \(\d+ пунктов\)/).waitFor()
+    await this.page.getByText(/Черновик сохранён \(\d+ пунктов, комментарий\)/).waitFor()
   }
 
   readonly completenessDialog: Locator

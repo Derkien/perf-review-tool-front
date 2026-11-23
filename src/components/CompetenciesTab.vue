@@ -27,6 +27,12 @@
                :severity="activeSession.status === 'pending_approval' ? 'warn'
                           : activeSession.status === 'approved' ? 'success' : 'info'"
                data-testid="session-status-tag" />
+          <!-- утверждающий определён всегда (None — утверждает администратор):
+               сессия «на утверждении» не висит без адресата -->
+          <span class="muted small" data-testid="session-approver"
+                v-tooltip.top="'Кто утверждает сессию, когда все стороны подтверждены: вышестоящий руководитель по цепочке либо администратор'">
+            Утверждающий: <b>{{ approverName }}</b>
+          </span>
           <span class="sc-actions">
             <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
                  «Завершить» (подтверждение, полнота обязательна); кнопки — только
@@ -48,11 +54,13 @@
           </span>
         </div>
 
-        <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты -->
+        <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты;
+             подсказка у галочки — что она значит для завершения стороны -->
         <div class="sc-row" data-testid="self-stages">
           <span class="sc-label">Самооценка:</span>
           <button v-for="st in selfStages" :key="st.type_code" type="button"
                   class="sc-stage sc-click" :data-testid="`self-stage-${st.type_code}`"
+                  v-tooltip.top="stageTip(st, 'self')"
                   @click="openCompleteness('self', st)">
             <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
             {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
@@ -72,6 +80,7 @@
                 :data-testid="`manager-group-${sd.type_code}`">
             <button type="button" class="sc-stage sc-click"
                     :data-testid="`manager-stage-${sd.type_code}`"
+                    v-tooltip.top="managerTip(sd)"
                     @click="openCompleteness('manager', managerStageOf(sd))">
               <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
               {{ sd.type_code }}
@@ -80,6 +89,7 @@
             <Tag v-if="sd.status === 'submitted'" value="Подтверждена" severity="success"
                  :data-testid="`manager-confirmed-${sd.type_code}`" />
             <span v-else-if="sd.return_comment" class="sc-missing"
+                  :data-testid="`manager-returned-${sd.type_code}`"
                   v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
             <router-link v-for="m in managerNames(sd.type_code)" :key="m.id"
                          :to="`/staff/${m.id}`" class="sc-mgr">
@@ -131,6 +141,20 @@
                       size="small" class="mark-select" />
             </div>
           </div>
+          <!-- комментарий к этапу: обязательный к завершению стороны, до 500
+               символов; отдельный на каждый тип от каждого оценивающего -->
+          <label class="mark-comment">
+            <span class="mark-comment-label">
+              Комментарий к этапу <b class="req">*</b>
+              <span class="muted small">обязателен, чтобы завершить сторону</span>
+            </span>
+            <Textarea v-model="commentDraft" :maxlength="COMMENT_MAX" :rows="3" class="w100"
+                      data-testid="side-comment" aria-label="Комментарий к этапу"
+                      placeholder="Чем обоснована оценка: сильные стороны, зоны роста" />
+            <span class="muted small" data-testid="side-comment-counter">
+              {{ commentDraft.length }} / {{ COMMENT_MAX }}
+            </span>
+          </label>
           <div class="mark-actions">
             <Button label="Сохранить черновик" size="small" :loading="busy" @click="saveMarks" />
             <Button label="Закрыть" size="small" text @click="markMode = false" />
@@ -219,8 +243,8 @@
         </label>
         <p class="muted small" style="margin: 0">
           Дедлайн: {{ goalDeadlineHint }}. Исполнителям уйдут задания парой:
-          самооценка сотруднику, оценки руководителям по типам схем; утверждающий —
-          вышестоящий руководитель.
+          самооценка сотруднику, оценки руководителям по типам схем; утверждающий
+          определится по цепочке руководителей и будет виден в блоке сессии.
         </p>
         <Button label="Запустить" severity="primary" size="small" :loading="busy"
                 data-testid="start-confirm-btn" @click="confirmStart" />
@@ -346,6 +370,16 @@
             <p v-if="!completeness.stage.missing.length" class="sc-ok">Все пункты отмечены</p>
           </div>
         </div>
+        <!-- комментарии к этапу: свой — «мой», чужие — по имени (имена авторов
+             бэк отдаёт только администратору) -->
+        <template v-if="stageComments.length">
+          <h4 data-testid="stage-comments-title">Комментарии к этапу</h4>
+          <ul class="cmp-comments" data-testid="stage-comments">
+            <li v-for="(c, i) in stageComments" :key="i">
+              <b>{{ commentAuthor(c) }}</b> {{ c.comment }}
+            </li>
+          </ul>
+        </template>
         <!-- администратору: кто назначен, кто фактически внёс/завершил, статус -->
         <template v-if="showParticipants">
           <h4>Участники и подтверждения</h4>
@@ -378,6 +412,7 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -385,11 +420,12 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
+import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
 import SessionReturnDialog from './SessionReturnDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
-import type { CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
-  SessionSide as SessionSideDto, StageRow } from '../api/endpoints'
+import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
+  SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -416,7 +452,11 @@ type SessionSide = SessionSideDto
 type StageComp = StageRow
 type ManagerRef = { id: number; full_name: string }
 const activeSession = ref<{ id: number; goal: string; deadline: string
-  status: string; sides: SessionSide[]; approver_user_id?: number | null
+  status: string; sides: SessionSide[]
+  /** утверждающий (null — администратор) и комментарии к этапам сторон; имена
+   *  авторов комментариев приходят только администратору */
+  approver?: ApproverRef; comments?: SideComment[]
+  approver_user_id?: number | null
   completeness?: { self: { covered: number; total: number; stages: StageComp[] } | null
     manager: Record<string, { covered: number; total: number; stages: StageComp[] } | undefined> } | null
   managers?: Record<string, ManagerRef[]>
@@ -430,6 +470,7 @@ async function loadActiveSession() {
     activeSession.value = open
       ? { id: open.id, goal: open.goal, deadline: open.deadline,
           status: open.status, sides: open.sides || [],
+          approver: open.approver ?? null, comments: open.comments ?? [],
           approver_user_id: open.approver_user_id,
           completeness: open.completeness ?? null,
           managers: open.managers ?? {},
@@ -451,6 +492,8 @@ function sessionStatusLabel(status: string): string {
 }
 
 const isAdmin = computed(() => auth.me?.role === 'admin')
+/** утверждающий сессии всегда определён: имя либо «администратор» */
+const approverName = computed(() => activeSession.value?.approver?.full_name || 'администратор')
 
 /** моя сторона для действий — только та, которую бэк разрешает мне подтвердить
  *  (can_confirm): оцениваемый — самооценка (кем бы он ни был по роли), иначе —
@@ -474,16 +517,76 @@ const roleNotice = computed(() => {
   return side && side.status !== 'submitted' ? `разметка ${kind.value} — не ваша роль` : ''
 })
 
-/** этапы моей стороны, которые пока нельзя завершить (полнота обязательна) */
-const incompleteStages = computed<StageComp[]>(() => {
+/** этапы моей стороны (все) и те, что пока нельзя завершить (полнота обязательна) */
+const sideStages = computed<StageComp[]>(() => {
   const s = activeSession.value
   const side = mySide.value
   if (!s || !side) return []
   const comp = side.role === 'self'
     ? s.completeness?.self
     : s.completeness?.manager?.[side.type_code || '']
-  return (comp?.stages || []).filter((st) => st.covered < st.total)
+  return comp?.stages || []
 })
+const incompleteStages = computed<StageComp[]>(() => sideStages.value.filter((st) => st.covered < st.total))
+
+/** комментарий к этапу (change 3 v5): обязательный к завершению, до 500 символов,
+ *  отдельный на каждый тип; хранится по (сессия, сторона, тип, автор) */
+const COMMENT_MAX = 500
+const commentDraft = ref('')
+/** что уже сохранено на сервере — по разнице видно несохранённые правки */
+const commentSaved = ref('')
+const myRole = () => (props.perms.is_self ? 'self' : 'manager')
+/** этап, к которому пишется комментарий в открытой форме: таб типа — самооценка,
+ *  сторона оценки текущего типа — руководитель */
+const commentType = computed(() => (props.perms.is_self ? kind.value : mySide.value?.type_code || kind.value))
+/** мой комментарий к этапу — из payload сессии (свой опознаём по author_user_id) */
+function myComment(typeCode: string): string {
+  return (activeSession.value?.comments || []).find((c) =>
+    c.role === myRole() && c.type_code === typeCode && c.author_user_id === auth.me?.id)?.comment || ''
+}
+function loadCommentDraft() {
+  commentDraft.value = myComment(commentType.value)
+  commentSaved.value = commentDraft.value
+}
+/** сохранить комментарий, если правили; false — запрос не прошёл (ошибку уже
+ *  показал глобальный канал endpoints) */
+async function saveComment(): Promise<boolean> {
+  const s = activeSession.value
+  if (!s || commentDraft.value === commentSaved.value) return true
+  try {
+    await competenciesApi.saveSideComment(s.id, myRole(), commentType.value, commentDraft.value)
+    commentSaved.value = commentDraft.value
+    return true
+  } catch { return false }
+}
+/** что значит галочка этапа: полнота разметки; для своего этапа — добавлен ли
+ *  комментарий (без него завершить нельзя) */
+function stageTip(st: StageComp, role: 'self' | 'manager'): string {
+  const mine = role === 'self' ? props.perms.is_self : mySide.value?.type_code === st.type_code
+  if (st.covered < st.total) {
+    return `Размечено ${st.covered} из ${st.total} — нажмите, чтобы увидеть незаполненные пункты`
+  }
+  if (!mine || !mySideDraft.value) return 'Этап размечен полностью'
+  return myComment(st.type_code)
+    ? 'Размечен полностью, комментарий добавлен — можно завершать'
+    : 'Размечен полностью, но без комментария завершить нельзя'
+}
+function managerTip(sd: SessionSide): string {
+  const st = managerStageOf(sd)
+  return st.total ? stageTip(st, 'manager') : `Этап ${sd.type_code}: разметки в сессии нет`
+}
+/** комментарии этапа для окна полноты: свой — «мой», чужие — по имени (имена
+ *  авторов приходят только администратору) */
+const stageComments = computed<SideComment[]>(() => {
+  const c = completeness.value
+  if (!c) return []
+  return (activeSession.value?.comments || []).filter((x) =>
+    x.role === c.role && x.type_code === c.stage.type_code)
+})
+function commentAuthor(c: SideComment): string {
+  if (c.author_user_id === auth.me?.id) return 'Мой комментарий:'
+  return c.author_name ? `${c.author_name}:` : 'Комментарий оценивающего:'
+}
 
 /** администратору: кто из участников какую сторону ещё не подтвердил */
 const unconfirmed = computed(() => (activeSession.value?.participants || [])
@@ -547,6 +650,8 @@ async function toggleMarkForm() {
 async function openMarkForm() {
   markMode.value = true
   markSavedIds.value = new Set()
+  // мой комментарий к этапу — из payload сессии (показан при повторном открытии)
+  loadCommentDraft()
   if (!activeSession.value) return
   try {
     const body = await competenciesApi.sessionDetail(activeSession.value.id)
@@ -561,6 +666,8 @@ async function confirmMySide() {
   if (!activeSession.value || !side || busy.value) return
   busy.value = true
   try {
+    // несохранённый комментарий открытой формы уходит вместе с завершением
+    if (markMode.value && !(await saveComment())) return
     await loadActiveSession()
     // сторону тем временем подтвердили/вернули или сессия ушла из «в работе»
     if (mySideDraft.value !== true) return
@@ -578,6 +685,20 @@ async function confirmMySide() {
             ? ` — ${st.missing.slice(0, 5).join(', ')}${st.missing.length > 5 ? '…' : ''}` : '')).join('; '),
       })
       openCompleteness(side.role === 'self' ? 'self' : 'manager', gaps[0])
+      return
+    }
+    // комментарий к каждому этапу обязателен — предлагаем заполнить, а не
+    // показываем ошибку сервера: форма открывается на этапе без комментария
+    const noComment = sideStages.value.filter((st) => !myComment(st.type_code))
+    if (noComment.length) {
+      toast.add({
+        severity: 'warn', life: 9000,
+        summary: 'Нужен комментарий к этапу',
+        detail: 'Без комментария сторона не завершается. Этапы без комментария: '
+          + noComment.map((st) => st.type_code).join(', '),
+      })
+      kind.value = noComment[0]!.type_code
+      await openMarkForm()
       return
     }
     await competenciesApi.confirmSessionSide(activeSession.value.id, side.role, side.type_code)
@@ -780,17 +901,38 @@ const normModes = computed(() => [
   { label: `Следующая (${nextGrade.value})`, value: true },
 ])
 
+const route = useRoute()
 loadActiveSession()
 onMounted(async () => {
   try { types.value = await competenciesApi.types() } catch { types.value = [] }
-  kind.value = types.value[0]?.code || ''
+  // диплинк из задания/уведомления: ?type=<этап> выбирает вкладку типа
+  const deep = String(route.query.type || '')
+  kind.value = types.value.some((t) => t.code === deep) ? deep : (types.value[0]?.code || '')
   if (kind.value) await load()
+  await applyRouteEdit()
 })
 watch(kind, (k) => {
   // ровно один активен: пустого состояния нет, дефолт — первый тип
   if (!k) { kind.value = types.value[0]?.code || ''; return }
   selectedMatrixId.value = 0
+  // открытая форма перешла на другой этап — комментарий этого этапа в поле
+  if (markMode.value) loadCommentDraft()
   load()
+})
+/** ?edit=1 — открыть форму разметки, но только если моя сторона в работе
+ *  (иначе клик по ссылке ничего бы не делал, а блок сессии и так всё объясняет) */
+async function applyRouteEdit() {
+  if (route.query.edit === '1' && !markMode.value && mySideDraft.value) await openMarkForm()
+}
+// карточка реиспользуется при переходе /staff/9/comp → /staff/5/comp и по
+// повторной ссылке с другим ?type: данные и deep link применяются заново
+watch(() => [props.employeeId, route.query.type, route.query.edit], async (cur, old) => {
+  if (old && cur[0] !== old[0]) {
+    await Promise.all([loadActiveSession(), load()])
+  }
+  const type = String(route.query.type || '')
+  if (type && types.value.some((t) => t.code === type) && type !== kind.value) kind.value = type
+  await applyRouteEdit()
 })
 
 /** норма чьего грейда рисуется полигоном (режим «следующая степень» — грейд N+1) */
@@ -924,7 +1066,10 @@ async function saveMarks() {
       })
       saved++
     }
-    toast.add({ severity: 'success', summary: `Черновик сохранён (${saved} пунктов)`, life: 4000 })
+    // комментарий — тем же черновиком (пустой допустим: сторона ещё в работе)
+    const commentOk = await saveComment()
+    toast.add({ severity: 'success', life: 4000,
+      summary: `Черновик сохранён (${saved} пунктов${commentOk && commentSaved.value ? ', комментарий' : ''})` })
     markMode.value = false
     await Promise.all([loadActiveSession(), load()])
   } catch (e) {
@@ -1026,6 +1171,13 @@ async function deleteSessionRow(s: any) {
 .sc-missing { color: #b45309; font-size: 0.72rem; }
 .mark-saved { flex-shrink: 0; font-size: 0.85rem; }
 .mark-actions { display: flex; gap: 10px; margin-top: 10px; }
+/* комментарий к этапу в форме разметки */
+.mark-comment { display: flex; flex-direction: column; gap: 4px; max-width: 620px;
+  margin-top: 10px; font-size: 0.85rem; }
+.mark-comment-label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.req { color: #dc2626; }
+.cmp-comments { margin: 0; padding-left: 18px; }
+.cmp-comments li { margin-bottom: 4px; white-space: pre-wrap; }
 .return-form { display: flex; flex-direction: column; gap: 10px; }
 .return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }

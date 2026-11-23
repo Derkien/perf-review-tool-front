@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 
 /** Тестовые пользователи e2e-мира (dev-режим; сотрудников создаёт scripts/seed_demo.py). */
@@ -63,8 +64,12 @@ export type StageRow = { type_code: string; covered: number; total: number; miss
 /** Строка истории сессий ассесмента; полнота по этапам — у активных (change 3 v3). */
 export type SessionRow = {
   id: number; status: string; closed_at: string | null; approver_user_id: number | null
+  /** утверждающий для отображения; null — утверждает администратор (change 3 v5) */
+  approver: { id: number; full_name: string } | null
   status_history: { status: string; at: string }[]
-  sides: { role: string; type_code: string | null; status: string }[]
+  /** стороны сессии; assigned_employee_ids — назначенные исполнители (атрибуция change 4) */
+  sides: { role: string; type_code: string | null; status: string
+           assigned_employee_ids?: number[] | null }[]
   completeness: {
     self: { covered: number; total: number; stages: StageRow[] } | null
     manager: Record<string, { covered: number; total: number }> | null
@@ -113,4 +118,46 @@ export async function employeeId(r: Page | APIRequestContext, email: string): Pr
   const found = rows.find((row) => row.email === email) || rows[0]
   if (!found) throw new Error(`сотрудник не найден: ${email}`)
   return found.id
+}
+
+/** Разметить исполнителем все пункты типов схем (API) — уровнем грейда сотрудника. */
+export async function markAll(r: APIRequestContext, who: { email: string; role: string },
+                              employeeId: number, sessionId: number, types: string[],
+                              kind: 'self' | 'manager') {
+  const headers = await userAuth(r, who)
+  const grade = ((await (await r.get(`/api/v1/staff/employees/${employeeId}`, { headers })).json()) as { grade: string }).grade
+  for (const type of types) {
+    const rows = (await (await r.get(`/api/v1/competencies/employees/${employeeId}/matrix`,
+      { headers, params: { type_code: type } })).json()) as { item_id: number }[]
+    for (const row of rows) {
+      const mark = await r.post('/api/v1/competencies/marks', { headers, data: {
+        employee_id: employeeId, item_id: row.item_id, level: grade, session_id: sessionId,
+        assessed_on: new Date().toISOString().slice(0, 10), assessor_kind: kind } })
+      expect(mark.status(), `отметка ${type}/${row.item_id}`).toBeLessThan(300)
+    }
+  }
+}
+
+/** Комментарий оценивающего к этапу стороны (change 3 v5: обязателен к завершению,
+ *  отдельный на каждый тип; пустой текст — снять комментарий). */
+export async function sideComment(r: APIRequestContext, who: { email: string; role: string },
+                                  sessionId: number, role: 'self' | 'manager', typeCode: string,
+                                  text = 'E2E: комментарий к этапу') {
+  const resp = await r.put(`/api/v1/competencies/assessment-sessions/${sessionId}/comment`, {
+    headers: await userAuth(r, who), data: { role, type_code: typeCode, comment: text } })
+  expect(resp.status(), `комментарий ${role}/${typeCode}: ${await resp.text()}`).toBe(200)
+}
+
+/** Подтвердить сторону исполнителем (API): перед подтверждением комментирует каждый
+ *  этап стороны (self — все типы снапшота, manager — свой тип). Возвращает статус confirm. */
+export async function confirmSide(r: APIRequestContext, who: { email: string; role: string },
+                                  employeeId: number, sessionId: number,
+                                  role: 'self' | 'manager', typeCode: string | null = null) {
+  const s = (await sessions(r, await adminAuth(r), employeeId)).find((x) => x.id === sessionId)!
+  const stages = role === 'self'
+    ? (s.completeness!.self!.stages.map((st) => st.type_code)) : [typeCode!]
+  for (const type of stages) await sideComment(r, who, sessionId, role, type)
+  const resp = await r.post(`/api/v1/competencies/assessment-sessions/${sessionId}/confirm`, {
+    headers: await userAuth(r, who), data: { role, type_code: typeCode } })
+  return resp.status()
 }

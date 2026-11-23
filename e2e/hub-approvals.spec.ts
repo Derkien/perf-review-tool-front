@@ -1,44 +1,20 @@
 import { expect, test } from '@playwright/test'
-import type { APIRequestContext } from '@playwright/test'
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
+import { confirmSide, markAll } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 
 /**
  * Хаб «Оценки» после правок 23.11: очередь «На утверждении» — утверждающий
  * действует из хаба («Утвердить», «Вернуть на доработку»). Состояния заданий
  * (неактивное ждёт условия без действий) — в начале assignments.spec.ts: там
- * мир сида ещё не изменён и пайр-задания Логинова ждут селф-ревью.
+ * мир сида ещё не изменён и задания оценки Логинова ждут селф-ревью.
+ * Подтверждение стороны (helpers.confirmSide) комментирует каждый этап —
+ * комментарий обязателен к завершению (change 3 v5).
  */
 const BACKENDOV = { email: 'backendov_b_b@itgri.ru', role: 'employee' }
 const GRITSENKO = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' } // hard
 const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' } // soft
 const HEAD = { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } // утверждающий
-
-/** Подтвердить сторону исполнителем (API): полнота обязательна. */
-async function confirmSide(r: APIRequestContext, who: { email: string; role: string },
-                           sessionId: number, role: 'self' | 'manager', typeCode: string | null) {
-  const resp = await r.post(`/api/v1/competencies/assessment-sessions/${sessionId}/confirm`, {
-    headers: await userAuth(r, who), data: { role, type_code: typeCode } })
-  expect(resp.status(), `confirm ${role}/${typeCode}`).toBe(200)
-}
-
-/** Разметить все пункты типов исполнителем (API) — предзаполнение уровнем грейда. */
-async function markAll(r: APIRequestContext, who: { email: string; role: string },
-                       employeeId: number, sessionId: number, types: string[],
-                       kind: 'self' | 'manager') {
-  const headers = await userAuth(r, who)
-  const grade = ((await (await r.get(`/api/v1/staff/employees/${employeeId}`, { headers })).json()) as { grade: string }).grade
-  for (const type of types) {
-    const rows = (await (await r.get(`/api/v1/competencies/employees/${employeeId}/matrix`,
-      { headers, params: { type_code: type } })).json()) as { item_id: number }[]
-    for (const row of rows) {
-      const mark = await r.post('/api/v1/competencies/marks', { headers, data: {
-        employee_id: employeeId, item_id: row.item_id, level: grade, session_id: sessionId,
-        assessed_on: new Date().toISOString().slice(0, 10), assessor_kind: kind } })
-      expect(mark.status()).toBeLessThan(300)
-    }
-  }
-}
 
 test.describe('Хаб «Оценки»: состояния заданий и утверждение (23.11)', () => {
   test('утверждающий действует из хаба: вернуть на доработку выбранные стороны, затем утвердить', async ({ page, request }) => {
@@ -58,9 +34,9 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
       await markAll(request, LOGINOV, backendov, sessionId, ['soft'], 'manager')
     }
     const confirmAll = async () => {
-      await confirmSide(request, BACKENDOV, sessionId, 'self', null)
-      await confirmSide(request, GRITSENKO, sessionId, 'manager', 'hard')
-      await confirmSide(request, LOGINOV, sessionId, 'manager', 'soft')
+      expect(await confirmSide(request, BACKENDOV, backendov, sessionId, 'self')).toBe(200)
+      expect(await confirmSide(request, GRITSENKO, backendov, sessionId, 'manager', 'hard')).toBe(200)
+      expect(await confirmSide(request, LOGINOV, backendov, sessionId, 'manager', 'soft')).toBe(200)
     }
     await fillAllSides()
     await confirmAll()
@@ -93,8 +69,8 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     expect(statusOf('manager', 'hard')).toBe('submitted')
 
     // исполнитель видит «возвращена» и завершает снова (API) → «Утвердить» из хаба
-    await confirmSide(request, BACKENDOV, sessionId, 'self', null)
-    await confirmSide(request, LOGINOV, sessionId, 'manager', 'soft')
+    expect(await confirmSide(request, BACKENDOV, backendov, sessionId, 'self')).toBe(200)
+    expect(await confirmSide(request, LOGINOV, backendov, sessionId, 'manager', 'soft')).toBe(200)
     await page.reload()
     await row.getByRole('button', { name: `Утвердить сессию #${sessionId}` }).click()
     // подтверждение модалкой с объектом действия

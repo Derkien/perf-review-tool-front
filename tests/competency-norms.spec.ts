@@ -47,6 +47,8 @@ vi.mock('../src/api/errors', () => ({
   ApiError: class extends Error {},
   notifyApiError: () => undefined,
 }))
+// CompetenciesTab читает query диплинка (?type=&edit=1) — мок роутера обязателен
+vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/staff/5/comp', query: {} }) }))
 
 import RadarChart from '../src/components/RadarChart.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'

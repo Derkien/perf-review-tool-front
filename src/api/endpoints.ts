@@ -632,6 +632,16 @@ export const competenciesApi = {
     if (error) raise(error, 'POST /competencies/assessment-sessions/confirm')
     return data as never
   },
+  /** Комментарий оценивающего к этапу стороны: 1–500 символов, пустой — снять
+   *  (допустимо в черновике); обязателен к завершению стороны. */
+  async saveSideComment(sessionId: number, role: string, typeCode: string, comment: string) {
+    const { data, error } = await client.PUT('/competencies/assessment-sessions/{session_id}/comment', {
+      params: { path: { session_id: sessionId } },
+      body: { role, type_code: typeCode, comment },
+    })
+    if (error) raise(error, 'PUT /competencies/assessment-sessions/comment')
+    return data as never
+  },
   /** Утверждение сессии утверждающим/админом. */
   async approveSession(sessionId: number) {
     const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/approve', {
@@ -1222,6 +1232,14 @@ export type SessionSide = {
 export type StageRow = { type_code: string; covered: number; total: number
   done: { name: string; level: string }[]; missing: string[] }
 export type SideCompleteness = { covered: number; total: number; stages: StageRow[] }
+/** Комментарий оценивающего к этапу стороны (change 3 v5): по связке
+ *  (сессия, сторона/тип, автор); author_name приходит только администратору,
+ *  свой комментарий исполнитель опознаёт по author_user_id. */
+export type SideComment = { role: 'self' | 'manager'; type_code: string
+  author_user_id: number; author_name: string | null; comment: string
+  updated_at: string | null }
+/** Утверждающий сессии для отображения; null — утверждает администратор. */
+export type ApproverRef = { id: number; full_name: string } | null
 /** Админ-вид «кто что подтвердил»: назначенные, фактический исполнитель, статус. */
 export type ParticipantRow = {
   role: 'self' | 'manager'; type_code: string | null; status: string
@@ -1252,9 +1270,17 @@ export type AssignmentDto = {
   status: 'pending' | 'notified' | 'done' | 'cancelled'
   due_date: string | null
   overdue: boolean
+  /** почему открытое задание не требует действия (null — активно) */
   blocked_reason: string | null
   session_id?: number | null
   session_status?: string | null
+  /** комментарий утверждающего к возврату этой стороны (change 3 v5) */
+  return_comment?: string | null
+  /** что ещё не подтверждено в сессии, пока «моя часть готова» (роли/типы, без имён) */
+  session_waiting?: { role: string; type_code: string | null }[] | null
+  /** сторона задания возвращена на доработку: подтверждённое прежде задание
+   *  устарело (исполнителю выдано новое активное) — не «моя часть готова» */
+  side_returned?: boolean
   assignee: { id: number; name: string | null }
   subject: { id: number; name: string | null; grade: string | null
              functional_group: string | null; org_unit: string | null

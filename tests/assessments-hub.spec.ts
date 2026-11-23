@@ -33,6 +33,8 @@ const mine = [
   { id: 4, kind: 'competency-manager', kind_title: 'Оценка компетенций подчинённого', status: 'done',
     due_date: null, overdue: false, blocked_reason: null,
     session_id: 3, session_status: 'open',
+    // чего ждём: стороны сессии, которые ещё не подтверждены (роли/типы, без имён)
+    session_waiting: [{ role: 'self', type_code: null }, { role: 'manager', type_code: 'hard' }],
     assignee: { id: 5, name: 'Иванов И.И.' },
     subject: empShort(7, 'Кузнецов К.К.'), context: { matrix_kind: 'soft' },
     created_at: '2026-11-01T10:00:00', done_at: '2026-11-03T10:00:00', launch_id: 7,
@@ -62,6 +64,9 @@ const mine = [
  *  мок сессии отдаёт его в sides[].can_confirm (фронт ничего не решает по роли) */
 let verdict = { self: false, soft: true, hard: false }
 let participants: any[] | null = null
+/** утверждающий сессии и комментарии к этапам — из payload (change 3 v5) */
+let approver: { id: number; full_name: string } | null = null
+let comments: any[] = []
 const toastAdd = vi.fn()
 const askSpy = vi.fn(async (_question: unknown) => 'ok')
 const approvalRow = {
@@ -144,7 +149,7 @@ vi.mock('../src/api/endpoints', () => ({
           { role: 'manager', type_code: 'soft', status: 'draft', can_confirm: verdict.soft,
             assigned_employee_ids: [7] },
           { role: 'manager', type_code: 'hard', status: 'draft', can_confirm: verdict.hard },
-        ], approver_user_id: null,
+        ], approver_user_id: null, approver, comments,
         completeness: {
           self: { covered: 1, total: 2, stages: [
             { type_code: 'hard', covered: 0, total: 1, done: [], missing: ['H-пункт'] },
@@ -174,6 +179,7 @@ vi.mock('../src/api/endpoints', () => ({
     approveSession: vi.fn(async () => ({ id: 3, status: 'approved' })),
     returnSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
     confirmSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
+    saveSideComment: vi.fn(async () => ({ id: 3 })),
     approvalQueue: vi.fn(async () => []),
     sessionXlsx: vi.fn(async () => new Blob()),
     xlsxCompare: vi.fn(async () => new Blob()),
@@ -189,9 +195,11 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 const push = vi.fn()
+/** query маршрута — переключается тестами deep link (по умолчанию пустой) */
+let routeQuery: Record<string, string> = {}
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
-  useRoute: () => ({ path: '/assessments' }),
+  useRoute: () => ({ path: '/assessments', get query() { return routeQuery } }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
@@ -260,29 +268,99 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(w.find('[data-testid="empty-queue"]').exists()).toBe(false)
   })
 
-  it('действие — только активному заданию; неактивное без действий и приглушено', async () => {
+  it('счётчики: «Требуют действия» = активные, «Ожидают» — отдельно; пояснение, что посчитано', async () => {
+    setAuth()
+    const w = await mountHub()
+    // 4 активных (badges = им); 2 ожидающих — в отдельном блоке, в счётчик не входят
+    expect(w.find('[data-testid="active-count"]').text()).toBe('4')
+    expect(w.find('[data-testid="waiting-block"] [data-testid="other-count"]').text()).toBe('2')
+    expect(w.find('[data-testid="counters-note"]').text())
+      .toContain('в сумме — бейдж у пункта меню')
+    // активные и ожидающие — разные таблицы
+    const active = w.find('[data-testid="assignments-table"]').text()
+    const waiting = w.find('[data-testid="waiting-table"]').text()
+    for (const name of ['Иванов', 'Сидоров', 'Петров']) expect(active).toContain(name)
+    for (const name of ['Кузнецов', 'Орлов']) expect(waiting).toContain(name)
+    expect(waiting).not.toContain('Сидоров')
+    expect(active).not.toContain('Кузнецов')
+    // у ожидающих — причина и ожидаемый следующий шаг, действий нет
+    expect(waiting).toContain('моя часть готова · ждём: самооценку, оценку hard — затем сессия уйдёт на утверждение')
+    expect(waiting).toContain('появится в «Требуют действия», когда коллега отправит селф-ревью')
+    expect(w.find('[data-testid="waiting-table"]').findAll('button').length).toBe(0)
+  })
+
+  it('действие — только активному заданию; deep link ведёт сразу к разметке нужного типа', async () => {
     setAuth()
     const w = await mountHub()
     expect(w.findAll('button[aria-label="Заполнить"]').length).toBe(3)  // self-review + self + manager
     expect(w.findAll('button[aria-label="Оценить"]').length).toBe(1)    // активная пайр-оценка
-    await w.findAll('button[aria-label="Заполнить"]')[2].trigger('click')  // оценка Сидорова
-    expect(push).toHaveBeenCalledWith('/staff/6/comp')  // сразу к блоку сессии
-    const waiting = w.findAll('tbody tr').find((r) => r.text().includes('Орлов'))!
-    expect(waiting.classes()).toContain('row-inactive')
+    await w.findAll('button[aria-label="Заполнить"]')[2].trigger('click')  // оценка Сидорова (soft)
+    expect(push).toHaveBeenCalledWith({ path: '/staff/6/comp', query: { edit: '1', type: 'soft' } })
+    // самооценка — тот же deep link без типа: этап выбирается открытой вкладкой
+    await w.findAll('button[aria-label="Заполнить"]')[1].trigger('click')
+    expect(push).toHaveBeenCalledWith({ path: '/staff/5/comp', query: { edit: '1' } })
+    // ожидающие — в отдельном блоке, без действий
+    const waiting = w.find('[data-testid="waiting-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Орлов'))!
+    expect(waiting.find('[data-testid="state-inactive"]').exists()).toBe(true)
     expect(waiting.find('button').exists()).toBe(false)
   })
 
-  it('«Решённые»: готово с положением сессии — моя часть выполнена, сессия ещё в работе', async () => {
+  it('сценарий заказчика «маркер 2 при 0 действиях»: ожидающие не считаются; возврат — с комментарием и deep link', async () => {
+    // (ТЗ 23.11) у Логинова: пайр в ожидании селф-ревью + возвращённая soft-оценка
+    const blockedPeer = mine.find((m) => m.blocked_reason)!
+    const base = mine.find((m) => m.id === 3)!
+    const returned = { ...base, id: 11, session_id: 31, session_status: 'open',
+      return_comment: 'Уточните оценку по коммуникации',
+      context: { matrix_kind: 'soft', assessment_session_id: 31 } }
+    ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([blockedPeer, returned])
+    setAuth([], 'line-manager')
+    const w = await mountHub()
+    // счётчик «Требуют действия» = 1 (возвращённое), ожидающий пайр — в «Ожидают»
+    expect(w.find('[data-testid="active-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="waiting-block"] [data-testid="other-count"]').text()).toBe('1')
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Сидоров'))!
+    expect(row.find('[data-testid="state-active"]').exists()).toBe(true)
+    expect(row.find('[data-testid="return-comment"]').text())
+      .toContain('Возвращено на доработку: «Уточните оценку по коммуникации»')
+    // действие возвращённого — сразу к разметке soft этого сотрудника, без поиска в списке
+    await w.findAll('button[aria-label="Заполнить"]')[0]!.trigger('click')
+    expect(push).toHaveBeenCalledWith({ path: '/staff/6/comp', query: { edit: '1', type: 'soft' } })
+  })
+
+  it('после возврата прежнее закрытое задание той же стороны не «моя часть готова»: только «Решённые»', async () => {
+    // e2e: у исполнителя одновременно висели «требует действия» (возвращённое) и
+    // «моя часть готова · ждём: оценку soft» (прежнее закрытое) — по одной стороне
+    const returned = { ...mine[2]!, id: 21, session_id: 31, session_status: 'open',
+      return_comment: 'Уточните', context: { matrix_kind: 'soft', assessment_session_id: 31 } }
+    const stale = { ...returned, id: 20, status: 'done' as const, return_comment: null,
+      side_returned: true, session_waiting: null }
+    ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([returned, stale])
+    setAuth([], 'line-manager')
+    const w = await mountHub()
+    expect(w.find('[data-testid="waiting-block"]').exists()).toBe(false)  // устаревшее — не в «Ожидают»
+    expect(w.text()).not.toContain('моя часть готова')
+    expect(w.find('[data-testid="active-count"]').text()).toBe('1')
+    await w.findAll('button').find((b) => b.text() === 'Решённые')!.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="done-block"]').findAll('[data-testid="state-done"]').length).toBe(1)
+  })
+
+  it('«Решённые»: только полностью завершённые; «моя часть готова» остаётся в «Ожидают»', async () => {
     setAuth()
     const w = await mountHub()
+    const waiting = w.find('[data-testid="waiting-block"]')
+    expect(waiting.text()).toContain('Кузнецов')  // сессия ещё в работе — не «решённое»
     await w.findAll('button').find((b) => b.text() === 'Решённые')!.trigger('click')
     await settle()
     const text = w.text()
-    expect(text).toContain('Кузнецов')
+    expect(text).not.toContain('Кузнецов')
     expect(text).toContain('Смирнов')       // полностью завершённые — здесь
+    expect(w.find('[data-testid="done-block"]').exists()).toBe(true)
     expect(w.findAll('[data-testid="state-done"]').length).toBe(1)  // Смирнов: сессия утверждена
-    expect(text).toContain('моя часть готова · сессия в работе')
     expect(text).toContain('сессия утверждена')
+    expect(w.find('[data-testid="assignments-table"]').exists()).toBe(false)
   })
 
   it('фильтр «по моим подчинённым» — только субъекты из моей зоны ответственности', async () => {
@@ -390,6 +468,9 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     vi.clearAllMocks(); push.mockClear()
     verdict = { self: false, soft: true, hard: false }
     participants = null
+    approver = null
+    comments = []
+    routeQuery = {}
   })
 
   it('счётчики «N из M» по этапам; перечня неразмеченных и исполнителей не-админу не показывают', async () => {
@@ -499,23 +580,163 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     expect(w.find('[data-testid="completeness-dialog"]').exists()).toBe(true)
   })
 
-  it('«Завершить» полной стороны — подтверждение (запрос с id сессии и стороной)', async () => {
-    setAuth([], 'line-manager')
-    // полная soft-сторона — на каждый ответ: «Завершить» перечитывает полноту
-    // со свежим payload перед запросом (после «Сохранить черновик» данные в блоке
-    // могли ещё не обновиться — ложное «нельзя завершить»)
+  /** подменить мок сессии и вернуть исходную реализацию (утечка mockResolvedValue
+   *  между тестами ломает последующие тесты — восстановление в finally) */
+  async function withSession(patch: (base: any) => any, run: () => Promise<void>) {
     const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
     const baseImpl = sessionsMock.getMockImplementation() as unknown as () => Promise<any[]>
     const base = (await baseImpl())[0]
-    sessionsMock.mockResolvedValue([{ ...base, completeness: { ...base.completeness,
+    sessionsMock.mockResolvedValue([patch(base)])
+    try { await run() } finally { sessionsMock.mockImplementation(baseImpl) }
+  }
+  /** полная soft-сторона + мой комментарий к ней: «Завершить» проходит обе проверки */
+  const fullSoftWith = (extra: Record<string, unknown> = {}) => (base: any) => ({
+    ...base, ...extra,
+    completeness: { ...base.completeness,
       manager: { ...base.completeness.manager,
         soft: { covered: 1, total: 1, stages: [{ type_code: 'soft', covered: 1, total: 1,
-                                                  done: [{ name: 'S-пункт', level: 'Старший 1' }], missing: [] }] } } } }])
+                                                done: [{ name: 'S-пункт', level: 'Старший 1' }], missing: [] }] } } } })
+  const mySoftComment = (text: string) => ({
+    role: 'manager', type_code: 'soft', author_user_id: 1, author_name: null, comment: text })
+
+  it('«Завершить» полной стороны с комментарием — подтверждение (запрос с id сессии и стороной)', async () => {
+    setAuth([], 'line-manager')
+    // полнота и комментарий берутся со свежим payload перед запросом (после
+    // «Сохранить черновик» данные в блоке могли ещё не обновиться)
+    await withSession(fullSoftWith({ comments: [mySoftComment('Софты в норме')] }), async () => {
+      const w = await mountSoft()
+      await w.find('[data-testid="confirm-side-btn"]').trigger('click')
+      await settle()
+      expect(competenciesApi.confirmSessionSide).toHaveBeenCalledWith(3, 'manager', 'soft')
+    })
+  })
+
+  it('«Завершить» полной стороны без комментария — предлагает заполнить, запрос не уходит', async () => {
+    setAuth([], 'line-manager')
+    await withSession(fullSoftWith(), async () => {
+      const w = await mountSoft()
+      expect(w.find('[data-testid="mark-form"]').exists()).toBe(false)
+      await w.find('[data-testid="confirm-side-btn"]').trigger('click')
+      await settle()
+      expect(competenciesApi.confirmSessionSide).not.toHaveBeenCalled()
+      const warn = toastAdd.mock.calls.map((c) => c[0]).find((t) => t.severity === 'warn')!
+      expect(warn.summary).toContain('Нужен комментарий к этапу')
+      expect(warn.detail).toContain('soft')
+      // форма открыта на этапе без комментария, поле — в форме
+      const form = w.find('[data-testid="mark-form"]')
+      expect(form.exists()).toBe(true)
+      expect(form.find('[data-testid="side-comment"]').exists()).toBe(true)
+    })
+  })
+
+  it('поле «Комментарий»: обязательное, лимит 500, счётчик; уходит с черновиком по (сессия, сторона, тип)', async () => {
+    setAuth([], 'line-manager')
     const w = await mountSoft()
-    await w.find('[data-testid="confirm-side-btn"]').trigger('click')
+    await w.find('[data-testid="open-mark-form-btn"]').trigger('click')
     await settle()
-    expect(competenciesApi.confirmSessionSide).toHaveBeenCalledWith(3, 'manager', 'soft')
-    sessionsMock.mockImplementation(baseImpl)
+    const field = w.find('[data-testid="side-comment"]')
+    expect(field.exists()).toBe(true)
+    expect(field.attributes('maxlength')).toBe('500')
+    expect(w.find('[data-testid="mark-form"]').text()).toContain('Комментарий к этапу')
+    expect(w.find('[data-testid="side-comment-counter"]').text()).toBe('0 / 500')
+    const typed = 'Софты на уровне: коммуникация и ответственность'
+    await field.setValue(typed)
+    expect(w.find('[data-testid="side-comment-counter"]').text()).toBe(`${typed.length} / 500`)
+    await w.findAll('button').find((b) => b.text().includes('Сохранить черновик'))!.trigger('click')
+    await settle()
+    expect(competenciesApi.saveSideComment).toHaveBeenCalledWith(3, 'manager', 'soft', typed)
+    expect(toastAdd.mock.calls.map((c) => c[0]).some((t) => String(t.summary).includes('комментарий'))).toBe(true)
+  })
+
+  it('сохранённый комментарий показан при повторном открытии формы; без правок повторно не шлётся', async () => {
+    setAuth([], 'line-manager')
+    const savedText = 'Ранее сохранённый комментарий'
+    comments = [mySoftComment(savedText)]
+    const w = await mountSoft()
+    await w.find('[data-testid="open-mark-form-btn"]').trigger('click')
+    await settle()
+    const field = w.find('[data-testid="side-comment"]')
+    expect((field.element as HTMLTextAreaElement).value).toBe(savedText)
+    expect(w.find('[data-testid="side-comment-counter"]').text()).toBe(`${savedText.length} / 500`)
+    await w.findAll('button').find((b) => b.text().includes('Сохранить черновик'))!.trigger('click')
+    await settle()
+    expect(competenciesApi.saveSideComment).not.toHaveBeenCalled()
+  })
+
+  it('«Завершить» с несохранённым комментарием в форме — комментарий уходит первым, затем подтверждение', async () => {
+    setAuth([], 'line-manager')
+    let saved = ''
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const baseImpl = sessionsMock.getMockImplementation() as unknown as () => Promise<any[]>
+    const patch = fullSoftWith()
+    // сессия отвечает сохранённым комментарием — как после PUT на бэке
+    sessionsMock.mockImplementation(async () => {
+      const base = (await baseImpl())[0]
+      return [patch({ ...base, comments: saved ? [mySoftComment(saved)] : [] })]
+    })
+    try {
+      const w = await mountSoft()
+      await w.find('[data-testid="open-mark-form-btn"]').trigger('click')
+      await settle()
+      await w.find('[data-testid="side-comment"]').setValue('Пишу перед завершением')
+      ;(competenciesApi.saveSideComment as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        async (...args: unknown[]) => { saved = String(args[3]); return { id: 3 } as never })
+      await w.find('[data-testid="confirm-side-btn"]').trigger('click')
+      await settle()
+      const calls = (competenciesApi.saveSideComment as ReturnType<typeof vi.fn>).mock.calls
+      expect(calls[calls.length - 1]).toEqual([3, 'manager', 'soft', 'Пишу перед завершением'])
+      expect(competenciesApi.confirmSessionSide).toHaveBeenCalledWith(3, 'manager', 'soft')
+    } finally { sessionsMock.mockImplementation(baseImpl) }
+  })
+
+  it('утверждающий показан в блоке: имя из payload; null — «администратор»', async () => {
+    approver = { id: 9, full_name: 'Самородский Иван' }
+    setAuth([], 'line-manager')
+    const w = await mountSoft()
+    expect(w.find('[data-testid="session-approver"]').text()).toContain('Самородский Иван')
+    w.unmount()
+    approver = null
+    const w2 = await mountSoft()
+    expect(w2.find('[data-testid="session-approver"]').text()).toContain('администратор')
+  })
+
+  it('комментарии этапа — в окне полноты: свой «Мой комментарий», чужой — по имени автора', async () => {
+    setAuth([], 'line-manager')
+    comments = [mySoftComment('От меня'),
+                { ...mySoftComment('От второго'), author_user_id: 7, author_name: 'Гриценко Ольга' }]
+    const w = await mountSoft()
+    await w.find('[data-testid="manager-stage-soft"]').trigger('click')
+    await settle()
+    // оба комментария стороны видны; свой опознаётся по author_user_id
+    const list = w.find('[data-testid="stage-comments"]')
+    expect(list.text()).toContain('Мой комментарий: От меня')
+    expect(list.text()).toContain('Гриценко Ольга: От второго')
+    expect(list.text()).not.toContain('Мой комментарий: От второго')
+    // чужой этап без комментариев — блока нет
+    w.unmount()
+    comments = []
+    const w2 = await mountSoft()
+    await w2.find('[data-testid="self-stage-hard"]').trigger('click')
+    await settle()
+    expect(w2.find('[data-testid="stage-comments"]').exists()).toBe(false)
+  })
+
+  it('deep link: ?type выбирает вкладку этапа, ?edit=1 открывает форму разметки моей стороны', async () => {
+    setAuth([], 'line-manager')  // моя сторона — soft (вердикт бэка)
+    routeQuery = { type: 'soft', edit: '1' }
+    const w = mount(CompetenciesTab, {
+      props: { employeeId: 5, perms, gradeOptions: grades }, global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="mark-form"]').exists()).toBe(true)      // форма открыта сразу
+    expect(w.find('[data-testid="mark-form"]').text()).toContain('Софты') // этап — soft, не первый в реестре
+    w.unmount()
+    // ?edit при чужой стороне форму не открывает: кнопка «Продолжить» и так не показывается
+    routeQuery = { type: 'hard', edit: '1' }
+    const w2 = mount(CompetenciesTab, {
+      props: { employeeId: 5, perms, gradeOptions: grades }, global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w2.find('[data-testid="mark-form"]').exists()).toBe(false)
+    expect(w2.find('[data-testid="open-mark-form-btn"]').exists()).toBe(false)
   })
 
   it('табы типов: повторный клик по активному не сбрасывает выбор и график', async () => {

@@ -1,7 +1,8 @@
 import { Locator, Page } from '@playwright/test'
 
 /**
- * Хаб «Оценки» (/#/assessments): единый список заданий с состояниями, очередь
+ * Хаб «Оценки» (/#/assessments): «Требуют действия» (активные, с действием) и
+ * «Ожидают» (без действий: причина и ожидаемый шаг) — отдельные таблицы; очередь
  * утверждения для утверждающего/админа, гайд «Как это работает», счётчик в меню.
  */
 export class AssessmentsHubPage {
@@ -10,6 +11,9 @@ export class AssessmentsHubPage {
   readonly emptyQueue: Locator
   readonly guideHead: Locator
   readonly table: Locator
+  readonly waitingTable: Locator
+  readonly activeCount: Locator
+  readonly otherCount: Locator
   readonly approvalTable: Locator
 
   constructor(page: Page) {
@@ -18,6 +22,9 @@ export class AssessmentsHubPage {
     this.emptyQueue = page.getByTestId('empty-queue')
     this.guideHead = page.locator('.guide-head')
     this.table = page.getByTestId('assignments-table')
+    this.waitingTable = page.getByTestId('waiting-table')
+    this.activeCount = page.getByTestId('active-count')
+    this.otherCount = page.getByTestId('other-count')
     this.approvalTable = page.getByTestId('approval-table')
   }
 

@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
-import { login, USERS, employeeId } from './helpers'
+import { confirmSide as confirmSideWithComments, login, USERS, employeeId } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { MyReviewPage } from './pages/MyReviewPage'
@@ -63,20 +63,17 @@ async function createSession(r: APIRequestContext, employeeId: number): Promise<
   return (await resp.json()).id as number
 }
 
-/** Подтвердить сторону-анкету исполнителем (v2: подтверждение закрывает задание). */
+/** Подтвердить сторону-анкету исполнителем (v2: подтверждение закрывает задание;
+ *  комментарий к каждому этапу стороны обязателен — change 3 v5). */
 async function confirmSide(r: APIRequestContext, user: { email: string; role: string },
                            employeeId: number, role: 'self' | 'manager',
                            typeCode: string | null = null): Promise<boolean> {
-  const { access_token } = (await (await r.post('/api/v1/auth/dev-token',
-    { data: user })).json()) as { access_token: string }
-  const h = { Authorization: `Bearer ${access_token}` }
+  const auth = await adminLogin(r)
   const sessions = await (await r.get(
-    `/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: h })).json()
+    `/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: auth })).json()
   const open = (sessions as { id: number; status: string }[]).find((s) => s.status === 'open')
   if (!open) return false
-  const resp = await r.post(`/api/v1/competencies/assessment-sessions/${open.id}/confirm`,
-    { headers: h, data: { role, type_code: typeCode } })
-  return resp.status() === 200
+  return (await confirmSideWithComments(r, user, employeeId, open.id, role, typeCode)) === 200
 }
 
 async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
@@ -171,26 +168,31 @@ async function myAssignments(r: APIRequestContext, who: typeof USERS.employee) {
 
 test.describe.serial('Задания: хаб «Оценки» и жизненный цикл', () => {
 
-  test('10.1: хаб — единый список; тип задания и состояние отдельно; ждущее условия задание неактивно', async ({ page }) => {
-    // сид: пайр-оценки Бэкендова для Логинова ждут его селф-ревью (запрос правки) —
-    // задание видно неактивным, с причиной и без действий; слово «заблокировано» ушло
+  test('10.1: хаб — «Требуют действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page }) => {
+    // сид: задания оценки Бэкендова для Логинова ждут его селф-ревью (запрос правки) —
+    // в «Ожидают»: неактивно, с причиной и ожидаемым шагом, без действий; слова
+    // «заблокировано» нет. Тимлид не пир своему подчинённому (ТЗ 23.11): задания
+    // «как пир» на Бэкендова у Логинова нет — только руководящая роль
     await login(page, USERS.lineManager)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
     await expect(hub.table.getByText('Тип задания')).toBeVisible()
     await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
-    const waiting = hub.table.locator('tr')
+    const waiting = hub.waitingTable.locator('tr')
       .filter({ hasText: 'Оценка коллеги' }).filter({ has: page.getByTestId('state-inactive') }).first()
     await expect(waiting).toBeVisible()
     await expect(waiting.getByTestId('state-reason')).toContainText('селф-ревью не отправлено')
+    await expect(waiting.getByTestId('state-reason')).toContainText('появится в «Требуют действия»')
     await expect(waiting.locator('button')).toHaveCount(0)
-    await expect(hub.table.getByText('заблокировано', { exact: false })).toHaveCount(0)
-    // активное задание — с действием и прогрессом «N из M» (оценка soft Дзюбы)
-    const active = hub.table.locator('tr').filter({ hasText: 'Дзюба' })
-      .filter({ hasText: 'Оценка · soft' }).first()
-    await expect(active.getByTestId('state-active')).toBeVisible()
-    await expect(active.getByRole('button', { name: 'Заполнить' })).toBeVisible()
-    await expect(active.getByText(/0 из \d+/)).toBeVisible()
+    await expect(page.getByText('Оценка коллеги · как пир', { exact: false })).toHaveCount(0)
+    await expect(page.getByText('заблокировано', { exact: false })).toHaveCount(0)
+    // счётчики отражают состояние списков: бейдж «Требуют действия» = активные
+    // строки и равен бейджу меню; «Ожидают» = свои строки и в бейдж меню не входит
+    const activeN = String(await hub.table.locator('tbody tr').count())
+    expect(Number(activeN), 'у тимлида есть активное задание').toBeGreaterThan(0)
+    await expect(hub.activeCount).toHaveText(activeN)
+    await expect(hub.menuBadge.first()).toHaveText(activeN)
+    await expect(hub.otherCount).toHaveText(String(await hub.waitingTable.locator('tbody tr').count()))
     // анкеты подчинённых — не в хабе
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
     await page.screenshot({ path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
@@ -276,16 +278,21 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await fillMarks(request, manager, DZUBA, 'manager', 0)
     expect(await confirmSide(request, manager, DZUBA, 'manager', 'soft')).toBe(true)
     await page.reload()
-    // моя часть готова, сессия в работе: задание Дзюбы остаётся на виду
-    // неактивной строкой (вместе с заданием второго назначенного за soft) — без действий
-    const done = table.locator('tr').filter({ hasText: 'Дзюба' }).first()
+    // моя часть готова, сессия в работе: задание Дзюбы уходит в «Ожидают» —
+    // неактивной строкой с тем, чего ждём (вместе с заданием второго назначенного
+    // за soft) — без действий и без счётчика
+    const done = hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' }).first()
     await expect(done.getByTestId('state-waiting')).toBeVisible()
-    await expect(done.getByText('моя часть готова · сессия в работе')).toBeVisible()
+    await expect(done.getByTestId('state-session')).toContainText('моя часть готова · ждём')
+    await expect(done.getByTestId('state-session')).toContainText('самооценку')
+    await expect(done.getByTestId('state-session')).toContainText('оценку hard')
+    await expect(done.getByTestId('state-session')).toContainText('затем сессия уйдёт на утверждение')
     await expect(done.locator('button')).toHaveCount(0)
-    // оно же — в «Решённых»
+    await expect(hub.table.getByText('Дзюба', { exact: false })).toHaveCount(0)
+    await page.screenshot({ path: 'e2e/screenshots/hub/01b-waiting.png', fullPage: true })
+    // «Решённые» — только полностью завершённые: сессия ещё в работе, строки там нет
     await page.getByTestId('state-filter').getByRole('button', { name: 'Решённые' }).click()
-    await expect(table.locator('tr').filter({ hasText: 'Дзюба' }).first()
-      .getByText('моя часть готова · сессия в работе')).toBeVisible()
+    await expect(hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' })).toHaveCount(0)
   })
 
   test('10.7: принудительное закрытие — бейджи «по умолчанию» и счётчик в сессии', async ({ page, request }) => {

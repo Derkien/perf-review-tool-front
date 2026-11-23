@@ -40,8 +40,13 @@
       </AppTable>
     </section>
 
-    <!-- единый список моих заданий: тип задания и состояние — отдельные колонки -->
-    <h2>Мои задания <Badge v-if="openCount" :value="openCount" /></h2>
+    <!-- счётчики страницы = то, что ждёт именно вас (совпадает с бейджем пункта меню) -->
+    <p class="muted small counters-note" data-testid="counters-note">
+      <i class="pi pi-info-circle" />
+      Счётчики — только то, что ждёт вашего шага: задания ниже и сессии на утверждении
+      (в сумме — бейдж у пункта меню). Задания из «Ожидают» действий не требуют.
+    </p>
+
     <div class="filters">
       <SelectButton v-model="stateFilter" :options="stateOptions" option-label="label"
                     option-value="value" :allow-empty="false" size="small"
@@ -60,60 +65,99 @@
               show-clear size="small" class="grow" />
     </div>
 
-    <AppTable :value="tableRows" data-testid="assignments-table" :row-class="rowClass">
-      <Column header="ФИО">
-        <template #body="{ data: a }">{{ person(a) }}</template>
-      </Column>
-      <Column header="Специализация">
-        <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
-      </Column>
-      <Column header="Грейд">
-        <template #body="{ data: a }">{{ a.subject?.grade || '—' }}</template>
-      </Column>
-      <Column header="Команда">
-        <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
-      </Column>
-      <Column header="Тип задания">
-        <template #body="{ data: a }">{{ typeTitle(a) }}</template>
-      </Column>
-      <!-- состояние отдельно от типа: «требует действия» / «неактивно» с причиной
-           (ждёт условия, действий нет) / «готово» с положением сессии -->
-      <Column header="Состояние">
-        <template #body="{ data: a }">
-          <Tag v-if="isActive(a)" value="требует действия" severity="warn" data-testid="state-active" />
-          <Tag v-else-if="isOpen(a)" value="неактивно" severity="secondary" data-testid="state-inactive" />
-          <Tag v-else-if="isWaitingForOthers(a)" value="неактивно" severity="secondary"
-                data-testid="state-waiting" />
-          <Tag v-else value="готово" severity="success" data-testid="state-done" />
-          <span v-if="a.overdue && isOpen(a)" class="muted small state-note">просрочено</span>
-          <span v-if="isActive(a) && progressText(a)" class="muted small state-note">
-            {{ progressText(a) }}
-          </span>
-          <span v-else-if="a.blocked_reason && isOpen(a)" class="muted small state-note"
-                data-testid="state-reason">ждёт: {{ a.blocked_reason }}</span>
-          <span v-else-if="!isOpen(a) && sessionNote(a)" class="muted small state-note">
-            {{ sessionNote(a) }}
-          </span>
-        </template>
-      </Column>
-      <Column header="Действие">
-        <template #body="{ data: a }">
-          <!-- активно — с действием; неактивное и готовое — без действий -->
-          <Button v-if="isActive(a)" icon="pi pi-pencil" text rounded severity="primary"
-                  v-tooltip="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
-                  :aria-label="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
-                  @click="openAssignment(a)" />
-          <span v-else class="muted">—</span>
-        </template>
-      </Column>
-    </AppTable>
+    <!-- ТРЕБУЮТ ДЕЙСТВИЯ: только задания, где нужен шаг пользователя -->
+    <template v-if="stateFilter === 'open'">
+      <h2>Требуют действия
+        <Badge v-if="activeRows.length" :value="activeRows.length" data-testid="active-count"
+               v-tooltip.top="'Задания, требующие вашего действия'" />
+      </h2>
 
-    <Message v-if="loaded && stateFilter === 'open' && !taskRows.some(isActive)" severity="info"
-             data-testid="empty-queue">
-      Ничего не ждёт: всё заполнено или переоценка ещё не запускалась
-    </Message>
-    <Message v-else-if="loaded && !tableRows.length" severity="secondary" data-testid="empty-filter">
-      По выбранным фильтрам заданий нет
+      <AppTable :value="activeRows" data-testid="assignments-table">
+        <Column header="ФИО">
+          <template #body="{ data: a }">{{ person(a) }}</template>
+        </Column>
+        <Column header="Специализация">
+          <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
+        </Column>
+        <Column header="Грейд">
+          <template #body="{ data: a }"><span class="nowrap">{{ a.subject?.grade || '—' }}</span></template>
+        </Column>
+        <Column header="Команда">
+          <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
+        </Column>
+        <Column header="Тип задания">
+          <template #body="{ data: a }">
+            {{ typeTitle(a) }}
+            <!-- комментарий утверждающего к возврату — в карточке задания -->
+            <div v-if="a.return_comment" class="returned" data-testid="return-comment">
+              Возвращено на доработку: «{{ a.return_comment }}»
+            </div>
+          </template>
+        </Column>
+        <Column header="Состояние">
+          <template #body="{ data: a }">
+            <Tag value="требует действия" severity="warn" data-testid="state-active" />
+            <span v-if="a.overdue" class="muted small state-note">просрочено</span>
+            <span v-if="progressText(a)" class="muted small state-note">{{ progressText(a) }}</span>
+          </template>
+        </Column>
+        <Column header="Действие">
+          <template #body="{ data: a }">
+            <!-- действие ведёт прямо к разметке нужного типа (deep link) -->
+            <Button icon="pi pi-pencil" text rounded severity="primary"
+                    v-tooltip="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
+                    :aria-label="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
+                    @click="openAssignment(a)" />
+          </template>
+        </Column>
+      </AppTable>
+
+      <Message v-if="loaded && !activeRows.length" severity="info" data-testid="empty-queue">
+        Ничего не ждёт: всё заполнено или переоценка ещё не запускалась
+      </Message>
+    </template>
+
+    <!-- ОЖИДАЮТ / РЕШЁННЫЕ: действий не требуют — у каждой строки причина и
+         ожидаемый следующий шаг; без слова «заблокировано» -->
+    <section v-if="otherRows.length" class="other-block" :data-testid="otherTestId">
+      <h2>{{ otherTitle }}
+        <Badge :value="otherRows.length" data-testid="other-count" v-tooltip.top="otherTip" />
+      </h2>
+      <AppTable :value="otherRows" data-testid="waiting-table">
+        <Column header="ФИО">
+          <template #body="{ data: a }">{{ person(a) }}</template>
+        </Column>
+        <Column header="Специализация">
+          <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
+        </Column>
+        <Column header="Грейд">
+          <template #body="{ data: a }"><span class="nowrap">{{ a.subject?.grade || '—' }}</span></template>
+        </Column>
+        <Column header="Команда">
+          <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
+        </Column>
+        <Column header="Тип задания">
+          <template #body="{ data: a }">{{ typeTitle(a) }}</template>
+        </Column>
+        <Column header="Состояние">
+          <template #body="{ data: a }">
+            <Tag v-if="isOpen(a)" value="неактивно" severity="secondary" data-testid="state-inactive" />
+            <Tag v-else-if="isWaitingForOthers(a)" value="неактивно" severity="secondary"
+                  data-testid="state-waiting" />
+            <Tag v-else value="готово" severity="success" data-testid="state-done" />
+            <span v-if="isOpen(a) && a.blocked_reason" class="muted small state-note"
+                  data-testid="state-reason">
+              ждёт: {{ a.blocked_reason }} — появится в «Требуют действия», когда коллега отправит селф-ревью
+            </span>
+            <span v-else-if="sessionNote(a)" class="muted small state-note" data-testid="state-session">
+              {{ sessionNote(a) }}
+            </span>
+          </template>
+        </Column>
+      </AppTable>
+    </section>
+    <Message v-else-if="loaded && stateFilter === 'done'" severity="secondary" data-testid="empty-filter">
+      Решённых заданий нет
     </Message>
 
     <!-- возврат на доработку из хаба: тот же диалог, что и в блоке сессии -->
@@ -184,9 +228,9 @@ const loaded = ref(false)
 
 const OPEN = ['pending', 'notified']
 const isOpen = (a: AssignmentDto) => OPEN.includes(a.status)
-/** активно — требует моих действий; ждёт условия — неактивно, без действий */
+/** активно — требует моих действий (с ним же считает бейдж меню бэк); ждёт
+ *  условия — «Ожидают», без действий */
 const isActive = (a: AssignmentDto) => isOpen(a) && !a.blocked_reason
-const openCount = computed(() => mineRows.value.filter((a) => isListed(a) && isActive(a)).length)
 /** задания списка: утверждение сессий живёт в очереди выше — здесь не дублируется */
 const isListed = (a: AssignmentDto) => a.kind !== 'assessment-approval'
 const isAdmin = computed(() => auth.me?.role === 'admin')
@@ -225,14 +269,23 @@ function progressText(a: AssignmentDto): string {
 }
 
 /** моя часть выполнена, а сессия ещё не закрыта — промежуточное состояние:
- *  задание остаётся в «Открытых» неактивной строкой (действий нет) */
+ *  задание остаётся в «Ожидают» (действий нет). Возвращённая сторона — не тут:
+ *  подтверждённое прежде задание устарело, исполнителю выдано новое активное */
 const isWaitingForOthers = (a: AssignmentDto) =>
-  !isOpen(a) && (a.session_status === 'open' || a.session_status === 'pending_approval')
+  !isOpen(a) && !a.side_returned
+  && (a.session_status === 'open' || a.session_status === 'pending_approval')
 
-/** «моя часть готова, сессия ещё в работе» — промежуточное состояние на виду */
+/** «моя часть готова» — чего ждём дальше: незавершённые стороны сессии (роли и
+ *  типы, без имён — их бэк отдаёт только администратору), затем утверждение */
 function sessionNote(a: AssignmentDto): string {
+  if (a.session_status === 'open') {
+    const waiting = (a.session_waiting || []).map((w) =>
+      w.role === 'self' ? 'самооценку' : `оценку ${w.type_code}`)
+    return waiting.length
+      ? `моя часть готова · ждём: ${waiting.join(', ')} — затем сессия уйдёт на утверждение`
+      : 'моя часть готова · сессия в работе'
+  }
   const labels: Record<string, string> = {
-    open: 'моя часть готова · сессия в работе',
     pending_approval: 'моя часть готова · сессия на утверждении',
     approved: 'сессия утверждена', completed: 'сессия завершена', expired: 'сессия истекла',
   }
@@ -270,11 +323,9 @@ const unitOptions = computed(() => {
 
 /** задания на выполнение: утверждение сессий живёт в очереди выше — здесь не дублируется */
 const taskRows = computed(() => mineRows.value.filter(isListed))
-const tableRows = computed(() => {
-  // «Открытые»: ожидающие действия и неактивные, чья сессия ещё не закрыта;
-  // полностью завершённые — в «Решённых»
-  let rows = taskRows.value.filter((a) => (stateFilter.value === 'done'
-    ? !isOpen(a) : isOpen(a) || isWaitingForOthers(a)))
+/** строки под общими фильтрами (подчинённые, поиск, тип, сотрудник, подразделение) */
+const filteredRows = computed(() => {
+  let rows = taskRows.value
   if (subordinatesOnly.value) rows = rows.filter((a) => a.subject?.id != null && subordinateIds.value.has(a.subject.id))
   if (q.value.trim()) {
     const needle = q.value.trim().toLowerCase()
@@ -286,16 +337,28 @@ const tableRows = computed(() => {
   if (fUnit.value) rows = rows.filter((a) => a.subject?.org_unit === fUnit.value)
   return rows
 })
-const rowClass = (a: AssignmentDto) => (isActive(a) ? '' : 'row-inactive')
+const activeRows = computed(() => filteredRows.value.filter(isActive))
+/** «Ожидают»: ждёт условия, либо моя часть готова, а сессия ещё не закрыта */
+const isWaiting = (a: AssignmentDto) => !isActive(a) && (isOpen(a) || isWaitingForOthers(a))
+/** второй блок: в «Открытых» — ожидающие, в «Решённых» — полностью завершённые */
+const otherRows = computed(() => filteredRows.value.filter((a) => (stateFilter.value === 'open'
+  ? isWaiting(a) : !isOpen(a) && !isWaitingForOthers(a))))
+const otherTitle = computed(() => (stateFilter.value === 'open' ? 'Ожидают' : 'Решённые'))
+const otherTip = computed(() => (stateFilter.value === 'open'
+  ? 'Действий от вас не требуют: ждут условия или других участников сессии'
+  : 'Ваша часть выполнена, сессия закрыта или утверждена'))
+const otherTestId = computed(() => (stateFilter.value === 'open' ? 'waiting-block' : 'done-block'))
 
 function openAssignment(a: AssignmentDto) {
   if (a.kind === 'self-review') {
     router.push('/my-review')
   } else if (a.kind === 'peer-review') {
     openPeer(a)
-  } else {
-    // competency-self/manager — карточка сотрудника (блок сессии)
-    router.push(a.subject?.id ? `/staff/${a.subject.id}/comp` : '/assessments')
+  } else if (a.subject?.id) {
+    // сразу к форме разметки нужного типа (deep link: ?type= выбирает вкладку,
+    // ?edit=1 открывает форму) — без поиска сотрудника в списке
+    const type = String(a.context?.matrix_kind || '')
+    router.push({ path: `/staff/${a.subject.id}/comp`, query: { edit: '1', ...(type ? { type } : {}) } })
   }
 }
 
@@ -404,17 +467,20 @@ onMounted(load)
 <style scoped>
 .approval-block { margin-bottom: 18px; }
 .approval-block h2, h2 { margin: 12px 0 8px; }
+.counters-note { margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
+.other-block { margin-top: 20px; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .filters .grow { min-width: 150px; }
 .filter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem;
   cursor: pointer; white-space: nowrap; }
 .state-note { margin-left: 6px; }
+.nowrap { white-space: nowrap; }
+/* комментарий возврата — под типом задания */
+.returned { color: #b45309; font-size: 0.8rem; margin-top: 2px; white-space: normal; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }
 .rate-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w100 { width: 100%; box-sizing: border-box; }
 .actions { display: flex; gap: 10px; margin-top: 10px; }
-/* неактивные и готовые задания — приглушены, действий нет */
-:deep(.row-inactive) { color: #94a3b8; }
 </style>

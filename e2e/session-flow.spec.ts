@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { adminAuth, apiAuth, employeeId, resetFreshSessions, sessions, userAuth, USERS } from './helpers'
+import { adminAuth, apiAuth, employeeId, resetFreshSessions, sessions, sideComment, userAuth, USERS } from './helpers'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
 /**
@@ -9,8 +9,8 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
  * меняют сид): свежие сессии subj-а сносятся, поднимается новая.
  * этапы с галочками → «Завершить» неполной стороны называет этап и пункты
  * (баг «покрыто 9 из 13»: самооценка одна на все типы схем) → три исполнителя
- * подтверждают стороны → утверждающий возвращает анкету и утверждает;
- * сессия без утверждающего — утверждает админ.
+ * подтверждают стороны (с комментарием к каждому этапу — v5) → утверждающий
+ * возвращает анкету и утверждает; утверждающий всегда определён и виден в блоке.
  */
 const DZUBA = { email: 'dziuba_v_s@itgri.ru', role: 'employee' }
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' } // soft Дзюбы
@@ -60,9 +60,11 @@ test.describe('Сессия ассесмента: плашка с этапами
     const [hardN, softN] = [total('hard'), total('soft')]
     const card = new EmployeeCardPage(page)
 
-    // 1. самооценка: этапы раздельны, ничего не размечено
+    // 1. самооценка: этапы раздельны, ничего не размечено; утверждающий (назначен
+    //    при запуске) виден участникам в блоке сессии
     await card.openCompAs(DZUBA, dzuba)
     await expect(card.sessionCard).toContainText(`Session #${sess.id}`)
+    await expect(page.getByTestId('session-approver')).toContainText('Самородский')
     await expect(card.selfStage('hard')).toContainText(`0 из ${hardN}`)
     await expect(card.selfStage('soft')).toContainText(`0 из ${softN}`)
     // счётчик «N из M» — клик открывает модальное окно полноты
@@ -140,7 +142,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(page.getByTestId('self-returned')).toContainText('возвращена')
     await page.screenshot({ path: 'e2e/screenshots/session-flow/03-returned.png' })
 
-    // сотрудник завершает снова (разметка цела) — сессия возвращается на утверждение
+    // сотрудник завершает снова (разметка и комментарии целы) — сессия возвращается на утверждение
     await card.finishBtn.click()
     await expect(card.sessionStatus).toContainText('на утверждении')
 
@@ -159,11 +161,15 @@ test.describe('Сессия ассесмента: плашка с этапами
     await page.screenshot({ path: 'e2e/screenshots/session-flow/04-approved.png', fullPage: true })
   })
 
-  test('неполный этап: маркеры «в сессии», дометить → три стороны → утверждает админ (без утверждающего)', async ({ page, request }) => {
+  test('неполный этап: маркеры «в сессии», дометить → три стороны → утверждающий по правилу; утверждает админ', async ({ page, request }) => {
     const auth = await adminAuth(request)
     const backendov = await employeeId(request, BACKENDOV.email)
     await resetFreshSessions(request, auth, backendov)
-    const sess = await newSession(request, auth, backendov) // утверждающий не назначен
+    // утверждающий не назначен явно: бэк определяет его по правилу «рукль линейного
+    // рукля» (тимлид Бэкендова Логинов подчинён Ванкову) — сессия не «подвисает»
+    const sess = await newSession(request, auth, backendov)
+    const approver = (await sessions(request, auth, backendov)).find((s) => s.id === sess.id)!.approver
+    expect(approver?.full_name).toBe('Ванков Сергей')
     const stage = (side: 'self' | 'manager', type: string) =>
       side === 'self'
         ? sess.completeness!.self!.stages.find((s) => s.type_code === type)!
@@ -184,12 +190,17 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(page.locator('.mark-saved.pi-check-circle')).toHaveCount(hardN - 1)
     await expect(page.locator('.mark-saved.pi-circle')).toHaveCount(1)
     await page.screenshot({ path: 'e2e/screenshots/session-flow/05-saved-markers.png' })
+    // комментарий к этапу — в форме, со счётчиком; уходит тем же черновиком
+    const hardComment = 'E2E: hard подтверждён функциональным руководителем'
+    await page.getByTestId('side-comment').fill(hardComment)
+    await expect(page.getByTestId('side-comment-counter')).toHaveText(`${hardComment.length} / 500`)
     await card.saveMarks()
     await expect(card.managerStage('hard')).toContainText(`${hardN} из ${hardN}`)
     await card.finishBtn.click()
     await expect(page.getByTestId('manager-confirmed-hard')).toBeVisible()
 
     await card.openCompAs(USERS.lineManager, backendov)
+    await expect(page.getByTestId('session-approver')).toContainText('Ванков') // правилу виден и исполнителю
     await card.selectType('Софты')
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
@@ -201,11 +212,14 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(card.managerStage('hard').locator('..')).toContainText('Гриценко Ольга')
     await page.screenshot({ path: 'e2e/screenshots/session-flow/06-admin-view.png' })
     await card.openCompAs(BACKENDOV, backendov)
-    await card.finishBtn.click() // самооценка заполнена по обоим этапам
+    // самооценка размечена по обоим этапам API-ом — комментарии к этапам ставим тоже API
+    await sideComment(request, BACKENDOV, sess.id, 'self', 'hard')
+    await sideComment(request, BACKENDOV, sess.id, 'self', 'soft')
+    await card.finishBtn.click()
     await expect(card.sessionStatus).toContainText('на утверждении')
 
-    // задания утверждения нет (утверждающий не назначен) — кнопки видит админ,
-    // ему же видны оценивающие этапов
+    // задание утверждения ушло утверждающему по правилу (Ванкову); админ вправе
+    // утвердить любую сессию — кнопки видит он, ему же видны оценивающие этапов
     await card.openCompAs(USERS.admin, backendov)
     await expect(card.sessionCard).toContainText('Гриценко Ольга')
     await expect(card.sessionCard).toContainText('Логинов Пётр')
