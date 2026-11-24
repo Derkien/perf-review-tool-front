@@ -1064,6 +1064,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/employees/{employee_id}/approver-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Approver Candidates
+         * @description Кандидаты в утверждающие для диалога запуска сессии: цепочка руководителей
+         *     по правилу (первый — по умолчанию); пусто — утверждает администратор.
+         */
+        get: operations["approver_candidates_api_v1_competencies_employees__employee_id__approver_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/employees/{employee_id}/assessment-sessions": {
         parameters: {
             query?: never;
@@ -5351,6 +5372,37 @@ export interface operations {
             header?: never;
             path: {
                 session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approver_candidates_api_v1_competencies_employees__employee_id__approver_candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: number;
             };
             cookie?: never;
         };
