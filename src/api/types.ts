@@ -869,7 +869,8 @@ export interface paths {
          * @description Запуск сессии ассесмента: гейты — открытая сессия, минимальный период
          *     (90д настраивается), админ-исключение с причиной; снапшот matrix_ids —
          *     активные схемы скоупа сотрудника на момент запуска; задания исполнителям
-         *     парой, утверждающий — по умолчанию вышестоящий рукль запустившего.
+         *     парой, утверждающий — по умолчанию по цепочке руководителей. Решение
+         *     «оповестить» при конфликте — успех без запуска (200, launched: false).
          */
         post: operations["create_assessment_session_api_v1_competencies_assessment_sessions_post"];
         delete?: never;
@@ -1064,27 +1065,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/competencies/employees/{employee_id}/approver-candidates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Approver Candidates
-         * @description Кандидаты в утверждающие для диалога запуска сессии: цепочка руководителей
-         *     по правилу (первый — по умолчанию); пусто — утверждает администратор.
-         */
-        get: operations["approver_candidates_api_v1_competencies_employees__employee_id__approver_candidates_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/competencies/employees/{employee_id}/assessment-sessions": {
         parameters: {
             query?: never;
@@ -1119,6 +1099,27 @@ export interface paths {
          *     — только по пунктам активных версий схем (разметки старых версий не смешиваем).
          */
         get: operations["employee_competency_dynamics_api_v1_competencies_employees__employee_id__dynamics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/employees/{employee_id}/launch-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessment Launch Info
+         * @description Диалог запуска сессии: можно ли запустить (и почему нет — единое правило
+         *     с фильтром «можно запустить»), утверждающий по умолчанию и кандидаты.
+         */
+        get: operations["assessment_launch_info_api_v1_competencies_employees__employee_id__launch_info_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5397,37 +5398,6 @@ export interface operations {
             };
         };
     };
-    approver_candidates_api_v1_competencies_employees__employee_id__approver_candidates_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                employee_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_assessment_sessions_api_v1_competencies_employees__employee_id__assessment_sessions_get: {
         parameters: {
             query?: never;
@@ -5464,6 +5434,37 @@ export interface operations {
             query?: {
                 type_code?: string | null;
             };
+            header?: never;
+            path: {
+                employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessment_launch_info_api_v1_competencies_employees__employee_id__launch_info_get: {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 employee_id: number;
