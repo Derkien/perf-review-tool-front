@@ -495,6 +495,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     // радар перезапрошен с id пар
     const last = (competenciesApi.radar as ReturnType<typeof vi.fn>).mock.calls.at(-1)
     expect(last?.[2]).toEqual([31, 21])
+    // легенда называет сессию целью и дедлайном (было «Сессия 1 / 2» — подпись
+    // доставали из остатка старого составного ключа)
+    expect(vm.sessionLabel(vm.compareKeys[0])).toBe('задать базу · до 2026-10-15')
+    expect(vm.sessionLabel(vm.compareKeys[1])).toBe('задать базу · до 2026-09-15')
   })
 })
 

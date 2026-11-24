@@ -55,7 +55,8 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push }),
   useRoute: () => ({ path: '/dashboard' }),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+const toastAdd = vi.hoisted(() => vi.fn())
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null },
                           ask: vi.fn(async () => 'notify') }),
@@ -112,6 +113,16 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     // все решения предзаполнены suggested — старт активен и шлёт карту
     const start = w.find('[data-testid="preflight-start"]')
     expect(start.attributes('disabled')).toBeUndefined()
+    // без решения хотя бы по одному участнику — кнопка disabled (обещано названием теста)
+    const vm: any = w.vm
+    const firstKey = Object.keys(vm.preflightDecisions)[0]
+    const saved = vm.preflightDecisions[firstKey]
+    delete vm.preflightDecisions[firstKey]
+    await settle()
+    expect(start.attributes('disabled')).toBeDefined()
+    vm.preflightDecisions[firstKey] = saved
+    await settle()
+    expect(start.attributes('disabled')).toBeUndefined()
     await start.trigger('click')
     await settle()
     expect(reviewsApi.applyTransition).toHaveBeenCalledWith(
@@ -119,6 +130,10 @@ describe('CycleDashboard: preflight перед стартом ревью (change
       [{ employee_id: 1, decision: 'notify' },
        { employee_id: 2, decision: 'accept' },
        { employee_id: 3, decision: 'run' }])
+    // тост называет наступившую стадию (было «Стадия: undefined»: ключ 'self-review'
+    // искали как self_review)
+    expect(toastAdd.mock.calls.map((c) => c[0]).map((t) => t.summary))
+      .toContain('Стадия: сбор ачивок')
   })
 
   it('хвосты подчинённых подсвечены карточкой (urgent — «завершить как можно скорее»)', async () => {

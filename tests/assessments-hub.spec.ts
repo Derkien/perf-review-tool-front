@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
+import Select from 'primevue/select'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -180,6 +181,10 @@ vi.mock('../src/api/endpoints', () => ({
     returnSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
     confirmSessionSide: vi.fn(async () => ({ id: 3, status: 'open' })),
     saveSideComment: vi.fn(async () => ({ id: 3 })),
+    // диалог запуска: запуск открыт, цепочка утверждающих по правилу бэка (первый — по умолчанию)
+    launchInfo: vi.fn(async () => ({ block: null, default_user_id: 9, candidates: [
+      { user_id: 9, full_name: 'Самородский Иван', reason: 'ваш вышестоящий руководитель' },
+      { user_id: 22, full_name: 'Лидеров Лид', reason: 'линейный руководитель сотрудника' }] })),
     approvalQueue: vi.fn(async () => []),
     sessionXlsx: vi.fn(async () => new Blob()),
     xlsxCompare: vi.fn(async () => new Blob()),
@@ -845,12 +850,130 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     expect(dialog.text()).toContain('Кого')
     expect(dialog.text()).toContain('Сидоров С.С.')  // объект действия — ФИО, не id
     expect(dialog.text()).toContain('Дедлайн: 90 дней')  // подсказка по цели-умолчанию
-    // confirm шлёт дефолтную цель (выбор опции — реальный браузер, e2e)
+    // утверждающий: по умолчанию первый кандидат правила бэка, видно кто и почему
+    expect(dialog.find('[data-testid="start-approver-select"]').exists()).toBe(true)
+    expect(dialog.find('[data-testid="start-approver-hint"]').text())
+      .toContain('Самородский Иван — ваш вышестоящий руководитель')
+    // confirm шлёт дефолтную цель и утверждающего по умолчанию (выбор опции — e2e)
     ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
     await w2.find('[data-testid="start-confirm-btn"]').trigger('click')
     await settle()
     expect(competenciesApi.createSession).toHaveBeenCalledWith(
-      7, 'regular', expect.any(String))
+      7, 'regular', expect.any(String), expect.objectContaining({ approverUserId: 9 }))
+  })
+
+  /** компонент без открытой сессии и открытый диалог запуска: once — только на
+   *  ответ при монтировании (mockResolvedValue утекал бы в следующие тесты) */
+  async function openLaunchDialog(employeeId: number, empName: string) {
+    ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 99, goal: 'x', status: 'closed', deadline: '2026-12-01', matrix_ids: [], items_count: 0,
+        self_marks: 0, manager_marks: 0, closed_at: null, sides: [], approver_user_id: null }])
+    const w = mount(CompetenciesTab, { props: { employeeId, perms, gradeOptions: grades, empName },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="start-assessment-btn"]').trigger('click')
+    await settle()
+    return w
+  }
+
+  it('выбор утверждающего при запуске: назначенный кандидатом уходит в запрос', async () => {
+    setAuth([], 'line-manager')
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    // выбор другого кандидата — эмит PrimeVue Select (как в assignments-admin.spec)
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'start-approver-select')!
+    sel.vm.$emit('update:modelValue', 22)
+    await settle()
+    await w.find('[data-testid="start-confirm-btn"]').trigger('click')
+    await settle()
+    expect(competenciesApi.createSession).toHaveBeenCalledWith(
+      7, 'regular', expect.any(String), expect.objectContaining({ approverUserId: 22 }))
+  })
+
+  it('цепочка руководителей пуста — утверждает администратор, выбора нет', async () => {
+    setAuth([], 'admin')
+    ;(competenciesApi.launchInfo as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      { block: null, default_user_id: null, candidates: [] })
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    const dialog = w.find('[data-testid="start-assessment-dialog"]')
+    expect(dialog.find('[data-testid="start-approver-select"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="start-approver-admin"]').text()).toContain('администратор')
+    await w.find('[data-testid="start-confirm-btn"]').trigger('click')
+    await settle()
+    // утверждающий не задан — его определит правило бэка (здесь — администратор)
+    expect(competenciesApi.createSession).toHaveBeenCalledWith(
+      7, 'regular', expect.any(String), expect.objectContaining({ approverUserId: null }))
+  })
+
+  const MIN_PERIOD = {
+    kind: 'min_period', message: 'минимальный период между запусками — 90 дн (предыдущая запущена 2026-11-01)' }
+  const launchBtn = (w: ReturnType<typeof mount>) => w.find('[data-testid="start-confirm-btn"]')
+
+  it('запуск заблокирован мин-периодом: причина видна сразу, руководителю кнопка недоступна', async () => {
+    setAuth([], 'line-manager')
+    ;(competenciesApi.launchInfo as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      { block: MIN_PERIOD, default_user_id: null, candidates: [] })
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    expect(w.find('[data-testid="start-block-reason"]').text()).toContain('минимальный период между запусками — 90 дн')
+    expect(launchBtn(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="start-reason"]').exists()).toBe(false)  // причина — только админу
+    await launchBtn(w).trigger('click')
+    await settle()
+    expect(competenciesApi.createSession).not.toHaveBeenCalled()  // без запроса-тоста «после клика»
+  })
+
+  it('админ обходит мин-период с введённой причиной исключения — она уходит в запрос', async () => {
+    setAuth([], 'admin')
+    ;(competenciesApi.launchInfo as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      { block: MIN_PERIOD, default_user_id: null, candidates: [] })
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>).mockClear()
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    expect(w.find('[data-testid="start-reason"]').exists()).toBe(true)
+    expect(launchBtn(w).attributes('disabled')).toBeDefined()  // без причины — нельзя
+    await w.find('[data-testid="start-reason"]').setValue('  Срочный переезд в новый грейд  ')
+    expect(launchBtn(w).attributes('disabled')).toBeUndefined()
+    await launchBtn(w).trigger('click')
+    await settle()
+    expect(competenciesApi.createSession).toHaveBeenCalledWith(
+      7, 'regular', 'Срочный переезд в новый грейд', expect.objectContaining({ approverUserId: null }))
+  })
+
+  it('некому оценивать: запуск закрыт и админу — назначайте ответственных в реестре', async () => {
+    setAuth([], 'admin')
+    ;(competenciesApi.launchInfo as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      { block: { kind: 'no_executors', message: 'нет назначенного ответственного по типу: hard' },
+        default_user_id: null, candidates: [] })
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    expect(w.find('[data-testid="start-block-reason"]').text()).toContain('нет назначенного ответственного')
+    expect(launchBtn(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('конфликт 409: админ выбирает «Оповестить о хвосте» — повторный запрос с notify, успех без запуска', async () => {
+    setAuth([], 'admin')
+    const createSession = competenciesApi.createSession as ReturnType<typeof vi.fn>
+    createSession.mockClear()
+    const { ApiError } = await import('../src/api/errors')
+    createSession.mockRejectedValueOnce(new ApiError(
+      'открытая сессия уже есть — id 31; администратор может приложить conflict_resolution',
+      { status: 409, url: '/competencies/assessment-sessions' }))
+    askSpy.mockResolvedValueOnce('notify')
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: 31, launched: false, notified: 2 })
+    await launchBtn(w).trigger('click')
+    await settle()
+    expect(askSpy.mock.calls[0]![0]).toMatchObject({ header: 'Открытая сессия уже есть' })
+    expect(createSession.mock.calls[1]).toEqual([
+      7, 'regular', '', { approverUserId: 9, conflictResolution: 'notify' }])
+    // «оповещено» — выполненное действие: успех, диалог закрыт, ошибкой не считается
+    const toasts = toastAdd.mock.calls.map((c) => c[0])
+    expect(toasts.some((t) => t.severity === 'success' && String(t.summary).includes('оповещены'))).toBe(true)
+    expect(toasts.some((t) => t.severity === 'error')).toBe(false)
+    expect(w.find('[data-testid="start-assessment-dialog"]').exists()).toBe(false)
+    askSpy.mockImplementation(async () => 'ok')
   })
 
   it('предзаполнение: пустая история → уровень грейда сотрудника (норма грейда)', async () => {

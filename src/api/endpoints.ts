@@ -584,16 +584,33 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/schemas/coverage')
     return data as never
   },
-  /** Сессии ассесмента (change 3): запуск с целью и гейтами. */
+  /** Сессии ассесмента (change 3): запуск с целью и гейтами; утверждающего можно
+   *  назначить явно (без него — правило бэка: цепочка руководителей). */
   async createSession(employeeId: number, goal: string, reason: string = '',
-                      conflictResolution?: 'notify' | 'force_close')
+                      opts: { conflictResolution?: 'notify' | 'force_close'
+                              approverUserId?: number | null } = {})
     : Promise<{ id: number; goal: string; deadline: string; matrix_ids: number[]
                 bypass_reason: string | null }> {
     const { data, error } = await client.POST('/competencies/assessment-sessions', {
       body: { employee_id: employeeId, goal, reason,
-              conflict_resolution: conflictResolution } as never,
+              conflict_resolution: opts.conflictResolution,
+              ...(opts.approverUserId != null && { approver_user_id: opts.approverUserId }) } as never,
     })
     if (error) raise(error, 'POST /competencies/assessment-sessions')
+    return data as never
+  },
+  /** Диалог запуска сессии: можно ли запустить (block — причина, единое правило
+   *  с фильтром «можно запустить»), утверждающий по умолчанию и кандидаты —
+   *  цепочка руководителей; default_user_id null — утверждает администратор. */
+  async launchInfo(employeeId: number): Promise<{
+    block: { kind: 'open_session' | 'no_executors' | 'min_period'; message: string
+             session_id?: number } | null
+    default_user_id: number | null
+    candidates: { user_id: number; full_name: string; reason: string }[] }> {
+    const { data, error } = await client.GET('/competencies/employees/{employee_id}/launch-info', {
+      params: { path: { employee_id: employeeId } },
+    })
+    if (error) raise(error, 'GET /competencies/employees/{employee_id}/launch-info')
     return data as never
   },
   /** Открытые сессии ассесмента подчинённых (line/func) — хвосты дашборда. */

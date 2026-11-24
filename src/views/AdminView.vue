@@ -132,6 +132,23 @@
             <label>Окно свежести, дней
               <InputNumber v-model="cr.freshness_days" @update:model-value="saveReassessment" />
             </label>
+            <!-- сроки и период сессий ассесментов: читаются запуском (общий срок и по целям) -->
+            <label v-tooltip.top="'Минимальный период между запусками сессии сотруднику; администратор обходит с причиной'">
+              Мин. период между запусками, дней
+              <InputNumber v-model="cr.min_period_days" @update:model-value="saveReassessment" />
+            </label>
+            <label v-tooltip.top="'Срок сессии в днях для целей без собственного срока'">
+              Срок сессии, дней
+              <InputNumber v-model="cr.deadline_days" @update:model-value="saveReassessment" />
+            </label>
+            <label v-tooltip.top="'Срок сессии с целью «задать базу»'">
+              Срок «задать базу», дней
+              <InputNumber v-model="cr.deadline_days_baseline" @update:model-value="saveReassessment" />
+            </label>
+            <label v-tooltip.top="'Срок сессии с целью «испытательный срок»'">
+              Срок «испытательный срок», дней
+              <InputNumber v-model="cr.deadline_days_probation" @update:model-value="saveReassessment" />
+            </label>
             <label>Автозапуск на старте ревью
               <ToggleSwitch :model-value="cr.cycle_start_enabled"
                             @update:model-value="cr.cycle_start_enabled = $event; saveReassessment()" />
@@ -348,9 +365,12 @@ const gates = ref<{ self_review_gate: boolean; leader_assessment_gate: boolean; 
 const delegation = ref<{ leader_assessment_user_ids: number[]; peer_edit_user_ids: number[] }>(
   { leader_assessment_user_ids: [], peer_edit_user_ids: [] })
 const cr = ref<{ freshness_days: number; cycle_start_enabled: boolean
+                 min_period_days: number; deadline_days: number
+                 deadline_days_baseline: number; deadline_days_probation: number
                  reminders: { enabled: boolean; time: string; interval_days: number
                               max_per_assignment: number } }>(
   { freshness_days: 30, cycle_start_enabled: true,
+    min_period_days: 90, deadline_days: 90, deadline_days_baseline: 30, deadline_days_probation: 30,
     reminders: { enabled: true, time: '10:00', interval_days: 1, max_per_assignment: 5 } })
 const userOptions = computed(() =>
   users.value.filter((u: any) => u.id).map((u: any) => ({ id: u.id, label: `${u.full_name} (${u.email})` })))
@@ -388,6 +408,8 @@ onMounted(async () => {
   delegation.value = { leader_assessment_user_ids: [], peer_edit_user_ids: [],
                        ...(st.delegation as any) }
   cr.value = { freshness_days: 30, cycle_start_enabled: true,
+               min_period_days: 90, deadline_days: 90, deadline_days_baseline: 30,
+               deadline_days_probation: 30,
                reminders: { enabled: true, time: '10:00', interval_days: 1,
                             max_per_assignment: 5 },
                ...(st.competency_reassessment as any) }

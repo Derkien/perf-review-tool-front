@@ -200,8 +200,8 @@
                     :manager="radar.manager" :norm="radar.norm"
                     :session1="sessionSeries[0]" :session2="sessionSeries[1]"
                     :session1-default="sessionDefaults[0]" :session2-default="sessionDefaults[1]"
-                    :session1-label="compareKeys[0]?.split('|')[1]"
-                    :session2-label="compareKeys[1]?.split('|')[1]"
+                    :session1-label="sessionLabel(compareKeys[0])"
+                    :session2-label="sessionLabel(compareKeys[1])"
                     height="520px" @axis-click="onAxisClick" />
         <p v-else class="muted">Разметок по этому типу пока нет{{
           markMode || !mySideDraft ? '' : ' — нажмите «Продолжить»' }}.</p>
@@ -236,17 +236,43 @@
             style="width: 480px" data-testid="start-assessment-dialog">
       <div class="return-form">
         <div class="kv"><span>Кого</span><b>{{ props.empName || 'сотрудник' }}</b></div>
+        <!-- причина блокировки — сразу, а не тостом после клика (то же правило,
+             что в фильтре «можно запустить») -->
+        <Message v-if="launchBlock" severity="warn" :closable="false" data-testid="start-block-reason">
+          {{ launchBlock.message }}
+        </Message>
+        <label v-if="isAdmin && launchBlock?.kind === 'min_period'">Причина исключения
+          <Textarea v-model="startReason" :rows="2" :maxlength="500" class="w100"
+                    data-testid="start-reason"
+                    placeholder="Почему ассесмент нужен раньше срока — попадёт в аудит" />
+        </label>
         <label>Цель запуска
           <Select v-model="startGoal" :options="GOAL_OPTIONS" option-label="label"
                   option-value="value" placeholder="Цель" class="w100"
                   data-testid="start-goal-select" />
         </label>
+        <!-- утверждающий: по умолчанию — первый кандидат правила бэка (цепочка
+             руководителей); можно назначить другого из цепочки -->
+        <template v-if="approverOptions.length">
+          <label>Утверждающий
+            <Select v-model="startApprover" :options="approverOptions" option-label="label"
+                    option-value="value" class="w100" data-testid="start-approver-select" />
+          </label>
+          <span class="muted small" data-testid="start-approver-hint">
+            По умолчанию — {{ defaultApproverLabel }}. После подтверждения всех сторон
+            сессия уйдёт ему на утверждение.
+          </span>
+        </template>
+        <p v-else-if="startApproverChecked" class="muted small" style="margin: 0"
+           data-testid="start-approver-admin">
+          Утверждающий — администратор: у сотрудника нет вышестоящих руководителей.
+        </p>
         <p class="muted small" style="margin: 0">
           Дедлайн: {{ goalDeadlineHint }}. Исполнителям уйдут задания парой:
-          самооценка сотруднику, оценки руководителям по типам схем; утверждающий
-          определится по цепочке руководителей и будет виден в блоке сессии.
+          самооценка сотруднику, оценки руководителям по типам схем.
         </p>
         <Button label="Запустить" severity="primary" size="small" :loading="busy"
+                :disabled="launchBlocked" v-tooltip.top="launchBlocked ? launchBlock?.message : ''"
                 data-testid="start-confirm-btn" @click="confirmStart" />
       </div>
     </Dialog>
@@ -314,8 +340,8 @@
                   :manager="radar.manager" :norm="radar.norm"
                   :session1="sessionSeries[0]" :session2="sessionSeries[1]"
                   :session1-default="sessionDefaults[0]" :session2-default="sessionDefaults[1]"
-                  :session1-label="compareKeys[0]"
-                  :session2-label="compareKeys[1]"
+                  :session1-label="sessionLabel(compareKeys[0])"
+                  :session2-label="sessionLabel(compareKeys[1])"
                   height="84vh" />
     </Dialog>
 
@@ -751,18 +777,65 @@ const GOAL_OPTIONS = [
 const goalDeadlineHint = computed(() =>
   ['baseline', 'probation'].includes(startGoal.value) ? '30 дней' : '90 дней (по умолчанию)')
 
+/** диалог запуска: почему запуск недоступен (одно правило с фильтром
+ *  списка сотрудников) и *  причина исключения администратора при минимальном периоде */
+const launchBlock = ref<{ kind: string; message: string } | null>(null)
+const startReason = ref('')
+/** «Запустить» недоступна: не админу — при любой причине; админу — если некому
+ *  оценивать или мин-период не объяснён причиной (открытую сессию админ решает
+ *  через конфликт: оповестить / принудительно закрыть) */
+const launchBlocked = computed(() => {
+  const kind = launchBlock.value?.kind
+  if (!kind) return false
+  if (!isAdmin.value) return true
+  if (kind === 'no_executors') return true
+  return kind === 'min_period' && !startReason.value.trim()
+})
+
+/** утверждающий в диалоге запуска: кандидаты — цепочка руководителей по правилу
+ *  бэка, первый стоит по умолчанию; цепочка пуста — утверждает администратор */
+const approverOptions = ref<{ label: string; value: number }[]>([])
+const defaultApprover = ref<number | null>(null)
+const startApprover = ref<number | null>(null)
+/** кандидаты запрошены (пустой список ≠ «ещё не загрузилось») */
+const startApproverChecked = ref(false)
+const defaultApproverLabel = computed(() =>
+  approverOptions.value.find((o) => o.value === defaultApprover.value)?.label || '')
+
 async function startAssessment() {
   startGoal.value = 'regular'
+  approverOptions.value = []
+  startApprover.value = defaultApprover.value = null
+  startApproverChecked.value = false
+  startReason.value = ''
+  launchBlock.value = null
   startVisible.value = true
+  try {
+    const c = await competenciesApi.launchInfo(Number(props.employeeId))
+    launchBlock.value = c.block
+    approverOptions.value = c.candidates.map((x) => (
+      { label: `${x.full_name} — ${x.reason}`, value: x.user_id }))
+    startApprover.value = defaultApprover.value = c.default_user_id
+  } catch { /* сведения не критичны: гейты и утверждающего применит бэк */ }
+  startApproverChecked.value = true
 }
 
 async function confirmStart() {
   busy.value = true
   try {
-    // админ обходит мин-период с причиной (гейт запуска): фиксируем цель запуска
-    const reason = auth.me?.role === 'admin'
-      ? `цель: ${goalLabel(startGoal.value)} (обход мин-периода)` : ''
+    // администратор обходит мин-период с причиной исключения (гейт запуска):
+    // её вводит сам — причина попадает в аудит запуска
+    const reason = auth.me?.role === 'admin' ? startReason.value.trim() : ''
     const sess = await startOrResolve(reason)
+    if ((sess as { launched?: boolean }).launched === false) {
+      // «оповестить о хвосте» — выполненное действие без запуска, не ошибка
+      startVisible.value = false
+      toast.add({ severity: 'success', life: 6000,
+        summary: 'Сотрудник и руководитель оповещены о незавершённом ассесменте',
+        detail: 'Новая сессия не запущена — прежняя остаётся в работе' })
+      window.dispatchEvent(new Event('prtool:refresh-unread'))
+      return
+    }
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
       status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
     startVisible.value = false
@@ -776,9 +849,12 @@ async function confirmStart() {
 /** запуск с разрешением конфликта открытой сессии (change 5): админ выбирает
  *  оповестить о хвосте / принудительно завершить прежнюю; не-админ — отказ */
 async function startOrResolve(reason: string) {
+  // утверждающий из диалога (null — не задан: бэк применит правило)
+  const launch = (conflictResolution?: 'notify' | 'force_close') =>
+    competenciesApi.createSession(Number(props.employeeId), startGoal.value, reason,
+      { approverUserId: startApprover.value, conflictResolution })
   try {
-    return await competenciesApi.createSession(Number(props.employeeId),
-      startGoal.value, reason)
+    return await launch()
   } catch (e) {
     const msg = errMsg(e)
     if (!msg.includes('conflict_resolution') || auth.me?.role !== 'admin') throw e
@@ -793,8 +869,7 @@ async function startOrResolve(reason: string) {
       okLabel: 'Применить',
     })
     if (choice === null) throw e
-    return await competenciesApi.createSession(Number(props.employeeId),
-      startGoal.value, reason, choice as 'notify' | 'force_close')
+    return await launch(choice as 'notify' | 'force_close')
   }
 }
 
@@ -991,6 +1066,13 @@ async function load() {
 }
 
 function sessionKey(s: any): string { return String(s.id) }
+/** подпись сравниваемой сессии в легенде — цель и дедлайн: ключ — просто id,
+ *  номер в легенде ни о чём не говорит (было «Сессия 1 / 2») */
+function sessionLabel(key?: string): string {
+  if (!key) return ''
+  const s = sessions.value.find((x) => sessionKey(x) === key)
+  return s ? `${goalLabel(s.goal)} · до ${s.deadline}` : key
+}
 /** версии схем снапшота сессии (для истории пар) */
 function sessionVersions(s: any): string[] {
   const byId = new Map(versionOptions.value.map((v) => [v.matrix_id, v.version]))

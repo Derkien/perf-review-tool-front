@@ -316,7 +316,7 @@ async function applyPreflightAndTransition() {
     await reviewsApi.applyTransition(cycleId.value, pendingTransition.value, decisions)
     preflightVisible.value = false
     toast.add({ severity: 'success',
-                summary: `Стадия: ${CYCLE_STAGE_NAMES.self_review}`, life: 4000 })
+                summary: `Стадия: ${CYCLE_STAGE_NAMES['self-review']}`, life: 4000 })
     await refreshCycles()
     await load()
   } catch (e) {

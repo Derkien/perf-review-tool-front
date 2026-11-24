@@ -81,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Badge from 'primevue/badge'
 import Card from 'primevue/card'
@@ -132,7 +132,14 @@ async function load() {
   emp.value = await staffApi.card(id)
   perms.value = emp.value.permissions || {}
   cycles.value = await reviewsApi.cycles()
-  // маркер вкладки «Компетенции»: мои открытые задания по этому сотруднику
+  await loadActions()
+}
+
+/** Маркер вкладки «Компетенции»: мои открытые задания по этому сотруднику.
+ *  Обновляется и по сигналу действий сессии (подтверждение, утверждение, возврат),
+ *  иначе бейдж оставался висеть после «Завершить» и «Утвердить». */
+async function loadActions() {
+  const id = String(route.params.id)
   try {
     const mine = await assignmentsApi.mine()
     compActions.value = mine.filter((a) =>
@@ -142,6 +149,8 @@ async function load() {
   } catch { compActions.value = 0 }
 }
 
+onMounted(() => window.addEventListener('prtool:refresh-unread', loadActions))
+onBeforeUnmount(() => window.removeEventListener('prtool:refresh-unread', loadActions))
 onMounted(load)
 // переход по ссылке руководителя (/staff/9 → /staff/5) реиспользует компонент — перезагружаем данные
 watch(() => route.params.id, (id) => { if (id) load() })
