@@ -177,6 +177,23 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     // после перезагрузки участников состояние актуально: включённый снова виден как «исключить»
     expect(staffApi.listEmployees).toHaveBeenCalled()
   })
+
+  it('чекбокс «можно запустить» — запрос с can_start_assessment (правило — на бэке)', async () => {
+    const w = mountPage()
+    await new Promise((r) => setTimeout(r, 20))
+    const box = w.find('[data-testid="startable-filter"] input')
+    expect(box.exists()).toBe(true)
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    await box.setValue(true)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.objectContaining({ can_start_assessment: true }))
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    await box.setValue(false)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(staffApi.listEmployees).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ can_start_assessment: true }))
+  })
 })
 
 

@@ -319,7 +319,7 @@
             <template #body="{ data: a }">
               <Button icon="pi pi-ban" text rounded size="small" severity="danger"
                       aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
-                      :disabled="assessorsBusy" @click="removeAssessorRow(a.employee_id)" />
+                      :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
             </template>
           </Column>
         </AppTable>
@@ -719,12 +719,21 @@ async function assignPicked() {
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
-async function removeAssessorRow(employeeId: number) {
+async function removeAssessorRow(a: { employee_id: number; name: string }) {
   if (!assessorsVersion.value) return
+  // подтверждение модалкой с объектом действия («Кого»)
+  const ok = await confirmDialog.ask({
+    header: 'Убрать из оценщиков',
+    message: `Кого: ${a.name}\nТип: ${assessorsType.value}, версия v${assessorsVersion.value.version}\n\n`
+      + 'Открытые задания оценки у сотрудника останутся; для новых сессий по этому '
+      + 'типу нужен другой ответственный.',
+    okLabel: 'Убрать', danger: true,
+  })
+  if (ok === null) return
   assessorsBusy.value = true
   try {
     await competenciesApi.removeAssessor(assessorsVersion.value.id,
-      assessorsType.value, employeeId)
+      assessorsType.value, a.employee_id)
     await refreshAssessors()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }

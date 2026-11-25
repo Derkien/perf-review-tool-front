@@ -87,6 +87,8 @@ vi.mock('../src/api/endpoints', () => ({
         sides: [], approver_user_id: null, closed_at: '2026-08-02T10:00:00' },
     ]),
     sessionDetail: vi.fn(async () => ({ rows: [], categories: { self: [], manager: [] } })),
+    sessionXlsx: vi.fn(async () => new Blob(['x'])),
+    xlsxCompare: vi.fn(async () => new Blob(['x'])),
   },
   competencyTypesApi: {
     all: vi.fn(async () => [
@@ -499,6 +501,56 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     // доставали из остатка старого составного ключа)
     expect(vm.sessionLabel(vm.compareKeys[0])).toBe('задать базу · до 2026-10-15')
     expect(vm.sessionLabel(vm.compareKeys[1])).toBe('задать базу · до 2026-09-15')
+  })
+
+  /** jsdom: нативный a.click() скачивания рвёт документ — стабим на время клика */
+  function stubDownload() {
+    const orig = { create: URL.createObjectURL, revoke: URL.revokeObjectURL,
+                   click: HTMLAnchorElement.prototype.click }
+    const state = { clicked: 0, href: '' }
+    URL.createObjectURL = (() => 'blob:x') as typeof URL.createObjectURL
+    URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      state.clicked++
+      state.href = this.href
+    } as typeof HTMLAnchorElement.prototype.click
+    return { state, restore: () => {
+      URL.createObjectURL = orig.create
+      URL.revokeObjectURL = orig.revoke
+      HTMLAnchorElement.prototype.click = orig.click
+    } }
+  }
+
+  it('выгрузка результата сессии — клик по иконке строки → запрос с id сессии (3.4)', async () => {
+    const dl = stubDownload()
+    try {
+      const w = mountTab()
+      await settle()
+      const row = w.findAll('tr').find((r) => r.text().includes('#31'))!
+      await row.find('[data-testid="session-xlsx"]').trigger('click')
+      await settle()
+      expect(competenciesApi.sessionXlsx).toHaveBeenCalledWith(31)
+      expect(dl.state.clicked).toBe(1)
+    } finally { dl.restore() }
+  })
+
+  it('выгрузка сравнения — только при двух выбранных сессиях, запрос с обоими id (3.4)', async () => {
+    const dl = stubDownload()
+    try {
+      const w = mountTab()
+      await settle()
+      expect(w.find('[data-testid="compare-xlsx-btn"]').exists()).toBe(false)
+      const vm: any = w.vm
+      await vm.toggleCompare(vm.sessions[0])
+      await settle()
+      expect(w.find('[data-testid="compare-xlsx-btn"]').exists()).toBe(false)
+      await vm.toggleCompare(vm.sessions[1])
+      await settle()
+      await w.find('[data-testid="compare-xlsx-btn"]').trigger('click')
+      await settle()
+      expect(competenciesApi.xlsxCompare).toHaveBeenCalledWith([31, 21])
+      expect(dl.state.clicked).toBe(1)
+    } finally { dl.restore() }
   })
 })
 

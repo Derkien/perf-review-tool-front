@@ -143,6 +143,31 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(dialog(w).exists()).toBe(false)  // целевое действие — окно закрылось
   })
 
+  it('реестр: убрать оценщика — модалка с ФИО; отказ не шлёт запрос, подтверждение шлёт', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false }] } }))
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      const remove = dialog(w).find('button[aria-label="Убрать"]')
+      expect(remove.exists()).toBe(true)
+      ask.mockResolvedValueOnce(null as unknown as boolean)
+      await remove.trigger('click')
+      await settle()
+      expect(competenciesApi.removeAssessor).not.toHaveBeenCalled()
+      const [question] = ask.mock.calls[0] as unknown as [{ header: string; message: string }]
+      expect(question.header).toBe('Убрать из оценщиков')
+      expect(question.message).toContain('Кого: Логинов Пётр')
+      ask.mockResolvedValueOnce(true)
+      await remove.trigger('click')
+      await settle()
+      expect(competenciesApi.removeAssessor).toHaveBeenCalledWith(35, 'soft', 5)
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
+
   it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех', async () => {
     const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
     const w = await mountExpanded()

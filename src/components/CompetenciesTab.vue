@@ -320,7 +320,8 @@
       <Column header="Действия">
         <template #body="{ data: s }">
           <span class="acts">
-            <i class="pi pi-download act" v-tooltip.top="'Результат сессии (xlsx)'"
+            <i class="pi pi-download act" data-testid="session-xlsx"
+               v-tooltip.top="'Результат сессии (xlsx)'"
                @click.stop="downloadSession(s)" />
             <i class="pi pi-eye act" data-testid="session-view"
                v-tooltip.top="'Матрица соответствий (нормы, зачёты)'"

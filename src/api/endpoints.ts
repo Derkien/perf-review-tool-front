@@ -310,11 +310,15 @@ export const reviewsApi = {
   async competencyPreflight(cycleId: number): Promise<{
     cycle_id: number; freshness_days: number
     rows: { employee_id: number; name: string; grade: string
-            suggested: string; min_period_blocked?: boolean
+            suggested: string; min_period_blocked?: boolean; no_assessor_types?: string[]
             open_sessions: { session_id: number; goal: string; deadline: string
                              age_days: number | null; stale_versions: number
                              urgent: boolean }[]
-            fresh_sessions: { session_id: number; goal: string; closed_at: string }[]
+            /** свежий результат: обе стороны закрыты реальной оценкой в окне свежести */
+            fresh_sessions: { session_id: number; goal: string; status: string
+                              closed_at: string | null
+                              sides: Record<string, { covered: number; total: number
+                                                     complete: boolean }> }[]
             duplicate_assignment_ids: number[] }[]
   }> {
     const { data, error } = await client.GET('/admin/cycles/{cycle_id}/competency-preflight', {

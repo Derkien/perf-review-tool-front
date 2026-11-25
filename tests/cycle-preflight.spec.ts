@@ -12,11 +12,17 @@ const preflight = {
                         age_days: 5, stale_versions: 1, urgent: true }],
       fresh_sessions: [], duplicate_assignment_ids: [11] },
     { employee_id: 2, name: 'Бэкендов Борис', grade: 'Старший 1', suggested: 'accept',
-      open_sessions: [], fresh_sessions: [{ session_id: 5, goal: 'regular',
-                                            closed_at: '2026-11-10' }],
+      open_sessions: [], fresh_sessions: [{ session_id: 5, goal: 'regular', status: 'approved',
+                                            closed_at: '2026-11-10',
+                                            sides: { self: { covered: 4, total: 4, complete: true },
+                                                     manager: { covered: 4, total: 4, complete: true } } }],
       duplicate_assignment_ids: [] },
     { employee_id: 3, name: 'Маслов Егор', grade: 'Младший', suggested: 'run',
       open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [] },
+    // запуск закрыт гейтами — «Запустить» среди решений нет, причина видна в строке
+    { employee_id: 4, name: 'Косарев Илья', grade: 'Основной 1', suggested: 'exclude',
+      open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
+      min_period_blocked: true, no_assessor_types: ['hard'] },
   ],
 }
 
@@ -101,6 +107,16 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(dialog.text()).toContain('открыта: baseline, 5 дн.')
     expect(dialog.text()).toContain('свежая: regular (2026-11-10)')
     expect(w.findAll('[data-testid="tail-urgent"]').length).toBeGreaterThanOrEqual(1)
+    // «завершить как можно скорее» — на виду в строке (не только в тултипе),
+    // открытые задания хвоста — числом, гейты запуска — причиной в строке
+    expect(dialog.find('[data-testid="tail-urgent-hint"]').text()).toBe('завершить как можно скорее')
+    expect(dialog.find('[data-testid="open-tasks-count"]').text()).toBe('открытых заданий: 1')
+    expect(dialog.find('[data-testid="launch-blocked-reason"]').text()).toContain(
+      'не истёк минимальный период между запусками; нет назначенного ответственного по типу: hard')
+    // строке с закрытым запуском «Запустить» не предлагают
+    const blocked = dialog.find('[data-testid="preflight-decision-4"]')
+    expect(blocked.text()).not.toContain('Запустить')
+    expect(blocked.text()).toContain('Не включать')
   })
 
   it('старт шлёт transition с картой решений; без выбора по всем — кнопка disabled', async () => {
@@ -129,7 +145,8 @@ describe('CycleDashboard: preflight перед стартом ревью (change
       3, 'start_self_review',
       [{ employee_id: 1, decision: 'notify' },
        { employee_id: 2, decision: 'accept' },
-       { employee_id: 3, decision: 'run' }])
+       { employee_id: 3, decision: 'run' },
+       { employee_id: 4, decision: 'exclude' }])
     // тост называет наступившую стадию (было «Стадия: undefined»: ключ 'self-review'
     // искали как self_review)
     expect(toastAdd.mock.calls.map((c) => c[0]).map((t) => t.summary))

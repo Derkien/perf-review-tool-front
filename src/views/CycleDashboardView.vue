@@ -149,11 +149,23 @@
             <Tag v-for="s in r.open_sessions" :key="s.session_id"
                  :value="`открыта: ${s.goal}${s.age_days != null ? `, ${s.age_days} дн.` : ''}`"
                  :severity="s.urgent ? 'danger' : 'warn'"
-                 v-tooltip.top="s.urgent ? 'Устаревшая версия схемы — завершить как можно скорее' : ''" />
+                 v-tooltip.top="s.urgent ? 'Снапшот сессии — устаревшая версия схемы' : 'Незавершённый ассесмент — хвост'" />
+            <!-- «завершить как можно скорее» — на виду, а не только в тултипе -->
+            <Tag v-if="r.open_sessions.some((s: { urgent?: boolean }) => s.urgent)"
+                 value="завершить как можно скорее" severity="danger" data-testid="tail-urgent-hint" />
+            <Tag v-if="r.duplicate_assignment_ids.length"
+                 :value="`открытых заданий: ${r.duplicate_assignment_ids.length}`"
+                 severity="secondary" data-testid="open-tasks-count"
+                 v-tooltip.top="'Задания оценки по незавершённым ассесментам — вне этого цикла'" />
             <Tag v-for="f in r.fresh_sessions" :key="f.session_id"
                  :value="`свежая: ${f.goal} (${f.closed_at})`" severity="success"
-                 v-tooltip.top="`В пределах окна свежести — кандидат на зачёт без переоценки`" />
-            <span v-if="!r.open_sessions.length && !r.fresh_sessions.length"
+                 v-tooltip.top="freshTip(f)" />
+            <span v-if="r.min_period_blocked || r.no_assessor_types?.length"
+                  class="muted small" data-testid="launch-blocked-reason">
+              запуск недоступен: {{ launchBlockReason(r) }}
+            </span>
+            <span v-if="!r.open_sessions.length && !r.fresh_sessions.length
+                         && !r.min_period_blocked && !r.no_assessor_types?.length"
                   class="muted small">ассесментов нет</span>
           </template>
         </Column>
@@ -271,6 +283,23 @@ function decisionOptions(r: { suggested: string; open_sessions: unknown[]
   }
   if (auth.me?.role === 'admin') opts.push({ label: 'Закрыть хвост', value: 'force_close' })
   return opts
+}
+/** почему «Запустить» нет в решениях строки — те же гейты, что на бэке */
+function launchBlockReason(r: { min_period_blocked?: boolean; no_assessor_types?: string[] }): string {
+  return [
+    r.min_period_blocked ? 'не истёк минимальный период между запусками' : '',
+    r.no_assessor_types?.length
+      ? `нет назначенного ответственного по типу: ${r.no_assessor_types.join(', ')}` : '',
+  ].filter(Boolean).join('; ')
+}
+/** свежий результат: чем подтверждена полнота сторон */
+function freshTip(f: { sides?: Record<string, { covered: number; total: number }> }): string {
+  const side = (name: string, s?: { covered: number; total: number }) =>
+    s ? `${name} ${s.covered} из ${s.total}` : ''
+  return [
+    'Обе стороны закрыты реальной оценкой в пределах окна свежести — кандидат на зачёт без переоценки',
+    side('самооценка', f.sides?.self), side('руководитель', f.sides?.manager),
+  ].filter(Boolean).join(' · ')
 }
 const appliedCount = computed(() => Object.keys(preflightDecisions.value).length)
 
