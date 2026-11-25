@@ -137,11 +137,22 @@ export class EmployeeCardPage {
     await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - rMax * 1.05)
   }
 
-  /** Запустить ассесмент, если кнопка есть (сессию создаёт «Приступить»). */
-  async startAssessmentIfNeeded() {
+  /** Запустить ассесмент, если кнопка есть (сессию создаёт «Приступить»).
+   *  Мин-период: администратор обязан ввести причину исключения — иначе
+   *  «Запустить» недоступна (24.11: причина вводится, а не подставляется). */
+  async startAssessmentIfNeeded(reason = 'E2E: повторный запуск для проверки сценария') {
     if ((await this.startAssessmentBtn.count()) > 0) {
       await this.startAssessmentBtn.click()
-      await this.page.getByRole('button', { name: 'Запустить' }).click()
+      const dialog = this.page.getByTestId('start-assessment-dialog')
+      await dialog.waitFor()
+      // сведения о запуске (причина блокировки, утверждающий) подгружаются после
+      // открытия диалога: ждём любой из признаков загрузки, иначе причина исключения
+      // ещё не нарисовалась и «Запустить» остаётся disabled
+      const confirm = this.page.getByRole('button', { name: 'Запустить' })
+      await dialog.getByTestId('start-approver-select')
+        .or(dialog.getByTestId('start-approver-admin')).first().waitFor()
+      if (await confirm.isDisabled()) await dialog.getByTestId('start-reason').fill(reason)
+      await confirm.click()
     }
   }
 

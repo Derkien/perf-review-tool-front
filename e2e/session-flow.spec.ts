@@ -228,4 +228,57 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(page.getByText('Сессия утверждена')).toBeVisible()
     await expect(card.historyRow('утверждена')).toBeVisible()
   })
+
+  test('истёкшая сессия закрывается «по норме»; руководитель запускает из карточки и выбирает утверждающего; результат — xlsx', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const backendov = await employeeId(request, BACKENDOV.email)
+    await resetFreshSessions(request, auth, backendov)
+    const card = new EmployeeCardPage(page)
+
+    // 1. истёкшая сессия: дедлайн в прошлом → при открытии карточки закрывается
+    //    автоматически, незаполненное — системными отметками «по норме грейда»
+    const created = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: backendov, goal: 'regular', reason: 'e2e: истёкшая сессия',
+                             deadline: '2026-01-01' } })
+    expect(created.status(), await created.text()).toBe(201)
+    const expiredId = (await created.json()).id as number
+    await card.openCompAs(BACKENDOV, backendov)
+    const expired = card.historyRow('истекла')
+    await expect(expired).toBeVisible()
+    await expect(expired).toContainText(`#${expiredId}`)
+    await expect(expired).toContainText('по норме грейда')
+    // активной сессии нет; самому сотруднику запуск недоступен — запускает руководитель
+    await expect(page.getByText('Сессии ассесмента нет')).toBeVisible()
+    await expect(page.getByTestId('start-assessment-btn')).toHaveCount(0)
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/07-expired-by-norm.png', fullPage: true })
+
+    // 2. руководитель запускает кнопкой из карточки: в диалоге — утверждающий по
+    //    правилу (вышестоящий руководитель запускающего), можно назначить другого
+    await card.openCompAs(USERS.lineManager, backendov)
+    await expect(page.getByTestId('start-assessment-btn')).toBeVisible()
+    await page.getByTestId('start-assessment-btn').click()
+    const dialog = page.getByTestId('start-assessment-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByTestId('start-block-reason')).toHaveCount(0)  // запуск открыт
+    await expect(dialog.getByTestId('start-approver-hint'))
+      .toContainText('По умолчанию — Ванков Сергей — ваш вышестоящий руководитель')
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/08-launch-dialog.png' })
+    await dialog.getByTestId('start-approver-select').click()
+    await page.locator('.p-select-overlay').last()
+      .getByRole('option', { name: 'Логинов Пётр — линейный руководитель сотрудника' }).click()
+    await page.getByTestId('start-confirm-btn').click()
+    await expect(page.getByText(/Сессия #\d+ запущена — задания разосланы/)).toBeVisible()
+    await expect(page.getByTestId('session-approver')).toContainText('Логинов Пётр')
+    const open = (await sessions(request, auth, backendov)).find((s) => s.status === 'open')!
+    expect(open.approver?.full_name, 'утверждающий — выбранный в диалоге').toBe('Логинов Пётр')
+    await page.screenshot({ path: 'e2e/screenshots/session-flow/09-launched-by-manager.png', fullPage: true })
+
+    // 3. результат сессии — xlsx из строки истории. У только что запущенной сессии
+    //    отметок нет — выгружать нечего, действия в строке нет (был бы тост ошибки);
+    //    у истёкшей отметки есть (системные «по норме»)
+    await expect(card.historyRow(`#${open.id}`).getByTestId('session-xlsx')).toHaveCount(0)
+    const download = page.waitForEvent('download')
+    await card.historyRow(`#${expiredId}`).getByTestId('session-xlsx').click()
+    expect((await download).suggestedFilename()).toBe(`session-${expiredId}.xlsx`)
+  })
 })

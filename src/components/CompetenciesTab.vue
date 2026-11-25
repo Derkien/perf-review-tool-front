@@ -320,7 +320,9 @@
       <Column header="Действия">
         <template #body="{ data: s }">
           <span class="acts">
-            <i class="pi pi-download act" data-testid="session-xlsx"
+            <!-- результата без отметок не бывает: выгрузка пустой сессии — ошибка -->
+            <i v-if="s.self_marks || s.manager_marks" class="pi pi-download act"
+               data-testid="session-xlsx"
                v-tooltip.top="'Результат сессии (xlsx)'"
                @click.stop="downloadSession(s)" />
             <i class="pi pi-eye act" data-testid="session-view"
