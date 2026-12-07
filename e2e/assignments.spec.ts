@@ -295,7 +295,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' })).toHaveCount(0)
   })
 
-  test('10.7: принудительное закрытие — бейджи «по умолчанию» и счётчик в сессии', async ({ page, request }) => {
+  test('10.7: принудительное закрытие — отметки «по норме грейда» и счётчики полноты в сессии', async ({ page, request }) => {
     // самооценка Косарева не свежая → запуск создаёт self-задание; заполняем 15/20-стиль (без 2 пунктов)
     await resetTodaySessions(request, DZUBA)
     await launchReassessment(request, [DZUBA])
@@ -316,7 +316,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
       await reassessment.openForceClose()
       // число непокрытых зависит от мира (e2e-сид: 3 из 3) — проверяем форму текста
       await expect(page.getByRole('dialog')).toContainText(/Непокрыто: \d+ из \d+/)
-      await expect(page.getByRole('dialog')).toContainText('Будет проставлен грейд')
+      await expect(page.getByRole('dialog')).toContainText('По ним будут проставлены нормы грейда')
+      await expect(page.getByRole('dialog')).toContainText('пункту без нормы — уровень грейда')
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
       await reassessment.confirmForceClose()
       await expect(page.getByText('Проставлено системных отметок').first()).toBeVisible()
@@ -324,13 +325,17 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
       await expect(reassessment.forceCloseBtns()).toHaveCount(remaining)
     }
 
-    // сессия сотрудника: бейджи «по умолчанию» у системных значений и счётчик полноты
+    // сессия сотрудника: признак системных значений у статуса; в матрице
+    // соответствий — единая подпись «по норме грейда» и счётчики полноты сторон
     const card = new EmployeeCardPage(page)
     await card.open(DZUBA)
     await expect(page.getByText('по норме грейда', { exact: false }).first()).toBeVisible()
     await card.openSessionView()
-    // v2: системные значения в матрице соответствий помечены «(норма)»
-    await expect(page.getByText('(норма)').first()).toBeVisible()
+    // системные значения — единая подпись «по норме грейда» (второй строкой под уровнем)
+    await expect(page.getByTestId('sys-mark').first()).toHaveText('по норме грейда')
+    // «N/M пользователем, K/M по норме»: самооценку закрыли принудительно — есть системная часть
+    await expect(page.getByTestId('session-counts'))
+      .toContainText(/Самооценка: \d+\/\d+ пользователем, [1-9]\d*\/\d+ по норме/)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
   })
 

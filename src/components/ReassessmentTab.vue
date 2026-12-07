@@ -29,6 +29,11 @@
     <div v-for="(names, skipReason) in preview.skipped" :key="skipReason" class="skip-row">
       <Tag :value="SKIP_LABELS[skipReason] || skipReason" severity="secondary" />
       <span class="small">{{ names.slice(0, 8).join(', ') }}{{ names.length > 8 ? ` и ещё ${names.length - 8}` : '' }}</span>
+      <!-- назначенные без права — поимённо, как в отказе одиночного запуска -->
+      <span v-if="noAssessorLines(skipReason, names).length" class="small skip-detail"
+            data-testid="preview-no-assessor">
+        назначенные не могут оценивать: {{ noAssessorLines(skipReason, names).join('; ') }}
+      </span>
     </div>
     <!-- минимальный период отсеивает: администратор обходит причиной исключения
          (она уходит и в повторный предпросмотр, и в запуск и остаётся на сессиях) -->
@@ -186,6 +191,15 @@ function skippedTotal(s: ReassessmentSummary): number {
   return Object.values(s.skipped).reduce((acc, names) => acc + names.length, 0)
 }
 
+/** расшифровка причины «нет назначенного ответственного по типу»: кто из
+ *  назначенных по каким типам оценить не может — тот же список, что называет
+ *  отказ одиночного запуска */
+function noAssessorLines(skipReason: string, names: string[]): string[] {
+  if (skipReason !== 'оценщик не назначен') return []
+  const details = preview.value?.no_assessor_details || {}
+  return names.filter((n) => details[n]).map((n) => `${n} — ${details[n]}`)
+}
+
 function filtersText(): string {
   const parts: string[] = []
   if (functionalGroup.value) parts.push(`группа: ${functionalGroup.value}`)
@@ -262,7 +276,8 @@ async function forceClose(
     message: `Кого: ${u.subject?.name}\nСхема: ${m.type_code} ${m.specialty} (v${m.version})`
       + `\nВид: ${kindLabel}`
       + `\nНепокрыто: ${m.total - m.covered} из ${m.total}`
-      + `\nБудет проставлен грейд: ${u.grade || '—'} (отметки «по умолчанию»)`,
+      + `\nПо ним будут проставлены нормы грейда «${u.grade || '—'}» из версии схемы `
+      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»',
     okLabel: 'Закрыть принудительно', danger: true,
   })
   if (ok === null) return
@@ -304,7 +319,8 @@ onMounted(async () => {
 .filters .grow { min-width: 260px; flex: 1; }
 .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #fff; }
 .preview { background: #f8fafc; }
-.skip-row { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; }
+.skip-row { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; flex-wrap: wrap; }
+.skip-detail { flex-basis: 100%; color: #b45309; }
 .launch-head { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .launch-title { flex: 1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .launch-body { margin-top: 10px; border-top: 1px solid #f1f5f9; padding-top: 8px; }

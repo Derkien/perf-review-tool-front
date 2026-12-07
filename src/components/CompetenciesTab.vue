@@ -358,6 +358,10 @@
     <Dialog v-model:visible="sessionViewVisible" modal
             :header="`Сессия #${sessionView?.id} · ${goalLabel(sessionView?.goal || '')} · ${sessionStatusLabel(sessionView?.status || '')}`"
             style="width: 720px">
+      <!-- полнота сторон: «15/20 пользователем, 5/20 по норме» (счётчики API) -->
+      <p v-if="sessionViewCounts" class="muted small" style="margin-top: 0" data-testid="session-counts">
+        Самооценка: {{ countsText('self') }} · Руководитель: {{ countsText('manager') }}
+      </p>
       <div class="view-table">
         <div class="view-row view-head muted small">
           <span>Пункт</span><span>Self</span><span>Manager</span><span>Норма</span>
@@ -365,10 +369,14 @@
         <div v-for="row in sessionViewRows" :key="row.item_id" class="view-row">
           <span class="mark-name" :title="row.category">{{ row.item }}</span>
           <span :class="{ ok: row.self_meets, bad: row.self_meets === false }">
-            {{ row.self_level || '—' }}{{ row.self_default ? ' (норма)' : '' }}
+            {{ row.self_level || '—' }}
+            <!-- системная отметка: единая подпись «по норме грейда» — второй строкой,
+                 в узкой колонке не рвётся посередине -->
+            <small v-if="row.self_default" class="sys-mark" data-testid="sys-mark">по норме грейда</small>
           </span>
           <span :class="{ ok: row.manager_meets, bad: row.manager_meets === false }">
-            {{ row.manager_level || '—' }}{{ row.manager_default ? ' (норма)' : '' }}
+            {{ row.manager_level || '—' }}
+            <small v-if="row.manager_default" class="sys-mark" data-testid="sys-mark">по норме грейда</small>
           </span>
           <span class="muted">{{ row.norm }}</span>
         </div>
@@ -1258,9 +1266,18 @@ async function openSessionView(s: any) {
   const body = await competenciesApi.sessionDetail(s.id)
   sessionView.value = s
   sessionViewRows.value = body.rows || []
+  sessionViewCounts.value = body.counts ?? null
   sessionViewCategories.value = Object.entries(body.categories || {})
     .flatMap(([side, list]) => (list as any[]).map((c) => ({ side, ...c })))
   sessionViewVisible.value = true
+}
+
+/** счётчики полноты сторон сессии (API counts): «15/20 пользователем, 5/20 по норме» */
+const sessionViewCounts = ref<Awaited<ReturnType<typeof competenciesApi.sessionDetail>>['counts'] | null>(null)
+function countsText(side: 'self' | 'manager'): string {
+  const c = sessionViewCounts.value?.[side]
+  if (!c) return '—'
+  return `${c.user}/${c.total} пользователем` + (c.system ? `, ${c.system}/${c.total} по норме` : '')
 }
 
 async function deleteSessionRow(s: any) {
@@ -1361,6 +1378,7 @@ async function deleteSessionRow(s: any) {
 .view-row { display: grid; grid-template-columns: 1fr 130px 130px 60px; gap: 10px;
   align-items: center; padding: 3px 0; border-bottom: 1px solid #f1f5f9; }
 .view-head { border-bottom: 1px solid #e2e8f0; }
+.sys-mark { display: block; color: #b45309; font-size: 11px; line-height: 1.3; white-space: nowrap; }
 .ok { color: #16a34a; }
 .bad { color: #dc2626; }
 .acts { display: flex; gap: 10px; }

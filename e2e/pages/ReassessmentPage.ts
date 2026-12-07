@@ -26,6 +26,13 @@ export class ReassessmentPage extends AdminPage {
     await this.page.getByRole('option', { name }).click()
   }
 
+  /** Выбрать сотрудника в фильтре «Сотрудники (пересечение фильтров)» — по ФИО. */
+  async selectEmployee(name: string) {
+    await this.page.getByTestId('filter-employees').click()
+    await this.page.getByRole('option', { name }).click()
+    await this.page.keyboard.press('Escape')
+  }
+
   async preview() {
     await this.page.getByTestId('btn-preview').click()
     await this.previewBlock.waitFor()

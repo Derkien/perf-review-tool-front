@@ -241,7 +241,8 @@ async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
     message: `Кого: ${a.subject?.name}\nСхема: ${m.type_code} ${m.specialty} (v${m.version})`
       + `\nВид: ${kindOf === 'self' ? 'самооценка' : 'руководительская'}`
       + `\nНепокрыто: ${m.total - m.covered} из ${m.total}`
-      + '\nБудет проставлен уровень грейда оцениваемого (отметки «по умолчанию»)',
+      + '\nПо ним будут проставлены нормы грейда оцениваемого из версии схемы '
+      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»',
     okLabel: 'Закрыть принудительно', danger: true,
   })
   if (ok === null) return

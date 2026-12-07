@@ -39,6 +39,9 @@ vi.mock('../src/api/endpoints', () => ({
     })),
     schemaTemplate: vi.fn(async () => new Blob(['xlsx'])),
     schemaExport: vi.fn(async () => new Blob(['schema-xlsx'])),
+    // число незавершённых заданий скоупа — модалка активации спрашивает чек-лист
+    schemaReadiness: vi.fn(async () => ({ checks: {}, ready: true, types: [], assessors: {},
+      unfinished_assignments: 3 })),
     activateSchema: vi.fn(async () => ({ id: 12, status: 'active', version: 2, former_active_archived: true })),
     deleteSchemaDraft: vi.fn(async () => ({ ok: true })),
     previewSchemaImport: vi.fn(async () => ({
@@ -340,6 +343,9 @@ describe('CompetencySchemasTab: активация/удаление через �
     expect(modal.text()).toContain('Автозапуск переоценки при активации отключён')
     expect(modal.text()).toContain('Активировать версию: v4')   // объект действия (готовая версия)
     expect(modal.text()).toContain('Сейчас активна: v2')
+    // до нажатия видно, сколько незавершённых заданий переходит на новую версию
+    expect(competenciesApi.schemaReadiness).toHaveBeenCalledWith(14)
+    expect(modal.text()).toContain('Незавершённых заданий по схеме: 3')
     const ok = w.findAll('button').find((b) => b.text() === 'Активировать' && b.attributes('severity') !== 'secondary')
     // ОК в футере модалки — текстовая кнопка внутри диалога (в таблице — иконки)
     await modal.findAll('button').find((b) => b.text() === 'Активировать')!.trigger('click')
@@ -554,9 +560,29 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     // просмотр — глаз с матрицей соответствий, правки из истории нет (форма сессии)
     expect(row21.find('[data-testid="session-view"]').exists()).toBe(true)
     expect(row21.find('.pi-pencil').exists()).toBe(false)
+    // системные отметки — единая подпись «по норме грейда»; полнота сторон —
+    // счётчиками «пользователем / по норме» из API
+    ;(competenciesApi.sessionDetail as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      counts: { self: { total: 2, user: 1, system: 1 }, manager: { total: 2, user: 0, system: 2 } },
+      categories: { self: [], manager: [] },
+      rows: [
+        { item_id: 1, item: 'A', category: '', self_level: 'Основной 1', manager_level: null,
+          self_default: false, manager_default: false, norm: 3, self_meets: true, manager_meets: null },
+        { item_id: 2, item: 'B', category: '', self_level: 'Основной 1', manager_level: 'Основной 1',
+          self_default: true, manager_default: true, norm: 3, self_meets: true, manager_meets: true },
+      ],
+    })
     await row21.find('[data-testid="session-view"]').trigger('click')
     await settle()
     expect(competenciesApi.sessionDetail).toHaveBeenCalledWith(21)
+    const dialog = w.find('.p-dialog')
+    // подпись — второй строкой под уровнем (в узкой колонке не рвётся), у каждой системной отметки
+    const sysMarks = dialog.findAll('[data-testid="sys-mark"]')
+    expect(sysMarks).toHaveLength(2)
+    expect(sysMarks.every((m) => m.text() === 'по норме грейда')).toBe(true)
+    expect(dialog.text()).not.toContain('(норма)')
+    expect(dialog.find('[data-testid="session-counts"]').text())
+      .toContain('Самооценка: 1/2 пользователем, 1/2 по норме · Руководитель: 0/2 пользователем, 2/2 по норме')
   })
 
   it('история пар: общие счётчики полноты не показываются (3.3 v3)', async () => {

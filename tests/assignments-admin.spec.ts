@@ -13,13 +13,13 @@ const { reassessmentMock, registryMock } = vi.hoisted(() => {
     preview: vi.fn(async (): Promise<ReassessmentSummary> => ({
       selected: 3, freshness_days: 30,
       created: { 'competency-self': 2, 'competency-manager-soft': 1, 'competency-manager-hard': 0 },
-      skipped: { 'свежая оценка': ['Петров П.П.'] },
+      no_assessor_details: {}, skipped: { 'свежая оценка': ['Петров П.П.'] },
       previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2 }],
     })),
     launch: vi.fn(async () => ({
       launch_id: 7, selected: 3, preexisting_open: 1, freshness_days: 30,
       created: { 'competency-self': 2, 'competency-manager-soft': 1, 'competency-manager-hard': 0 },
-      skipped: {},
+      no_assessor_details: {}, skipped: {},
     })),
     launches: vi.fn(async () => [{
       launch_id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
@@ -197,7 +197,7 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     reassessmentMock.preview.mockResolvedValueOnce({
       selected: 2, freshness_days: 30,
       created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
-      skipped: { 'не истёк минимальный период': ['Иванов И.И.', 'Сидоров С.С.'] },
+      no_assessor_details: {}, skipped: { 'не истёк минимальный период': ['Иванов И.И.', 'Сидоров С.С.'] },
     })
     const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
     await settle()
@@ -211,7 +211,7 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
       selected: 2, freshness_days: 30,
       created: { 'competency-self': 2, 'competency-manager-product': 1,
         'competency-manager-soft': 0, 'competency-manager-hard': 0 },
-      skipped: {},
+      no_assessor_details: {}, skipped: {},
     }
     reassessmentMock.preview.mockResolvedValueOnce(bypassed)
     await w.find('[data-testid="bypass-reason"]').setValue('  на повышение ')
@@ -235,7 +235,7 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     reassessmentMock.preview.mockResolvedValueOnce({
       selected: 0, freshness_days: 30,
       created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
-      skipped: {}, previous_unfinished: [],
+      no_assessor_details: {}, skipped: {}, previous_unfinished: [],
     })
     const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
     await settle()
@@ -252,7 +252,7 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     reassessmentMock.preview.mockResolvedValueOnce({
       selected: 3, freshness_days: 30,
       created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
-      skipped: { 'открытая сессия ассесмента': ['Иванов И.И.'],
+      no_assessor_details: {}, skipped: { 'открытая сессия ассесмента': ['Иванов И.И.'],
         'не истёк минимальный период': ['Сидоров С.С.'],
         'оценщик не назначен': ['Петров П.П.'] },
     })
@@ -264,6 +264,25 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     expect(text).toContain('открытая сессия ассесмента')
     expect(text).toContain('не истёк минимальный период')
     expect(text).toContain('нет назначенного ответственного по типу')
+  })
+
+  it('назначенные без права — поимённо рядом с причиной «нет назначенного ответственного», как в отказе одиночного запуска', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 2, freshness_days: 30,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: { 'оценщик не назначен': ['Иванов И.И.', 'Петров П.П.'] },
+      // Петров никем не обеспечен — называть некого, строки про него нет
+      no_assessor_details: { 'Иванов И.И.': 'hard: Рукль Р.Р. (без права разметки)' },
+    })
+    const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-preview"]').trigger('click')
+    await settle()
+    const detail = w.find('[data-testid="preview-no-assessor"]')
+    expect(detail.exists()).toBe(true)
+    expect(detail.text()).toContain('назначенные не могут оценивать: Иванов И.И. — hard: Рукль Р.Р. (без права разметки)')
+    expect(detail.text()).not.toContain('Петров')
   })
 
   it('список запусков: прогресс, пометка источника «цикл», просрочка, отмена с id запуска', async () => {

@@ -523,6 +523,8 @@ export const competenciesApi = {
     }[]
     categories: Record<'self' | 'manager',
       { category: string; items: number; failed: number; diff: number }[]>
+    /** полнота сторон: сколько пунктов отмечено пользователем и сколько закрыто системой */
+    counts: Record<'self' | 'manager', { total: number; user: number; system: number }>
   }> {
     const { data, error } = await client.GET('/competencies/assessment-sessions/{session_id}', {
       params: { path: { session_id: sessionId } },
@@ -740,6 +742,8 @@ export const competenciesApi = {
       active: boolean; needs_replacement: boolean
       /** активен, но роль учётной записи не позволяет оценивать тип */
       no_right?: boolean }[]>
+    /** открытые задания скоупа пары — их требование перейдёт на эту версию */
+    unfinished_assignments: number
   }> {
     const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/readiness', {
       params: { path: { matrix_id: matrixId } },
@@ -1354,6 +1358,8 @@ export type ReassessmentSummary = {
   created: { 'competency-self': number; 'competency-manager-soft': number;
     'competency-manager-hard': number; [kind: string]: number }
   skipped: Record<string, string[]>
+  /** сотрудник → «тип: назначенные без права (причина)» по причине «оценщик не назначен» */
+  no_assessor_details: Record<string, string>
   previous_unfinished?: { launch_id: number; source: string; open_count: number }[]
 }
 

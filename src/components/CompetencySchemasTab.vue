@@ -648,12 +648,21 @@ async function saveType() {
 
 async function confirmActivate(g: GroupRow, v: SchemaVersion) {
   const active = activeVersion(g)
+  // незавершённые задания скоупа — до подтверждения: их требование перейдёт на
+  // новую версию (число — из чек-листа готовности; ошибку уже показал endpoints)
+  let unfinished: number
+  try {
+    unfinished = (await competenciesApi.schemaReadiness(v.id)).unfinished_assignments
+  } catch { return }
   const ok = await confirmDialog.ask({
     header: `Активировать схему «${g.specialty}» (${g.type_code})?`,
     message:
       'Заполнение перейдёт на эту версию; прежняя активная уйдёт в устаревшие, история сохранится.\n\n'
       + `Активировать версию: v${v.version}\n`
       + `Сейчас активна: ${active ? `v${active.version}` : 'нет'}\n`
+      + (unfinished
+        ? `Незавершённых заданий по схеме: ${unfinished} — останутся открытыми и будут считаться по новой версии\n`
+        : 'Незавершённых заданий по схеме нет\n')
       + 'Автозапуск переоценки при активации отключён — запускайте вручную',
     okLabel: 'Активировать',
   })

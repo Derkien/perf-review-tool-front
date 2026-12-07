@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, USERS, employeeId, adminAuth, preselectedVersion } from './helpers'
+import { login, USERS, employeeId, adminAuth, preselectedVersion, resetFreshSessions, sessions } from './helpers'
 import { SchemasPage } from './pages/SchemasPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
@@ -97,5 +97,56 @@ test.describe.serial('Нормы грейда: e2e', () => {
     await expect(page.locator('.radar-toolbar').first())
       .toContainText('норма «', { useInnerText: false })
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/05-next-grade.png', fullPage: true })
+  })
+
+  test('принудительное закрытие: системные отметки — по явной норме пункта для грейда сотрудника', async ({ page, request }) => {
+    test.skip(!nextVersion, 'первый тест не дошёл до активации')
+    // фикстура задаёт «Старший 1» (вес 5) явные нормы 7 / 5 / 4; сотрудник этой роли —
+    // Бэкендов, «Старший 1»: системная отметка становится на норму пункта (грейд
+    // лестницы с её весом), а не на уровень грейда — три отметки различаются
+    const auth = await adminAuth(request)
+    const backendov = await employeeId(request, USERS.employee.email)
+    await resetFreshSessions(request, auth, backendov)
+    const launched = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: backendov, goal: 'regular', reason: 'e2e: системные отметки по норме' } })
+    expect(launched.status(), `сессия: ${await launched.text()}`).toBe(201)
+    const sessionId = (await launched.json() as { id: number }).id
+    try {
+      const sess = (await sessions(request, auth, backendov)).find((s) => s.id === sessionId)!
+      const schemasResp = await request.get('/api/v1/competencies/schemas', { headers: auth })
+      const { groups } = await schemasResp.json() as {
+        groups: { type_code: string; versions: { id: number; version: number }[] }[] }
+      const hardGroup = groups.find((g) => g.type_code === 'hard')!
+      const hardMatrixId = sess.matrix_ids!.find((id) => hardGroup.versions
+        .some((v) => v.id === id && v.version === nextVersion))!
+      const closed = await request.post('/api/v1/admin/competency-reassessment/force-close', {
+        headers: auth, data: { employee_id: backendov, matrix_id: hardMatrixId, assessor_kind: 'manager' } })
+      expect(closed.status(), `force-close: ${await closed.text()}`).toBe(200)
+      expect((await closed.json() as { system_marks: number }).system_marks).toBe(3)
+
+      await login(page, USERS.admin)
+      const card = new EmployeeCardPage(page)
+      await card.open(backendov)
+      await card.openSessionView()
+      const dialog = page.getByRole('dialog')
+      const row = (item: string) => dialog.locator('.view-row', { hasText: item })
+      await expect(row('E2E: пункт А1')).toContainText('Ведущий 1')          // норма 7
+      await expect(row('E2E: пункт А2')).toContainText('Старший 1')          // норма 5 = грейд
+      await expect(row('E2E: одиночный пункт')).toContainText('Основной 2')   // норма 4
+      // все три — системные: единая подпись «по норме грейда» второй строкой под уровнем
+      const sysMarks = dialog.locator('[data-testid="sys-mark"]')
+      await expect(sysMarks).toHaveCount(3)
+      await expect(sysMarks.first()).toHaveText('по норме грейда')
+      // системная отметка, равная своей норме, — зачёт: матрица против норм грейда сотрудника
+      await expect(row('E2E: пункт А1').locator('.ok')).toHaveCount(1)
+      await expect(dialog.getByTestId('session-counts'))
+        .toContainText(/Руководитель: 0\/\d+ пользователем, 3\/\d+ по норме/)
+      await page.screenshot({
+        animations: 'disabled', path: 'e2e/screenshots/norms/06-system-marks-by-norm.png', fullPage: true,
+      })
+    } finally {
+      // мир не мусорим: сессию спека и её задания убираем
+      await resetFreshSessions(request, auth, backendov)
+    }
   })
 })
