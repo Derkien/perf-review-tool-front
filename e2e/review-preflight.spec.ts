@@ -32,7 +32,11 @@ async function freshApprovedPair(r: APIRequestContext, auth: Auth, employee: num
   const staff = await (await r.get('/api/v1/staff/employees?active=true', { headers: auth }))
     .json() as { id: number; email: string }[]
   const who = (id: number, role: string) => ({ email: staff.find((e) => e.id === id)!.email, role })
-  const self = who(employee, 'employee')
+  // самооценка роли не требует, а dev-вход «сотрудником» перекидывает роль учётки:
+  // назначенный оценщик теряет право разметки (единое правило исполнителя) —
+  // тестовый аккаунт входит своей ролью
+  const selfEmail = staff.find((e) => e.id === employee)!.email
+  const self = Object.values(USERS).find((u) => u.email === selfEmail) ?? who(employee, 'employee')
   await markAll(r, self, employee, sess.id, sess.completeness!.self!.stages.map((s) => s.type_code), 'self')
   expect(await confirmSide(r, self, employee, sess.id, 'self'), 'подтверждение self').toBe(200)
   for (const side of sess.sides.filter((s) => s.role === 'manager')) {

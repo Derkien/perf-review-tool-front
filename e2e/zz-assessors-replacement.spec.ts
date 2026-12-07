@@ -19,8 +19,10 @@ import { SchemasPage } from './pages/SchemasPage'
  * мир возвращается повторным импортом полной матрицы.
  */
 const KOVALEV = 'kovalev_t_p@itgri.ru'
-// замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует в оценке
-const VANKOV = { email: 'cto_v@itgri.ru', role: 'cto' }
+// замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует
+// в оценке. Входит линейным руководителем: софты оценивает только роль line — назначенный
+// без права заданий не получает (единое правило исполнителя)
+const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }
 const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -149,7 +151,10 @@ test('деактивация ответственного: сессия под �
     expect((await removed).status(), 'удаление из реестра').toBe(200)
     await expect(kovalevRow).toHaveCount(0)
 
-    // 4. назначить другого: запрос с типом soft и id нового; диалог закрывается
+    // 4. назначить другого: запрос с типом soft и id нового; диалог закрывается.
+    //    Роль учётки замены — до назначения: состав исполнителей считается по ней,
+    //    а dev-токен синхронизирует роль первым же запросом
+    await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV) })
     await registry.getByTestId('assessors-pick').click()
     const assigning = page.waitForResponse((r) => r.request().method() === 'POST'
       && r.url().endsWith(registryPath))
