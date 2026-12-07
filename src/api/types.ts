@@ -3381,6 +3381,8 @@ export interface components {
             functional_group?: string | null;
             /** Org Unit Id */
             org_unit_id?: number | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** ReturnIn */
         ReturnIn: {
