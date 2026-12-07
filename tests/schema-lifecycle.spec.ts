@@ -243,4 +243,20 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       expect(dialog(w).text()).not.toContain('Готова к активации')
     } finally { readiness.mockImplementation(baseImpl) }
   })
+
+  it('назначенный без права разметки — отдельная пометка вместо «активен»', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockResolvedValueOnce({ ...readyAll, assessors: { soft: [
+      { employee_id: 4, name: 'Ковалёв Тимур', email: 'k@itgri.ru', active: true,
+        needs_replacement: false, no_right: true }] } })
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'активная').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      // единое правило исполнителя: без права роли он не получает задания оценки
+      expect(dialog(w).find('[data-testid="assessor-no-right"]').text()).toBe('нет права разметки')
+      expect(dialog(w).text()).not.toContain('активен')
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
 })

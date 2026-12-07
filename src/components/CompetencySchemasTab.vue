@@ -317,6 +317,11 @@
             <template #body="{ data: a }">
               <Tag v-if="a.needs_replacement" value="требует замены" severity="danger"
                    v-tooltip.top="'Уволен/деактивирован — замените до активации'" />
+              <!-- единое правило исполнителя: роль учётной записи не позволяет
+                   оценивать этот тип — задания оценки ему не назначаются -->
+              <Tag v-else-if="a.no_right" value="нет права разметки" severity="warn"
+                   data-testid="assessor-no-right"
+                   v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип: задания оценки ему не назначаются, сессии по типу не запускаются'" />
               <Tag v-else value="активен" severity="success" />
             </template>
           </Column>

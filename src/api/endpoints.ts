@@ -737,7 +737,9 @@ export const competenciesApi = {
     ready: boolean
     types: string[]
     assessors: Record<string, { employee_id: number; name: string; email: string
-      active: boolean; needs_replacement: boolean }[]>
+      active: boolean; needs_replacement: boolean
+      /** активен, но роль учётной записи не позволяет оценивать тип */
+      no_right?: boolean }[]>
   }> {
     const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/readiness', {
       params: { path: { matrix_id: matrixId } },
