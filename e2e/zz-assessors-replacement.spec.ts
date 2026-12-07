@@ -4,17 +4,19 @@ import type { APIRequestContext, Locator } from '@playwright/test'
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
+import { ImportsPage } from './pages/ImportsPage'
 import { SchemasPage } from './pages/SchemasPage'
 
 /**
  * Кадровый гейт и замена ответственного (change 4), путь администратора на эфемерном
- * e2e-стеке: штатный импорт кадровой матрицы деактивировал ответственного по soft →
- * администраторам «требует замены», открытая сессия «под угрозой срыва» → в реестре
- * версии он «требует замены» → убрать и назначить другого → сторона сессии переведена,
- * новому ушло задание с целью сессии. Архивная версия — реестр только на чтение.
+ * e2e-стеке: экран «Импорт» — штатный импорт кадровой матрицы с деактивацией
+ * отсутствующих деактивировал ответственного по soft → администраторам «требует
+ * замены», открытая сессия «под угрозой срыва» → в реестре версии он «требует замены»
+ * → убрать и назначить другого → сторона сессии переведена, новому ушло задание
+ * с целью сессии. Архивная версия — реестр только на чтение.
  *
- * Идёт последней (zz-): импорт с deactivate_missing деактивирует всех, кого нет
- * в файле; мир возвращается повторным импортом полной матрицы.
+ * Идёт последней (zz-): импорт деактивирует всех, кого нет в файле;
+ * мир возвращается повторным импортом полной матрицы.
  */
 const KOVALEV = 'kovalev_t_p@itgri.ru'
 // замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует в оценке
@@ -22,18 +24,15 @@ const VANKOV = { email: 'cto_v@itgri.ru', role: 'cto' }
 const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
-/** Штатный импорт кадровой матрицы: предпросмотр → применение. */
-async function importStaff(r: APIRequestContext, auth: { Authorization: string },
-                           file: string, deactivateMissing = false) {
+/** Штатный импорт кадровой матрицы без деактивации: предпросмотр → применение. */
+async function importStaff(r: APIRequestContext, auth: { Authorization: string }, file: string) {
   const preview = await r.post('/api/v1/imports/staff/preview', { headers: auth,
     multipart: { file: { name: file, mimeType: XLSX,
                          buffer: readFileSync(`e2e/fixtures/${file}`) } } })
   expect(preview.status(), `staff preview: ${await preview.text()}`).toBe(200)
   const { batch_id } = (await preview.json()) as { batch_id: number }
-  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`, { headers: auth,
-    params: { deactivate_missing: deactivateMissing } })
+  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`, { headers: auth })
   expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
-  return (await applied.json()) as { summary: string; conflicts: unknown[] }
 }
 
 type Group = { type_code: string; specialty: string
@@ -86,10 +85,31 @@ test('деактивация ответственного: сессия под �
   expect(sess.needs_replacement_types).toEqual([])
 
   try {
-    // 1. штатный импорт без Ковалёва: деактивирован ровно он; сессия под угрозой
-    const { summary, conflicts } = await importStaff(request, auth, 'staff-org-seed-without-kovalev.xlsx', true)
-    expect(conflicts, JSON.stringify(conflicts)).toHaveLength(0)
-    expect(summary).toContain('деактивировано 1')
+    // 1. штатный импорт без Ковалёва — путь администратора: экран «Импорт», флаг
+    //    деактивации; предпросмотр называет, кого заденет, применение — модалкой
+    await login(page, ADMIN)
+    const imports = new ImportsPage(page)
+    await imports.open()
+    await imports.previewStaff('staff-org-seed-without-kovalev.xlsx')
+    await expect(imports.toDeactivate).toContainText('Нет в файле')
+    await expect(imports.toDeactivate).toContainText('Ковалёв Тимур')
+    await imports.enableDeactivation()
+    await expect(imports.toDeactivate).toContainText('Будут деактивированы: Ковалёв Тимур')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/00-import-absent.png' })
+    await imports.openApply()
+    const deactivateDialog = page.getByRole('dialog')
+    await expect(deactivateDialog).toContainText('Кого: Ковалёв Тимур')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/00b-import-confirm.png' })
+    const applying = page.waitForResponse((r) => r.request().method() === 'POST'
+      && r.url().includes('/api/v1/imports/') && r.url().includes('/apply'))
+    await deactivateDialog.getByRole('button', { name: 'Деактивировать' }).click()
+    const appliedResp = await applying
+    expect(appliedResp.status(), `staff apply: ${await appliedResp.text()}`).toBe(200)
+    expect(appliedResp.url()).toContain('deactivate_missing=true')
+    const applied = (await appliedResp.json()) as { summary: string; conflicts: unknown[] }
+    expect(applied.summary).toContain('деактивировано 1')
+    expect(applied.conflicts, JSON.stringify(applied.conflicts)).toHaveLength(0)
+    await expect(deactivateDialog).toBeHidden()
     sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
     expect(sess.status).toBe('open')
     expect(sess.needs_replacement_types).toEqual(['soft'])
@@ -101,7 +121,6 @@ test('деактивация ответственного: сессия под �
     expect(alarm.url).toBe('/admin')
 
     // 2. карточка сотрудника: плашка открытой сессии с предупреждением
-    await login(page, ADMIN)
     const card = new EmployeeCardPage(page)
     await card.openComp(dzuba)
     const atRisk = card.sessionCard.getByTestId('session-at-risk')
