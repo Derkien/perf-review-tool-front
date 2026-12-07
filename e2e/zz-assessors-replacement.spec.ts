@@ -1,0 +1,187 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Locator } from '@playwright/test'
+import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
+import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
+import { EmployeeCardPage } from './pages/EmployeeCardPage'
+import { SchemasPage } from './pages/SchemasPage'
+
+/**
+ * Кадровый гейт и замена ответственного (change 4), путь администратора на эфемерном
+ * e2e-стеке: штатный импорт кадровой матрицы деактивировал ответственного по soft →
+ * администраторам «требует замены», открытая сессия «под угрозой срыва» → в реестре
+ * версии он «требует замены» → убрать и назначить другого → сторона сессии переведена,
+ * новому ушло задание с целью сессии. Архивная версия — реестр только на чтение.
+ *
+ * Идёт последней (zz-): импорт с deactivate_missing деактивирует всех, кого нет
+ * в файле; мир возвращается повторным импортом полной матрицы.
+ */
+const KOVALEV = 'kovalev_t_p@itgri.ru'
+// замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует в оценке
+const VANKOV = { email: 'cto_v@itgri.ru', role: 'cto' }
+const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+/** Штатный импорт кадровой матрицы: предпросмотр → применение. */
+async function importStaff(r: APIRequestContext, auth: { Authorization: string },
+                           file: string, deactivateMissing = false) {
+  const preview = await r.post('/api/v1/imports/staff/preview', { headers: auth,
+    multipart: { file: { name: file, mimeType: XLSX,
+                         buffer: readFileSync(`e2e/fixtures/${file}`) } } })
+  expect(preview.status(), `staff preview: ${await preview.text()}`).toBe(200)
+  const { batch_id } = (await preview.json()) as { batch_id: number }
+  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`, { headers: auth,
+    params: { deactivate_missing: deactivateMissing } })
+  expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
+  return (await applied.json()) as { summary: string; conflicts: unknown[] }
+}
+
+type Group = { type_code: string; specialty: string
+               versions: { id: number; version: number; status: string }[] }
+
+/** Строка группы в таблице схем: тип (тег) + роль — однозначно
+ *  («backend» — подстрока «Backend-разработчик», одного текста роли мало). */
+function groupRowOf(schemas: SchemasPage, g: Group) {
+  return schemas.page.getByRole('row')
+    .filter({ has: schemas.page.locator('td .p-tag', { hasText: new RegExp(`^\\s*${g.type_code}\\s*$`) }) })
+    .filter({ hasText: g.specialty }).first()
+}
+
+/** Строка версии в раскрытой группе — по номеру. */
+function versionRowOf(groupRow: Locator, version: number): Locator {
+  return groupRow.locator('xpath=following-sibling::tr[1]').locator('.versions-table tbody tr')
+    .filter({ has: groupRow.page().locator('td:first-child', { hasText: new RegExp(`^v${version}$`) }) })
+}
+
+test('деактивация ответственного: сессия под угрозой → замена в реестре → задание уходит новому', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+  const kovalev = await employeeId(request, KOVALEV)
+  const vankov = await employeeId(request, VANKOV.email)
+
+  // мир спека: свежая открытая сессия Дзюбы; ответственный по soft её версии — Ковалёв
+  await resetFreshSessions(request, auth, dzuba)
+  const launched = await request.post('/api/v1/competencies/assessment-sessions', {
+    headers: auth, data: { employee_id: dzuba, goal: 'regular', reason: 'e2e: замена ответственного' } })
+  expect(launched.status(), `сессия: ${await launched.text()}`).toBe(201)
+  const sessionId = (await launched.json() as { id: number }).id
+  let sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+  const groups = ((await (await request.get('/api/v1/competencies/schemas', { headers: auth }))
+    .json()) as { groups: Group[] }).groups
+  const softMatrixId = sess.matrix_ids!.find((id) => groups
+    .some((g) => g.type_code === 'soft' && g.versions.some((v) => v.id === id)))!
+  const softGroup = groups.find((g) => g.versions.some((v) => v.id === softMatrixId))!
+  const softVersion = softGroup.versions.find((v) => v.id === softMatrixId)!
+  const registryPath = `/api/v1/competencies/schemas/${softMatrixId}/assessors`
+  const added = await request.post(registryPath, {
+    headers: auth, data: { type_code: 'soft', employee_ids: [kovalev] } })
+  expect(added.status(), `реестр: ${await added.text()}`).toBe(200)
+  const registryIds = ((await added.json()) as { assessors: Record<string, { employee_id: number }[]> })
+    .assessors.soft.map((a) => a.employee_id)
+  expect(registryIds).toContain(kovalev)
+  expect(registryIds, 'замена ещё не в реестре — иначе назначение ничего не меняет').not.toContain(vankov)
+  sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+  expect(sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+    .assigned_employee_ids).toContain(kovalev)
+  expect(sess.needs_replacement_types).toEqual([])
+
+  try {
+    // 1. штатный импорт без Ковалёва: деактивирован ровно он; сессия под угрозой
+    const { summary, conflicts } = await importStaff(request, auth, 'staff-org-seed-without-kovalev.xlsx', true)
+    expect(conflicts, JSON.stringify(conflicts)).toHaveLength(0)
+    expect(summary).toContain('деактивировано 1')
+    sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    expect(sess.status).toBe('open')
+    expect(sess.needs_replacement_types).toEqual(['soft'])
+    // администраторам ушло «требует замены» с именем
+    const notes = (await (await request.get('/api/v1/notifications/mine?limit=100', { headers: auth }))
+      .json()) as { items: { event: string; body: string; url: string }[] }
+    const alarm = notes.items.find((n) => n.event === 'competency_assessor_needs_replacement')!
+    expect(alarm.body).toContain('Ковалёв Тимур')
+    expect(alarm.url).toBe('/admin')
+
+    // 2. карточка сотрудника: плашка открытой сессии с предупреждением
+    await login(page, ADMIN)
+    const card = new EmployeeCardPage(page)
+    await card.openComp(dzuba)
+    const atRisk = card.sessionCard.getByTestId('session-at-risk')
+    await expect(atRisk).toContainText('под угрозой срыва')
+    await expect(atRisk).toContainText('Софты')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/01-at-risk.png', fullPage: true })
+
+    // 3. реестр версии сессии: Ковалёв «требует замены»; убрать — запрос с его id
+    const schemas = new SchemasPage(page)
+    await schemas.open()
+    const groupRow = groupRowOf(schemas, softGroup)
+    await schemas.expandGroup(groupRow)
+    await versionRowOf(groupRow, softVersion.version).getByTestId('version-assessors').click()
+    const registry = page.getByTestId('assessors-dialog')
+    await registry.waitFor()
+    const kovalevRow = registry.getByRole('row').filter({ hasText: 'Ковалёв' })
+    await expect(kovalevRow).toContainText('требует замены')
+    await expect(registry.getByTestId('readiness-checks')).toContainText('Уволенных оценщиков нет')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02-registry-needs-replacement.png' })
+    await kovalevRow.getByRole('button', { name: 'Убрать' }).click()
+    const confirm = page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
+    await expect(confirm).toContainText('Ковалёв Тимур')
+    const removed = page.waitForResponse((r) => r.request().method() === 'DELETE'
+      && r.url().includes(`${registryPath}/`))
+    await confirm.getByRole('button', { name: 'Убрать' }).click()
+    expect((await removed).status(), 'удаление из реестра').toBe(200)
+    await expect(kovalevRow).toHaveCount(0)
+
+    // 4. назначить другого: запрос с типом soft и id нового; диалог закрывается
+    await registry.getByTestId('assessors-pick').click()
+    const assigning = page.waitForResponse((r) => r.request().method() === 'POST'
+      && r.url().endsWith(registryPath))
+    await page.getByRole('option', { name: 'Ванков Сергей' }).click()
+    await page.keyboard.press('Escape')
+    await registry.getByTestId('assessors-assign').click()
+    const assignResp = await assigning
+    expect(assignResp.status(), await assignResp.text()).toBe(200)
+    expect(assignResp.request().postDataJSON()).toMatchObject({ type_code: 'soft', employee_ids: [vankov] })
+    await registry.waitFor({ state: 'hidden' })
+
+    // 5. сторона сессии переведена: угрозы нет, задание оценки ушло новому — с целью сессии
+    sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    expect(sess.needs_replacement_types).toEqual([])
+    const executors = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+      .assigned_employee_ids!
+    expect(executors).toContain(vankov)
+    expect(executors).not.toContain(kovalev)
+    const mine = (await (await request.get('/api/v1/assignments/mine', {
+      headers: await userAuth(request, VANKOV) })).json()) as
+      { kind: string; status: string; subject?: { id: number }; session_goal?: string | null }[]
+    const task = mine.find((a) => a.kind === 'competency-manager' && a.subject?.id === dzuba)!
+    expect(['pending', 'notified']).toContain(task.status)
+    expect(task.session_goal).toBe('regular')
+
+    // 6. новый исполнитель видит задание в хабе — с целью и сроком сессии в строке
+    await page.goto('about:blank')
+    await login(page, VANKOV)
+    const hub = new AssessmentsHubPage(page)
+    await hub.open()
+    const row = hub.table.locator('tr').filter({ hasText: 'Дзюба' }).filter({ hasText: 'Оценка · soft' }).first()
+    await expect(row).toBeVisible()
+    await expect(row.getByTestId('session-goal')).toContainText('цель: плановый · до')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/03-hub-new-executor.png', fullPage: true })
+
+    // 7. архивная версия: реестр на чтение — ни назначения, ни удаления
+    const archived = groups.flatMap((g) => g.versions.map((v) => ({ g, v })))
+      .find((x) => x.v.status === 'archived')!
+    await page.goto('about:blank')
+    await login(page, ADMIN)
+    await schemas.open()
+    const archivedRow = groupRowOf(schemas, archived.g)
+    await schemas.expandGroup(archivedRow)
+    await versionRowOf(archivedRow, archived.v.version).getByTestId('version-assessors').click()
+    await registry.waitFor()
+    await expect(registry.getByTestId('assessors-readonly-note')).toBeVisible()
+    await expect(registry.getByTestId('assessors-assign')).toHaveCount(0)
+    await expect(registry.getByRole('button', { name: 'Убрать' })).toHaveCount(0)
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/04-archived-readonly.png' })
+  } finally {
+    // мир обратно: полная матрица снова активирует Ковалёва
+    await importStaff(request, auth, 'staff-org-seed.xlsx')
+  }
+})

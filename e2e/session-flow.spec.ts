@@ -71,9 +71,9 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.openCompleteness(card.selfStage('hard'))
     await expect(page.getByTestId('completeness-missing')).toContainText(/\S/)
     await page.waitForTimeout(400)  // анимация открытия диалога
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/01b-completeness-modal.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/01b-completeness-modal.png' })
     await page.keyboard.press('Escape')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/01-stages-empty.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/01-stages-empty.png', fullPage: true })
 
     // черновик только hard-этапа → hard с галочкой, soft — со счётчиком непокрытых
     await card.saveDraftPrefilled()
@@ -90,10 +90,10 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(toast(page)).toContainText(`soft: покрыто 0 из ${softN}`)
     await expect(page.getByTestId('completeness-missing')).toContainText(/\S/)
     await page.waitForTimeout(400)
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/02b-completeness-modal.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/02b-completeness-modal.png' })
     await page.keyboard.press('Escape')
     await expect(card.sessionStatus).toContainText('в работе')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/02-incomplete-side-error.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/02-incomplete-side-error.png' })
 
     // soft-этап → сторона подтверждена
     await card.selectType('Софты')
@@ -140,7 +140,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // сотруднику виден факт возврата его самооценки (комментарий — в тултипе)
     await card.openCompAs(DZUBA, dzuba)
     await expect(page.getByTestId('self-returned')).toContainText('возвращена')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/03-returned.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/03-returned.png' })
 
     // сотрудник завершает снова (разметка и комментарии целы) — сессия возвращается на утверждение
     await card.finishBtn.click()
@@ -158,7 +158,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     const approved = (await sessions(request, auth, dzuba)).find((s) => s.id === sess.id)!
     expect(approved.status_history.map((h) => h.status)).toEqual(
       ['open', 'pending_approval', 'open', 'pending_approval', 'approved'])
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/04-approved.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/04-approved.png', fullPage: true })
   })
 
   test('неполный этап: маркеры «в сессии», дометить → три стороны → утверждающий по правилу; утверждает админ', async ({ page, request }) => {
@@ -189,7 +189,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // маркеры заполненности: пункты уже в сессии, один — только предзаполнение
     await expect(page.locator('.mark-saved.pi-check-circle')).toHaveCount(hardN - 1)
     await expect(page.locator('.mark-saved.pi-circle')).toHaveCount(1)
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/05-saved-markers.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/05-saved-markers.png' })
     // комментарий к этапу — в форме, со счётчиком; уходит тем же черновиком
     const hardComment = 'E2E: hard подтверждён функциональным руководителем'
     await page.getByTestId('side-comment').fill(hardComment)
@@ -210,7 +210,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.openCompAs(USERS.admin, backendov)
     await expect(page.getByTestId('unconfirmed-list')).toContainText('самооценка')
     await expect(card.managerStage('hard').locator('..')).toContainText('Гриценко Ольга')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/06-admin-view.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/06-admin-view.png' })
     await card.openCompAs(BACKENDOV, backendov)
     // самооценка размечена по обоим этапам API-ом — комментарии к этапам ставим тоже API
     await sideComment(request, BACKENDOV, sess.id, 'self', 'hard')
@@ -250,7 +250,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // активной сессии нет; самому сотруднику запуск недоступен — запускает руководитель
     await expect(page.getByText('Сессии ассесмента нет')).toBeVisible()
     await expect(page.getByTestId('start-assessment-btn')).toHaveCount(0)
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/07-expired-by-norm.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/07-expired-by-norm.png', fullPage: true })
 
     // 2. руководитель запускает кнопкой из карточки: в диалоге — утверждающий по
     //    правилу (вышестоящий руководитель запускающего), можно назначить другого
@@ -262,7 +262,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(dialog.getByTestId('start-block-reason')).toHaveCount(0)  // запуск открыт
     await expect(dialog.getByTestId('start-approver-hint'))
       .toContainText('По умолчанию — Ванков Сергей — ваш вышестоящий руководитель')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/08-launch-dialog.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/08-launch-dialog.png' })
     await dialog.getByTestId('start-approver-select').click()
     await page.locator('.p-select-overlay').last()
       .getByRole('option', { name: 'Логинов Пётр — линейный руководитель сотрудника' }).click()
@@ -271,7 +271,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(page.getByTestId('session-approver')).toContainText('Логинов Пётр')
     const open = (await sessions(request, auth, backendov)).find((s) => s.status === 'open')!
     expect(open.approver?.full_name, 'утверждающий — выбранный в диалоге').toBe('Логинов Пётр')
-    await page.screenshot({ path: 'e2e/screenshots/session-flow/09-launched-by-manager.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/09-launched-by-manager.png', fullPage: true })
 
     // 3. результат сессии — xlsx из строки истории. У только что запущенной сессии
     //    отметок нет — выгружать нечего, действия в строке нет (был бы тост ошибки);

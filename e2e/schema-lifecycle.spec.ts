@@ -50,7 +50,7 @@ test('change 4: черновик → ответственные → готова
   await schemas.dialog().getByRole('button', { name: 'В архив' }).click()
   await expect(schemas.versionRow('архивная')).toContainText('v1')
   await expect(schemas.versionRow('архивная').getByRole('button', { name: 'Вернуть активной' })).toBeVisible()
-  await page.screenshot({ path: 'e2e/screenshots/schema-lifecycle/02-lifecycle.png', fullPage: true })
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/schema-lifecycle/02-lifecycle.png', fullPage: true })
 
   // маршрутизация только по реестру: новая сессия Самородского (не состоит ни в одном
   // реестре) шлёт hard-оценку назначенной Гриценко, soft — назначенному Логинову

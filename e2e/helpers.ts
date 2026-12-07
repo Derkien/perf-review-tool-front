@@ -63,10 +63,13 @@ export async function userAuth(r: Page | APIRequestContext, user: { email: strin
 export type StageRow = { type_code: string; covered: number; total: number; missing: string[] }
 /** Строка истории сессий ассесмента; полнота по этапам — у активных (change 3 v3). */
 export type SessionRow = {
-  id: number; status: string; closed_at: string | null; approver_user_id: number | null
+  id: number; goal: string; status: string; closed_at: string | null; approver_user_id: number | null
   /** утверждающий для отображения; null — утверждает администратор (change 3 v5) */
   approver: { id: number; full_name: string } | null
   status_history: { status: string; at: string }[]
+  matrix_ids?: number[]
+  /** этапы с деактивированным исполнителем — сессия «под угрозой срыва» (change 4) */
+  needs_replacement_types?: string[]
   /** стороны сессии; assigned_employee_ids — назначенные исполнители (атрибуция change 4) */
   sides: { role: string; type_code: string | null; status: string
            assigned_employee_ids?: number[] | null }[]
@@ -80,6 +83,25 @@ export async function sessions(r: APIRequestContext, auth: { Authorization: stri
                                employeeId: number): Promise<SessionRow[]> {
   const resp = await r.get(`/api/v1/competencies/employees/${employeeId}/assessment-sessions`, { headers: auth })
   return (await resp.json()) as SessionRow[]
+}
+
+/** Номер версии, на которой открывается карточка сотрудника, — по данным API и
+ *  правилу предвыбора (спека change 4): версия снапшота открытой сессии этого типа
+ *  (по ней идёт разметка); иначе активная с отметками; иначе версия с последней
+ *  оценкой (переходный период); отметок нет — активная. */
+export async function preselectedVersion(r: APIRequestContext, auth: { Authorization: string },
+                                         employeeId: number, typeCode: string): Promise<number> {
+  type Version = { matrix_id: number; version: number; status: string; latest_mark_date: string | null }
+  const { versions } = (await (await r.get(
+    `/api/v1/competencies/employees/${employeeId}/radar`, { headers: auth, params: { type_code: typeCode } }))
+    .json()) as { versions: Version[] }
+  const active = versions.find((v) => v.status === 'active')!
+  const open = (await sessions(r, auth, employeeId))
+    .find((s) => s.status === 'open' || s.status === 'pending_approval')
+  const inSession = versions.find((v) => open?.matrix_ids?.includes(v.matrix_id))
+  const marked = versions.filter((v) => v.status !== 'active' && v.latest_mark_date)
+    .sort((a, b) => b.latest_mark_date!.localeCompare(a.latest_mark_date!))[0]
+  return (inSession ?? (active.latest_mark_date ? active : (marked ?? active))).version
 }
 
 /** Спек сам готовит себе мир: свежие сессии сотрудника (открытые и закрытые за

@@ -21,9 +21,9 @@ test.describe.serial('Реестр типов: e2e', () => {
     await expect(schemas.typesTable.getByRole('row').filter({ hasText: 'hard' })).toBeVisible()
     if (!(await schemas.hasType('product'))) {
       await schemas.createType('product', 'Продуктовые')
-      await page.screenshot({ path: 'e2e/screenshots/type-registry/01-type-create.png' })
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/01-type-create.png' })
     }
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/01-types-section.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/01-types-section.png', fullPage: true })
 
     // 2. импорт схемы product/android с дифф-предпросмотром
     await schemas.importSchema('e2e/fixtures/schema-product-e2e.xlsx')
@@ -31,14 +31,14 @@ test.describe.serial('Реестр типов: e2e', () => {
     if (await schemas.isUnchanged()) {
       // повторный прогон: реимпорт идентичного содержимого — версия не поднимается;
       // отмена БЕЗ apply: в группе остаётся единственная версия без черновика
-      await page.screenshot({ path: 'e2e/screenshots/type-registry/02-unchanged.png' })
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-unchanged.png' })
       await schemas.cancel()
       await schemas.expandGroup(schemas.groupRow('product'))
       await expect(schemas.versionRows()).toHaveCount(1)
       test.skip(true, 'product-схема уже активна с прошлого прогона — версия не выросла')
     }
     await expect(page.getByRole('dialog')).toContainText('новая') // пара (product, backend) без активной версии
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/02-import-preview.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-import-preview.png' })
     await schemas.apply()
 
     // 3. активация черновика через модалку подтверждения
@@ -49,7 +49,7 @@ test.describe.serial('Реестр типов: e2e', () => {
     await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await schemas.confirmActivate()
     await expect(page.getByText(/Версия v\d+ активна/)).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/03-product-active.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/03-product-active.png', fullPage: true })
 
     // 4. самодостаточность: manager-разметка product-схемы у Дзюбы (45 дней назад —
     // вне окна чистки сессий assignments-e2e) — даёт истории v1 строку «руководитель»
@@ -103,7 +103,7 @@ test.describe.serial('Реестр типов: e2e', () => {
     await expect(tabs.getByRole('button', { name: 'Продуктовые' })).toBeVisible()
     await tabs.getByRole('button', { name: 'Продуктовые' }).click()
     await expect(card.versionBadge).toHaveText('схема v1')
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/04-employee-product-tab.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/04-employee-product-tab.png', fullPage: true })
 
     // селектор версий: у Бэкендова hard/backend несколько версий (сид v1+e2e-черновик)
     await tabs.getByRole('button', { name: 'Харды' }).click()
@@ -113,6 +113,6 @@ test.describe.serial('Реестр типов: e2e', () => {
     // выбор архивной версии v1 (боевой состав 25 пунктов): бейдж и график — по ней
     await card.selectVersion(/v1 — (архивная|устаревшая)/)
     await expect(card.versionBadge).toHaveText('схема v1')
-    await page.screenshot({ path: 'e2e/screenshots/type-registry/05-version-selector.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/05-version-selector.png', fullPage: true })
   })
 })

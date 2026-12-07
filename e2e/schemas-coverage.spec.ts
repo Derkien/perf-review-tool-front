@@ -22,7 +22,7 @@ test.describe.serial('Покрытие схем', () => {
     await expect(page.getByTestId('coverage-status-hard-backend')).toHaveText('активна')
     await coverage.selectStatus('нет схемы')
     expect(await coverage.table.locator('tbody tr').count()).toBeGreaterThan(0)
-    await page.screenshot({ path: 'e2e/screenshots/coverage/02-filter-missing.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/coverage/02-filter-missing.png', fullPage: true })
     await expect(coverage.resetFilters).toBeVisible()
     await coverage.resetFilters.click()
     await expect(page.getByTestId('coverage-status-hard-backend')).toBeVisible() // сброс вернул все
@@ -35,7 +35,7 @@ test.describe.serial('Покрытие схем', () => {
     await coverage.check(hardRow)
     await coverage.check(softRow)
     await expect(coverage.massBar).toContainText('выбрано: 2')
-    await page.screenshot({ path: 'e2e/screenshots/coverage/01b-mass-bar.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/coverage/01b-mass-bar.png', fullPage: true })
 
     // живучесть: поиск по несуществующему тексту прячет обе строки — выбор живёт
     await coverage.search.fill('СОВСЕМ НЕ СУЩЕСТВУЕТ')
@@ -51,14 +51,14 @@ test.describe.serial('Покрытие схем', () => {
     // исключение выбранной пары с подтверждением → статус excluded → возврат
     await coverage.excludeSelected()
     await expect(page.getByRole('dialog')).toContainText('Исключить из квалификации')
-    await page.screenshot({ path: 'e2e/screenshots/coverage/03-exclude-confirm.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/coverage/03-exclude-confirm.png' })
     await page.getByRole('dialog').getByRole('button', { name: 'Исключить' }).click()
     await expect(page.getByText('Исключено из квалификации')).toBeVisible()
 
     await coverage.selectStatus('исключена')
     const excludedRow = coverage.table.locator('tbody tr').first()
     await expect(excludedRow).toContainText('исключена')
-    await page.screenshot({ path: 'e2e/screenshots/coverage/04-excluded.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/coverage/04-excluded.png', fullPage: true })
     await coverage.check(excludedRow)
     await coverage.includeSelected()
     await page.getByRole('dialog').getByRole('button', { name: 'Вернуть' }).click()

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, USERS, employeeId, adminAuth } from './helpers'
+import { login, USERS, employeeId, adminAuth, preselectedVersion } from './helpers'
 import { SchemasPage } from './pages/SchemasPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
@@ -28,7 +28,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // повторный прогон: файл совпадает с активной версией — override администратора
     if (await schemas.isUnchanged()) await schemas.forceUpload()
     nextVersion = await schemas.draftVersion()
-    await page.screenshot({ path: 'e2e/screenshots/01-import-preview.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/01-import-preview.png' })
     await schemas.apply()
 
     // 3. бейдж черновика у роли backend
@@ -44,13 +44,13 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await expect(page.getByText('Схема ещё не опубликована')).toBeVisible()
     await expect(page.getByText('E2E: пункт один').first()).toBeVisible()
     await expect(page.getByText(/самооценка \d+ · рукля \d+/).first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/02-draft-demo.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/02-draft-demo.png', fullPage: true })
 
     // 5. активация через модалку подтверждения
     await schemas.openActivate(draftRow)
     await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await expect(page.getByRole('dialog')).toContainText(`Активировать версию: v${nextVersion}`)
-    await page.screenshot({ path: 'e2e/screenshots/03-activate-confirm.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/03-activate-confirm.png' })
     await schemas.confirmActivate()
     await expect(page.getByText(`Версия v${nextVersion} активна`)).toBeVisible()
     await expect(groupRow.getByTestId('draft-badge')).toHaveCount(0)
@@ -83,9 +83,14 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await page.reload()
     await expect(card.versionBadge).toBeVisible()
 
+    // предвыбор версии (спека change 4): по активной vN отметок ещё нет — открывается
+    // версия с последней оценкой сотрудника (переходный период); активную выбираем явно
+    await expect(card.versionBadge).toHaveText(`схема v${await preselectedVersion(request, auth, id, 'hard')}`)
+    await card.selectVersion(new RegExp(`\\(v${nextVersion}\\)`))
+
     // радар и бейдж — по активной версии с новыми пунктами
     await expect(card.versionBadge).toHaveText(`схема v${nextVersion}`)
-    await page.screenshot({ path: 'e2e/screenshots/04-employee-new-version.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/04-employee-new-version.png', fullPage: true })
 
     // change 3 v2: сначала «Приступить к ассесменту» (создаёт сессию; админ обходит
     // мин-период причиной), подтверждение запуска, затем форма черновика
@@ -95,7 +100,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await expect(sessionCard).toBeVisible()
     await expect(sessionCard).toContainText(/Session #\d+/)
     await expect(page.locator('[data-testid="self-stages"] .sc-stage').first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/04b-session-card.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/04b-session-card.png', fullPage: true })
     // запуск не открывает форму сам: «Продолжить» в плашке — кликаем
     await card.openMarkForm()
     await expect(card.markRows).toHaveCount(3)
@@ -113,7 +118,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // история пар: новая сессия несёт версию активной схемы
     const newSessionRow = card.historyRow(`v${nextVersion}`)
     await expect(newSessionRow.first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/05-employee-history.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/05-employee-history.png', fullPage: true })
 
     // сравнение: клик по строке добавляет сессию на паутинку
     await card.compare(newSessionRow)
@@ -122,7 +127,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await expect(card.versionSelect).toBeVisible()
     await card.selectVersion(/v1 — (архивная|устаревшая)/)
     await expect(card.versionBadge).toHaveText('схема v1')
-    await page.screenshot({ path: 'e2e/screenshots/05b-archive-version-history.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/05b-archive-version-history.png', fullPage: true })
   })
 
   // регрессия 18.11: ссылки руководителей в обзоре меняли URL, но карточка

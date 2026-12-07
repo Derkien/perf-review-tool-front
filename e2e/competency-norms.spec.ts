@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, USERS, employeeId } from './helpers'
+import { login, USERS, employeeId, adminAuth, preselectedVersion } from './helpers'
 import { SchemasPage } from './pages/SchemasPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
@@ -24,7 +24,7 @@ test.describe.serial('Нормы грейда: e2e', () => {
     // повторный прогон: контент совпадает с активной версией — override администратора
     if (await schemas.isUnchanged()) await schemas.forceUpload()
     nextVersion = await schemas.draftVersion()
-    await page.screenshot({ path: 'e2e/screenshots/norms/01-import-preview.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/01-import-preview.png' })
     await schemas.apply()
 
     const groupRow = schemas.groupRow('backend')
@@ -32,17 +32,24 @@ test.describe.serial('Нормы грейда: e2e', () => {
     const draftRow = schemas.draftRow()
     await schemas.openActivate(draftRow)
     await expect(page.getByRole('dialog')).toContainText(`Активировать версию: v${nextVersion}`)
-    await page.screenshot({ path: 'e2e/screenshots/norms/02-activate-confirm.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/02-activate-confirm.png' })
     await schemas.confirmActivate()
     await expect(page.getByText(`Версия v${nextVersion} активна`)).toBeVisible()
   })
 
-  test('сотрудник: радар по категориям → детализация → следующая степень', async ({ page }) => {
+  test('сотрудник: радар по категориям → детализация → следующая степень', async ({ page, request }) => {
     test.skip(!nextVersion, 'первый тест не дошёл до активации')
     await login(page, USERS.admin)
     const card = new EmployeeCardPage(page)
     const id = await employeeId(page, USERS.employee.email)
     await card.open(id)
+
+    // предвыбор версии (спека change 4): открывается версия, по которой идёт разметка
+    // сотрудника (снапшот его открытой сессии), а не «свежая активная»; активную
+    // с новыми категориями выбираем явно
+    const expected = await preselectedVersion(request, await adminAuth(request), id, 'hard')
+    await expect(card.versionBadge).toHaveText(`схема v${expected}`)
+    await card.selectVersion(new RegExp(`\\(v${nextVersion}\\)`))
 
     // радар по категориям: оси и полигон нормы видны и без разметок
     await expect(card.versionBadge).toHaveText(`схема v${nextVersion}`)
@@ -50,7 +57,7 @@ test.describe.serial('Нормы грейда: e2e', () => {
     // чипы — только у категории из 2 пунктов; одиночный пункт — сам ось, без чипа
     await expect(card.catChips).toHaveCount(1)
     await expect(card.catChips.first()).toContainText('E2E Категория А')
-    await page.screenshot({ path: 'e2e/screenshots/norms/03-radar-categories.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/03-radar-categories.png', fullPage: true })
 
     // клик по зоне подписи оси на самом радаре (верхняя ось = «E2E Категория А»):
     // подписи осей silent — фронт выбирает ось геометрически, углом клика от центра
@@ -63,7 +70,7 @@ test.describe.serial('Нормы грейда: e2e', () => {
     expect(Math.abs(boxAfter.y - box.y)).toBeLessThan(1)
     expect(Math.abs(boxAfter.width - box.width)).toBeLessThan(1)
     expect(Math.abs(boxAfter.height - box.height)).toBeLessThan(1)
-    await page.screenshot({ path: 'e2e/screenshots/norms/04-axis-click.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/04-axis-click.png', fullPage: true })
     await card.clickAxis() // повторный клик по той же оси — закрывает
     await expect(card.catDetail).toBeHidden()
 
@@ -76,7 +83,7 @@ test.describe.serial('Нормы грейда: e2e', () => {
     const detailBox = (await card.catDetail.locator('canvas').first().boundingBox())!
     expect(Math.abs(mainBox.y - detailBox.y)).toBeLessThan(1)
     expect(Math.abs(mainBox.height - detailBox.height)).toBeLessThan(1)
-    await page.screenshot({ path: 'e2e/screenshots/norms/04-category-detail.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/04-category-detail.png', fullPage: true })
 
     // следующая степень: переключатель шлёт radar с norm_grade грейда N+1
     await expect(card.normGradeToggle).toBeVisible()
@@ -89,6 +96,6 @@ test.describe.serial('Нормы грейда: e2e', () => {
     expect(normReq.url()).toMatch(/norm_grade=[^&]+/)
     await expect(page.locator('.radar-toolbar').first())
       .toContainText('норма «', { useInnerText: false })
-    await page.screenshot({ path: 'e2e/screenshots/norms/05-next-grade.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/05-next-grade.png', fullPage: true })
   })
 })

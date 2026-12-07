@@ -48,7 +48,7 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     const row = hub.approvalTable.locator('tr').filter({ hasText: 'Бэкендов' })
     await expect(row).toBeVisible()
     await expect(row.getByTestId('state-active')).toHaveCount(0) // в списке заданий не дублируется
-    await page.screenshot({ path: 'e2e/screenshots/hub/02-approval-queue.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/02-approval-queue.png', fullPage: true })
 
     // вернуть на доработку: самооценку и soft (hard остаётся подтверждённой)
     await row.getByRole('button', { name: `Вернуть на доработку сессию #${sessionId}` }).click()

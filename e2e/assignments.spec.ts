@@ -195,7 +195,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(hub.otherCount).toHaveText(String(await hub.waitingTable.locator('tbody tr').count()))
     // анкеты подчинённых — не в хабе
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
-    await page.screenshot({ path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
   })
 
   test('10.2: /peer-review редиректит в /assessments; очередь рендерится, значок в меню', async ({ page, request }) => {
@@ -209,11 +209,11 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(page.getByText('Самооценка компетенций', { exact: false })).toBeVisible()
     // счётчик ожидающих в меню
     await expect(hub.menuBadge.first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/01-hub-queue.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/01-hub-queue.png' })
     // гайд «Как это работает» сворачивается (14.1 e2e-часть 10.10)
     await hub.guideHead.click()
     await expect(page.getByText('Типы заданий:')).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/02-hub-guide.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/02-hub-guide.png', fullPage: true })
   })
 
   test('10.3: клик по уведомлению ведёт в хаб; разметка закрывает задание, счётчик падает', async ({ page, request }) => {
@@ -223,7 +223,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const hub = new AssessmentsHubPage(page)
     await notifications.open()
     await expect(page.getByText('переоценк', { exact: false }).first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/03-notification.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/03-notification.png' })
     await notifications.item('переоценк').click()
     await expect(page).toHaveURL(/#\/assessments/)
 
@@ -258,7 +258,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const table = page.getByTestId('assignments-table')
     await expect(table.getByText('Тип задания')).toBeVisible()
     await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/04-manager-table.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/04-manager-table.png' })
     // состояние — отдельная колонка: задание Дзюбы требует действия
     const row = table.locator('tr').filter({ hasText: 'Дзюба' }).first()
     await expect(row.getByTestId('state-active')).toBeVisible()
@@ -269,7 +269,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const anketas = page.getByTestId('questionnaires')
     await expect(anketas.getByText('Дзюба', { exact: false }).first()).toBeVisible()
     await expect(anketas.getByText('Оценка · soft', { exact: false }).first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
     await hub.open()
     await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
 
@@ -289,7 +289,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(done.getByTestId('state-session')).toContainText('затем сессия уйдёт на утверждение')
     await expect(done.locator('button')).toHaveCount(0)
     await expect(hub.table.getByText('Дзюба', { exact: false })).toHaveCount(0)
-    await page.screenshot({ path: 'e2e/screenshots/hub/01b-waiting.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting.png', fullPage: true })
     // «Решённые» — только полностью завершённые: сессия ещё в работе, строки там нет
     await page.getByTestId('state-filter').getByRole('button', { name: 'Решённые' }).click()
     await expect(hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' })).toHaveCount(0)
@@ -317,7 +317,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
       // число непокрытых зависит от мира (e2e-сид: 3 из 3) — проверяем форму текста
       await expect(page.getByRole('dialog')).toContainText(/Непокрыто: \d+ из \d+/)
       await expect(page.getByRole('dialog')).toContainText('Будет проставлен грейд')
-      await page.screenshot({ path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
       await reassessment.confirmForceClose()
       await expect(page.getByText('Проставлено системных отметок').first()).toBeVisible()
       remaining -= 1
@@ -331,7 +331,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await card.openSessionView()
     // v2: системные значения в матрице соответствий помечены «(норма)»
     await expect(page.getByText('(норма)').first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
   })
 
   test('10.5: конвейер админки — фильтры → предпросмотр → модалка → сводка → список запусков; отмена', async ({ page, request }) => {
@@ -353,21 +353,24 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const reassessment = new ReassessmentPage(page)
     await reassessment.open()
 
-    // фильтр по функциональной группе android
-    await reassessment.selectGroup('android')
+    // фильтр по функциональной группе backend: Логинов свободен для запуска.
+    // (android не годится с гейтами сотрудника change 3 — отсеивают целиком:
+    // у Дзюбы открытая сессия, у Ковалёва минимальный период, Гриценко некому
+    // вести hard — предпросмотр пуст и «Запустить» недоступна)
+    await reassessment.selectGroup('backend')
     await reassessment.preview()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/08-pipeline-preview.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/08-pipeline-preview.png' })
 
     // запуск через модалку с объектом действия
     await reassessment.openLaunch()
     await expect(page.getByRole('dialog')).toContainText('Окно свежести:')
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/09-launch-modal.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/09-launch-modal.png' })
     await reassessment.confirmLaunch()
     await expect(reassessment.launchSummary).toBeVisible()
 
     // запуск появился в списке с прогрессом; массовая отмена незаполненных
     await expect(page.getByText('выполнено', { exact: false }).first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/10-launch-summary.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-summary.png' })
     await reassessment.expandFirstLaunch()
     await reassessment.openCancelLaunch()
     await expect(page.getByRole('dialog')).toContainText('открытых заданий запуска')
@@ -381,12 +384,12 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(outbox.firstRow()).toBeVisible()
     await outbox.selectChannel('log')
     await expect(outbox.firstRow()).toContainText('log')
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/11-outbox.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/11-outbox.png' })
     // настройки группы reassessment присутствуют и сохраняются
     const settings = new CycleSettingsPage(page)
     await settings.open()
     await expect(settings.reassessmentSettings).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/12-settings-reassessment.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/12-settings-reassessment.png', fullPage: true })
   })
 
   test('10.8: реестр заданий — фильтры сужают, отмена через модалку, без права вкладка скрыта', async ({ page }) => {
@@ -398,7 +401,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // фильтр по статусу «отменено»
     await assignments.selectStatus('отменено')
     await expect(page.getByText('отменено').first()).toBeVisible()
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/13-registry.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/13-registry.png' })
 
     // сброс и отмена открытого задания из строки через модалку
     await assignments.selectStatus('открыто (уведомлено)')
@@ -420,7 +423,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(settings.assignmentBadge()).toBeVisible()
     await settings.assignmentBadge().click()
     await expect(settings.assignmentLine()).toContainText('Создаёт задания:')
-    await page.screenshot({ path: 'e2e/screenshots/reassessment/14-workflow-badges.png' })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/14-workflow-badges.png' })
     // вкладка «Задания» — тот же гайд сверху (14.1)
     await assignments.open()
     await expect(assignments.guide).toBeVisible()

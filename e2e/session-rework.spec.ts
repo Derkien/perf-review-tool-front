@@ -99,13 +99,15 @@ test('возврат: задание исполнителю с коммента�
   const row = hub.table.locator('tr').filter({ hasText: 'Дзюба' }).filter({ hasText: 'Оценка · soft' }).first()
   await expect(row.getByTestId('state-active')).toBeVisible()
   await expect(row.getByTestId('return-comment')).toHaveText(`Возвращено на доработку: «${REWORK}»`)
+  // цель и срок сессии — прямо в строке задания (спека change 3)
+  await expect(row.getByTestId('session-goal')).toContainText('цель: плановый · до ')
   // прежнее закрытое задание этой стороны не «моя часть готова»: в «Ожидают» Дзюбы нет
   await expect(hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' })).toHaveCount(0)
   const activeN = String(await hub.table.locator('tbody tr').count())
   expect(Number(activeN), 'возвращённое задание активно').toBeGreaterThanOrEqual(1)
   await expect(hub.activeCount).toHaveText(activeN)
   await expect(hub.menuBadge.first()).toHaveText(activeN)
-  await page.screenshot({ path: 'e2e/screenshots/rework/01-hub-returned.png', fullPage: true })
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/01-hub-returned.png', fullPage: true })
 
   // 5. deep link: сразу разметка soft этого сотрудника, форма открыта — без поиска в списке
   await row.getByRole('button', { name: 'Заполнить' }).click()
@@ -118,7 +120,7 @@ test('возврат: задание исполнителю с коммента�
   await expect(page.getByTestId('manager-returned-soft')).toContainText('возвращена')
   await expect(page.getByTestId('session-approver')).toContainText('Самородский')
   await expect(page.getByTestId('side-comment')).toBeVisible()
-  await page.screenshot({ path: 'e2e/screenshots/rework/02-deeplink-form.png', fullPage: true })
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/02-deeplink-form.png', fullPage: true })
 
   // 6. комментарий обязателен: прежний снят (оценку переписали) — «Завершить»
   //    предлагает заполнить и открывает форму на этапе без комментария
@@ -129,7 +131,7 @@ test('возврат: задание исполнителю с коммента�
   await expect(toast(page)).toContainText('Нужен комментарий к этапу')
   await expect(card.markForm).toBeVisible()
   await expect(card.sessionStatus).toContainText('в работе')
-  await page.screenshot({ path: 'e2e/screenshots/rework/03-comment-required.png', fullPage: true })
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/03-comment-required.png', fullPage: true })
   const text = 'Коммуникация подтверждена: провёл ретро команды'
   await page.getByTestId('side-comment').fill(text)
   await expect(page.getByTestId('side-comment-counter')).toHaveText(`${text.length} / 500`)
@@ -146,7 +148,7 @@ test('возврат: задание исполнителю с коммента�
   await notifications.open()
   const note = notifications.item('возвращена на доработку')
   await expect(note).toContainText(REWORK)
-  await page.screenshot({ path: 'e2e/screenshots/rework/04-notification.png' })
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/04-notification.png' })
   await note.click()
   await expect(page).toHaveURL(deepLink)
 
