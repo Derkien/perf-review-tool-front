@@ -230,6 +230,23 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
       reason: 'на повышение' })
   })
 
+  it('пустая выборка: объясняет, что никто не выбран, а не «у всех свежая оценка»; запуск недоступен', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 0, freshness_days: 30,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: {}, previous_unfinished: [],
+    })
+    const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-preview"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="preview-empty-selection"]').text())
+      .toContain('В выборке нет сотрудников')
+    expect(w.find('[data-testid="preview-block"]').text()).not.toContain('свежая оценка')
+    expect(w.find('[data-testid="btn-launch"]').attributes('disabled')).toBeDefined()
+  })
+
   it('причины отсеивания сотрудника целиком — с человеческими подписями', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     reassessmentMock.preview.mockResolvedValueOnce({

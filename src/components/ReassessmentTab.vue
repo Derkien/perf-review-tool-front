@@ -22,6 +22,9 @@
       <b>Получат задания: {{ totalCreated }}</b>
       <span class="muted small">({{ createdBreakdown(preview.created) }})</span>
     </p>
+    <p v-else-if="!preview.selected" class="muted" data-testid="preview-empty-selection">
+      В выборке нет сотрудников — задайте фильтр (группа, подразделение) или выберите сотрудников.
+    </p>
     <p v-else class="muted">Новых заданий не будет — у всех свежая оценка, дубли или пропуски.</p>
     <div v-for="(names, skipReason) in preview.skipped" :key="skipReason" class="skip-row">
       <Tag :value="SKIP_LABELS[skipReason] || skipReason" severity="secondary" />
@@ -190,7 +193,7 @@ function filtersText(): string {
     parts.push(`подразделение: ${orgOptions.value.find((o) => o.value === orgUnitId.value)?.label || orgUnitId.value}`)
   }
   if (employeeIds.value.length) parts.push(`сотрудников: ${employeeIds.value.length}`)
-  return parts.join('; ') || 'без фильтров (все активные)'
+  return parts.join('; ') || 'без фильтров — никто не выбран'
 }
 
 async function doPreview() {
