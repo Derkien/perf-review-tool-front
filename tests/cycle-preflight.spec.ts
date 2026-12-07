@@ -46,6 +46,7 @@ vi.mock('../src/api/endpoints', () => ({
     applyTransition: vi.fn(async () => ({ id: 3, stage: 'self-review',
                                           transition: 'start_self_review' })),
     competencyPreflight: vi.fn(async () => preflight),
+    preflightApply: vi.fn(async () => ({ applied: { accept: [4] } })),
   },
   competenciesApi: {
     subordinateOpenSessions: vi.fn(async () => [
@@ -151,6 +152,30 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     // искали как self_review)
     expect(toastAdd.mock.calls.map((c) => c[0]).map((t) => t.summary))
       .toContain('Стадия: сбор ачивок')
+  })
+
+  it('до-джойн: отложенный («не включать сейчас») остаётся в отчёте с пометкой; решение уходит ему', async () => {
+    setAuth()
+    ;(reviewsApi.cycles as any).mockResolvedValue([{ id: 3, name: 'Тестовый цикл', stage: 'self-review' }])
+    // после старта Косарев вне состава цикла, но строкой отчёта — иначе вернуть его нечем
+    const deferred = { ...preflight.rows[3], deferred: true }
+    ;(reviewsApi.competencyPreflight as any).mockResolvedValue(
+      { ...preflight, rows: [preflight.rows[2], deferred] })
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="dojoin-btn"]').trigger('click')
+    await settle()
+    const dialog = w.find('[data-testid="preflight-dialog"]')
+    expect(dialog.text()).toContain('отложен')
+    expect(w.find('[data-testid="preflight-start"]').exists()).toBe(false)  // режима старта нет
+    // решение «Зачесть» отложенному — apply с его id; запустить ему по-прежнему нельзя
+    const decisions = dialog.findAll('[data-testid="preflight-decision-4"] button')
+    expect(decisions.map((b) => b.text())).not.toContain('Запустить')
+    await decisions.find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    await settle()
+    await w.find('[data-testid="preflight-apply-4"]').trigger('click')
+    await settle()
+    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 4, 'accept')
   })
 
   it('хвосты подчинённых подсвечены карточкой (urgent — «завершить как можно скорее»)', async () => {

@@ -20,16 +20,21 @@
     <h3 style="margin: 0 0 8px">Предпросмотр: {{ preview.selected }} в выборке</h3>
     <p v-if="totalCreated" style="margin: 4px 0">
       <b>Получат задания: {{ totalCreated }}</b>
-      <span class="muted small">
-        (селф: {{ preview.created['competency-self'] }};
-        рук-ли soft: {{ preview.created['competency-manager-soft'] }};
-        рук-ли hard: {{ preview.created['competency-manager-hard'] }})
-      </span>
+      <span class="muted small">({{ createdBreakdown(preview.created) }})</span>
     </p>
     <p v-else class="muted">Новых заданий не будет — у всех свежая оценка, дубли или пропуски.</p>
-    <div v-for="(names, reason) in preview.skipped" :key="reason" class="skip-row">
-      <Tag :value="SKIP_LABELS[reason] || reason" severity="secondary" />
+    <div v-for="(names, skipReason) in preview.skipped" :key="skipReason" class="skip-row">
+      <Tag :value="SKIP_LABELS[skipReason] || skipReason" severity="secondary" />
       <span class="small">{{ names.slice(0, 8).join(', ') }}{{ names.length > 8 ? ` и ещё ${names.length - 8}` : '' }}</span>
+    </div>
+    <!-- минимальный период отсеивает: администратор обходит причиной исключения
+         (она уходит и в повторный предпросмотр, и в запуск и остаётся на сессиях) -->
+    <div v-if="preview.skipped['не истёк минимальный период']" class="filters bypass-row"
+         data-testid="bypass-row">
+      <InputText v-model="bypassReason" class="grow" data-testid="bypass-reason"
+                 placeholder="Причина исключения минимального периода (только администратор)" />
+      <Button icon="pi pi-refresh" label="Пересчитать" :loading="busy" data-testid="bypass-preview"
+              @click="doPreview" />
     </div>
     <Message v-if="preview.previous_unfinished?.length" severity="warn" data-testid="previous-unfinished" style="margin-top: 8px">
       Незавершённые прежние запуски по этому скоупу (не блокируют):
@@ -99,6 +104,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import Button from 'primevue/button'
 import DatePicker from 'primevue/datepicker'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
@@ -125,6 +131,9 @@ const openIds = reactive(new Set<number>())
 const functionalGroups = ref<{ label: string; value: string }[]>([])
 const orgOptions = ref<{ label: string; value: number }[]>([])
 const employeeOptions = ref<{ label: string; value: number }[]>([])
+/** причина административного исключения минимального периода (спека change 3):
+ *  обходит период только администратору и остаётся следом на созданных сессиях */
+const bypassReason = ref('')
 
 const SKIP_LABELS: Record<string, string> = {
   'свежая оценка': 'свежая оценка',
@@ -132,10 +141,34 @@ const SKIP_LABELS: Record<string, string> = {
   'нет активной схемы': 'нет активной схемы скоупа',
   'нет руководителя': 'нет руководителя вида',
   'нет права у руководителя': 'у руководителя нет права разметки',
+  'нет права у оценщика': 'у ответственного нет права разметки',
+  'оценщик не назначен': 'нет назначенного ответственного по типу',
+  'открытая сессия ассесмента': 'открытая сессия ассесмента',
+  'не истёк минимальный период': 'не истёк минимальный период',
 }
 
 const totalCreated = computed(() => preview.value
   ? Object.values(preview.value.created).reduce((s, n) => s + n, 0) : 0)
+
+/** разбивка «получат задания» по видам — оценки по каждому типу скоупа
+ *  (soft, hard и типы из реестра), а не только по soft/hard */
+function createdBreakdown(created: Record<string, number>): string {
+  return Object.entries(created)
+    .map(([kind, n]) => `${kind === 'competency-self' ? 'селф'
+      : `рук-ли ${kind.replace('competency-manager-', '')}`}: ${n}`)
+    .join('; ')
+}
+
+/** тело запуска/предпросмотра: фильтры + срок + причина исключения */
+function selection(): Parameters<typeof reassessmentApi.launch>[0] {
+  return {
+    functional_group: functionalGroup.value,
+    org_unit_id: orgUnitId.value,
+    employee_ids: employeeIds.value,
+    due_date: dueDate.value ? dueDate.value.toISOString().slice(0, 10) : null,
+    reason: bypassReason.value.trim() || null,
+  }
+}
 
 function sourceLabel(source: string): string {
   return ({ manual: 'вручную', schema_activation: 'активация схемы (устар.)',
@@ -163,12 +196,7 @@ function filtersText(): string {
 async function doPreview() {
   busy.value = true
   try {
-    preview.value = await reassessmentApi.preview({
-      functional_group: functionalGroup.value,
-      org_unit_id: orgUnitId.value,
-      employee_ids: employeeIds.value,
-      due_date: dueDate.value ? dueDate.value.toISOString().slice(0, 10) : null,
-    })
+    preview.value = await reassessmentApi.preview(selection())
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Ошибка предпросмотра', detail: errMsg(e), life: 8000 })
   } finally {
@@ -178,23 +206,20 @@ async function doPreview() {
 
 async function doLaunch() {
   if (!preview.value) return
+  const reason = bypassReason.value.trim()
   const ok = await confirmDialog.ask({
     header: 'Запустить переоценку?',
     message: `Кого: ${preview.value.selected} в выборке (${totalCreated.value} получат задания)`
       + `\nФильтры: ${filtersText()}`
       + `\nДедлайн: ${dueDate.value ? dueDate.value.toISOString().slice(0, 10) : 'без срока'}`
-      + `\nОкно свежести: ${preview.value.freshness_days ?? '—'} дн.`,
+      + `\nОкно свежести: ${preview.value.freshness_days ?? '—'} дн.`
+      + (reason ? `\nИсключение минимального периода: ${reason}` : ''),
     okLabel: 'Запустить',
   })
   if (ok === null) return
   busy.value = true
   try {
-    summary.value = await reassessmentApi.launch({
-      functional_group: functionalGroup.value,
-      org_unit_id: orgUnitId.value,
-      employee_ids: employeeIds.value,
-      due_date: dueDate.value ? dueDate.value.toISOString().slice(0, 10) : null,
-    })
+    summary.value = await reassessmentApi.launch(selection())
     preview.value = null
     toast.add({ severity: 'success', summary: 'Переоценка запущена', life: 4000 })
     await loadLaunches()

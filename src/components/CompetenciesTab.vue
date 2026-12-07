@@ -27,6 +27,12 @@
                :severity="activeSession.status === 'pending_approval' ? 'warn'
                           : activeSession.status === 'approved' ? 'success' : 'info'"
                data-testid="session-status-tag" />
+          <!-- назначенный исполнитель этапа деактивирован — замена через реестр
+               ответственных версии схемы; в теге только типы, без имён -->
+          <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
+               :value="`под угрозой срыва: замените ответственного — ${atRiskTitles}`"
+               data-testid="session-at-risk"
+               v-tooltip.top="'Назначенный ответственный деактивирован — администратору: замените его в реестре ответственных версии схемы'" />
           <!-- утверждающий определён всегда (None — утверждает администратор):
                сессия «на утверждении» не висит без адресата -->
           <span class="muted small" data-testid="session-approver"
@@ -482,6 +488,10 @@ type StageComp = StageRow
 type ManagerRef = { id: number; full_name: string }
 const activeSession = ref<{ id: number; goal: string; deadline: string
   status: string; sides: SessionSide[]
+  /** версии снапшота сессии: по ним идёт разметка (предвыбор версии в карточке) */
+  matrix_ids?: number[]
+  /** этапы, чей назначенный исполнитель деактивирован (замена — через реестр версии) */
+  needs_replacement_types?: string[]
   /** утверждающий (null — администратор) и комментарии к этапам сторон; имена
    *  авторов комментариев приходят только администратору */
   approver?: ApproverRef; comments?: SideComment[]
@@ -492,21 +502,29 @@ const activeSession = ref<{ id: number; goal: string; deadline: string
   participants?: ParticipantRow[] | null
   status_history?: { status: string; at: string }[] } | null>(null)
 
-async function loadActiveSession() {
-  try {
-    const pairs: any[] = await competenciesApi.assessmentSessions(Number(props.employeeId))
-    const open = pairs.find((p) => p.status === 'open' || p.status === 'pending_approval')
-    activeSession.value = open
-      ? { id: open.id, goal: open.goal, deadline: open.deadline,
-          status: open.status, sides: open.sides || [],
-          approver: open.approver ?? null, comments: open.comments ?? [],
-          approver_user_id: open.approver_user_id,
-          completeness: open.completeness ?? null,
-          managers: open.managers ?? {},
-          participants: open.participants ?? null,
-          status_history: open.status_history || [] }
-      : null
-  } catch { activeSession.value = null }
+/** выполненная загрузка сессии — предвыбор версии ждёт её (правило смотрит на сессию) */
+let sessionLoad: Promise<void> = Promise.resolve()
+
+function loadActiveSession() {
+  sessionLoad = (async () => {
+    try {
+      const pairs: any[] = await competenciesApi.assessmentSessions(Number(props.employeeId))
+      const open = pairs.find((p) => p.status === 'open' || p.status === 'pending_approval')
+      activeSession.value = open
+        ? { id: open.id, goal: open.goal, deadline: open.deadline,
+            status: open.status, sides: open.sides || [],
+            matrix_ids: open.matrix_ids ?? [],
+            needs_replacement_types: open.needs_replacement_types ?? [],
+            approver: open.approver ?? null, comments: open.comments ?? [],
+            approver_user_id: open.approver_user_id,
+            completeness: open.completeness ?? null,
+            managers: open.managers ?? {},
+            participants: open.participants ?? null,
+            status_history: open.status_history || [] }
+        : null
+    } catch { activeSession.value = null }
+  })()
+  return sessionLoad
 }
 
 const GOAL_LABELS: Record<string, string> = {
@@ -523,6 +541,9 @@ function sessionStatusLabel(status: string): string {
 const isAdmin = computed(() => auth.me?.role === 'admin')
 /** утверждающий сессии всегда определён: имя либо «администратор» */
 const approverName = computed(() => activeSession.value?.approver?.full_name || 'администратор')
+/** этапы «под угрозой срыва» — названия типов, без персональных данных */
+const atRiskTitles = computed(() =>
+  (activeSession.value?.needs_replacement_types || []).map((c) => typeTitle(c)).join(', '))
 
 /** моя сторона для действий — только та, которую бэк разрешает мне подтвердить
  *  (can_confirm): оцениваемый — самооценка (кем бы он ни был по роли), иначе —
@@ -887,6 +908,10 @@ const orgMarkHint = computed(() =>
       : 'Подтвердить сторону вправе только её исполнитель')
 /** селектор версий: 0 = последняя актуальная, иначе matrix_id версии */
 const selectedMatrixId = ref(0)
+/** предвыбор версии (спека «Предвыбор схемы в интерфейсах»): один раз за открытие
+ *  сотрудника, после первой загрузки радара; ручной выбор отменяет — перезагрузки
+ *  радара (сохранения формы) выбор пользователя не перекрывают */
+const pendingPreselect = ref(true)
 const versionOptions = ref<RadarVersion[]>([])
 const STATUS_LABELS: Record<string, string> = {
   active: 'текущая', deprecated: 'устаревшая', archived: 'архивная',
@@ -1006,6 +1031,9 @@ async function applyRouteEdit() {
 // повторной ссылке с другим ?type: данные и deep link применяются заново
 watch(() => [props.employeeId, route.query.type, route.query.edit], async (cur, old) => {
   if (old && cur[0] !== old[0]) {
+    // смена сотрудника: селектор на актуальную, предвыбор считаем заново по его версиям
+    selectedMatrixId.value = 0
+    pendingPreselect.value = true
     await Promise.all([loadActiveSession(), load()])
   }
   const type = String(route.query.type || '')
@@ -1020,19 +1048,51 @@ function normGradeParam(): string | undefined {
 
 /** смена версии в селекторе: график по выбранной версии, сравнения сбрасываются */
 async function onVersionChange() {
+  pendingPreselect.value = false
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]
   await loadRadar()
 }
 
+/** правило предвыбора (спека change 4): версия, по которой идёт разметка, —
+ *  снапшот открытой сессии этого типа (в т.ч. устаревшая: хвост дозакрывают там);
+ *  иначе у активной есть разметки — остаёмся на ней; иначе версия с последней
+ *  завершённой оценкой (переходный период); разметок нет — активная */
+function applyVersionPreselect(versions: typeof versionOptions.value) {
+  const active = versions.find((v) => v.status === 'active')
+  const inSession = versions.find((v) => activeSession.value?.matrix_ids?.includes(v.matrix_id))
+  if (inSession && inSession.status !== 'active') {
+    selectedMatrixId.value = inSession.matrix_id
+    return
+  }
+  if (inSession || !active || active.latest_mark_date) {
+    selectedMatrixId.value = 0
+    return
+  }
+  const marked = versions
+    .filter((v) => v.status !== 'active' && v.latest_mark_date)
+    .sort((a, b) => (a.latest_mark_date! < b.latest_mark_date! ? 1 : -1))[0]
+  selectedMatrixId.value = marked?.matrix_id || 0
+}
+
 async function loadRadar() {
   if (!kind.value) { radar.value = null; versionOptions.value = []; return }
+  // версии именно этого ответа: параллельная перезагрузка (watch типа) не подменит их
+  let versions: typeof versionOptions.value = []
   try {
     radar.value = await competenciesApi.radar(props.employeeId, kind.value,
       undefined, normGradeParam(), selectedMatrixId.value || undefined)
-    versionOptions.value = radar.value?.versions || []
+    versionOptions.value = versions = radar.value?.versions || []
   } catch { radar.value = null; versionOptions.value = [] }
+  // предвыбор — только после первой загрузки радара сотрудника и его сессии
+  if (pendingPreselect.value) {
+    pendingPreselect.value = false
+    await sessionLoad
+    applyVersionPreselect(versions)
+    // предвыбрана не активная: перечитываем её радар тем же путём, что ручной выбор
+    if (selectedMatrixId.value) await onVersionChange()
+  }
 }
 
 async function load() {

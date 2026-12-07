@@ -311,6 +311,8 @@ export const reviewsApi = {
     cycle_id: number; freshness_days: number
     rows: { employee_id: number; name: string; grade: string
             suggested: string; min_period_blocked?: boolean; no_assessor_types?: string[]
+            /** отложен решением «не включать сейчас» — вне состава цикла, но в отчёте (до-джойн) */
+            deferred?: boolean
             open_sessions: { session_id: number; goal: string; deadline: string
                              age_days: number | null; stale_versions: number
                              urgent: boolean }[]
@@ -1295,6 +1297,10 @@ export type AssignmentDto = {
   blocked_reason: string | null
   session_id?: number | null
   session_status?: string | null
+  /** цель сессии ассесмента (null — задание без сессии) */
+  session_goal?: string | null
+  /** дедлайн сессии ассесмента (ISO-дата) */
+  session_deadline?: string | null
   /** комментарий утверждающего к возврату этой стороны (change 3 v5) */
   return_comment?: string | null
   /** что ещё не подтверждено в сессии, пока «моя часть готова» (роли/типы, без имён) */
@@ -1342,7 +1348,9 @@ export type ReassessmentSummary = {
   preexisting_open?: number
   freshness_days?: number
   selected: number
-  created: { 'competency-self': number; 'competency-manager-soft': number; 'competency-manager-hard': number }
+  /** по видам; оценки — по каждому типу скоупа (soft, hard и типы из реестра) */
+  created: { 'competency-self': number; 'competency-manager-soft': number;
+    'competency-manager-hard': number; [kind: string]: number }
   skipped: Record<string, string[]>
   previous_unfinished?: { launch_id: number; source: string; open_count: number }[]
 }
@@ -1421,6 +1429,8 @@ export type ReassessmentSelection = {
   org_unit_id?: number | null
   employee_ids?: number[]
   due_date?: string | null
+  /** причина административного исключения минимального периода (только админ) */
+  reason?: string | null
 }
 
 export const reassessmentApi = {

@@ -88,6 +88,10 @@
         <Column header="Тип задания">
           <template #body="{ data: a }">
             {{ typeTitle(a) }}
+            <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
+            <span v-if="a.session_goal" data-testid="session-goal" class="muted small session-goal">
+              цель: {{ goalLabel(a.session_goal) }}<template v-if="a.session_deadline"> · до {{ sessionDeadline(a.session_deadline) }}</template>
+            </span>
             <!-- комментарий утверждающего к возврату — в карточке задания -->
             <div v-if="a.return_comment" class="returned" data-testid="return-comment">
               Возвращено на доработку: «{{ a.return_comment }}»
@@ -137,7 +141,12 @@
           <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
         </Column>
         <Column header="Тип задания">
-          <template #body="{ data: a }">{{ typeTitle(a) }}</template>
+          <template #body="{ data: a }">
+            {{ typeTitle(a) }}
+            <span v-if="a.session_goal" data-testid="session-goal" class="muted small session-goal">
+              цель: {{ goalLabel(a.session_goal) }}<template v-if="a.session_deadline"> · до {{ sessionDeadline(a.session_deadline) }}</template>
+            </span>
+          </template>
         </Column>
         <Column header="Состояние">
           <template #body="{ data: a }">
@@ -369,6 +378,12 @@ const GOAL_LABELS: Record<string, string> = {
 }
 function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 
+/** ISO-дата дедлайна сессии в короткий формат (05.12.2026); 'T00:00:00' — дата
+ *  читается как локальная, а не UTC-полночь (в отрицательной зоне уезжала на день) */
+function sessionDeadline(d: string | null | undefined): string {
+  return d ? new Date(`${d}T00:00:00`).toLocaleDateString('ru-RU') : ''
+}
+
 async function approveFromHub(r: ApprovalQueueRow) {
   const ok = await confirmDialog.ask({
     header: 'Утвердить сессию',
@@ -477,6 +492,8 @@ onMounted(load)
 .nowrap { white-space: nowrap; }
 /* комментарий возврата — под типом задания */
 .returned { color: #b45309; font-size: 0.8rem; margin-top: 2px; white-space: normal; }
+/* цель и дедлайн сессии — строкой под видом задания */
+.session-goal { display: block; margin-top: 2px; white-space: normal; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }

@@ -4,11 +4,13 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
+import type { ReassessmentSummary } from '../src/api/endpoints'
 
 // мок API-слоя контура заданий (vi.hoisted: фабрика vi.mock поднимается вверх файла)
 const { reassessmentMock, registryMock } = vi.hoisted(() => {
   const reassessmentMock = {
-    preview: vi.fn(async () => ({
+    // ключи created/skipped — динамические (типы реестра, причины отсеивания)
+    preview: vi.fn(async (): Promise<ReassessmentSummary> => ({
       selected: 3, freshness_days: 30,
       created: { 'competency-self': 2, 'competency-manager-soft': 1, 'competency-manager-hard': 0 },
       skipped: { 'свежая оценка': ['Петров П.П.'] },
@@ -162,8 +164,11 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     await w.find('[data-testid="btn-preview"]').trigger('click')
     await settle()
     expect(reassessmentApi.preview).toHaveBeenCalledWith({
-      functional_group: 'backend', org_unit_id: null, employee_ids: [], due_date: null })
+      functional_group: 'backend', org_unit_id: null, employee_ids: [], due_date: null,
+      reason: null })
     expect(w.find('[data-testid="preview-block"]').text()).toContain('Получат задания: 3')
+    // разбивка по видам — включая типы из реестра (не только soft/hard)
+    expect(w.find('[data-testid="preview-block"]').text()).toContain('рук-ли soft: 1')
     expect(w.text()).toContain('свежая оценка')
     expect(w.text()).toContain('Петров П.П.')
     expect(w.find('[data-testid="previous-unfinished"]').text())
@@ -182,8 +187,66 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     await w.find('[data-testid="btn-launch"]').trigger('click')
     await settle()
     expect(reassessmentApi.launch).toHaveBeenCalledWith({
-      functional_group: null, org_unit_id: null, employee_ids: [], due_date: null })
+      functional_group: null, org_unit_id: null, employee_ids: [], due_date: null,
+      reason: null })
     expect(w.find('[data-testid="launch-summary"]').text()).toContain('Запуск #7')
+  })
+
+  it('минимальный период в предпросмотре: причина исключения уходит в пересчёт и в запуск', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 2, freshness_days: 30,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: { 'не истёк минимальный период': ['Иванов И.И.', 'Сидоров С.С.'] },
+    })
+    const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-preview"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="bypass-row"]').exists()).toBe(true)
+    expect(w.find('[data-testid="btn-launch"]').attributes('disabled')).toBeDefined()
+
+    // причина введена → повторный предпросмотр уже с ней (админ обходит период)
+    const bypassed = {
+      selected: 2, freshness_days: 30,
+      created: { 'competency-self': 2, 'competency-manager-product': 1,
+        'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: {},
+    }
+    reassessmentMock.preview.mockResolvedValueOnce(bypassed)
+    await w.find('[data-testid="bypass-reason"]').setValue('  на повышение ')
+    await w.find('[data-testid="bypass-preview"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith({
+      functional_group: null, org_unit_id: null, employee_ids: [], due_date: null,
+      reason: 'на повышение' })
+    expect(w.find('[data-testid="preview-block"]').text()).toContain('рук-ли product: 1')
+    expect(w.find('[data-testid="btn-launch"]').attributes('disabled')).toBeUndefined()
+
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.launch).toHaveBeenCalledWith({
+      functional_group: null, org_unit_id: null, employee_ids: [], due_date: null,
+      reason: 'на повышение' })
+  })
+
+  it('причины отсеивания сотрудника целиком — с человеческими подписями', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 3, freshness_days: 30,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: { 'открытая сессия ассесмента': ['Иванов И.И.'],
+        'не истёк минимальный период': ['Сидоров С.С.'],
+        'оценщик не назначен': ['Петров П.П.'] },
+    })
+    const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-preview"]').trigger('click')
+    await settle()
+    const text = w.find('[data-testid="preview-block"]').text()
+    expect(text).toContain('открытая сессия ассесмента')
+    expect(text).toContain('не истёк минимальный период')
+    expect(text).toContain('нет назначенного ответственного по типу')
   })
 
   it('список запусков: прогресс, пометка источника «цикл», просрочка, отмена с id запуска', async () => {

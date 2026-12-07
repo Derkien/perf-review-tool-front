@@ -211,4 +211,36 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(competenciesApi.markSchemaReady).toHaveBeenCalledWith(35)
     expect(dialog(w).exists()).toBe(false)
   })
+
+  it('кнопка реестра есть у версии любого статуса: активная, устаревшая, архивная', async () => {
+    const w = await mountExpanded()
+    // раньше активной версии кнопки не было вовсе — деактивированного оценщика
+    // нельзя было заменить на живой схеме
+    for (const statusText of ['активная', 'устаревшая', 'архивная']) {
+      expect(versionRow(w, statusText).find('[data-testid="version-assessors"]').exists()).toBe(true)
+    }
+  })
+
+  it('архивная версия: реестр только для чтения — записка, таблица; формы назначения нет', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockResolvedValueOnce({ ...readyAll, assessors: { soft: [
+      { employee_id: 7, name: 'Уволенный У.', email: 'u@itgri.ru', needs_replacement: true }] } })
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'архивная').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      expect(dialog(w).exists()).toBe(true)
+      expect(w.find('[data-testid="assessors-readonly-note"]').text())
+        .toContain('Архивная версия — ответственные доступны только для чтения')
+      // таблица с пометкой «требует замены» на месте
+      expect(dialog(w).text()).toContain('требует замены')
+      // формы и действия изменений скрыты
+      expect(w.find('[data-testid="assessors-assign"]').exists()).toBe(false)
+      expect(w.find('[data-testid="assessors-pick"]').exists()).toBe(false)
+      expect(dialog(w).find('button[aria-label="Убрать"]').exists()).toBe(false)
+      expect(dialog(w).text()).not.toContain('Скопировать с предыдущей версии')
+      expect(dialog(w).text()).not.toContain('Готова к активации')
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
 })

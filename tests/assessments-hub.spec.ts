@@ -18,6 +18,8 @@ const mine = [
     progress: { matrices: [] } },
   { id: 2, kind: 'competency-self', kind_title: 'Самооценка компетенций', status: 'notified',
     due_date: '2026-11-05', overdue: true, blocked_reason: null,
+    // цель и дедлайн сессии ассесмента (видны в строке задания хаба)
+    session_goal: 'baseline', session_deadline: '2026-12-05',
     assignee: { id: 5, name: 'Иванов И.И.' },
     subject: empShort(5, 'Иванов И.И.'), context: {},
     created_at: '2026-11-01T10:00:00', done_at: null, launch_id: 7,
@@ -425,6 +427,23 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(w.find('[data-testid="empty-queue"]').text())
       .toContain('всё заполнено или переоценка ещё не запускалась')
   })
+
+  it('цель и дедлайн сессии — в строке задания сессии; задание без сессии строки цели не имеет', async () => {
+    setAuth()
+    const w = await mountHub()
+    const active = w.find('[data-testid="assignments-table"]')
+    // competency-self с сессией: цель и дедлайн под видом задания
+    const row = active.findAll('tbody tr').find((r) => r.text().includes('Самооценка компетенций'))!
+    const goal = row.find('[data-testid="session-goal"]')
+    expect(goal.exists()).toBe(true)
+    expect(goal.text()).toContain('цель: задать базу')
+    expect(goal.text()).toContain('05.12.2026')
+    // задание сессии без session_goal (competency-manager Сидорова) и peer-оценка — строки цели нет
+    const sidorov = active.findAll('tbody tr').find((r) => r.text().includes('Сидоров'))!
+    expect(sidorov.find('[data-testid="session-goal"]').exists()).toBe(false)
+    const peer = active.findAll('tbody tr').find((r) => r.text().includes('Петров'))!
+    expect(peer.find('[data-testid="session-goal"]').exists()).toBe(false)
+  })
 })
 
 describe('AssignmentGuide: гайд «Как это работает» (14.1)', () => {
@@ -703,6 +722,27 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     approver = null
     const w2 = await mountSoft()
     expect(w2.find('[data-testid="session-approver"]').text()).toContain('администратор')
+  })
+
+  it('этап с деактивированным исполнителем — тег «под угрозой срыва» с названием типа', async () => {
+    setAuth([], 'line-manager')
+    await withSession((b) => ({ ...b, needs_replacement_types: ['soft'] }), async () => {
+      const w = await mountSoft()
+      const tag = w.find('[data-testid="session-at-risk"]')
+      expect(tag.exists()).toBe(true)
+      // названия типов через реестр, без персональных данных
+      expect(tag.text()).toContain('под угрозой срыва: замените ответственного — Софты')
+    })
+  })
+
+  it('исполнители активны (поле пусто или отсутствует) — тега угрозы нет', async () => {
+    setAuth([], 'line-manager')
+    const w = await mountSoft()
+    expect(w.find('[data-testid="session-at-risk"]').exists()).toBe(false)
+    await withSession((b) => ({ ...b, needs_replacement_types: [] }), async () => {
+      const w2 = await mountSoft()
+      expect(w2.find('[data-testid="session-at-risk"]').exists()).toBe(false)
+    })
   })
 
   it('комментарии этапа — в окне полноты: свой «Мой комментарий», чужой — по имени автора', async () => {

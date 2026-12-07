@@ -80,8 +80,9 @@
             <Column header="Действия">
               <template #body="{ data: v }">
                 <span class="acts">
-                  <Button v-if="['draft', 'ready', 'deprecated'].includes(v.status)"
-                          icon="pi pi-users" text rounded size="small"
+                  <!-- реестр открыт у версии любого статуса: у активной — заменить
+                       «требует замены» и дозначать ответственных; архивная — на чтение -->
+                  <Button icon="pi pi-users" text rounded size="small"
                           aria-label="Ответственные"
                           v-tooltip.top="'Ответственные за оценку: назначение, перенос, чек-лист готовности'"
                           data-testid="version-assessors" @click.stop="openAssessors(g, v)" />
@@ -280,6 +281,10 @@
             :header="`Ответственные · ${assessorsGroup?.specialty || ''} · v${assessorsVersion?.version ?? ''}`"
             style="width: 720px" data-testid="assessors-dialog">
       <div v-if="readiness" class="assessors-body">
+        <!-- архивная версия: бэк даёт 409 на assign/remove/copy — форму скрываем -->
+        <div v-if="assessorsReadonly" class="muted small" data-testid="assessors-readonly-note">
+          Архивная версия — ответственные доступны только для чтения
+        </div>
         <!-- чек-лист готовности -->
         <div class="readiness-block" data-testid="readiness-checks">
           <b>Чек-лист готовности к активации</b>
@@ -292,8 +297,8 @@
             активируется, а сессии сотрудникам не запускаются.
           </div>
         </div>
-        <!-- назначение по типу -->
-        <div class="assign-row">
+        <!-- назначение по типу (скрыто у архивной — только чтение) -->
+        <div v-if="!assessorsReadonly" class="assign-row">
           <Select v-model="assessorsType" :options="readiness.types" size="small"
                   data-testid="assessors-type" class="grow" />
           <MultiSelect v-model="assessorsPick" :options="employeeOptions" size="small"
@@ -317,13 +322,13 @@
           </Column>
           <Column header="">
             <template #body="{ data: a }">
-              <Button icon="pi pi-ban" text rounded size="small" severity="danger"
+              <Button v-if="!assessorsReadonly" icon="pi pi-ban" text rounded size="small" severity="danger"
                       aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
                       :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
             </template>
           </Column>
         </AppTable>
-        <div class="dialog-actions">
+        <div v-if="!assessorsReadonly" class="dialog-actions">
           <Button label="Скопировать с предыдущей версии" size="small" text
                   :loading="assessorsBusy" @click="copyFromPrevious" />
           <Button v-if="assessorsVersion?.status === 'draft'" label="Готова к активации"
@@ -684,6 +689,8 @@ const readiness = ref<Readiness | null>(null)
 const assessorsBusy = ref(false)
 const assessorsType = ref('')
 const assessorsPick = ref<number[]>([])
+/** архивная версия — реестр только на чтение (бэк даёт 409 на изменения) */
+const assessorsReadonly = computed(() => assessorsVersion.value?.status === 'archived')
 
 function openAssessors(g: GroupRow, v: SchemaVersion) {
   assessorsGroup.value = g
@@ -725,8 +732,8 @@ async function removeAssessorRow(a: { employee_id: number; name: string }) {
   const ok = await confirmDialog.ask({
     header: 'Убрать из оценщиков',
     message: `Кого: ${a.name}\nТип: ${assessorsType.value}, версия v${assessorsVersion.value.version}\n\n`
-      + 'Открытые задания оценки у сотрудника останутся; для новых сессий по этому '
-      + 'типу нужен другой ответственный.',
+      + 'Его открытые задания оценки по этой версии будут отменены, сторона сессии '
+      + 'останется остальным ответственным. Подтверждённые им стороны не меняются.',
     okLabel: 'Убрать', danger: true,
   })
   if (ok === null) return

@@ -86,6 +86,8 @@ vi.mock('../src/api/endpoints', () => ({
         matrix_ids: [11], items_count: 2, self_marks: 1, manager_marks: 1,
         sides: [], approver_user_id: null, closed_at: '2026-08-02T10:00:00' },
     ]),
+    // открытая/ожидающая сессия сотрудника (плашка сессии; пусто — сессии нет)
+    assessmentSessions: vi.fn(async () => []),
     sessionDetail: vi.fn(async () => ({ rows: [], categories: { self: [], manager: [] } })),
     sessionXlsx: vi.fn(async () => new Blob(['x'])),
     xlsxCompare: vi.fn(async () => new Blob(['x'])),
@@ -437,10 +439,11 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     expect(badge.text()).toContain('v2')
   })
 
-  it('селектор версий: дефолт — актуальная; смена шлёт matrix_id в радар (3.2)', async () => {
+  it('предвыбор: активная с разметками — актуальная (0); смена шлёт matrix_id в радар (3.2)', async () => {
     const w = mountTab()
     await settle()
     const vm: any = w.vm
+    // у активной версии есть разметки — предвыбор остаётся на ней
     expect(vm.selectedMatrixId).toBe(0)
     // две версии — селектор виден, с метками статусов
     const select = w.find('[data-testid="version-select"]')
@@ -451,6 +454,86 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     vm.selectedMatrixId = 11
     await vm.onVersionChange()
     await settle()
+    expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, 11)
+  })
+
+  it('предвыбор: активная без разметок + старая с оценкой — открывается старая версия (переходный период)', async () => {
+    ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: '2026-09-01' },
+      ],
+    })
+    const w = mountTab()
+    await settle()
+    const vm: any = w.vm
+    expect(vm.selectedMatrixId).toBe(11)
+    // предвыбранная версия загружена тем же путём, что ручной выбор
+    expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, 11)
+  })
+
+  it('предвыбор: разметок нет ни в одной версии — остаётся активная (0)', async () => {
+    ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: null },
+      ],
+    })
+    const w = mountTab()
+    await settle()
+    expect((w.vm as any).selectedMatrixId).toBe(0)
+    expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, undefined)
+  })
+
+  it('предвыбор: открытая сессия по устаревшей версии — открывается она (разметка идёт там)', async () => {
+    ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: null },
+      ],
+    })
+    // хвост: сессия идёт по снапшоту v1, отметок в ней ещё нет
+    ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 41, goal: 'regular', status: 'open', deadline: '2026-12-20',
+        matrix_ids: [11], items_count: 1, self_marks: 0, manager_marks: 0,
+        sides: [], approver_user_id: null, closed_at: null },
+    ])
+    const w = mountTab()
+    await settle()
+    expect((w.vm as any).selectedMatrixId).toBe(11)
+  })
+
+  it('предвыбор: сессия по активной версии — остаёмся на ней, даже если отметок в ней нет', async () => {
+    ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: '2026-09-01' },
+      ],
+    })
+    ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 42, goal: 'regular', status: 'open', deadline: '2026-12-20',
+        matrix_ids: [12], items_count: 1, self_marks: 0, manager_marks: 0,
+        sides: [], approver_user_id: null, closed_at: null },
+    ])
+    const w = mountTab()
+    await settle()
+    expect((w.vm as any).selectedMatrixId).toBe(0)
+  })
+
+  it('предвыбор: ручной выбор переживает перезагрузку радара (сохранение формы)', async () => {
+    const w = mountTab()
+    await settle()
+    const vm: any = w.vm
+    vm.selectedMatrixId = 11
+    await vm.onVersionChange()
+    await settle()
+    await vm.load()  // перезагрузка радара после сохранения формы
+    await settle()
+    expect(vm.selectedMatrixId).toBe(11)
     expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, 11)
   })
 
