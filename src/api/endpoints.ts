@@ -1257,6 +1257,8 @@ export type SessionSide = {
   can_confirm?: boolean
   proxy_saves?: { employee_id: number; user_id: number; at: string }[]
   confirmed_by?: number
+  /** закрыта системой принудительным закрытием, а не исполнителем */
+  forced?: boolean
 }
 export type StageRow = { type_code: string; covered: number; total: number
   done: { name: string; level: string }[]; missing: string[] }
@@ -1407,7 +1409,8 @@ export const adminAssignmentsApi = {
     if (error) raise(error, '/admin/assignments')
     return data as never
   },
-  async cancel(id: number): Promise<{ ok: boolean }> {
+  /** sessions_cancelled — сессии ассесмента, отменённые вместе с последними открытыми заданиями */
+  async cancel(id: number): Promise<{ ok: boolean; sessions_cancelled: number[] }> {
     const { data, error } = await client.POST('/admin/assignments/{assignment_id}/admin-cancel', {
       params: { path: { assignment_id: id } },
     })
@@ -1422,7 +1425,7 @@ export const adminAssignmentsApi = {
     return data as never
   },
   async bulk(action: 'cancel' | 'remind', ids: number[]): Promise<{
-    ok: boolean; requested: number; applied: number
+    ok: boolean; requested: number; applied: number; sessions_cancelled: number[]
   }> {
     const { data, error } = await client.POST('/admin/assignments/bulk', {
       body: { action, ids } as never,
@@ -1468,8 +1471,10 @@ export const reassessmentApi = {
     if (error) raise(error, '/admin/launches/{launch_id}/cancel')
     return data as never
   },
+  /** side_closed — сторона после закрытия полна и зафиксирована системой */
   async forceClose(body: { employee_id: number; matrix_id: number; assessor_kind: string }): Promise<{
     system_marks: number; assessed_on: string; closed_assignments: number[]
+    side_closed: boolean; session_status: string
   }> {
     const { data, error } = await client.POST('/admin/competency-reassessment/force-close', {
       body: body as never,

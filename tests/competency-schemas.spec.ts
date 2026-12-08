@@ -343,9 +343,11 @@ describe('CompetencySchemasTab: активация/удаление через �
     expect(modal.text()).toContain('Автозапуск переоценки при активации отключён')
     expect(modal.text()).toContain('Активировать версию: v4')   // объект действия (готовая версия)
     expect(modal.text()).toContain('Сейчас активна: v2')
-    // до нажатия видно, сколько незавершённых заданий переходит на новую версию
+    // до нажатия видно, сколько незавершённых заданий останется открытым по прежней версии
     expect(competenciesApi.schemaReadiness).toHaveBeenCalledWith(14)
     expect(modal.text()).toContain('Незавершённых заданий по схеме: 3')
+    // открытая сессия достраивается по снапшоту: модалка не обещает «по новой версии»
+    expect(modal.text()).toContain('останутся открытыми по прежней версии и будут закрываться по ней')
     const ok = w.findAll('button').find((b) => b.text() === 'Активировать' && b.attributes('severity') !== 'secondary')
     // ОК в футере модалки — текстовая кнопка внутри диалога (в таблице — иконки)
     await modal.findAll('button').find((b) => b.text() === 'Активировать')!.trigger('click')
@@ -591,6 +593,31 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     const row22 = w.findAll('tr').find((r) => r.text().includes('#22'))!
     expect(row22.exists()).toBe(true)
     expect(w.find('[data-testid="session-completeness"]').exists()).toBe(false)
+  })
+
+  it('сторона, закрытая принудительно, — «Закрыта принудительно», а не «Подтверждена»; отменённая сессия — «отменена»', async () => {
+    // список истории — весь тест (компонент читает его несколько раз); в конце —
+    // прежняя реализация, иначе отменённая сессия утечёт в соседние тесты
+    const sessions = competenciesApi.sessions as ReturnType<typeof vi.fn>
+    const listImpl = sessions.getMockImplementation() as unknown as () => Promise<unknown>
+    sessions.mockImplementation(async () => [{
+      id: 23, goal: 'baseline', status: 'cancelled', deadline: '2026-12-20', matrix_ids: [11],
+      items_count: 2, self_marks: 0, manager_marks: 0, sides: [], approver_user_id: null, closed_at: null }])
+    ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{
+      id: 24, goal: 'baseline', status: 'open', deadline: '2026-12-23', matrix_ids: [11],
+      items_count: 2, self_marks: 0, manager_marks: 2, sides: [
+        { role: 'self', type_code: null, status: 'draft' },
+        { role: 'manager', type_code: 'hard', status: 'submitted', forced: true }] }])
+    try {
+      const w = mountTab()
+      await settle()
+      // исполнитель сторону не подтверждал — «Подтверждена» было бы враньём
+      expect(w.find('[data-testid="manager-forced-hard"]').text()).toBe('Закрыта принудительно')
+      expect(w.find('[data-testid="manager-confirmed-hard"]').exists()).toBe(false)
+      expect(w.findAll('tr').find((r) => r.text().includes('#23'))!.text()).toContain('отменена')
+    } finally {
+      sessions.mockImplementation(listImpl)
+    }
   })
 
   it('сравнение: клик по строке добавляет сессию на паутинку, ≤2 (6.3 v2)', async () => {

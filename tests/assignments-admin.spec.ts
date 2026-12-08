@@ -7,7 +7,11 @@ import { defineComponent, h } from 'vue'
 import type { ReassessmentSummary } from '../src/api/endpoints'
 
 // мок API-слоя контура заданий (vi.hoisted: фабрика vi.mock поднимается вверх файла)
-const { reassessmentMock, registryMock } = vi.hoisted(() => {
+const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow } = vi.hoisted(() => {
+  // подтверждение и тост — именованные моки: тесты читают, что модалка сказала
+  // до нажатия и что сообщение назвало после
+  const confirmAsk = vi.fn(async () => 'ok' as const)
+  const toastAdd = vi.fn()
   const reassessmentMock = {
     // ключи created/skipped — динамические (типы реестра, причины отсеивания)
     preview: vi.fn(async (): Promise<ReassessmentSummary> => ({
@@ -35,11 +39,13 @@ const { reassessmentMock, registryMock } = vi.hoisted(() => {
     }]),
     cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
     forceClose: vi.fn(async () => ({ system_marks: 3, assessed_on: '2026-11-10',
-                                     closed_assignments: [11] })),
+                                     closed_assignments: [11], side_closed: false,
+                                     session_status: 'open' })),
   }
   const registryRow = (over: Record<string, unknown>) => ({
     id: 21, kind: 'competency-self', kind_title: 'Самооценка компетенций',
     status: 'notified', due_date: '2026-11-20', overdue: false,
+    session_id: 6,
     assignee: { id: 5, name: 'Иванов И.И.' }, subject: { id: 5, name: 'Иванов И.И.' },
     context: {}, created_at: '2026-11-01T10:00:00', done_at: null, launch_id: 7,
     progress: { matrices: [] }, ...over,
@@ -54,11 +60,11 @@ const { reassessmentMock, registryMock } = vi.hoisted(() => {
                        subject: { id: 6, name: 'Сидоров С.С.' } }),
       ],
     })),
-    cancel: vi.fn(async () => ({ ok: true })),
+    cancel: vi.fn(async () => ({ ok: true, sessions_cancelled: [] })),
     remind: vi.fn(async () => ({ ok: true, sent: 1 })),
-    bulk: vi.fn(async () => ({ ok: true, requested: 1, applied: 1 })),
+    bulk: vi.fn(async () => ({ ok: true, requested: 1, applied: 1, sessions_cancelled: [] })),
   }
-  return { reassessmentMock, registryMock }
+  return { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow }
 })
 
 vi.mock('../src/api/endpoints', () => ({
@@ -103,12 +109,11 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin' }) }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки; здесь мокаем,
 // чтобы тесты «клик → уходящий запрос» не зависели от UI подтверждения
 vi.mock('../src/composables/useAppConfirm', () => ({
-  useAppConfirm: () => ({ state: { value: null },
-                          ask: vi.fn(async () => 'ok') }),
+  useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
 }))
 
 config.global.config.warnHandler = () => undefined
@@ -313,6 +318,23 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     expect(reassessmentApi.forceClose).toHaveBeenCalledWith({
       employee_id: 5, matrix_id: 9, assessor_kind: 'manager' })
   })
+
+  it('force-close: модалка предупреждает о закрытии стороны; сообщение называет закрытую сторону и статус сессии', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    vi.mocked(reassessmentApi.forceClose).mockResolvedValueOnce({
+      system_marks: 3, assessed_on: '2026-11-10', closed_assignments: [11],
+      side_closed: true, session_status: 'pending_approval' })
+    const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('.launch-head').trigger('click')
+    await settle()
+    await w.find('[data-testid="btn-force-close"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('она закроется принудительно, без подтверждения исполнителя') }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Проставлено системных отметок: 3 · сторона закрыта принудительно · сессия на утверждении' }))
+  })
 })
 
 describe('OutboxLogTab: лог рассылки (9.3)', () => {
@@ -364,6 +386,53 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await w.find('[data-testid="row-cancel"]').trigger('click')
     await settle()
     expect(adminAssignmentsApi.cancel).toHaveBeenCalledWith(21)
+  })
+
+  it('отмена задания сессии: модалка предупреждает об отмене сессии до нажатия, сообщение называет отменённую сессию', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    vi.mocked(adminAssignmentsApi.cancel).mockResolvedValueOnce({ ok: true, sessions_cancelled: [6] })
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="row-cancel"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Сессия ассесмента, в которой не останется открытых заданий, будет отменена.') }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Задание отменено · сессия отменена: #6' }))
+  })
+
+  it('задание вне сессии: предупреждения об отмене сессии нет, сообщение без сессий', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
+      total: 1, kind_titles: {},
+      items: [registryRow({ session_id: null })] } as never)
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="row-cancel"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.not.stringContaining('Сессия ассесмента') }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Задание отменено' }))
+  })
+
+  it('force-close из строки: сообщение называет закрытую сторону, если система её зафиксировала', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
+      total: 1, kind_titles: {},
+      items: [registryRow({ kind: 'competency-manager', kind_title: 'Оценка компетенций подчинённого',
+                                 progress: { matrices: [{ type_code: 'soft', specialty: 'backend', version: 2,
+                                                          matrix_id: 9, covered: 1, total: 4, complete: false }] } })] } as never)
+    vi.mocked(reassessmentApi.forceClose).mockResolvedValueOnce({
+      system_marks: 3, assessed_on: '2026-11-10', closed_assignments: [11],
+      side_closed: true, session_status: 'open' })
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="row-force-close"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Если сторона после этого полна — она закроется принудительно') }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Проставлено системных отметок: 3 · сторона закрыта принудительно' }))
   })
 
   it('напоминание из строки уходит с id; для done-заданий кнопок действий нет', async () => {

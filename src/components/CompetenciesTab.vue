@@ -71,9 +71,12 @@
             <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
             {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
           </button>
-          <!-- статус подтверждения — отдельно от признака заполненности -->
-          <Tag v-if="selfSide?.status === 'submitted'" value="Подтверждена" severity="success"
-               data-testid="self-confirmed" />
+          <!-- статус подтверждения — отдельно от признака заполненности; закрытая
+               принудительно сторона помечается так, а не «подтверждена» -->
+          <Tag v-if="selfSide?.status === 'submitted'"
+               :value="selfSide.forced ? 'Закрыта принудительно' : 'Подтверждена'"
+               :severity="selfSide.forced ? 'warn' : 'success'"
+               :data-testid="selfSide.forced ? 'self-forced' : 'self-confirmed'" />
           <span v-else-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
                 v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
         </div>
@@ -92,8 +95,10 @@
               {{ sd.type_code }}
               <b v-if="managerStageOf(sd).total">{{ managerStageOf(sd).covered }} из {{ managerStageOf(sd).total }}</b>
             </button>
-            <Tag v-if="sd.status === 'submitted'" value="Подтверждена" severity="success"
-                 :data-testid="`manager-confirmed-${sd.type_code}`" />
+            <Tag v-if="sd.status === 'submitted'"
+                 :value="sd.forced ? 'Закрыта принудительно' : 'Подтверждена'"
+                 :severity="sd.forced ? 'warn' : 'success'"
+                 :data-testid="sd.forced ? `manager-forced-${sd.type_code}` : `manager-confirmed-${sd.type_code}`" />
             <span v-else-if="sd.return_comment" class="sc-missing"
                   :data-testid="`manager-returned-${sd.type_code}`"
                   v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
@@ -543,7 +548,8 @@ function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 
 function sessionStatusLabel(status: string): string {
   return ({ open: 'в работе', pending_approval: 'на утверждении', approved: 'утверждена',
-            completed: 'завершена', expired: 'истекла' } as Record<string, string>)[status] || status
+            completed: 'завершена', expired: 'истекла', cancelled: 'отменена',
+          } as Record<string, string>)[status] || status
 }
 
 const isAdmin = computed(() => auth.me?.role === 'admin')

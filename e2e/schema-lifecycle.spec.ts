@@ -42,7 +42,7 @@ test('change 4: черновик → ответственные → готова
   await expect(schemas.versionRow('готова')).toContainText('v2')
   await schemas.versionRow('готова').getByRole('button', { name: 'Активировать' }).click()
   // до нажатия видно, сколько незавершённых заданий скоупа перейдёт на новую версию
-  await expect(schemas.dialog()).toContainText(/Незавершённых заданий по схеме: (нет|\d+)/)
+  await expect(schemas.dialog()).toContainText(/Незавершённых заданий по схеме(: \d+| нет)/)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/schema-lifecycle/03-activate-unfinished.png' })
   await schemas.confirmActivate()
   await expect(schemas.versionRow('активная')).toContainText('v2')

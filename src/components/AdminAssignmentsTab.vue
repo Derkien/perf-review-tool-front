@@ -109,7 +109,6 @@ import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
 import { adminAssignmentsApi, reassessmentApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const router = useRouter()
@@ -165,6 +164,10 @@ const loading = ref(false)
 const busy = ref(false)
 
 const isOpen = (a: AssignmentDto) => ['pending', 'notified'].includes(a.status)
+/** сообщение об отмене называет и отменённые сессии — иначе блок сессии в карточке
+ *  исчез бы без объяснения */
+const sessionsNote = (ids: number[] | undefined) => !ids?.length ? ''
+  : ` · ${ids.length === 1 ? 'сессия отменена' : 'сессий отменено'}: #${ids.join(', #')}`
 const applicable = computed(() =>
   items.value.filter((a) => isOpen(a) && selectedKeys.value.has(String(a.id))))
 
@@ -201,21 +204,24 @@ function onPage(p: number) {
   load()
 }
 
+const SESSION_CANCEL_NOTE = 'Сессия ассесмента, в которой не останется открытых заданий, будет отменена.'
+const SESSION_FORCE_NOTE = 'Если сторона после этого полна — она закроется принудительно, без подтверждения исполнителя.'
+
 async function cancelOne(a: AssignmentDto) {
   const ok = await confirmDialog.ask({
     header: 'Отменить задание?',
     message: `Что: отмена задания «${a.kind_title}»\nКого: исполнитель ${a.assignee?.name || '—'}`
-      + `${a.subject?.name ? `, объект ${a.subject.name}` : ''}`,
+      + `${a.subject?.name ? `, объект ${a.subject.name}` : ''}`
+      + (a.session_id ? `\n${SESSION_CANCEL_NOTE}` : ''),
     okLabel: 'Отменить задание', danger: true,
   })
   if (ok === null) return
   try {
-    await adminAssignmentsApi.cancel(a.id)
-    toast.add({ severity: 'success', summary: 'Задание отменено', life: 4000 })
+    const res = await adminAssignmentsApi.cancel(a.id)
+    toast.add({ severity: 'success', life: 4000,
+                summary: 'Задание отменено' + sessionsNote(res.sessions_cancelled) })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function remindOne(a: AssignmentDto) {
@@ -229,9 +235,7 @@ async function remindOne(a: AssignmentDto) {
   try {
     await adminAssignmentsApi.remind(a.id)
     toast.add({ severity: 'success', summary: 'Напоминание отправлено', life: 4000 })
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
@@ -242,7 +246,8 @@ async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
       + `\nВид: ${kindOf === 'self' ? 'самооценка' : 'руководительская'}`
       + `\nНепокрыто: ${m.total - m.covered} из ${m.total}`
       + '\nПо ним будут проставлены нормы грейда оцениваемого из версии схемы '
-      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»',
+      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»'
+      + `\n${SESSION_FORCE_NOTE}`,
     okLabel: 'Закрыть принудительно', danger: true,
   })
   if (ok === null) return
@@ -250,12 +255,11 @@ async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
     const res = await reassessmentApi.forceClose({
       employee_id: a.subject?.id as number, matrix_id: m.matrix_id, assessor_kind: kindOf,
     })
-    toast.add({ severity: 'success', summary: `Проставлено системных отметок: ${res.system_marks}`,
-                life: 5000 })
+    toast.add({ severity: 'success', life: 5000, summary: `Проставлено системных отметок: ${res.system_marks}`
+                + (res.side_closed ? ' · сторона закрыта принудительно' : '')
+                + (res.session_status === 'pending_approval' ? ' · сессия на утверждении' : '') })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function bulk(action: 'cancel' | 'remind') {
@@ -266,7 +270,8 @@ async function bulk(action: 'cancel' | 'remind') {
     header: action === 'cancel' ? 'Отменить выбранные задания?' : 'Напомнить выбранным?',
     message: `Что: ${action === 'cancel' ? 'отмена' : 'напоминание'} ${rows.length} заданий`
       + `\nКому: ${assignees.slice(0, 5).join(', ')}${assignees.length > 5 ? ` и ещё ${assignees.length - 5}` : ''}`
-      + (action === 'cancel' ? '\nВыполненные задания не затрагиваются.' : ''),
+      + (action === 'cancel' ? '\nВыполненные задания не затрагиваются.' : '')
+      + (action === 'cancel' && rows.some((r) => r.session_id) ? `\n${SESSION_CANCEL_NOTE}` : ''),
     okLabel: action === 'cancel' ? 'Отменить' : 'Напомнить', danger: action === 'cancel',
   })
   if (ok === null) return
@@ -274,12 +279,11 @@ async function bulk(action: 'cancel' | 'remind') {
   try {
     const res = await adminAssignmentsApi.bulk(action, rows.map((r) => r.id))
     toast.add({ severity: 'success',
-                summary: `Применено: ${res.applied} из ${res.requested}`, life: 4000 })
+                summary: `Применено: ${res.applied} из ${res.requested}` + sessionsNote(res.sessions_cancelled),
+                life: 4000 })
     clearSelection()
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally {
+  } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }
 }

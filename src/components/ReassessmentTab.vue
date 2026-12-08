@@ -120,7 +120,6 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { staffApi, reassessmentApi, type ReassessmentSummary, type LaunchProgress,
   type AssignmentProgressMatrix } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const toast = useToast()
@@ -214,9 +213,7 @@ async function doPreview() {
   busy.value = true
   try {
     preview.value = await reassessmentApi.preview(selection())
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка предпросмотра', detail: errMsg(e), life: 8000 })
-  } finally {
+  } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }
 }
@@ -240,9 +237,7 @@ async function doLaunch() {
     preview.value = null
     toast.add({ severity: 'success', summary: 'Переоценка запущена', life: 4000 })
     await loadLaunches()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка запуска', detail: errMsg(e), life: 8000 })
-  } finally {
+  } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }
 }
@@ -261,9 +256,7 @@ async function cancelLaunch(l: LaunchProgress) {
     await reassessmentApi.cancelLaunch(l.launch_id)
     toast.add({ severity: 'success', summary: 'Задания отменены', life: 4000 })
     await loadLaunches()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function forceClose(
@@ -277,7 +270,8 @@ async function forceClose(
       + `\nВид: ${kindLabel}`
       + `\nНепокрыто: ${m.total - m.covered} из ${m.total}`
       + `\nПо ним будут проставлены нормы грейда «${u.grade || '—'}» из версии схемы `
-      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»',
+      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»'
+      + '\nЕсли сторона после этого полна — она закроется принудительно, без подтверждения исполнителя.',
     okLabel: 'Закрыть принудительно', danger: true,
   })
   if (ok === null) return
@@ -285,12 +279,12 @@ async function forceClose(
     const res = await reassessmentApi.forceClose({
       employee_id: u.subject?.id as number, matrix_id: m.matrix_id, assessor_kind: kind,
     })
-    toast.add({ severity: 'success', summary: `Проставлено системных отметок: ${res.system_marks}`,
-                life: 5000 })
+    toast.add({ severity: 'success', life: 5000,
+                summary: `Проставлено системных отметок: ${res.system_marks}`
+                  + (res.side_closed ? ' · сторона закрыта принудительно' : '')
+                  + (res.session_status === 'pending_approval' ? ' · сессия на утверждении' : '') })
     await loadLaunches()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function loadLaunches() {

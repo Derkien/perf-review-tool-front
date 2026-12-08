@@ -648,8 +648,9 @@ async function saveType() {
 
 async function confirmActivate(g: GroupRow, v: SchemaVersion) {
   const active = activeVersion(g)
-  // незавершённые задания скоупа — до подтверждения: их требование перейдёт на
-  // новую версию (число — из чек-листа готовности; ошибку уже показал endpoints)
+  // незавершённые задания скоупа — до подтверждения (число — из чек-листа
+  // готовности; ошибку уже показал endpoints): открытая сессия остаётся на
+  // снапшоте прежней версии, по новой идут новые запуски
   let unfinished: number
   try {
     unfinished = (await competenciesApi.schemaReadiness(v.id)).unfinished_assignments
@@ -661,7 +662,7 @@ async function confirmActivate(g: GroupRow, v: SchemaVersion) {
       + `Активировать версию: v${v.version}\n`
       + `Сейчас активна: ${active ? `v${active.version}` : 'нет'}\n`
       + (unfinished
-        ? `Незавершённых заданий по схеме: ${unfinished} — останутся открытыми и будут считаться по новой версии\n`
+        ? `Незавершённых заданий по схеме: ${unfinished} — останутся открытыми по прежней версии и будут закрываться по ней; новые запуски — по новой версии\n`
         : 'Незавершённых заданий по схеме нет\n')
       + 'Автозапуск переоценки при активации отключён — запускайте вручную',
     okLabel: 'Активировать',
@@ -710,15 +711,20 @@ function openAssessors(g: GroupRow, v: SchemaVersion) {
   assessorsGroup.value = g
   assessorsVersion.value = v
   assessorsVisible.value = true
-  assessorsType.value = readiness.value?.types[0] || g.type_code
+  // в диалоге — только загруженное: чек-лист и тип прежней версии не показываются
+  readiness.value = null
+  assessorsType.value = ''
   void loadReadiness(v.id)
   void loadEmployeeOptions()
 }
 
 async function loadReadiness(matrixId: number) {
-  readiness.value = await competenciesApi.schemaReadiness(matrixId)
-  if (!assessorsType.value && readiness.value.types.length) {
-    assessorsType.value = readiness.value.types[0]
+  const data = await competenciesApi.schemaReadiness(matrixId)
+  readiness.value = data
+  // тип оценщика — из загруженного чек-листа: другой версии там нет (пустой
+  // селектор и «Нет данных» при первом открытии после иной версии)
+  if (data.types.length && !data.types.includes(assessorsType.value)) {
+    assessorsType.value = data.types[0]
   }
 }
 

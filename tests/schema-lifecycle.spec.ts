@@ -143,6 +143,27 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(dialog(w).exists()).toBe(false)  // целевое действие — окно закрылось
   })
 
+  it('диалог ответственных: после версии другого типа — тип и список из загруженного чек-листа, не «Нет данных»', async () => {
+    // регрессия приёмки 08.12: тип брался из чек-листа ранее открытой версии
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const w = await mountExpanded()
+    const softPeople = [{ employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false }]
+    const hardPeople = [{ employee_id: 9, name: 'Гриценко Ольга', email: 'g@itgri.ru', needs_replacement: false }]
+    readiness.mockResolvedValueOnce({ ...readyAll, assessors: { soft: softPeople } })
+    await versionRow(w, 'активная').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    expect(dialog(w).text()).toContain('Логинов Пётр')
+
+    ;(w.vm as any).assessorsVisible = false
+    await settle()
+    readiness.mockResolvedValueOnce({ ...readyAll, types: ['hard'], assessors: { hard: hardPeople } })
+    await versionRow(w, 'готова').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    expect(dialog(w).find('[data-testid="assessors-type"]').text()).toBe('hard')
+    expect(dialog(w).text()).toContain('Гриценко Ольга')
+    expect(dialog(w).text()).not.toContain('Нет данных')
+  })
+
   it('реестр: убрать оценщика — модалка с ФИО; отказ не шлёт запрос, подтверждение шлёт', async () => {
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
