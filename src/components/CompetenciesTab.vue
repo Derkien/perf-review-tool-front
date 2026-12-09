@@ -820,8 +820,8 @@ const goalDeadlineHint = computed(() =>
 const launchBlock = ref<{ kind: string; message: string } | null>(null)
 const startReason = ref('')
 /** «Запустить» недоступна: не админу — при любой причине; админу — если некому
- *  оценивать или мин-период не объяснён причиной (открытую сессию админ решает
- *  через конфликт: оповестить / принудительно закрыть) */
+ *  оценивать или мин-период не объяснён причиной (активную сессию — в работе или
+ *  на утверждении — админ решает через конфликт: оповестить / закрыть) */
 const launchBlocked = computed(() => {
   const kind = launchBlock.value?.kind
   if (!kind) return false
@@ -866,11 +866,13 @@ async function confirmStart() {
     const reason = auth.me?.role === 'admin' ? startReason.value.trim() : ''
     const sess = await startOrResolve(reason)
     if ((sess as { launched?: boolean }).launched === false) {
-      // «оповестить о хвосте» — выполненное действие без запуска, не ошибка
+      // «оповестить» — выполненное действие без запуска, не ошибка
+      const onApproval = (sess as { status?: string }).status === 'pending_approval'
       startVisible.value = false
       toast.add({ severity: 'success', life: 6000,
-        summary: 'Сотрудник и руководитель оповещены о незавершённом ассесменте',
-        detail: 'Новая сессия не запущена — прежняя остаётся в работе' })
+        summary: onApproval ? 'Утверждающий оповещён: сессия ждёт утверждения'
+                            : 'Сотрудник и руководитель оповещены о незавершённом ассесменте',
+        detail: `Новая сессия не запущена — прежняя остаётся ${onApproval ? 'на утверждении' : 'в работе'}` })
       window.dispatchEvent(new Event('prtool:refresh-unread'))
       return
     }
@@ -884,8 +886,9 @@ async function confirmStart() {
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 
-/** запуск с разрешением конфликта открытой сессии (change 5): админ выбирает
- *  оповестить о хвосте / принудительно завершить прежнюю; не-админ — отказ */
+/** запуск с разрешением конфликта активной сессии (change 5): админ выбирает
+ *  оповестить (в работе — сотрудника и рукля, на утверждении — утверждающего) /
+ *  принудительно завершить прежнюю; не-админ — отказ */
 async function startOrResolve(reason: string) {
   // утверждающий из диалога (null — не задан: бэк применит правило)
   const launch = (conflictResolution?: 'notify' | 'force_close') =>
@@ -896,12 +899,16 @@ async function startOrResolve(reason: string) {
   } catch (e) {
     const msg = errMsg(e)
     if (!msg.includes('conflict_resolution') || auth.me?.role !== 'admin') throw e
+    const onApproval = msg.includes('на утверждении')
     const choice = await confirmDialog.ask({
-      header: 'Открытая сессия уже есть',
-      message: `${msg.split(';')[0]}\n\nСотруднику и руководителю уйдёт уведомление, `
-        + 'либо прежняя сессия закроется по нормам грейда и запустится новая.',
+      header: onApproval ? 'Сессия на утверждении уже есть' : 'Открытая сессия уже есть',
+      message: `${msg.split(';')[0]}\n\n` + (onApproval
+        ? 'Утверждающему уйдёт напоминание, либо прежняя сессия будет закрыта без '
+          + 'утверждения и запустится новая.'
+        : 'Сотруднику и руководителю уйдёт уведомление, '
+          + 'либо прежняя сессия закроется по нормам грейда и запустится новая.'),
       choices: [
-        { label: 'Оповестить о хвосте', value: 'notify' },
+        { label: onApproval ? 'Напомнить утверждающему' : 'Оповестить о хвосте', value: 'notify' },
         { label: 'Завершить прежнюю и запустить', value: 'force_close' },
       ],
       okLabel: 'Применить',

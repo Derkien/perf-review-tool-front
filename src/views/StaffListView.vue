@@ -33,7 +33,7 @@
         <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
       </label>
       <label v-if="canLaunchAssessment && view === 'staff'" class="mine-toggle"
-             v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет открытой сессии и истёк мин-период'">
+             v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет сессии в работе или на утверждении и истёк мин-период'">
         <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
                   @update:model-value="load" /> можно запустить
       </label>

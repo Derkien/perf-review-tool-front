@@ -1016,6 +1016,36 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     askSpy.mockImplementation(async () => 'ok')
   })
 
+  it('конфликт 409 «на утверждении»: напоминает утверждающему — повторный запрос с notify, без запуска', async () => {
+    setAuth([], 'admin')
+    const createSession = competenciesApi.createSession as ReturnType<typeof vi.fn>
+    createSession.mockClear()
+    const { ApiError } = await import('../src/api/errors')
+    createSession.mockRejectedValueOnce(new ApiError(
+      'сессия на утверждении уже есть — id 31; администратор может приложить conflict_resolution',
+      { status: 409, url: '/competencies/assessment-sessions' }))
+    askSpy.mockResolvedValueOnce('notify')
+    const w = await openLaunchDialog(7, 'Сидоров С.С.')
+    ;(competenciesApi.createSession as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ id: 31, launched: false, notified: 1, status: 'pending_approval' })
+    await launchBtn(w).trigger('click')
+    await settle()
+    const ask = askSpy.mock.calls[0]![0]
+    // диалог называет состояние и объясняет оба решения: кому уйдёт напоминание,
+    // что закроется без утверждения
+    expect(ask).toMatchObject({ header: 'Сессия на утверждении уже есть' })
+    expect(JSON.stringify(ask)).toContain('Напомнить утверждающему')
+    expect(JSON.stringify(ask)).toContain('без утверждения')
+    expect(createSession.mock.calls[1]).toEqual([
+      7, 'regular', '', { approverUserId: 9, conflictResolution: 'notify' }])
+    const toasts = toastAdd.mock.calls.map((c) => c[0])
+    expect(toasts.some((t) => t.severity === 'success'
+      && String(t.summary).includes('Утверждающий оповещён')
+      && String(t.detail).includes('на утверждении'))).toBe(true)
+    expect(toasts.some((t) => t.severity === 'error')).toBe(false)
+    askSpy.mockImplementation(async () => 'ok')
+  })
+
   it('предзаполнение: пустая история → уровень грейда сотрудника (норма грейда)', async () => {
     setAuth()
     verdict = { self: false, soft: true, hard: true }

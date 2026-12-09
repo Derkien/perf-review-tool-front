@@ -313,7 +313,8 @@ export const reviewsApi = {
             suggested: string; min_period_blocked?: boolean; no_assessor_types?: string[]
             /** отложен решением «не включать сейчас» — вне состава цикла, но в отчёте (до-джойн) */
             deferred?: boolean
-            open_sessions: { session_id: number; goal: string; deadline: string
+            /** активные сессии — в работе и на утверждении (запуск при любой отклоняется) */
+            open_sessions: { session_id: number; goal: string; status: string; deadline: string
                              age_days: number | null; stale_versions: number
                              urgent: boolean }[]
             /** свежий результат: обе стороны закрыты реальной оценкой в окне свежести */
@@ -594,11 +595,15 @@ export const competenciesApi = {
   },
   /** Сессии ассесмента (change 3): запуск с целью и гейтами; утверждающего можно
    *  назначить явно (без него — правило бэка: цепочка руководителей). */
+  /** opts.conflictResolution — при активной сессии (в работе или на утверждении):
+   *  notify — оповещение без запуска (ответ launched: false, status — состояние
+   *  прежней сессии), force_close — прежняя закрывается и запускается новая */
   async createSession(employeeId: number, goal: string, reason: string = '',
                       opts: { conflictResolution?: 'notify' | 'force_close'
                               approverUserId?: number | null } = {})
     : Promise<{ id: number; goal: string; deadline: string; matrix_ids: number[]
-                bypass_reason: string | null }> {
+                bypass_reason: string | null
+                launched?: boolean; notified?: number; status?: string }> {
     const { data, error } = await client.POST('/competencies/assessment-sessions', {
       body: { employee_id: employeeId, goal, reason,
               conflict_resolution: opts.conflictResolution,

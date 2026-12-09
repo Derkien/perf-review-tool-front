@@ -151,9 +151,12 @@
         <Column header="Находки">
           <template #body="{ data: r }">
             <Tag v-for="s in r.open_sessions" :key="s.session_id"
-                 :value="`открыта: ${s.goal}${s.age_days != null ? `, ${s.age_days} дн.` : ''}`"
+                 :value="`${s.status === 'pending_approval' ? 'на утверждении' : 'открыта'}: ${s.goal}${s.age_days != null ? `, ${s.age_days} дн.` : ''}`"
                  :severity="s.urgent ? 'danger' : 'warn'"
-                 v-tooltip.top="s.urgent ? 'Снапшот сессии — устаревшая версия схемы' : 'Незавершённый ассесмент — хвост'" />
+                 v-tooltip.top="s.urgent ? 'Снапшот сессии — устаревшая версия схемы'
+                   : (s.status === 'pending_approval'
+                     ? 'Ждёт утверждения — новая сессия не запускается, пока эта не закрыта'
+                     : 'Незавершённый ассесмент — хвост')" />
             <!-- «завершить как можно скорее» — на виду, а не только в тултипе -->
             <Tag v-if="r.open_sessions.some((s: { urgent?: boolean }) => s.urgent)"
                  value="завершить как можно скорее" severity="danger" data-testid="tail-urgent-hint" />

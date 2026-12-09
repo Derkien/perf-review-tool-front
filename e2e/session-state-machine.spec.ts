@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, USERS } from './helpers'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
+import { StaffListPage } from './pages/StaffListPage'
 
 /**
  * Машина состояний «сессия ↔ стороны ↔ задания» (change assessment-session-state-machine).
@@ -42,6 +43,31 @@ async function openTaskIds(r: APIRequestContext, sessionId: number): Promise<num
 
 async function sessionStatus(r: APIRequestContext, sessionId: number): Promise<string | undefined> {
   return (await sessions(r, await adminAuth(r), DZIUBA)).find((s) => s.id === sessionId)?.status
+}
+
+/** сессия «на утверждении»: все стороны закрыты принудительно (действие реестра) */
+async function pendingSession(r: APIRequestContext): Promise<number> {
+  const sessionId = await freshSession(r)
+  const auth = await adminAuth(r)
+  const reg = (await (await r.get('/api/v1/admin/assignments', {
+    headers: auth, params: { page_size: 500 } })).json()) as {
+    items: { session_id: number | null; kind: string
+             progress: { matrices: { matrix_id: number }[] } }[] }
+  const kinds = new Map<string, number[]>()
+  for (const a of reg.items.filter((x) => x.session_id === sessionId)) {
+    const kind = a.kind === 'competency-self' ? 'self' : 'manager'
+    // у стороны может быть несколько исполнителей (soft — двое): схему закрываем один раз
+    const seen = new Set(kinds.get(kind) ?? [])
+    for (const m of a.progress.matrices) seen.add(m.matrix_id)
+    kinds.set(kind, [...seen])
+  }
+  for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {
+    const resp = await r.post('/api/v1/admin/competency-reassessment/force-close', {
+      headers: auth, data: { employee_id: DZIUBA, matrix_id, assessor_kind: kind } })
+    expect(resp.status(), `force-close ${kind} ${matrix_id}: ${await resp.text()}`).toBe(200)
+  }
+  expect(await sessionStatus(r, sessionId)).toBe('pending_approval')
+  return sessionId
 }
 
 /** строка реестра — задание оценки hard: исполнитель Гриценко, объект Дзюба */
@@ -115,4 +141,28 @@ test('принудительное закрытие из реестра закр
   // самооценка и soft ещё в работе — сессия не ушла на утверждение
   await expect(card.sessionStatus).toHaveText('в работе')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-forced-side.png` })
+})
+
+test('сессия «на утверждении» — активная: в карточке нет запуска, в списке сотрудник выпадает из «можно запустить», запуск отклоняется', async ({ page, request }) => {
+  await pendingSession(request)
+
+  await login(page, USERS.admin)
+  const card = new EmployeeCardPage(page)
+  await card.open(DZIUBA)
+  await expect(card.sessionStatus).toHaveText('на утверждении')
+  await expect(card.startAssessmentBtn).toHaveCount(0)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-pending-active.png`, fullPage: true })
+
+  const staff = new StaffListPage(page)
+  await staff.open()
+  await expect(staff.rows('Дзюба').first()).toBeVisible()
+  await staff.onlyStartable()
+  await expect(staff.rows('Дзюба')).toHaveCount(0)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/06-pending-not-startable.png` })
+
+  // одна активная сессия на сотрудника: запуск отклоняется тем же текстом, что и блокировка
+  const refused = await request.post('/api/v1/competencies/assessment-sessions', {
+    headers: await adminAuth(request), data: { employee_id: DZIUBA, goal: 'regular' } })
+  expect(refused.status()).toBe(409)
+  expect(((await refused.json()) as { detail: string }).detail).toContain('сессия на утверждении уже есть')
 })
