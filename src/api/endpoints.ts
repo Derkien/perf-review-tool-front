@@ -1562,7 +1562,9 @@ export const adminSessionsApi = {
     if (error) raise(error, '/admin/competency-sessions/annul/preview')
     return data as never
   },
-  async annul(selection: AnnulSelection & { reason: string; relaunch?: boolean; with_results?: boolean }): Promise<AnnulResult> {
+  /** Аннулирование — одно действие для любых сессий: аннулируется и результат
+   *  завершённой (подтверждение — на стороне интерфейса, в теле нет режимов). */
+  async annul(selection: AnnulSelection & { reason: string; relaunch?: boolean }): Promise<AnnulResult> {
     const { data, error } = await client.POST('/admin/competency-sessions/annul', {
       body: selection as never,
     })

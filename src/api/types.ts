@@ -245,8 +245,8 @@ export interface paths {
         /**
          * Annul Sessions
          * @description Аннулирование: одиночное (карточка), выбранные или по фильтру реестра;
-         *     причина обязательна; завершённые — только с галочкой with_results;
-         *     relaunch — сразу новая сессия по активной версии.
+         *     причина обязательна; аннулируется любая сессия — вместе с результатом
+         *     завершённой; relaunch — сразу новая сессия по активной версии.
          */
         post: operations["annul_sessions_api_v1_admin_competency_sessions_annul_post"];
         delete?: never;
@@ -2916,11 +2916,6 @@ export interface components {
              * @default false
              */
             relaunch: boolean;
-            /**
-             * With Results
-             * @default false
-             */
-            with_results: boolean;
         };
         /** AssessorsCopyIn */
         AssessorsCopyIn: {

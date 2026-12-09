@@ -22,7 +22,7 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly annulConfirm: Locator
   readonly annulWithResults: Locator
   readonly annulWho: Locator
-  readonly annulResultsWarn: Locator
+  readonly annulResultsNote: Locator
 
   constructor(page: Page) {
     super(page)
@@ -38,9 +38,8 @@ export class AssessmentSessionsPage extends AdminPage {
     this.dialog = page.getByTestId('annul-dialog')
     this.annulReason = page.getByTestId('annul-reason')
     this.annulConfirm = page.getByTestId('annul-confirm')
-    this.annulWithResults = page.getByTestId('annul-with-results')
     this.annulWho = page.getByTestId('annul-who')
-    this.annulResultsWarn = page.getByTestId('annul-results-warn')
+    this.annulResultsNote = page.getByTestId('annul-results-note')
   }
 
   async open() {

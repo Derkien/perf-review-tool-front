@@ -105,7 +105,7 @@
       </Column>
       <Column header="Дедлайн" style="width: 100px">
         <template #body="{ data: s }">
-          <span :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}
+          <span class="wf-nowrap" :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}
             <i v-if="s.overdue" class="pi pi-exclamation-triangle" aria-label="просрочено"
                v-tooltip.top="'Дедлайн истёк'" /></span>
         </template>
@@ -202,7 +202,7 @@ const STATUS_OPTIONS = [
 ]
 const END_REASONS: Record<string, string> = {
   tasks_cancelled: 'отменены все задания', deadline: 'истёк дедлайн', closed: 'закрыта',
-  approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулированы результаты',
+  approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулирована — результат снят',
 }
 const END_REASON_OPTIONS = Object.entries(END_REASONS).map(([value, label]) => ({ value, label }))
 const GOAL_LABELS: Record<string, string> = {

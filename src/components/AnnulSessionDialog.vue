@@ -1,35 +1,32 @@
 <template>
   <!-- Аннулирование сессий: одна модалка для реестра (ids выбранных / filter) и
-       карточки сотрудника (ids=[id]). Состав и последствия — до нажатия. -->
+       карточки сотрудника (ids=[id]). Состав и последствия — до нажатия.
+       Одно действие для любых сессий: аннулирование отменяет и результат
+       завершённой; защита от ошибки — повторным «точно?», а не галочкой-режимом. -->
   <Dialog v-model:visible="visible" modal header="Аннулировать сессии"
           style="width: 560px" data-testid="annul-dialog">
     <!-- содержимое грузится превью: сброс при каждом открытии, загрузка вместо старых имён -->
     <div v-if="loading" class="muted small" data-testid="annul-preview-loading">Загрузка состава…</div>
     <template v-else-if="preview">
       <div class="kv"><span>Кого</span>
-        <b>{{ preview.active.count + preview.results.count }} {{ sessionsWord(preview.active.count + preview.results.count) }} · {{ preview.employees }} сотр.</b>
+        <b>{{ total }} {{ sessionsWord(total) }} · {{ preview.employees }} сотр.</b>
       </div>
       <ul class="who" data-testid="annul-who">
-        <li v-if="preview.active.count">в работе/на утверждении: {{ preview.active.count }} —
+        <li v-if="preview.active.count">в работе / на утверждении: {{ preview.active.count }} —
           {{ preview.active.names.join(', ') }}{{ moreActive ? ` и ещё ${moreActive} сотр.` : '' }}</li>
-        <li v-if="preview.results.count">с результатом: {{ preview.results.count }} —
+        <li v-if="preview.results.count">завершённые: {{ preview.results.count }} —
           {{ preview.results.names.join(', ') }}{{ moreResults ? ` и ещё ${moreResults} сотр.` : '' }}</li>
       </ul>
-      <p class="muted small" style="margin: 4px 0">
-        Задания отменяются, оценки не засчитываются, участникам уйдёт уведомление с причиной.
-      </p>
-      <!-- результаты изымается только галочкой (снята по умолчанию) + повторным подтверждением -->
-      <div v-if="preview.results.count > 0" class="results-warn" data-testid="annul-results-warn">
-        <Message severity="warn" :closable="false">
-          С результатом — {{ preview.results.count }} {{ sessionsWord(preview.results.count) }}:
-          без галочки они останутся в прежнем статусе.
-        </Message>
-        <label class="chk">
-          <Checkbox v-model="withResults" binary data-testid="annul-with-results" />
-          <span>Аннулировать результаты — {{ preview.results.employees }}
-            {{ employeesWord(preview.results.employees) }}
-            {{ preview.results.employees === 1 ? 'потребует' : 'потребуют' }} переоценки</span>
-        </label>
+      <div class="effects">
+        <b>Что будет</b>
+        <ul>
+          <li v-if="preview.active.count">задания сессии отменяются;</li>
+          <li>оценки не засчитываются — в свежести, радаре и покрытии её не будет;</li>
+          <li v-if="preview.results.count" data-testid="annul-results-note">
+            результат завершённых сейчас засчитан — <b>{{ employeesTo(preview.results.employees) }}</b>
+            понадобится переоценка;</li>
+          <li>участникам уйдёт уведомление с причиной; сами оценки сохранятся — их можно посмотреть.</li>
+        </ul>
       </div>
       <label>Причина (обязательна)
         <Textarea v-model="reason" rows="3" :maxlength="REASON_MAX" class="w100"
@@ -59,7 +56,6 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
-import Message from 'primevue/message'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import { adminSessionsApi, type AnnulPreview, type AnnulSelection } from '../api/endpoints'
@@ -78,9 +74,10 @@ const busy = ref(false)
 const preview = ref<AnnulPreview | null>(null)
 const failed = ref(false)
 const reason = ref('')
-const withResults = ref(false)
 const relaunch = ref(false)
 
+const total = computed(() =>
+  preview.value ? preview.value.active.count + preview.value.results.count : 0)
 /** имена бэк отдаёт до 5; свыше — «и ещё K сотрудников» */
 const moreActive = computed(() =>
   preview.value ? Math.max(0, preview.value.active.count - preview.value.active.names.length) : 0)
@@ -90,13 +87,11 @@ const moreResults = computed(() =>
 function sessionsWord(n: number): string {
   return n === 1 ? 'сессия' : n > 1 && n < 5 ? 'сессии' : 'сессий'
 }
-/** 1 сотрудник / 2 сотрудника / 5 сотрудников */
-function employeesWord(n: number): string {
-  return n === 1 ? 'сотрудник' : n > 1 && n < 5 ? 'сотрудника' : 'сотрудников'
+/** 1 сотруднику / 2 сотрудникам / 5 сотрудникам */
+function employeesTo(n: number): string {
+  return `${n} ${n === 1 ? 'сотруднику' : 'сотрудникам'}`
 }
-/** причина обязательна; когда в выборке одни результаты — без галочки делать нечего */
-const canConfirm = computed(() => !!reason.value.trim()
-  && (!!preview.value?.active.count || withResults.value))
+const canConfirm = computed(() => !!reason.value.trim())
 
 watch(visible, (open) => {
   if (!open) return
@@ -104,7 +99,6 @@ watch(visible, (open) => {
   preview.value = null
   failed.value = false
   reason.value = ''
-  withResults.value = false
   relaunch.value = false
   loading.value = true
   adminSessionsApi.annulPreview(props.selection)
@@ -115,22 +109,22 @@ watch(visible, (open) => {
 
 async function submit() {
   if (!canConfirm.value) return
-  // изъятие результатов необратимо — повторное подтверждение с числом переоценок
-  if (withResults.value) {
-    const n = preview.value?.results.employees ?? 0
+  // в выборке есть завершённые — их результат перестанет засчитываться,
+  // необратимо: повторное подтверждение называет цену (число переоценок)
+  if (preview.value?.results.count) {
     const ok = await confirmDialog.ask({
-      header: 'Аннулировать результаты?',
-      message: `Точно аннулировать результаты? Это необратимо: ${n} `
-        + `${employeesWord(n)} ${n === 1 ? 'потребует' : 'потребуют'} переоценки`,
-      okLabel: 'Аннулировать результаты', danger: true,
+      header: 'Точно аннулировать?',
+      message: 'Результаты завершённых сессий перестанут засчитываться: '
+        + `${employeesTo(preview.value.results.employees)} понадобится переоценка. `
+        + 'Отменить аннулирование будет нельзя.',
+      okLabel: 'Аннулировать', danger: true,
     })
     if (ok === null) return
   }
   busy.value = true
   try {
     const res = await adminSessionsApi.annul({
-      ...props.selection, reason: reason.value.trim(),
-      relaunch: relaunch.value, with_results: withResults.value,
+      ...props.selection, reason: reason.value.trim(), relaunch: relaunch.value,
     })
     toast.add({ severity: 'success', life: 5000,
       summary: `Аннулировано: ${res.annulled.length} · пропущено: ${res.skipped.length}`
@@ -150,7 +144,8 @@ async function submit() {
 <style scoped>
 .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
 .who { margin: 6px 0; padding-left: 18px; font-size: 0.85rem; }
-.results-warn { display: flex; flex-direction: column; gap: 6px; }
+.effects { margin-top: 10px; font-size: 0.85rem; }
+.effects ul { margin: 4px 0 8px; padding-left: 18px; }
 .chk { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
 .annul-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }

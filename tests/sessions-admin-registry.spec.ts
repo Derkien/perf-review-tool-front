@@ -13,7 +13,7 @@ import MultiSelect from 'primevue/multiselect'
 const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
         adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS } = vi.hoisted(() => {
   const toastAdd = vi.fn()
-  const confirmAsk = vi.fn(async () => 'ok')
+  const confirmAsk = vi.fn(async (): Promise<string | null> => 'ok')
   const WORKFLOW = {
     places: [
       { name: 'open', label: 'в работе', description: 'активная сессия' },
@@ -29,11 +29,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
         to: null, preconditions: ['сторона в работе'], effects: ['черновик сохранён'],
         ui: 'карточка сотрудника' },
       { name: 'annul', label: 'Аннулировать сессию', actors: 'администратор',
-        from: ['open', 'pending_approval'], to: 'annulled', preconditions: ['причина обязательна'],
+        from: ['open', 'pending_approval', 'completed'], to: 'annulled', preconditions: ['причина обязательна'],
         effects: ['задания отменены', 'отметки скрыты'], ui: 'карточка; реестр' },
-      { name: 'annul_results', label: 'Аннулировать результаты', actors: 'администратор',
-        from: ['completed'], to: 'annulled', preconditions: ['галочка + подтверждение'],
-        effects: ['не входят в свежесть'], ui: 'реестр / карточка' },
     ],
   }
   const PREVIEW_ACTIVE = {
@@ -228,8 +225,8 @@ describe('матрица переходов (2.2)', () => {
     }
     // launch: from пуст → «→ в работе» в псевдоколонке «нет сессии»
     expect(matrixRow(w, 'launch').text()).toContain('→ в работе')
-    // annul: open и pending_approval → «→ аннулирована» (дважды)
-    expect(matrixRow(w, 'annul').text().split('→ аннулирована').length - 1).toBe(2)
+    // annul: одно действие из активных и из завершённой → «→ аннулирована» (трижды)
+    expect(matrixRow(w, 'annul').text().split('→ аннулирована').length - 1).toBe(3)
     // edit_draft_marks: to=null в «в работе» → «без смены», завершена → «—»
     expect(matrixRow(w, 'edit_draft_marks').text()).toContain('без смены')
   })
@@ -403,13 +400,13 @@ describe('модалка аннулирования (2.4)', () => {
     await confirm().trigger('click')
     await settle()
     expect(adminSessionsMock.annul).toHaveBeenCalledWith({
-      ids: [1, 2], reason: 'схема изменилась', relaunch: false, with_results: false })
+      ids: [1, 2], reason: 'схема изменилась', relaunch: false })
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Аннулировано: 1 · пропущено: 0' }))
     expect(confirmAsk).not.toHaveBeenCalled()
   })
 
-  it('выборка одних результатов: без галочки кнопка недоступна; с галочкой — повторное подтверждение и with_results', async () => {
+  it('выборка одних результатов: одна причина включает кнопку, перед запросом — повторное подтверждение с числом переоценок', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     adminSessionsMock.annulPreview.mockResolvedValueOnce(PREVIEW_RESULTS)
     const w = mount(AnnulSessionDialog, {
@@ -418,28 +415,41 @@ describe('модалка аннулирования (2.4)', () => {
     })
     await w.setProps({ visible: true })
     await settle()
-    expect(w.find('[data-testid="annul-results-warn"]').exists()).toBe(true)
-    // причина ещё пуста, галочки нет — кнопка недоступна
+    // цена видна до нажатия; режима-галочки нет
+    expect(w.find('[data-testid="annul-results-note"]').text()).toContain('2 сотрудникам понадобится')
+    expect(w.find('[data-testid="annul-with-results"]').exists()).toBe(false)
     expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeDefined()
     await w.find('[data-testid="annul-reason"]').setValue('результаты недействительны')
-    await settle()
-    // одна причина без галочки в выборке одних результатов недостаточна
-    expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeDefined()
-
-    const chk = w.findAllComponents(Checkbox)
-      .find((c) => c.attributes('data-testid') === 'annul-with-results')!
-    chk.vm.$emit('update:modelValue', true)
     await settle()
     expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeUndefined()
     await w.find('[data-testid="annul-confirm"]').trigger('click')
     await settle()
-    // второе подтверждение — текст называет число переоценок
+    // второе подтверждение — называет цену и необратимость
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Аннулировать результаты?',
-      message: expect.stringContaining('2 сотрудника потребуют переоценки') }))
+      header: 'Точно аннулировать?',
+      message: expect.stringContaining('2 сотрудникам понадобится переоценка') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Отменить аннулирование будет нельзя'), danger: true }))
+    // в теле нет режимов — что аннулируется, задаёт выборка
     expect(adminSessionsMock.annul).toHaveBeenCalledWith({
-      filter: { status: 'completed' }, reason: 'результаты недействительны',
-      relaunch: false, with_results: true })
+      filter: { status: 'completed' }, reason: 'результаты недействительны', relaunch: false })
+  })
+
+  it('отказ от повторного подтверждения: запрос не уходит, окно открыто', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    confirmAsk.mockResolvedValueOnce(null)
+    adminSessionsMock.annulPreview.mockResolvedValueOnce(PREVIEW_RESULTS)
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [31, 32] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    await w.find('[data-testid="annul-reason"]').setValue('случайно выбрал')
+    await w.find('[data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledTimes(1)
+    expect(adminSessionsMock.annul).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="annul-dialog"]').exists()).toBe(true)
   })
 
   it('смешанная выборка: переоценку потребуют сотрудники результатов, а не все затронутые', async () => {
@@ -453,8 +463,8 @@ describe('модалка аннулирования (2.4)', () => {
     })
     await w.setProps({ visible: true })
     await settle()
-    expect(w.find('[data-testid="annul-results-warn"]').text()).toContain('1 сотрудник потребует')
-    expect(w.find('[data-testid="annul-results-warn"]').text()).not.toContain('3 сотрудник')
+    expect(w.find('[data-testid="annul-results-note"]').text()).toContain('1 сотруднику понадобится')
+    expect(w.find('[data-testid="annul-results-note"]').text()).not.toContain('3 сотрудник')
   })
 
   it('превью не загрузилось: состояние ошибки вместо пустого окна, кнопки действия нет', async () => {
@@ -474,7 +484,7 @@ describe('модалка аннулирования (2.4)', () => {
   it('успех с перезапуском: тост с тремя счётчиками и info-тост отказов; emit annulled', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     adminSessionsMock.annul.mockResolvedValueOnce({
-      annulled: [21, 22], skipped: [{ id: 23, reason: 'результат без галочки' }],
+      annulled: [21, 22], skipped: [{ id: 23, reason: 'уже аннулирована' }],
       relaunched: [{ employee_id: 5, session_id: 30 }],
       relaunch_failed: [{ employee_id: 6, detail: 'нет ответственного по hard' }],
     })
@@ -532,7 +542,7 @@ describe('массовые действия реестра (2.3)', () => {
     await w.find('[data-testid="annul-dialog"] [data-testid="annul-confirm"]').trigger('click')
     await settle()
     expect(adminSessionsMock.annul).toHaveBeenLastCalledWith({
-      ids: [21, 22], reason: 'массовая причина', relaunch: false, with_results: false })
+      ids: [21, 22], reason: 'массовая причина', relaunch: false })
 
     // все по фильтру: тело {filter} собрано из текущих фильтров реестра.
     // После успеха выбор снят — mass bar скрыт; выбираем строку снова
