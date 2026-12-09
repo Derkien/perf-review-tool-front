@@ -138,17 +138,23 @@ const allLink = computed(() => router.resolve({
 }).href)
 const canConfirm = computed(() => !!reason.value)
 
-/** 1 сессия / 2 сессии / 5 сессий */
+/** форма слова по числу: 1, 21, 101 — one; 2–4, 22–24 — few; иначе many (11–14 — many) */
+function plural(n: number, one: string, few: string, many: string): string {
+  const ten = n % 10, hundred = n % 100
+  if (ten === 1 && hundred !== 11) return one
+  return ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? few : many
+}
+/** 1 сессия / 2 сессии / 5 сессий / 21 сессия */
 function sessionsWord(n: number): string {
-  return n === 1 ? 'сессия' : n > 1 && n < 5 ? 'сессии' : 'сессий'
+  return plural(n, 'сессия', 'сессии', 'сессий')
 }
 /** 1 сотрудник / 2 сотрудника / 5 сотрудников */
 function employeesWord(n: number): string {
-  return n === 1 ? 'сотрудник' : n > 1 && n < 5 ? 'сотрудника' : 'сотрудников'
+  return plural(n, 'сотрудник', 'сотрудника', 'сотрудников')
 }
 /** 1 сотруднику / 2 сотрудникам / 5 сотрудникам */
 function employeesTo(n: number): string {
-  return `${n} ${n === 1 ? 'сотруднику' : 'сотрудникам'}`
+  return `${n} ${plural(n, 'сотруднику', 'сотрудникам', 'сотрудникам')}`
 }
 
 watch(visible, (open) => {
@@ -193,6 +199,7 @@ async function submit() {
     toast.add({ severity: 'success', life: 5000,
       summary: `Аннулировано: ${res.annulled.length} · пропущено: ${res.skipped.length}`
         + (res.relaunched.length ? ` · перезапущено: ${res.relaunched.length}` : '') })
+    // shortcut: отказы перезапуска перечислены целиком — на массовой выборке тост длинный; сворачивать списком, когда начнёт мешать
     if (res.relaunch_failed.length) {
       toast.add({ severity: 'info', life: 9000, summary: 'Перезапуск не прошёл',
         detail: res.relaunch_failed.map((f) => `сотр. #${f.employee_id}: ${f.detail}`).join('; ') })

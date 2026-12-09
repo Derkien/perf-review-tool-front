@@ -475,6 +475,30 @@ describe('модалка аннулирования (2.4)', () => {
       .toBe(`/staff?ids=${encodeURIComponent(ids.join(','))}`)
   })
 
+  // массовая выборка: форма слова следует за числом, а не «21 сессий» / «21 сотрудникам»
+  it.each([
+    [21, 'сессия', 'сотрудник', 'сотруднику'],
+    [22, 'сессии', 'сотрудника', 'сотрудникам'],
+    [12, 'сессий', 'сотрудников', 'сотрудникам'],
+  ] as const)('%i завершённых: склонение в плитках и в цене переоценки', async (count, sessions, staff, to) => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annulPreview.mockResolvedValueOnce({
+      active: { count: 0, names: [], employees: 0 },
+      results: { count, names: [], employees: count },
+      employees: count, employee_ids: Array.from({ length: count }, (_, i) => 501 + i),
+    })
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { filter: { status: 'completed' } } },
+      global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.findAll('.impact-tile span').map((s) => s.text()))
+      .toEqual([sessions, staff, 'понадобится переоценка'])
+    expect(w.find('[data-testid="annul-results-note"]').text())
+      .toContain(`${count} ${to} понадобится переоценка`)
+  })
+
   it('словарь не загрузился: состояние ошибки, кнопка действия недоступна', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     vi.mocked(dictionariesApi.items).mockRejectedValueOnce(new Error('boom'))
