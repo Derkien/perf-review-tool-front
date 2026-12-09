@@ -117,6 +117,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/competencies/session-workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Session Workflow
+         * @description Каталог машины состояний сессии: места и переходы — данные для
+         *     «Матрицы переходов» в админке (design реш. D5).
+         */
+        get: operations["competency_session_workflow_api_v1_admin_competencies_session_workflow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/competency-reassessment/force-close": {
         parameters: {
             query?: never;
@@ -185,6 +206,91 @@ export interface paths {
          * @description Сухой запуск: кто получит задания, кто отсеивается и почему; ничего не пишет.
          */
         post: operations["reassessment_preview_api_v1_admin_competency_reassessment_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Sessions Registry
+         * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
+         *     одним групповым запросом, скрытые сессии не показываются.
+         */
+        get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/annul": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annul Sessions
+         * @description Аннулирование: одиночное (карточка), выбранные или по фильтру реестра;
+         *     причина обязательна; завершённые — только с галочкой with_results;
+         *     relaunch — сразу новая сессия по активной версии.
+         */
+        post: operations["annul_sessions_api_v1_admin_competency_sessions_annul_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/annul/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annul Preview
+         * @description Состав аннулирования до нажатия: активные, с результатом, число
+         *     сотрудников; ничего не пишет.
+         */
+        post: operations["annul_preview_api_v1_admin_competency_sessions_annul_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/{session_id}/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Session Marks
+         * @description Отметки сессии администратору — только просмотр; скрытые (is_deleted)
+         *     видны лишь у отменённой и аннулированной.
+         */
+        get: operations["competency_session_marks_api_v1_admin_competency_sessions__session_id__marks_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2795,6 +2901,27 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** AnnulIn */
+        AnnulIn: {
+            filter?: components["schemas"]["SessionFilterIn"] | null;
+            /** Ids */
+            ids?: number[] | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Relaunch
+             * @default false
+             */
+            relaunch: boolean;
+            /**
+             * With Results
+             * @default false
+             */
+            with_results: boolean;
+        };
         /** AssessorsCopyIn */
         AssessorsCopyIn: {
             /** From Matrix Id */
@@ -2809,22 +2936,34 @@ export interface components {
         };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_dictionaries_apply_api_v1_admin_dictionaries_import_apply_post */
         Body_import_dictionaries_apply_api_v1_admin_dictionaries_import_apply_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_dictionaries_preview_api_v1_admin_dictionaries_import_preview_post */
         Body_import_dictionaries_preview_api_v1_admin_dictionaries_import_preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_preview_import_api_v1_imports__import_type__preview_post */
         Body_preview_import_api_v1_imports__import_type__preview_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BroadcastIn */
@@ -3440,6 +3579,24 @@ export interface components {
             /** Employee Ids */
             employee_ids: number[];
         };
+        /** SessionFilterIn */
+        SessionFilterIn: {
+            /** End Reason */
+            end_reason?: string | null;
+            /** Matrix Id */
+            matrix_id?: number | null;
+            /** Org Unit Id */
+            org_unit_id?: number | null;
+            /**
+             * Overdue
+             * @default false
+             */
+            overdue: boolean;
+            /** Q */
+            q?: string | null;
+            /** Status */
+            status?: string | null;
+        };
         /** SettingsIn */
         SettingsIn: {
             /** Values */
@@ -3815,6 +3972,26 @@ export interface operations {
             };
         };
     };
+    competency_session_workflow_api_v1_admin_competencies_session_workflow_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     force_close_api_v1_admin_competency_reassessment_force_close_post: {
         parameters: {
             query?: never;
@@ -3913,6 +4090,141 @@ export interface operations {
                 "application/json": components["schemas"]["ReassessmentLaunchIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_sessions_registry_api_v1_admin_competency_sessions_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                org_unit_id?: number | null;
+                matrix_id?: number | null;
+                q?: string | null;
+                overdue?: boolean;
+                end_reason?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annul_sessions_api_v1_admin_competency_sessions_annul_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnulIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    annul_preview_api_v1_admin_competency_sessions_annul_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnulIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_session_marks_api_v1_admin_competency_sessions__session_id__marks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

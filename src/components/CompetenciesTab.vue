@@ -57,6 +57,10 @@
             <Button v-if="canApprove && activeSession.status === 'pending_approval'"
                     label="Вернуть на доработку" severity="warn" size="small" outlined
                     data-testid="return-side-btn" @click="returnVisible = true" />
+            <!-- аннулирование активной сессии администратором: та же модалка, что в реестре -->
+            <Button v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
+                    label="Аннулировать…" severity="danger" size="small" outlined
+                    data-testid="annul-session-btn" @click="openAnnulSession" />
           </span>
         </div>
 
@@ -454,6 +458,9 @@
     <SessionReturnDialog v-model:visible="returnVisible" :session-id="activeSession?.id || 0"
                          :sides="activeSession?.sides || []" :executors="returnExecutors"
                          :employee-name="props.empName" @done="onReturned" />
+    <!-- аннулирование активной сессии администратором — общая с реестром модалка -->
+    <AnnulSessionDialog v-model:visible="annulVisible" :selection="annulSelection"
+                        data-testid="card-annul-dialog" @annulled="onAnnulled" />
   </div>
 </template>
 
@@ -471,6 +478,7 @@ import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
 import SessionReturnDialog from './SessionReturnDialog.vue'
+import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
 import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
   SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
@@ -549,6 +557,7 @@ function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 function sessionStatusLabel(status: string): string {
   return ({ open: 'в работе', pending_approval: 'на утверждении', approved: 'утверждена',
             completed: 'завершена', expired: 'истекла', cancelled: 'отменена',
+            annulled: 'аннулирована',
           } as Record<string, string>)[status] || status
 }
 
@@ -795,6 +804,19 @@ const returnExecutors = computed<Record<string, string[]>>(() => {
   return out
 })
 async function onReturned() { await Promise.all([loadActiveSession(), load()]) }
+
+/** аннулирование активной сессии: выборка — ровно эта сессия; после — карточка и
+ *  история перечитываются (активная исчезает, в истории появляется «аннулирована») */
+const annulVisible = ref(false)
+const annulSelection = ref<{ ids: number[] }>({ ids: [] })
+function openAnnulSession() {
+  if (!activeSession.value) return
+  annulSelection.value = { ids: [activeSession.value.id] }
+  annulVisible.value = true
+}
+async function onAnnulled() {
+  await Promise.all([loadActiveSession(), load()])
+}
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
 const approvalHere = ref(false)

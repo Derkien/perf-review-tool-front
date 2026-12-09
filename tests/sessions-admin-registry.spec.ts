@@ -1,0 +1,655 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { mount, config } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { createPinia, setActivePinia } from 'pinia'
+import Checkbox from 'primevue/checkbox'
+import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
+
+// change assessment-session-admin-registry: вкладка админки — матрица переходов,
+// реестр сессий, модалка аннулирования, просмотр отметок. Мокается только API-слой:
+// клики проверяются по уходящим запросам с точными аргументами.
+const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
+        adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS } = vi.hoisted(() => {
+  const toastAdd = vi.fn()
+  const confirmAsk = vi.fn(async () => 'ok')
+  const WORKFLOW = {
+    places: [
+      { name: 'open', label: 'в работе', description: 'активная сессия' },
+      { name: 'pending_approval', label: 'на утверждении', description: 'все стороны закрыты' },
+      { name: 'completed', label: 'завершена', description: 'результат применён' },
+      { name: 'annulled', label: 'аннулирована', description: 'остановлена админом' },
+    ],
+    transitions: [
+      { name: 'launch', label: 'Запустить сессию', actors: 'руководитель, админ', from: [],
+        to: 'open', preconditions: ['нет активной сессии'], effects: ['снапшот схем'],
+        ui: 'карточка сотрудника' },
+      { name: 'edit_draft_marks', label: 'Черновик: отметка', actors: 'исполнитель', from: ['open'],
+        to: null, preconditions: ['сторона в работе'], effects: ['черновик сохранён'],
+        ui: 'карточка сотрудника' },
+      { name: 'annul', label: 'Аннулировать сессию', actors: 'администратор',
+        from: ['open', 'pending_approval'], to: 'annulled', preconditions: ['причина обязательна'],
+        effects: ['задания отменены', 'отметки скрыты'], ui: 'карточка; реестр' },
+      { name: 'annul_results', label: 'Аннулировать результаты', actors: 'администратор',
+        from: ['completed'], to: 'annulled', preconditions: ['галочка + подтверждение'],
+        effects: ['не входят в свежесть'], ui: 'реестр / карточка' },
+    ],
+  }
+  const PREVIEW_ACTIVE = {
+    active: { count: 1, names: ['Дзюба В.В.'], employees: 1 },
+    results: { count: 0, names: [], employees: 0 }, employees: 1,
+  }
+  const PREVIEW_RESULTS: any = {
+    active: { count: 0, names: [], employees: 0 },
+    results: { count: 2, names: ['Иванов И.И.', 'Петров П.П.'], employees: 2 },
+    employees: 2,
+  }
+  const sessionRow = (over: Record<string, unknown>) => ({
+    id: 21, employee: { id: 5, full_name: 'Дзюба В.В.' }, org_unit: { id: 1, name: 'Backend' },
+    goal: 'regular', status: 'open', deadline: '2026-12-23', overdue: false,
+    matrices: [{ id: 31, type_code: 'hard', version: 2 }], self_marks: 3, manager_marks: 2,
+    defaults: 0, items_count: 9, forced: false, end_reason: null, end_comment: null,
+    created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
+  })
+  const adminSessionsMock = {
+    workflow: vi.fn(async () => WORKFLOW),
+    list: vi.fn(async () => ({ items: [sessionRow({})], total: 1 })),
+    marks: vi.fn(async () => ({
+      session_id: 21, status: 'cancelled',
+      items: [
+        { item_id: 1, item: 'Пишет код', type_code: 'hard',
+          self: { level: 'C', comment: '', system: false },
+          manager: { level: 'B', comment: '', system: true } },
+        { item_id: 2, item: 'Тестирует', type_code: 'hard', self: null, manager: null },
+      ],
+    })),
+    annulPreview: vi.fn(async () => PREVIEW_ACTIVE),
+    annul: vi.fn(async (): Promise<any> => ({ annulled: [21], skipped: [], relaunched: [], relaunch_failed: [] })),
+  }
+  const competenciesMock = {
+    schemas: vi.fn(async () => ({ groups: [
+      { type_code: 'hard', specialty: 'backend', has_draft: false,
+        versions: [{ id: 31, version: 2, status: 'active', items_count: 9,
+                     created_at: null }] },
+    ] })),
+    types: vi.fn(async () => [{ code: 'hard', title: 'Харды', order_no: 1 }]),
+    radar: vi.fn(async () => ({ axis: [], self: [], manager: [], norm: [], versions: [] })),
+    matrix: vi.fn(async () => []),
+    sessions: vi.fn(async (): Promise<any[]> => []),
+    assessmentSessions: vi.fn(async (): Promise<any[]> => []),
+    sessionDetail: vi.fn(async () => ({ rows: [], categories: {}, counts: {} })),
+    schemasCoverage: vi.fn(async () => []),
+  }
+  const staffMock = {
+    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend' }]),
+    listEmployees: vi.fn(async () => []),
+  }
+  const assignmentsMock = { mine: vi.fn(async () => []) }
+  const adminMock = {
+    users: vi.fn(async () => []),
+    settings: vi.fn(async () => ({ autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
+      workflow_gates: {}, delegation: {}, competency_reassessment: {} })),
+    putSettings: vi.fn(async () => ({})),
+    permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
+    activity: vi.fn(async () => []),
+    audit: vi.fn(async () => []),
+  }
+  return { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
+           adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS }
+})
+
+vi.mock('../src/api/endpoints', () => ({
+  adminSessionsApi: adminSessionsMock,
+  competenciesApi: competenciesMock,
+  staffApi: staffMock,
+  assignmentsApi: assignmentsMock,
+  adminApi: adminMock,
+  adminAssignmentsApi: {
+    list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [] })),
+    cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn(),
+  },
+  reassessmentApi: {
+    preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => []), cancelLaunch: vi.fn(),
+    forceClose: vi.fn(),
+  },
+  deliveryApi: { outbox: vi.fn(async () => ({ total: 0, items: [] })) },
+  dictionariesApi: { list: vi.fn(async () => []) },
+  notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0, open_assignments: 0 })) },
+  reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
+  trackAction: vi.fn(),
+  postActivity: vi.fn(async () => undefined),
+  errMsg: (e: unknown) => String((e as Error)?.message || e),
+}))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => ({ path: '/admin', query: {} }),
+}))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
+// память: поведение модалки подтверждения мокается — тесты читают текст через args
+vi.mock('../src/composables/useAppConfirm', () => ({
+  useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
+}))
+
+config.global.config.warnHandler = () => undefined
+config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
+
+import AssessmentSessionsTab from '../src/components/AssessmentSessionsTab.vue'
+import AnnulSessionDialog from '../src/components/AnnulSessionDialog.vue'
+import SessionMarksDialog from '../src/components/SessionMarksDialog.vue'
+import AdminView from '../src/views/AdminView.vue'
+import CompetenciesTab from '../src/components/CompetenciesTab.vue'
+import { adminSessionsApi } from '../src/api/endpoints'
+import { useAuth } from '../src/stores/auth'
+
+async function settle(ms = 20) {
+  await new Promise((r) => setTimeout(r, ms))
+}
+
+function setAuth(role: string, perms: string[] = []) {
+  setActivePinia(createPinia())
+  const auth = useAuth()
+  auth.me = { id: 1, email: 'a@x.ru', full_name: 'A', role, roles: [role],
+              permissions: perms, has_subordinates: true } as any
+  return auth
+}
+
+function mountTab() {
+  return mount(AssessmentSessionsTab, { global: { stubs: { teleport: true, RouterLink: true } } })
+}
+
+/** строка таблицы матрицы по имени перехода (тестид живёт в первой ячейке) */
+function matrixRow(w: ReturnType<typeof mount>, name: string) {
+  return w.findAll('tr').find((r) => r.find(`[data-testid="workflow-row-${name}"]`).exists())!
+}
+
+async function switchToMatrix(w: ReturnType<typeof mount>) {
+  const btn = w.findAll('button').find((b) => b.text() === 'Матрица переходов')!
+  await btn.trigger('click')
+  await settle()
+}
+
+describe('вкладка админки и переключатель (2.1)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('вкладка «Ассесмент-сессии» видна по праву reassessment и скрыта без него', async () => {
+    setAuth('admin', ['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    expect(w.findAll('[role="tab"]').map((t) => t.text())).not.toContain('Ассесмент-сессии')
+    w.unmount()
+
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w2 = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    expect(w2.findAll('[role="tab"]').map((t) => t.text())).toContain('Ассесмент-сессии')
+  })
+
+  it('переключатель видов: реестр грузится сразу, матрица — при переключении', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenCalled()
+    expect(adminSessionsMock.workflow).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="assessment-sessions"]').exists()).toBe(true)
+
+    await switchToMatrix(w)
+    expect(adminSessionsMock.workflow).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="session-workflow-matrix"]').exists()).toBe(true)
+  })
+})
+
+describe('матрица переходов (2.2)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('каталог не загрузился: явное состояние ошибки, а не «Каталог пуст»', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.workflow.mockRejectedValueOnce(new Error('boom'))
+    const w = mountTab()
+    await settle()
+    await switchToMatrix(w)
+    expect(w.find('[data-testid="workflow-error"]').text()).toContain('не загрузился')
+    expect(w.text()).not.toContain('Каталог пуст')
+    expect(w.find('[data-testid="session-workflow"]').exists()).toBe(false)
+  })
+
+  it('все переходы и состояния из каталога; to=null → «без смены», launch — псевдоколонка', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    await switchToMatrix(w)
+    const text = w.find('[data-testid="session-workflow-matrix"]').text()
+    // легенда мест и заголовки колонок
+    for (const p of WORKFLOW.places) expect(text).toContain(p.label)
+    expect(text).toContain('нет сессии')
+    // строка на каждый переход каталога
+    for (const t of WORKFLOW.transitions) {
+      expect(w.find(`[data-testid="workflow-row-${t.name}"]`).exists()).toBe(true)
+    }
+    // launch: from пуст → «→ в работе» в псевдоколонке «нет сессии»
+    expect(matrixRow(w, 'launch').text()).toContain('→ в работе')
+    // annul: open и pending_approval → «→ аннулирована» (дважды)
+    expect(matrixRow(w, 'annul').text().split('→ аннулирована').length - 1).toBe(2)
+    // edit_draft_marks: to=null в «в работе» → «без смены», завершена → «—»
+    expect(matrixRow(w, 'edit_draft_marks').text()).toContain('без смены')
+  })
+
+  it('раскрытие строки: условия, последствия, где в интерфейсе', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    await switchToMatrix(w)
+    await w.find('.p-datatable-row-toggle-button').trigger('click')
+    await settle()
+    const text = w.find('[data-testid="session-workflow-matrix"]').text()
+    expect(text).toContain('Условия')
+    expect(text).toContain('Что произойдёт')
+    expect(text).toContain('Где в интерфейсе')
+    expect(text).toContain('нет активной сессии')
+    expect(text).toContain('карточка сотрудника')
+  })
+})
+
+describe('реестр сессий (2.3)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('строка: статус-тег, просроченный дедлайн, «по норме», «закрыта принудительно», причина с комментарием', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
+      sessionRow({ id: 21, overdue: true, defaults: 2 }),
+      sessionRow({ id: 22, status: 'cancelled', forced: true, end_reason: 'tasks_cancelled',
+                   end_comment: 'отменили все задания' }),
+    ] })
+    const w = mountTab()
+    await settle()
+    const text = w.find('[data-testid="assessment-sessions"]').text()
+    expect(w.find('[data-testid="session-status-21"]').text()).toBe('в работе')
+    expect(text).toContain('Дзюба В.В.')
+    expect(text).toContain('плановый')
+    expect(text).toContain('hard v2')
+    // заполненность — двумя строками (self / manager), без переноса внутри
+    expect(text).toContain('self 3/9')
+    expect(text).toContain('manager 2/9')
+    expect(text).toContain('по норме: 2')
+    expect(w.find('.dl-overdue').exists()).toBe(true)
+    expect(text).toContain('закрыта принудительно')
+    expect(text).toContain('отменены все задания')
+    // админ: действия строки на месте
+    expect(w.find('[data-testid="row-annul-21"]').exists()).toBe(true)
+    // не-админ: колонки действий нет
+    setAuth('employee', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w2 = mountTab()
+    await settle()
+    expect(w2.find('[data-testid="row-annul-21"]').exists()).toBe(false)
+  })
+
+  it('фильтры уходят точными параметрами запроса', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, page_size: 50 }))
+
+    const pick = async (testid: string, value: unknown) => {
+      const c = w.findAllComponents(Checkbox)
+        .find((x) => x.attributes('data-testid') === testid)
+      if (c) { c.vm.$emit('update:modelValue', value); await settle(); return }
+      const sel = w.findAll('div').find((d) => d.attributes('data-testid') === testid)
+      throw new Error(`filter ${testid} not found: ${!!sel}`)
+    }
+    // статусы — MultiSelect массивом, склеивается в a,b
+    const ms = w.find('[data-testid="filter-status"]')
+    expect(ms.exists()).toBe(true)
+    const emitTo = async (Comp: typeof Select, testid: string, value: unknown) => {
+      const c = w.findAllComponents(Comp)
+        .find((x) => x.attributes('data-testid') === testid)
+      if (!c) throw new Error(`filter ${testid} not found`)
+      c.vm.$emit('update:modelValue', value)
+      await settle()
+    }
+    await emitTo(MultiSelect, 'filter-status', ['open', 'approved'])
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'open,approved' }))
+    await emitTo(Select, 'filter-org-unit', 1)
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ org_unit_id: 1 }))
+    await emitTo(Select, 'filter-matrix', 31)
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ matrix_id: 31 }))
+    await emitTo(Select, 'filter-end-reason', 'deadline')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ end_reason: 'deadline' }))
+    await pick('filter-overdue', true)
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ overdue: true }))
+    await w.find('[data-testid="filter-q"]').setValue('дзю')
+    await settle(380)
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: 'дзю' }))
+  })
+
+  it('действия строки (админ): аннулировать открывает модалку с ids, отметки запрашивают marks', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    await w.find('[data-testid="row-annul-21"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.annulPreview).toHaveBeenCalledWith({ ids: [21] })
+
+    await w.find('[data-testid="row-marks-21"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.marks).toHaveBeenCalledWith(21)
+    expect(w.find('[data-testid="session-marks-dialog"]').text()).toContain('Только просмотр')
+  })
+})
+
+describe('модалка аннулирования (2.4)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('первое открытие: превью с точной выборкой, loader вместо старых данных; повторное — без прежних имён', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    let release1!: () => void
+    let release2!: () => void
+    adminSessionsMock.annulPreview
+      .mockImplementationOnce(() =>
+        new Promise((r) => { release1 = () => r(PREVIEW_ACTIVE) }))
+      .mockImplementationOnce(() =>
+        new Promise((r) => { release2 = () => r({ active: { count: 1, names: ['Сидоров С.С.'], employees: 1 },
+          results: { count: 0, names: [], employees: 0 }, employees: 1 }) }))
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [21] }, visible: false },
+      global: { stubs: { teleport: true } },
+    })
+    // открытие 1: loader виден, «Нет данных» нет
+    await w.setProps({ visible: true })
+    await settle()
+    expect(adminSessionsMock.annulPreview).toHaveBeenCalledWith({ ids: [21] })
+    expect(w.find('[data-testid="annul-preview-loading"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('Нет данных')
+    release1()
+    await settle()
+    expect(w.text()).toContain('Дзюба В.В.')
+    expect(w.find('[data-testid="annul-preview-loading"]').exists()).toBe(false)
+
+    // открытие 2 (другая выборка): пока грузится — имён от прошлого открытия нет
+    await w.setProps({ visible: false })
+    await w.setProps({ selection: { ids: [22] }, visible: true })
+    await settle()
+    expect(w.find('[data-testid="annul-preview-loading"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('Дзюба В.В.')
+    expect(adminSessionsMock.annulPreview).toHaveBeenLastCalledWith({ ids: [22] })
+    release2()
+    await settle()
+    expect(w.text()).toContain('Сидоров С.С.')
+  })
+
+  it('состав до нажатия: свыше 5 имён — «и ещё K сотрудников»; кнопка без причины недоступна', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annulPreview.mockResolvedValueOnce({
+      active: { count: 7, names: ['А', 'Б', 'В', 'Г', 'Д'], employees: 6 },
+      results: { count: 0, names: [], employees: 0 }, employees: 6,
+    })
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [1, 2] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="annul-who"]').text()).toContain('и ещё 2 сотр.')
+    const confirm = () => w.find('[data-testid="annul-confirm"]')
+    expect(confirm().attributes('disabled')).toBeDefined()
+    await w.find('[data-testid="annul-reason"]').setValue('схема изменилась')
+    await settle()
+    expect(confirm().attributes('disabled')).toBeUndefined()
+    await confirm().trigger('click')
+    await settle()
+    expect(adminSessionsMock.annul).toHaveBeenCalledWith({
+      ids: [1, 2], reason: 'схема изменилась', relaunch: false, with_results: false })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Аннулировано: 1 · пропущено: 0' }))
+    expect(confirmAsk).not.toHaveBeenCalled()
+  })
+
+  it('выборка одних результатов: без галочки кнопка недоступна; с галочкой — повторное подтверждение и with_results', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annulPreview.mockResolvedValueOnce(PREVIEW_RESULTS)
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { filter: { status: 'completed' } } },
+      global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="annul-results-warn"]').exists()).toBe(true)
+    // причина ещё пуста, галочки нет — кнопка недоступна
+    expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeDefined()
+    await w.find('[data-testid="annul-reason"]').setValue('результаты недействительны')
+    await settle()
+    // одна причина без галочки в выборке одних результатов недостаточна
+    expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeDefined()
+
+    const chk = w.findAllComponents(Checkbox)
+      .find((c) => c.attributes('data-testid') === 'annul-with-results')!
+    chk.vm.$emit('update:modelValue', true)
+    await settle()
+    expect(w.find('[data-testid="annul-confirm"]').attributes('disabled')).toBeUndefined()
+    await w.find('[data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    // второе подтверждение — текст называет число переоценок
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Аннулировать результаты?',
+      message: expect.stringContaining('2 сотрудника потребуют переоценки') }))
+    expect(adminSessionsMock.annul).toHaveBeenCalledWith({
+      filter: { status: 'completed' }, reason: 'результаты недействительны',
+      relaunch: false, with_results: true })
+  })
+
+  it('смешанная выборка: переоценку потребуют сотрудники результатов, а не все затронутые', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annulPreview.mockResolvedValueOnce({
+      active: { count: 3, names: ['А'], employees: 2 },
+      results: { count: 2, names: ['Иванов И.И.'], employees: 1 }, employees: 3,
+    } as any)
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [1, 2, 3, 4, 5] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="annul-results-warn"]').text()).toContain('1 сотрудник потребует')
+    expect(w.find('[data-testid="annul-results-warn"]').text()).not.toContain('3 сотрудник')
+  })
+
+  it('превью не загрузилось: состояние ошибки вместо пустого окна, кнопки действия нет', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annulPreview.mockRejectedValueOnce(new Error('boom'))
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [21] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="annul-preview-loading"]').exists()).toBe(false)
+    expect(w.find('[data-testid="annul-preview-error"]').text()).toContain('не загрузился')
+    expect(w.find('[data-testid="annul-confirm"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Нет данных')
+  })
+
+  it('успех с перезапуском: тост с тремя счётчиками и info-тост отказов; emit annulled', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annul.mockResolvedValueOnce({
+      annulled: [21, 22], skipped: [{ id: 23, reason: 'результат без галочки' }],
+      relaunched: [{ employee_id: 5, session_id: 30 }],
+      relaunch_failed: [{ employee_id: 6, detail: 'нет ответственного по hard' }],
+    })
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [21, 22, 23] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    await w.find('[data-testid="annul-reason"]').setValue('устаревшая версия')
+    await w.find('[data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Аннулировано: 2 · пропущено: 1 · перезапущено: 1' }))
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ severity: 'info' }))
+    expect(w.emitted('annulled')).toBeTruthy()
+    expect(w.find('[data-testid="annul-dialog"]').exists()).toBe(false)
+  })
+
+  it('ошибка API: один канал — компонент тост ошибок не добавляет', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.annul.mockRejectedValueOnce(new Error('нечего аннулировать'))
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [21] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    await w.find('[data-testid="annul-reason"]').setValue('причина')
+    await w.find('[data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    expect(toastAdd).not.toHaveBeenCalled()
+    expect(w.emitted('annulled')).toBeFalsy()
+  })
+})
+
+describe('массовые действия реестра (2.3)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('«выбранные» и «все по фильтру»: точные тела {ids} / {filter}', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+      sessionRow({}), sessionRow({ id: 22 }),
+    ] })
+    const w = mountTab()
+    await settle()
+    // выбор двух строк из пяти (всего по фильтру 5 > 2) — обе массовые кнопки
+    const table = w.findComponent({ name: 'AppTable' })
+    table.vm.$emit('toggle-key', '21')
+    table.vm.$emit('toggle-key', '22')
+    await settle()
+    await w.find('[data-testid="bulk-annul"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.annulPreview).toHaveBeenLastCalledWith({ ids: [21, 22] })
+    await w.find('[data-testid="annul-dialog"] [data-testid="annul-reason"]')
+      .setValue('массовая причина')
+    await w.find('[data-testid="annul-dialog"] [data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.annul).toHaveBeenLastCalledWith({
+      ids: [21, 22], reason: 'массовая причина', relaunch: false, with_results: false })
+
+    // все по фильтру: тело {filter} собрано из текущих фильтров реестра.
+    // После успеха выбор снят — mass bar скрыт; выбираем строку снова
+    table.vm.$emit('toggle-key', '21')
+    await settle()
+    const ms = w.findAllComponents(MultiSelect)
+      .find((x) => x.attributes('data-testid') === 'filter-status')!
+    ms.vm.$emit('update:modelValue', ['open'])
+    await settle()
+    await w.find('[data-testid="bulk-annul-filtered"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.annulPreview).toHaveBeenLastCalledWith(
+      { filter: { status: 'open' } })
+    await w.find('[data-testid="annul-dialog"] [data-testid="annul-reason"]')
+      .setValue('по фильтру')
+    await w.find('[data-testid="annul-dialog"] [data-testid="annul-confirm"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.annul).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filter: { status: 'open' }, reason: 'по фильтру' }))
+    // после успеха — выбор снят и реестр перезагружен
+    expect(adminSessionsMock.list).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('просмотр отметок (2.5)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('грузится по открытию с sessionId, loader вместо «Нет данных», системные — «по норме грейда», пустые — «—»', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    let releaseMarks!: () => void
+    adminSessionsMock.marks.mockImplementationOnce(() =>
+      new Promise((r) => { releaseMarks = () => r({ session_id: 21, status: 'cancelled', items: [
+        { item_id: 1, item: 'Пишет код', type_code: 'hard',
+          self: { level: 'C', comment: '', system: false },
+          manager: { level: 'B', comment: '', system: true } },
+        { item_id: 2, item: 'Тестирует', type_code: 'hard', self: null, manager: null },
+      ] }) }))
+    const w = mount(SessionMarksDialog, {
+      props: { sessionId: 21 }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(adminSessionsMock.marks).toHaveBeenCalledWith(21)
+    expect(w.find('[data-testid="marks-loading"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('Нет данных')
+    releaseMarks()
+    await settle()
+    const text = w.find('[data-testid="session-marks-dialog"]').text()
+    expect(text).toContain('Только просмотр')
+    expect(w.findAll('[data-testid="sys-mark"]').length).toBe(1)
+    expect(w.find('[data-testid="session-marks"]').text()).toContain('Пишет код')
+  })
+
+  it('отметки не загрузились: состояние ошибки, а не «Отметок нет»', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.marks.mockRejectedValueOnce(new Error('boom'))
+    const w = mount(SessionMarksDialog, {
+      props: { sessionId: 21 }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="marks-loading"]').exists()).toBe(false)
+    expect(w.find('[data-testid="marks-error"]').text()).toContain('не загрузились')
+    expect(w.text()).not.toContain('Отметок нет')
+  })
+})
+
+describe('кнопка в карточке сотрудника (2.4)', () => {
+  const CARD_PROPS = {
+    employeeId: 5, perms: { is_self: false, edit_marks: true },
+    gradeOptions: [{ label: 'C', value: 'C' }], grade: 'C', empName: 'Дзюба В.В.',
+  }
+
+  beforeEach(() => vi.clearAllMocks())
+
+  it('админу на активной сессии — «Аннулировать…», клик открывает общую модалку с ids сессии', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue([
+      { id: 7, goal: 'regular', status: 'open', deadline: '2026-12-23', sides: [],
+        matrix_ids: [], needs_replacement_types: [], comments: [], participants: null,
+        status_history: [] },
+    ])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    const btn = w.find('[data-testid="annul-session-btn"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await settle()
+    expect(adminSessionsMock.annulPreview).toHaveBeenCalledWith({ ids: [7] })
+  })
+
+  it('не админ — кнопки нет', async () => {
+    setAuth('line-manager')
+    competenciesMock.assessmentSessions.mockResolvedValue([
+      { id: 7, goal: 'regular', status: 'open', deadline: '2026-12-23', sides: [],
+        matrix_ids: [], needs_replacement_types: [], comments: [], participants: null,
+        status_history: [] },
+    ])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('[data-testid="annul-session-btn"]').exists()).toBe(false)
+  })
+
+  it('аннулированная сессия в истории подписана «аннулирована»', async () => {
+    setAuth('admin')
+    competenciesMock.sessions.mockResolvedValue([
+      { id: 7, goal: 'regular', status: 'annulled', deadline: '2026-12-23',
+        self_marks: 1, manager_marks: 0, defaults: 0, matrix_ids: [31] },
+    ])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('.history-table').text()).toContain('аннулирована')
+  })
+})

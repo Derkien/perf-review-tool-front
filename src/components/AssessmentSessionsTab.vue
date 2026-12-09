@@ -1,0 +1,389 @@
+<template>
+  <!-- Вкладка «Ассесмент-сессии»: реестр сессий + матрица переходов (данные каталога) -->
+  <SelectButton v-model="view" :options="VIEW_OPTIONS" option-label="label" option-value="value"
+                :allow-empty="false" size="small" data-testid="sessions-view"
+                style="margin-bottom: 10px" @update:model-value="onViewChange" />
+
+  <!-- МАТРИЦА ПЕРЕХОДОВ: «что будет, если нажать» — действие × состояние -->
+  <div v-if="view === 'matrix'" data-testid="session-workflow-matrix">
+    <Message v-if="workflowFailed" severity="error" :closable="false" data-testid="workflow-error">
+      Каталог переходов не загрузился — обновите страницу
+    </Message>
+    <div v-if="!workflowFailed" class="muted small" style="margin-bottom: 6px">
+      Места машины состояний: <template v-for="(p, i) in workflow?.places || []" :key="p.name">
+        <Tag :value="p.label" severity="secondary"
+             v-tooltip.top="p.description" />
+        <span v-if="i < (workflow?.places.length || 0) - 1"> · </span>
+      </template>
+    </div>
+    <AppTable v-if="!workflowFailed" :value="workflow?.transitions || []" size="small" row-key="name"
+              table-testid="session-workflow" v-model:expanded-rows="expandedRows" scrollable
+              scroll-height="600px" empty-text="Каталог пуст">
+      <Column expander style="width: 3rem" />
+      <Column header="Действие" style="width: 220px">
+        <template #body="{ data: t }">
+          <span :data-testid="`workflow-row-${t.name}`">{{ t.label }}</span>
+        </template>
+      </Column>
+      <!-- псевдоколонка «нет сессии» — для launch: у него from пуст, сессию создаёт.
+           «Кто» — в раскрытии строки: в сетке главное «состояние → куда» -->
+      <Column v-for="p in MATRIX_COLS" :key="p ?? 'no-session'" :header="p === null ? 'нет сессии' : placeLabel(p)"
+              header-class="wf-nowrap">
+        <template #body="{ data: t }">
+          <span v-if="cell(t, p) !== '—'" class="wf-nowrap"
+                :class="{ 'cell-nochange': cell(t, p) === 'без смены' }">{{ cell(t, p) }}</span>
+          <span v-else class="muted">—</span>
+        </template>
+      </Column>
+      <template #expansion="{ data: t }">
+        <div class="tr-details">
+          <div><b>Кто</b><ul><li>{{ t.actors }}</li></ul></div>
+          <div><b>Условия</b><ul><li v-for="c in t.preconditions" :key="c">{{ c }}</li></ul></div>
+          <div><b>Что произойдёт</b><ul><li v-for="e in t.effects" :key="e">{{ e }}</li></ul></div>
+          <div><b>Где в интерфейсе</b><ul><li>{{ t.ui }}</li></ul></div>
+        </div>
+      </template>
+    </AppTable>
+  </div>
+
+  <!-- РЕЕСТР СЕССИЙ -->
+  <template v-else>
+    <div class="head-row">
+      <h2 style="margin:0">Реестр сессий</h2>
+      <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
+              v-tooltip.top="'Перезагрузить реестр'" @click="load" />
+    </div>
+    <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
+              :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
+              @toggle-key="toggleKey" @toggle-all="toggleAll"
+              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
+              :first="(page - 1) * pageSize"
+              @page="onPage($event.page + 1)">
+      <template #filters>
+        <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
+                     placeholder="Статус" size="small" show-clear class="filter-field"
+                     data-testid="filter-status" @update:model-value="reload" />
+        <Select v-model="fOrgUnit" :options="orgUnits" option-label="name" option-value="id"
+                placeholder="Подразделение" size="small" show-clear class="filter-field"
+                data-testid="filter-org-unit" @update:model-value="reload" />
+        <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
+                placeholder="Версия схемы" size="small" show-clear class="filter-field"
+                data-testid="filter-matrix" @update:model-value="reload" />
+        <Select v-model="fEndReason" :options="END_REASON_OPTIONS" option-label="label" option-value="value"
+                placeholder="Причина" size="small" show-clear class="filter-field"
+                data-testid="filter-end-reason" @update:model-value="reload" />
+        <span class="filter-field grow">
+          <i class="pi pi-search" />
+          <InputText v-model="fQ" placeholder="Поиск по сотруднику" size="small" class="w100"
+                     data-testid="filter-q" @input="debounced" />
+        </span>
+        <label class="mine-toggle">
+          <Checkbox v-model="fOverdue" binary data-testid="filter-overdue" @update:model-value="reload" />
+          просроченные
+        </label>
+      </template>
+      <!-- колонки — под экран без горизонтальной прокрутки: цель у номера сессии,
+           подразделение — под сотрудником, причина — под статусом -->
+      <Column header="Сессия" style="width: 124px">
+        <template #body="{ data: s }">
+          <router-link :to="`/staff/${s.employee.id}?session=${s.id}`" class="ulink">#{{ s.id }}</router-link>
+          <span class="muted small"> · {{ goalLabel(s.goal) }}</span>
+        </template>
+      </Column>
+      <Column header="Сотрудник" style="width: 180px">
+        <template #body="{ data: s }">{{ s.employee.full_name }}
+          <div class="muted small">{{ s.org_unit?.name || '—' }}</div>
+        </template>
+      </Column>
+      <Column header="Статус" style="width: 140px">
+        <template #body="{ data: s }">
+          <Tag :value="statusLabel(s.status)" :severity="statusSeverity(s.status)"
+               :data-testid="`session-status-${s.id}`" />
+          <div v-if="s.end_reason" class="muted small" v-tooltip.top="s.end_comment || ''">
+            {{ endReasonLabel(s.end_reason) }}</div>
+        </template>
+      </Column>
+      <Column header="Дедлайн" style="width: 100px">
+        <template #body="{ data: s }">
+          <span :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}
+            <i v-if="s.overdue" class="pi pi-exclamation-triangle" aria-label="просрочено"
+               v-tooltip.top="'Дедлайн истёк'" /></span>
+        </template>
+      </Column>
+      <Column header="Схемы" style="width: 122px">
+        <template #body="{ data: s }"><span class="wf-nowrap">{{ matricesText(s) }}</span></template>
+      </Column>
+      <Column header="Заполнено" style="width: 100px">
+        <template #body="{ data: s }">
+          <template v-if="s.items_count">
+            <div class="wf-nowrap">self {{ s.self_marks }}/{{ s.items_count }}</div>
+            <div class="wf-nowrap">manager {{ s.manager_marks }}/{{ s.items_count }}</div>
+          </template>
+          <span v-else class="muted">—</span>
+        </template>
+      </Column>
+      <Column header="Пометки" style="width: 150px">
+        <template #body="{ data: s }">
+          <Tag v-if="s.defaults > 0" :value="`по норме: ${s.defaults}`" severity="warn"
+               v-tooltip.top="'Часть пунктов закрыта системными отметками по норме грейда'" />
+          <Tag v-if="s.forced" value="закрыта принудительно" severity="warn" />
+        </template>
+      </Column>
+      <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
+      <Column v-if="isAdmin" header="Действия" style="width: 110px">
+        <template #body="{ data: s }">
+          <span class="acts">
+            <i class="pi pi-user act" aria-label="Открыть карточку"
+               v-tooltip.top="'Открыть карточку сотрудника'"
+               @click="router.push(`/staff/${s.employee.id}`)" />
+            <i class="pi pi-eye act" :data-testid="`row-marks-${s.id}`" aria-label="Отметки"
+               v-tooltip.top="'Отметки сессии — только просмотр'" @click="openMarks(s)" />
+            <i v-if="!['cancelled', 'annulled'].includes(s.status)" class="pi pi-ban act danger"
+               :data-testid="`row-annul-${s.id}`" aria-label="Аннулировать"
+               v-tooltip.top="'Аннулировать сессию с причиной'" @click="openAnnul({ ids: [s.id] })" />
+          </span>
+        </template>
+      </Column>
+    </AppTable>
+
+    <!-- масс-действия: выбранные либо все по текущему фильтру (когда фильтр шире выборки) -->
+    <MassActionBar :count="selectedKeys.size" :busy="busy" @clear="clearSelection">
+      <Button icon="pi pi-ban" :label="`Аннулировать выбранные (${selectedKeys.size})…`" size="small"
+              severity="danger" text :loading="busy" data-testid="bulk-annul"
+              v-tooltip.top="'Аннулировать выбранные сессии — причина обязательна'"
+              @click="openAnnul({ ids: [...selectedKeys].map(Number) })" />
+      <Button v-if="total > selectedKeys.size" icon="pi pi-ban"
+              :label="`все по фильтру (${total})…`" size="small" severity="danger" text
+              :loading="busy" data-testid="bulk-annul-filtered"
+              v-tooltip.top="'Аннулировать все сессии текущего фильтра, включая невыбранные'"
+              @click="openAnnul({ filter: currentFilter() })" />
+    </MassActionBar>
+  </template>
+
+  <AnnulSessionDialog v-model:visible="annulVisible" :selection="annulSelection"
+                      @annulled="onAnnulled" />
+  <SessionMarksDialog v-model:visible="marksVisible" :session-id="marksSessionId" />
+</template>
+
+<script setup lang="ts">
+// shortcut: сортировка DataTable — в пределах загруженной страницы (сервер отдаёт по id desc)
+import AppTable from './AppTable.vue'
+import AnnulSessionDialog from './AnnulSessionDialog.vue'
+import SessionMarksDialog from './SessionMarksDialog.vue'
+import MassActionBar from './MassActionBar.vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import Button from 'primevue/button'
+import Checkbox from 'primevue/checkbox'
+import Column from 'primevue/column'
+import Message from 'primevue/message'
+import InputText from 'primevue/inputtext'
+import MultiSelect from 'primevue/multiselect'
+import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
+import Tag from 'primevue/tag'
+import { adminSessionsApi, competenciesApi, staffApi, type AdminSessionRow,
+  type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
+import { useAuth } from '../stores/auth'
+
+const VIEW_OPTIONS = [
+  { label: 'Сессии', value: 'sessions' },
+  { label: 'Матрица переходов', value: 'matrix' },
+]
+
+const STATUS_OPTIONS = [
+  { label: 'в работе', value: 'open' },
+  { label: 'на утверждении', value: 'pending_approval' },
+  { label: 'утверждена', value: 'approved' },
+  { label: 'завершена', value: 'completed' },
+  { label: 'истекла', value: 'expired' },
+  { label: 'отменена', value: 'cancelled' },
+  { label: 'аннулирована', value: 'annulled' },
+]
+const END_REASONS: Record<string, string> = {
+  tasks_cancelled: 'отменены все задания', deadline: 'истёк дедлайн', closed: 'закрыта',
+  approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулированы результаты',
+}
+const END_REASON_OPTIONS = Object.entries(END_REASONS).map(([value, label]) => ({ value, label }))
+const GOAL_LABELS: Record<string, string> = {
+  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
+  promotion: 'на повышение', review: 'перф-ревью',
+}
+
+const auth = useAuth()
+const router = useRouter()
+const isAdmin = computed(() => auth.me?.role === 'admin')
+
+const view = ref<'sessions' | 'matrix'>('sessions')
+
+// --- матрица переходов: читается из каталога бэка ---
+const workflow = ref<SessionWorkflow | null>(null)
+/** раскрытые строки подробностей (uncontrolled у DataTable не работает — v4) */
+const expandedRows = ref<object[]>([])
+/** колонки состояний + псевдоколонка «нет сессии» (launch: from пуст) */
+const MATRIX_COLS = computed<(string | null)[]>(() =>
+  [null, ...(workflow.value?.places || []).map((p) => p.name)])
+function placeLabel(place: string): string {
+  return workflow.value?.places.find((p) => p.name === place)?.label || place
+}
+function cell(t: SessionWorkflow['transitions'][number], place: string | null): string {
+  const applies = place === null ? t.from.length === 0 : t.from.includes(place)
+  if (!applies) return '—'
+  return t.to === null ? 'без смены' : `→ ${placeLabel(t.to)}`
+}
+/** каталог грузится при первом входе в матрицу; отказ — явное состояние, не «Каталог пуст» */
+const workflowFailed = ref(false)
+async function loadWorkflow() {
+  if (workflow.value) return
+  workflowFailed.value = false
+  try { workflow.value = await adminSessionsApi.workflow() }
+  catch { workflowFailed.value = true }
+}
+function onViewChange(v: 'sessions' | 'matrix') {
+  if (v === 'matrix') void loadWorkflow()
+}
+
+// --- реестр: серверная пагинация, выбор по ключам ---
+const items = ref<AdminSessionRow[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = 50
+const loading = ref(false)
+const busy = ref(false)
+const selectedKeys = ref<Set<string>>(new Set())
+
+function toggleKey(key: string) {
+  const next = new Set(selectedKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  selectedKeys.value = next
+}
+function toggleAll(checked: boolean) {
+  const next = new Set(selectedKeys.value)
+  for (const s of items.value) {
+    const key = String(s.id)
+    if (checked) next.add(key)
+    else next.delete(key)
+  }
+  selectedKeys.value = next
+}
+function clearSelection() { selectedKeys.value = new Set() }
+
+const fStatus = ref<string[]>([])
+const fOrgUnit = ref<number | null>(null)
+const fMatrix = ref<number | null>(null)
+const fEndReason = ref<string | null>(null)
+const fQ = ref('')
+const fOverdue = ref(false)
+
+/** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
+function currentFilter(): SessionRegistryFilter {
+  return {
+    status: fStatus.value.join(',') || undefined,
+    org_unit_id: fOrgUnit.value || undefined,
+    matrix_id: fMatrix.value || undefined,
+    q: fQ.value.trim() || undefined,
+    overdue: fOverdue.value || undefined,
+    end_reason: fEndReason.value || undefined,
+  }
+}
+
+let debounce: ReturnType<typeof setTimeout> | undefined
+function debounced() {
+  clearTimeout(debounce)
+  debounce = setTimeout(reload, 300)
+}
+
+function reload() {
+  page.value = 1
+  load()
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const res = await adminSessionsApi.list({ ...currentFilter(), page: page.value, page_size: pageSize })
+    items.value = res.items
+    total.value = res.total
+    // lazy-страница: ключи вне страницы неактуальны (семантика AdminAssignmentsTab)
+    const pageIds = new Set(res.items.map((i) => String(i.id)))
+    selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
+  } finally {
+    loading.value = false
+  }
+}
+
+function onPage(p: number) {
+  page.value = p
+  load()
+}
+
+// справочники фильтров: орг-единицы и версии схем из существующих API
+const orgUnits = ref<{ id: number; name: string }[]>([])
+/** «hard v2, soft v1» — все версии схем: снапшоты ссылаются и на устаревшие */
+const matrixOptions = ref<{ label: string; value: number }[]>([])
+
+onMounted(async () => {
+  load().catch(() => undefined)
+  try {
+    const [units, schemas] = await Promise.all([staffApi.orgUnits(), competenciesApi.schemas()])
+    orgUnits.value = units
+    matrixOptions.value = schemas.groups.flatMap((g) =>
+      g.versions.map((v) => ({ label: `${g.type_code} v${v.version}`, value: v.id })))
+  } catch { /* фильтры без справочников — выбор вручную недоступен, реестр работает */ }
+})
+
+function statusLabel(status: string): string {
+  return STATUS_OPTIONS.find((o) => o.value === status)?.label || status
+}
+function statusSeverity(status: string): string {
+  if (status === 'open') return 'info'
+  if (status === 'pending_approval') return 'warn'
+  return ['approved', 'completed'].includes(status) ? 'success' : 'secondary'
+}
+function endReasonLabel(code: string): string { return END_REASONS[code] || code }
+function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
+function matricesText(s: AdminSessionRow): string {
+  return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'
+}
+
+// --- точечные и массовые действия ---
+const annulVisible = ref(false)
+const annulSelection = ref<{ ids?: number[]; filter?: SessionRegistryFilter }>({})
+function openAnnul(selection: { ids?: number[]; filter?: SessionRegistryFilter }) {
+  annulSelection.value = selection
+  annulVisible.value = true
+}
+function onAnnulled() {
+  clearSelection()
+  void load()
+}
+
+const marksVisible = ref(false)
+const marksSessionId = ref(0)
+function openMarks(s: AdminSessionRow) {
+  marksSessionId.value = s.id
+  marksVisible.value = true
+}
+</script>
+
+<style scoped>
+.head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.filter-field { min-width: 150px; }
+.filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
+  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
+.mine-toggle { display: flex; gap: 6px; align-items: center; font-size: .85rem; white-space: nowrap; }
+.w100 { width: 100%; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
+.acts { display: flex; gap: 10px; }
+.act { cursor: pointer; color: #2563eb; }
+.act:hover { color: #1d4ed8; }
+.act.danger { color: #dc2626; }
+.dl-overdue { color: #dc2626; font-weight: 600; }
+.cell-nochange { color: #64748b; font-style: italic; }
+.wf-nowrap { white-space: nowrap; }
+:deep(.wf-nowrap) { white-space: nowrap; }
+.tr-details { display: grid; grid-template-columns: 1fr 1.3fr 1.6fr 1.2fr; gap: 14px; font-size: .82rem; }
+.tr-details ul { margin: 4px 0 0; padding-left: 16px; }
+</style>

@@ -11,6 +11,7 @@
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')" value="dictionaries">Справочники</Tab>
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')" value="schemas-coverage">Покрытие схем</Tab>
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_REASSESSMENT')" value="reassessment">Переоценка компетенций</Tab>
+        <Tab v-if="auth.can('ROLE_U_COMPETENCY_REASSESSMENT')" value="assessment-sessions">Ассесмент-сессии</Tab>
         <Tab v-if="auth.can('ROLE_U_ASSIGNMENTS')" value="assignments">Задания</Tab>
         <Tab value="rules">Правила повышений</Tab>
         <Tab value="activity">Активность и аудит</Tab>
@@ -180,6 +181,9 @@
         <TabPanel value="reassessment">
           <ReassessmentTab />
         </TabPanel>
+        <TabPanel value="assessment-sessions">
+          <AssessmentSessionsTab />
+        </TabPanel>
         <TabPanel value="assignments">
           <AdminAssignmentsTab />
         </TabPanel>
@@ -298,6 +302,7 @@ import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
+import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
 import { adminApi } from '../api/endpoints'
@@ -316,6 +321,7 @@ const SECTION_PERMS: Record<string, string | undefined> = {
   dictionaries: 'ROLE_U_COMPETENCY_MATRIX',
   'schemas-coverage': 'ROLE_U_COMPETENCY_MATRIX',
   reassessment: 'ROLE_U_COMPETENCY_REASSESSMENT',
+  'assessment-sessions': 'ROLE_U_COMPETENCY_REASSESSMENT',
   assignments: 'ROLE_U_ASSIGNMENTS', rules: undefined, activity: undefined,
   outbox: 'ROLE_R_DELIVERY_LOG', rights: undefined,
 }

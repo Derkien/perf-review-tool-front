@@ -1489,6 +1489,88 @@ export const reassessmentApi = {
   },
 }
 
+// ---- реестр сессий ассесмента в админке (change assessment-session-admin-registry)
+
+/** Каталог машины состояний: места и переходы — данные для «Матрицы переходов». */
+export type SessionWorkflow = {
+  places: { name: string; label: string; description: string }[]
+  transitions: { name: string; label: string; actors: string; from: string[]
+    to: string | null; preconditions: string[]; effects: string[]; ui: string }[]
+}
+/** Строка реестра сессий (GET /admin/competency-sessions). */
+export type AdminSessionRow = {
+  id: number; employee: { id: number; full_name: string }
+  org_unit: { id: number; name: string } | null
+  goal: string; status: string; deadline: string; overdue: boolean
+  matrices: { id: number; type_code: string; version: number }[]
+  self_marks: number; manager_marks: number; defaults: number; items_count: number
+  forced: boolean; end_reason: string | null; end_comment: string | null
+  created_at: string | null; closed_at: string | null
+}
+/** Отметки сессии для просмотра администратором (read-only). */
+export type AdminSessionMarks = {
+  session_id: number; status: string
+  items: { item_id: number; item: string; type_code: string
+    self: { level: string; comment: string; system: boolean } | null
+    manager: { level: string; comment: string; system: boolean } | null }[]
+}
+/** Параметры реестра — те же поля в теле массового аннулирования ({filter}). */
+export type SessionRegistryFilter = {
+  status?: string; org_unit_id?: number; matrix_id?: number
+  q?: string; overdue?: boolean; end_reason?: string
+}
+/** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
+export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }
+export type AnnulPreview = {
+  active: { count: number; names: string[]; employees: number }
+  results: { count: number; names: string[]; employees: number }
+  /** всего затронутых сотрудников — активные и с результатом */
+  employees: number
+}
+export type AnnulResult = {
+  annulled: number[]; skipped: { id: number; reason: string }[]
+  relaunched: { employee_id: number; session_id: number }[]
+  relaunch_failed: { employee_id: number; detail: string }[]
+}
+
+/** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
+ *  и отметки — только администратор (403 бэка, кнопки скрыты не-админу). */
+export const adminSessionsApi = {
+  async workflow(): Promise<SessionWorkflow> {
+    const { data, error } = await client.GET('/admin/competencies/session-workflow')
+    if (error) raise(error, '/admin/competencies/session-workflow')
+    return data as never
+  },
+  async list(filters: SessionRegistryFilter & { page?: number; page_size?: number } = {}): Promise<{ items: AdminSessionRow[]; total: number }> {
+    const { data, error } = await client.GET('/admin/competency-sessions', {
+      params: { query: filters as never },
+    })
+    if (error) raise(error, '/admin/competency-sessions')
+    return data as never
+  },
+  async marks(sessionId: number): Promise<AdminSessionMarks> {
+    const { data, error } = await client.GET('/admin/competency-sessions/{session_id}/marks', {
+      params: { path: { session_id: sessionId } },
+    })
+    if (error) raise(error, '/admin/competency-sessions/{session_id}/marks')
+    return data as never
+  },
+  async annulPreview(selection: AnnulSelection): Promise<AnnulPreview> {
+    const { data, error } = await client.POST('/admin/competency-sessions/annul/preview', {
+      body: selection as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/annul/preview')
+    return data as never
+  },
+  async annul(selection: AnnulSelection & { reason: string; relaunch?: boolean; with_results?: boolean }): Promise<AnnulResult> {
+    const { data, error } = await client.POST('/admin/competency-sessions/annul', {
+      body: selection as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/annul')
+    return data as never
+  },
+}
+
 export const deliveryApi = {
   async outbox(params: { channel?: string; status?: string; page?: number } = {}): Promise<{
     total: number

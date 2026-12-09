@@ -10,7 +10,9 @@ cd "$(dirname "$0")/.."
 API_DIR=../perf-review-tool-api
 STACK=$API_DIR/scripts/e2e_stack.sh
 
-sh $STACK ensure-images $API_DIR .
+# ensure-images резолвит пути от каталога api (e2e_stack делает cd к себе):
+# api-репо — «.», front — сосед (тот же контракт, что у api/scripts/e2e_check.sh)
+sh $STACK ensure-images . ../perf-review-tool-front
 trap 'sh $STACK down' EXIT INT TERM
 sh $STACK up
 

@@ -297,6 +297,7 @@ function sessionNote(a: AssignmentDto): string {
   const labels: Record<string, string> = {
     pending_approval: 'моя часть готова · сессия на утверждении',
     approved: 'сессия утверждена', completed: 'сессия завершена', expired: 'сессия истекла',
+    annulled: 'сессия аннулирована',
   }
   return labels[a.session_status || ''] || ''
 }
