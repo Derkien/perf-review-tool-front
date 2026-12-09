@@ -1,64 +1,108 @@
 <template>
   <!-- Аннулирование сессий: одна модалка для реестра (ids выбранных / filter) и
-       карточки сотрудника (ids=[id]). Состав и последствия — до нажатия.
-       Одно действие для любых сессий: аннулирование отменяет и результат
-       завершённой; защита от ошибки — повторным «точно?», а не галочкой-режимом. -->
-  <Dialog v-model:visible="visible" modal header="Аннулировать сессии"
-          style="width: 560px" data-testid="annul-dialog">
-    <!-- содержимое грузится превью: сброс при каждом открытии, загрузка вместо старых имён -->
-    <div v-if="loading" class="muted small" data-testid="annul-preview-loading">Загрузка состава…</div>
-    <template v-else-if="preview">
-      <div class="kv"><span>Кого</span>
-        <b>{{ total }} {{ sessionsWord(total) }} · {{ preview.employees }} сотр.</b>
-      </div>
-      <ul class="who" data-testid="annul-who">
-        <li v-if="preview.active.count">в работе / на утверждении: {{ preview.active.count }} —
-          {{ preview.active.names.join(', ') }}{{ moreActive ? ` и ещё ${moreActive} сотр.` : '' }}</li>
-        <li v-if="preview.results.count">завершённые: {{ preview.results.count }} —
-          {{ preview.results.names.join(', ') }}{{ moreResults ? ` и ещё ${moreResults} сотр.` : '' }}</li>
-      </ul>
-      <div class="effects">
-        <b>Что будет</b>
-        <ul>
-          <li v-if="preview.active.count">задания сессии отменяются;</li>
-          <li>оценки не засчитываются — в свежести, радаре и покрытии её не будет;</li>
-          <li v-if="preview.results.count" data-testid="annul-results-note">
-            результат завершённых сейчас засчитан — <b>{{ employeesTo(preview.results.employees) }}</b>
-            понадобится переоценка;</li>
-          <li>участникам уйдёт уведомление с причиной; сами оценки сохранятся — их можно посмотреть.</li>
+       карточки сотрудника (ids=[id]). Числа — главным, имена — проверка «те ли
+       люди» (до пяти на группу, свыше — ссылкой на «Сотрудников»); последствия —
+       словами пользователя; причина — из справочника. Одно действие для любых
+       сессий: аннулирование отменяет и результат завершённой; защита от ошибки —
+       повторным «точно?», а не галочкой-режимом. -->
+  <Dialog v-model:visible="visible" modal :header="header"
+          :style="{ width: '640px', maxWidth: '94vw' }" data-testid="annul-dialog">
+    <p v-if="loading" class="state muted" data-testid="annul-preview-loading">Загрузка состава…</p>
+
+    <div v-else-if="preview" class="annul-body">
+      <section>
+        <p class="eyebrow">Кого затронет</p>
+        <div class="impact" data-testid="annul-impact">
+          <div class="impact-tile">
+            <b data-testid="annul-count-sessions">{{ total }}</b>
+            <span>{{ sessionsWord(total) }}</span>
+          </div>
+          <div class="impact-tile">
+            <b data-testid="annul-count-employees">{{ preview.employees }}</b>
+            <span>{{ employeesWord(preview.employees) }}</span>
+          </div>
+          <div v-if="preview.results.count" class="impact-tile impact-price">
+            <b>{{ preview.results.employees }}</b>
+            <span>понадобится переоценка</span>
+          </div>
+        </div>
+        <ul class="who" data-testid="annul-who">
+          <li v-if="preview.active.count">в работе / на утверждении: {{ preview.active.count }} —
+            {{ preview.active.names.join(', ') }}</li>
+          <li v-if="preview.results.count">завершённые: {{ preview.results.count }} —
+            {{ preview.results.names.join(', ') }}</li>
         </ul>
-      </div>
-      <label>Причина (обязательна)
-        <Textarea v-model="reason" rows="3" :maxlength="REASON_MAX" class="w100"
-                  data-testid="annul-reason" aria-label="Причина аннулирования"
-                  placeholder="Почему аннулируется — попадёт в уведомление участникам и в аудит" />
-      </label>
-      <label class="chk">
-        <Checkbox v-model="relaunch" binary data-testid="annul-relaunch" />
-        <span>Перезапустить по активной версии</span>
-        <i class="pi pi-info-circle muted" data-testid="annul-relaunch-hint"
-           v-tooltip.top="'Сразу запустить сотрудникам новые сессии по активной версии с прежней целью и утверждающим; отказ запуска не отменит аннулирование'" />
-      </label>
-      <div class="annul-actions">
-        <Button label="Отмена" size="small" text @click="visible = false" />
-        <Button label="Аннулировать" severity="danger" size="small" :loading="busy"
-                :disabled="!canConfirm" data-testid="annul-confirm" @click="submit" />
-      </div>
-    </template>
-    <div v-else class="muted small" data-testid="annul-preview-error">
-      Состав не загрузился — закройте окно и откройте снова.
+        <p v-if="moreEmployees" class="who-more" data-testid="annul-who-more">
+          и ещё <b>{{ moreEmployees }} {{ employeesWord(moreEmployees) }}</b>
+          <a :href="allLink" target="_blank" rel="noopener" class="who-link"
+             data-testid="annul-who-link">показать всех в «Сотрудниках»</a>
+        </p>
+      </section>
+
+      <section>
+        <p class="eyebrow">Что будет</p>
+        <ul class="effects">
+          <li v-if="preview.active.count"><i class="pi pi-ban" />
+            <span>работа над сессией прекращается, открытые задания отменяются;</span></li>
+          <li><i class="pi pi-eye-slash" />
+            <span>оценки не учитываются — в радаре сотрудника и в «Покрытии схем» этой
+              сессии не будет;</span></li>
+          <li v-if="preview.results.count" data-testid="annul-results-note"><i class="pi pi-history" />
+            <span>сейчас оценки засчитаны — после аннулирования
+              <b>{{ employeesTo(preview.results.employees) }}</b> понадобится переоценка;</span></li>
+          <li><i class="pi pi-bell" /><span>участники получат уведомление с причиной;</span></li>
+          <li><i class="pi pi-eye" /><span>сами оценки сохранятся — их можно посмотреть.</span></li>
+        </ul>
+      </section>
+
+      <section class="form">
+        <p class="eyebrow">Почему</p>
+        <div class="field">
+          <label class="field-label" for="annul-reason">
+            Причина <b class="req">*</b> <span class="muted">— из справочника</span>
+          </label>
+          <!-- опции — строки-значения справочника: без option-label/option-value -->
+          <Select v-model="reason" input-id="annul-reason" :options="reasonOptions"
+                  placeholder="Выберите причину" class="w100" data-testid="annul-reason" />
+        </div>
+        <label class="field">
+          <span class="field-label">Комментарий <span class="muted">— необязательно</span>
+            <span class="muted small counter">{{ comment.length }} / {{ COMMENT_MAX }}</span></span>
+          <Textarea v-model="comment" rows="2" :maxlength="COMMENT_MAX" class="w100"
+                    data-testid="annul-comment" aria-label="Комментарий к аннулированию"
+                    placeholder="Например: запущена не тому сотруднику — ему запускаем отдельно" />
+        </label>
+        <label class="chk">
+          <Checkbox v-model="relaunch" binary data-testid="annul-relaunch" />
+          <span>Перезапустить по активной версии</span>
+          <i class="pi pi-info-circle muted" data-testid="annul-relaunch-hint"
+             v-tooltip.top="'Сразу запустить сотрудникам новые сессии по активной версии с прежней целью и утверждающим; отказ запуска не отменит аннулирование'" />
+        </label>
+      </section>
     </div>
+
+    <p v-else class="state state-error" data-testid="annul-preview-error">
+      Состав не загрузился — закройте окно и откройте снова.
+    </p>
+
+    <template #footer>
+      <Button label="Отмена" text @click="visible = false" />
+      <Button label="Аннулировать" severity="danger" :loading="busy"
+              :disabled="!canConfirm" data-testid="annul-confirm" @click="submit" />
+    </template>
   </Dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Dialog from 'primevue/dialog'
+import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
-import { adminSessionsApi, type AnnulPreview, type AnnulSelection } from '../api/endpoints'
+import { adminSessionsApi, dictionariesApi, type AnnulPreview, type AnnulSelection } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const props = defineProps<{ selection: AnnulSelection }>()
@@ -67,54 +111,73 @@ const emit = defineEmits<{ annulled: [] }>()
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const router = useRouter()
 
-const REASON_MAX = 500
+/** справочник причин аннулирования — код-зарегистрированный в беке (DictCode) */
+const REASON_DICT = 'session-annul-reason'
+const COMMENT_MAX = 500
 const loading = ref(false)
 const busy = ref(false)
 const preview = ref<AnnulPreview | null>(null)
-const failed = ref(false)
-const reason = ref('')
+const reasonOptions = ref<string[]>([])
+const reason = ref<string>('')
+const comment = ref('')
 const relaunch = ref(false)
 
 const total = computed(() =>
   preview.value ? preview.value.active.count + preview.value.results.count : 0)
-/** имена бэк отдаёт до 5; свыше — «и ещё K сотрудников» */
-const moreActive = computed(() =>
-  preview.value ? Math.max(0, preview.value.active.count - preview.value.active.names.length) : 0)
-const moreResults = computed(() =>
-  preview.value ? Math.max(0, preview.value.results.count - preview.value.results.names.length) : 0)
+const header = computed(() => total.value === 1 ? 'Аннулировать сессию' : 'Аннулировать сессии')
+/** имена бэк отдаёт до пяти на группу; остальные — числом и ссылкой на полный список */
+const moreEmployees = computed(() => preview.value
+  ? Math.max(0, preview.value.employees - preview.value.active.names.length
+             - preview.value.results.names.length)
+  : 0)
+/** полный список затронутых — страница «Сотрудников» с состоянием в адресе */
+const allLink = computed(() => router.resolve({
+  path: '/staff', query: { ids: (preview.value?.employee_ids ?? []).join(',') },
+}).href)
+const canConfirm = computed(() => !!reason.value)
+
 /** 1 сессия / 2 сессии / 5 сессий */
 function sessionsWord(n: number): string {
   return n === 1 ? 'сессия' : n > 1 && n < 5 ? 'сессии' : 'сессий'
+}
+/** 1 сотрудник / 2 сотрудника / 5 сотрудников */
+function employeesWord(n: number): string {
+  return n === 1 ? 'сотрудник' : n > 1 && n < 5 ? 'сотрудника' : 'сотрудников'
 }
 /** 1 сотруднику / 2 сотрудникам / 5 сотрудникам */
 function employeesTo(n: number): string {
   return `${n} ${n === 1 ? 'сотруднику' : 'сотрудникам'}`
 }
-const canConfirm = computed(() => !!reason.value.trim())
 
 watch(visible, (open) => {
   if (!open) return
   // сброс состояния прошлого открытия до запроса — никаких старых имён
   preview.value = null
-  failed.value = false
+  reasonOptions.value = []
   reason.value = ''
+  comment.value = ''
   relaunch.value = false
   loading.value = true
-  adminSessionsApi.annulPreview(props.selection)
-    .then((p) => { preview.value = p })
-    .catch(() => { failed.value = true })  // ошибку уже показал raise; здесь — состояние окна
+  Promise.all([adminSessionsApi.annulPreview(props.selection),
+               dictionariesApi.items(REASON_DICT)])
+    .then(([p, dict]) => {
+      preview.value = p
+      reasonOptions.value = dict.map((d) => d.value)
+    })
+    .catch(() => { /* ошибку уже показал raise; окно остаётся в состоянии загрузки → ниже */ })
     .finally(() => { loading.value = false })
 })
 
 async function submit() {
-  if (!canConfirm.value) return
-  // в выборке есть завершённые — их результат перестанет засчитываться,
+  if (!canConfirm.value || !preview.value) return
+  // в выборке есть завершённые — их результат перестанет учитываться,
   // необратимо: повторное подтверждение называет цену (число переоценок)
-  if (preview.value?.results.count) {
+  if (preview.value.results.count) {
     const ok = await confirmDialog.ask({
       header: 'Точно аннулировать?',
-      message: 'Результаты завершённых сессий перестанут засчитываться: '
+      message: 'Оценки завершённых сессий перестанут учитываться: '
         + `${employeesTo(preview.value.results.employees)} понадобится переоценка. `
         + 'Отменить аннулирование будет нельзя.',
       okLabel: 'Аннулировать', danger: true,
@@ -124,7 +187,8 @@ async function submit() {
   busy.value = true
   try {
     const res = await adminSessionsApi.annul({
-      ...props.selection, reason: reason.value.trim(), relaunch: relaunch.value,
+      ...props.selection, reason: reason.value, comment: comment.value.trim(),
+      relaunch: relaunch.value,
     })
     toast.add({ severity: 'success', life: 5000,
       summary: `Аннулировано: ${res.annulled.length} · пропущено: ${res.skipped.length}`
@@ -142,15 +206,40 @@ async function submit() {
 </script>
 
 <style scoped>
-.kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
-.who { margin: 6px 0; padding-left: 18px; font-size: 0.85rem; }
-.effects { margin-top: 10px; font-size: 0.85rem; }
-.effects ul { margin: 4px 0 8px; padding-left: 18px; }
+.annul-body { display: flex; flex-direction: column; gap: 20px; }
+/* названия зон: мелкие, разреженные — структура читается до текста */
+.eyebrow { margin: 0 0 8px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: #64748b; }
+/* числа — главный смысл массового действия; цена (переоценка) — единственный
+   цветной акцент модалки */
+.impact { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.impact-tile { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px;
+  background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; }
+.impact-tile b { font-size: 1.5rem; font-weight: 650; line-height: 1.1;
+  font-variant-numeric: tabular-nums; color: #0f172a; }
+.impact-tile span { font-size: 0.85rem; color: #475569; }
+.impact-price { background: #fffbeb; border-color: #fcd34d; }
+.impact-price b { color: #b45309; }
+.who { margin: 10px 0 0; padding-left: 18px; font-size: 0.85rem; color: #334155;
+  line-height: 1.5; }
+.who-more { margin: 2px 0 0; font-size: 0.85rem; color: #475569; }
+.who-link { color: #2563eb; margin-left: 6px; }
+.effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  gap: 6px; font-size: 0.875rem; color: #1e293b; }
+.effects li { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
+.effects i { flex-shrink: 0; margin-top: 3px; font-size: 0.85rem; color: #64748b; }
+.form { display: flex; flex-direction: column; gap: 16px; padding-top: 18px;
+  border-top: 1px solid #e2e8f0; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
+  font-size: 0.85rem; font-weight: 600; color: #334155; }
+.field-label .muted { font-weight: 400; }
+.counter { margin-left: auto; }
+.req { color: #dc2626; }
 .chk { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
-.annul-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
-label.chk { flex-direction: row; }
-.w100 { width: 100%; box-sizing: border-box; }
+.w100 { width: 100%; }
+.state { margin: 0; font-size: 0.85rem; }
+.state-error { color: #b45309; }
 .small { font-size: 0.78rem; }
 .muted { color: #64748b; }
 </style>

@@ -17,111 +17,119 @@
     </div>
 
     <!-- ЕДИНЫЙ БЛОК СЕССИИ (v4): статус, полнота по этапам, управление, разметка
-         и уведомления о роли — всё здесь, над графиком; без сессии — запуск -->
+         и уведомления о роли — всё здесь, над графиком; без сессии — запуск.
+         Две колонки (приёмка 09.12): слева строки блока, справа — узкая колонка
+         действий: кнопки столбиком, разрушительная — последней, за отделителем -->
     <section class="session-card" data-testid="session-card">
       <template v-if="activeSession">
-        <div class="sc-row sc-head">
-          <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
-          дедлайн {{ activeSession.deadline }}
-          <Tag :value="sessionStatusLabel(activeSession.status)"
-               :severity="activeSession.status === 'pending_approval' ? 'warn'
+        <div class="sc-body">
+          <div class="sc-row sc-head">
+            <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
+            дедлайн {{ activeSession.deadline }}
+            <Tag :value="sessionStatusLabel(activeSession.status)"
+                 :severity="activeSession.status === 'pending_approval' ? 'warn'
                           : activeSession.status === 'approved' ? 'success' : 'info'"
-               data-testid="session-status-tag" />
-          <!-- назначенный исполнитель этапа деактивирован — замена через реестр
-               ответственных версии схемы; в теге только типы, без имён -->
-          <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
-               :value="`под угрозой срыва: замените ответственного — ${atRiskTitles}`"
-               data-testid="session-at-risk"
-               v-tooltip.top="'Назначенный ответственный деактивирован — администратору: замените его в реестре ответственных версии схемы'" />
-          <!-- утверждающий определён всегда (None — утверждает администратор):
-               сессия «на утверждении» не висит без адресата -->
-          <span class="muted small" data-testid="session-approver"
-                v-tooltip.top="'Кто утверждает сессию, когда все стороны подтверждены: вышестоящий руководитель по цепочке либо администратор'">
-            Утверждающий: <b>{{ approverName }}</b>
-          </span>
-          <span class="sc-actions">
-            <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
-                 «Завершить» (подтверждение, полнота обязательна); кнопки — только
-                 исполнителю стороны (вердикт бэка can_confirm) -->
-            <Button v-if="mySideDraft" label="Продолжить" severity="primary" size="small"
-                    data-testid="open-mark-form-btn" @click="toggleMarkForm" />
-            <Button v-if="mySideDraft" label="Завершить" :disabled="busy"
-                    severity="success" size="small" outlined data-testid="confirm-side-btn"
-                    v-tooltip.top="'Завершить можно полностью размеченную сторону с комментарием к каждому этапу'"
-                    @click="confirmMySide" />
-            <!-- утверждающий — по заданию утверждения; админ — на любой сессии
-                 (без утверждающего — запуск админом, сид — задание не создаётся) -->
-            <Button v-if="canApprove && activeSession.status === 'pending_approval'"
-                    label="Утвердить" severity="success" size="small"
-                    data-testid="approve-session-btn" @click="approveSession" />
-            <Button v-if="canApprove && activeSession.status === 'pending_approval'"
-                    label="Вернуть на доработку" severity="warn" size="small" outlined
-                    data-testid="return-side-btn" @click="returnVisible = true" />
-            <!-- аннулирование активной сессии администратором: та же модалка, что в реестре -->
-            <Button v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
-                    label="Аннулировать…" severity="danger" size="small" outlined
-                    data-testid="annul-session-btn" @click="openAnnulSession" />
-          </span>
-        </div>
+                 data-testid="session-status-tag" />
+            <!-- назначенный исполнитель этапа деактивирован — замена через реестр
+                 ответственных версии схемы; в теге только типы, без имён -->
+            <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
+                 :value="`под угрозой срыва: замените ответственного — ${atRiskTitles}`"
+                 data-testid="session-at-risk"
+                 v-tooltip.top="'Назначенный ответственный деактивирован — администратору: замените его в реестре ответственных версии схемы'" />
+            <!-- утверждающий определён всегда (None — утверждает администратор):
+                 сессия «на утверждении» не висит без адресата -->
+            <span class="muted small" data-testid="session-approver"
+                  v-tooltip.top="'Кто утверждает сессию, когда все стороны подтверждены: вышестоящий руководитель по цепочке либо администратор'">
+              Утверждающий: <b>{{ approverName }}</b>
+            </span>
+          </div>
 
-        <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты;
-             подсказка у галочки — что она значит для завершения стороны -->
-        <div class="sc-row" data-testid="self-stages">
-          <span class="sc-label">Самооценка:</span>
-          <button v-for="st in selfStages" :key="st.type_code" type="button"
-                  class="sc-stage sc-click" :data-testid="`self-stage-${st.type_code}`"
-                  v-tooltip.top="stageTip(st, 'self')"
-                  @click="openCompleteness('self', st)">
-            <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
-            {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
-          </button>
-          <!-- статус подтверждения — отдельно от признака заполненности; закрытая
-               принудительно сторона помечается так, а не «подтверждена» -->
-          <Tag v-if="selfSide?.status === 'submitted'"
-               :value="selfSide.forced ? 'Закрыта принудительно' : 'Подтверждена'"
-               :severity="selfSide.forced ? 'warn' : 'success'"
-               :data-testid="selfSide.forced ? 'self-forced' : 'self-confirmed'" />
-          <span v-else-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
-                v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
-        </div>
-
-        <!-- менеджеры: по типу — заполненность, статус «Подтверждена» и (только
-             администратору) назначенные исполнители этапа -->
-        <div class="sc-row" data-testid="manager-stages">
-          <span class="sc-label">Менеджер:</span>
-          <span v-for="sd in managerSides" :key="sd.type_code || '—'" class="sc-group"
-                :data-testid="`manager-group-${sd.type_code}`">
-            <button type="button" class="sc-stage sc-click"
-                    :data-testid="`manager-stage-${sd.type_code}`"
-                    v-tooltip.top="managerTip(sd)"
-                    @click="openCompleteness('manager', managerStageOf(sd))">
-              <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
-              {{ sd.type_code }}
-              <b v-if="managerStageOf(sd).total">{{ managerStageOf(sd).covered }} из {{ managerStageOf(sd).total }}</b>
+          <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты;
+               подсказка у галочки — что она значит для завершения стороны -->
+          <div class="sc-row" data-testid="self-stages">
+            <span class="sc-label">Самооценка:</span>
+            <button v-for="st in selfStages" :key="st.type_code" type="button"
+                    class="sc-stage sc-click" :data-testid="`self-stage-${st.type_code}`"
+                    v-tooltip.top="stageTip(st, 'self')"
+                    @click="openCompleteness('self', st)">
+              <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+              {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
             </button>
-            <Tag v-if="sd.status === 'submitted'"
-                 :value="sd.forced ? 'Закрыта принудительно' : 'Подтверждена'"
-                 :severity="sd.forced ? 'warn' : 'success'"
-                 :data-testid="sd.forced ? `manager-forced-${sd.type_code}` : `manager-confirmed-${sd.type_code}`" />
-            <span v-else-if="sd.return_comment" class="sc-missing"
-                  :data-testid="`manager-returned-${sd.type_code}`"
-                  v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
-            <router-link v-for="m in managerNames(sd.type_code)" :key="m.id"
-                         :to="`/staff/${m.id}`" class="sc-mgr">
-              <i class="pi pi-user" /> {{ m.full_name }}
-            </router-link>
-          </span>
+            <!-- статус подтверждения — отдельно от признака заполненности; закрытая
+                 принудительно сторона помечается так, а не «подтверждена» -->
+            <Tag v-if="selfSide?.status === 'submitted'"
+                 :value="selfSide.forced ? 'Закрыта принудительно' : 'Подтверждена'"
+                 :severity="selfSide.forced ? 'warn' : 'success'"
+                 :data-testid="selfSide.forced ? 'self-forced' : 'self-confirmed'" />
+            <span v-else-if="selfSide?.return_comment" class="sc-missing" data-testid="self-returned"
+                  v-tooltip.top="`Возврат: ${selfSide.return_comment}`">возвращена</span>
+          </div>
+
+          <!-- менеджеры: по типу — заполненность, статус «Подтверждена» и (только
+               администратору) назначенные исполнители этапа -->
+          <div class="sc-row" data-testid="manager-stages">
+            <span class="sc-label">Менеджер:</span>
+            <span v-for="sd in managerSides" :key="sd.type_code || '—'" class="sc-group"
+                  :data-testid="`manager-group-${sd.type_code}`">
+              <button type="button" class="sc-stage sc-click"
+                      :data-testid="`manager-stage-${sd.type_code}`"
+                      v-tooltip.top="managerTip(sd)"
+                      @click="openCompleteness('manager', managerStageOf(sd))">
+                <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
+                {{ sd.type_code }}
+                <b v-if="managerStageOf(sd).total">{{ managerStageOf(sd).covered }} из {{ managerStageOf(sd).total }}</b>
+              </button>
+              <Tag v-if="sd.status === 'submitted'"
+                   :value="sd.forced ? 'Закрыта принудительно' : 'Подтверждена'"
+                   :severity="sd.forced ? 'warn' : 'success'"
+                   :data-testid="sd.forced ? `manager-forced-${sd.type_code}` : `manager-confirmed-${sd.type_code}`" />
+              <span v-else-if="sd.return_comment" class="sc-missing"
+                    :data-testid="`manager-returned-${sd.type_code}`"
+                    v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
+              <router-link v-for="m in managerNames(sd.type_code)" :key="m.id"
+                           :to="`/staff/${m.id}`" class="sc-mgr">
+                <i class="pi pi-user" /> {{ m.full_name }}
+              </router-link>
+            </span>
+          </div>
+
+          <!-- уведомление о роли — внутри блока сессии -->
+          <div v-if="roleNotice" class="sc-row" data-testid="role-notice">
+            <Tag :value="roleNotice" severity="secondary" v-tooltip.top="orgMarkHint" />
+          </div>
+
+          <!-- администратору: кто из участников какую сторону не подтвердил -->
+          <div v-if="unconfirmed.length" class="sc-row sc-note" data-testid="unconfirmed-list">
+            <span class="sc-label">Не подтвердили:</span>
+            <span>{{ unconfirmed.join(' · ') }}</span>
+          </div>
         </div>
 
-        <!-- уведомление о роли — внутри блока сессии -->
-        <div v-if="roleNotice" class="sc-row" data-testid="role-notice">
-          <Tag :value="roleNotice" severity="secondary" v-tooltip.top="orgMarkHint" />
-        </div>
-
-        <!-- администратору: кто из участников какую сторону не подтвердил -->
-        <div v-if="unconfirmed.length" class="sc-row sc-note" data-testid="unconfirmed-list">
-          <span class="sc-label">Не подтвердили:</span>
-          <span>{{ unconfirmed.join(' · ') }}</span>
+        <div class="sc-side" data-testid="session-actions">
+          <!-- стейт-машина стороны: не начато → черновик («Продолжить») →
+               «Завершить» (подтверждение, полнота обязательна); кнопки — только
+               исполнителю стороны (вердикт бэка can_confirm) -->
+          <Button v-if="mySideDraft" label="Продолжить" severity="primary" size="small"
+                  data-testid="open-mark-form-btn" @click="toggleMarkForm" />
+          <Button v-if="mySideDraft" label="Завершить" :disabled="busy"
+                  severity="success" size="small" outlined data-testid="confirm-side-btn"
+                  v-tooltip.top="'Завершить можно полностью размеченную сторону с комментарием к каждому этапу'"
+                  @click="confirmMySide" />
+          <!-- утверждающий — по заданию утверждения; админ — на любой сессии
+               (без утверждающего — запуск админом, сид — задание не создаётся) -->
+          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
+                  label="Утвердить" severity="success" size="small"
+                  data-testid="approve-session-btn" @click="approveSession" />
+          <Button v-if="canApprove && activeSession.status === 'pending_approval'"
+                  label="Вернуть на доработку" severity="warn" size="small" outlined
+                  data-testid="return-side-btn" @click="returnVisible = true" />
+          <!-- аннулирование активной сессии администратором: та же модалка, что в
+               реестре; отдельно от остальных действий — внизу за отделителем -->
+          <div v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
+               class="sc-side-danger">
+            <Button label="Аннулировать…" severity="danger" size="small" outlined
+                    data-testid="annul-session-btn" @click="openAnnulSession" />
+          </div>
         </div>
 
         <!-- форма разметки — внутри блока сессии (дата не выбирается: отметки
@@ -324,6 +332,9 @@
           <Tag v-if="s.defaults" value="по норме грейда" severity="warn"
                style="margin-left: 6px" data-testid="norm-grade-tag"
                v-tooltip.top="'часть пунктов закрыта системными значениями — принудительное закрытие/истечение срока'" />
+          <!-- аннулированная называет причину — значение справочника, его же видит админ в реестре -->
+          <span v-if="s.annul_reason" class="muted small annul-reason"
+                :data-testid="`history-annul-reason-${s.id}`">{{ s.annul_reason }}</span>
         </template>
       </Column>
       <Column header="Версии">
@@ -1339,7 +1350,18 @@ async function deleteSessionRow(s: any) {
 
 <style scoped>
 .session-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px;
-  margin: 10px 0; background: #f8fafc; display: flex; flex-direction: column; gap: 6px; }
+  margin: 10px 0; background: #f8fafc; display: grid;
+  grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; row-gap: 8px;
+  align-items: start; }
+/* строки блока — слева; на узком экране (ниже) колонка действий уходит под них */
+.sc-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* действия — узкой колонкой справа, столбиком во всю её ширину: мисклик по
+   «Аннулировать» отсечён и расстоянием, и отделителем */
+.sc-side { display: flex; flex-direction: column; gap: 8px; align-self: stretch;
+  min-width: 156px; padding-left: 16px; border-left: 1px solid #e2e8f0; }
+.sc-side :deep(.p-button) { width: 100%; justify-content: center; margin: 0; }
+.sc-side-danger { margin-top: 6px; padding-top: 10px; border-top: 1px dashed #cbd5e1; }
+.mark-form { grid-column: 1 / -1; }
 .sc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sc-head { font-size: 0.92rem; }
 .sc-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -1423,8 +1445,17 @@ async function deleteSessionRow(s: any) {
 .small { font-size: 0.78rem; }
 /* строки истории — в одну строку: версии, даты и статусы не переносятся */
 .history-table :deep(td) { white-space: nowrap; }
+.annul-reason { margin-left: 6px; }
 @media (max-width: 1000px) {
   .charts-row { flex-direction: column; }
   .comp-radar { min-width: 0; }
+}
+/* узкий экран: блок сессии в одну колонку, действия — строкой под строками
+   блока; «Аннулировать» держится отдельно, у правого края */
+@media (max-width: 760px) {
+  .session-card { grid-template-columns: minmax(0, 1fr); }
+  .sc-side { flex-direction: row; flex-wrap: wrap; padding-left: 0; border-left: 0; }
+  .sc-side :deep(.p-button) { width: auto; }
+  .sc-side-danger { margin: 0 0 0 auto; padding-top: 0; border-top: 0; }
 }
 </style>

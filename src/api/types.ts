@@ -222,7 +222,8 @@ export interface paths {
         /**
          * Competency Sessions Registry
          * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
-         *     одним групповым запросом, скрытые сессии не показываются.
+         *     одним групповым запросом, скрытые сессии не показываются. annul_reason —
+         *     точное значение справочника «Причины аннулирования сессии».
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -245,8 +246,9 @@ export interface paths {
         /**
          * Annul Sessions
          * @description Аннулирование: одиночное (карточка), выбранные или по фильтру реестра;
-         *     причина обязательна; аннулируется любая сессия — вместе с результатом
-         *     завершённой; relaunch — сразу новая сессия по активной версии.
+         *     причина — значение справочника «Причины аннулирования сессии», комментарий
+         *     необязателен; аннулируется любая сессия — вместе с результатом завершённой;
+         *     relaunch — сразу новая сессия по активной версии.
          */
         post: operations["annul_sessions_api_v1_admin_competency_sessions_annul_post"];
         delete?: never;
@@ -266,8 +268,8 @@ export interface paths {
         put?: never;
         /**
          * Annul Preview
-         * @description Состав аннулирования до нажатия: активные, с результатом, число
-         *     сотрудников; ничего не пишет.
+         * @description Состав аннулирования до нажатия: активные, с результатом, число сотрудников
+         *     и их id (ссылка на полный список); ничего не пишет.
          */
         post: operations["annul_preview_api_v1_admin_competency_sessions_annul_preview_post"];
         delete?: never;
@@ -2903,6 +2905,11 @@ export interface components {
         };
         /** AnnulIn */
         AnnulIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             filter?: components["schemas"]["SessionFilterIn"] | null;
             /** Ids */
             ids?: number[] | null;
@@ -3576,6 +3583,8 @@ export interface components {
         };
         /** SessionFilterIn */
         SessionFilterIn: {
+            /** Annul Reason */
+            annul_reason?: string | null;
             /** End Reason */
             end_reason?: string | null;
             /** Matrix Id */
@@ -4115,6 +4124,7 @@ export interface operations {
                 q?: string | null;
                 overdue?: boolean;
                 end_reason?: string | null;
+                annul_reason?: string | null;
                 page?: number;
                 page_size?: number;
             };

@@ -69,7 +69,10 @@
         <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
                 placeholder="Версия схемы" size="small" show-clear class="filter-field"
                 data-testid="filter-matrix" @update:model-value="reload" />
-        <Select v-model="fEndReason" :options="END_REASON_OPTIONS" option-label="label" option-value="value"
+        <!-- «Причина»: чем закончилась сессия — коды завершения и причины
+             аннулирования из справочника (значение вида annul:<причина>) -->
+        <Select v-model="fEndReason" :options="reasonGroups" option-group-label="label"
+                option-group-children="items" option-label="label" option-value="value"
                 placeholder="Причина" size="small" show-clear class="filter-field"
                 data-testid="filter-end-reason" @update:model-value="reload" />
         <span class="filter-field grow">
@@ -99,8 +102,10 @@
         <template #body="{ data: s }">
           <Tag :value="statusLabel(s.status)" :severity="statusSeverity(s.status)"
                :data-testid="`session-status-${s.id}`" />
-          <div v-if="s.end_reason" class="muted small" v-tooltip.top="s.end_comment || ''">
-            {{ endReasonLabel(s.end_reason) }}</div>
+          <!-- аннулированная называет причину из справочника; комментарий — в подсказке -->
+          <div v-if="s.end_reason" class="muted small" v-tooltip.top="s.end_comment || ''"
+               :data-testid="`session-end-reason-${s.id}`">
+            {{ endReasonLabel(s) }}</div>
         </template>
       </Column>
       <Column header="Дедлайн" style="width: 100px">
@@ -127,6 +132,9 @@
           <Tag v-if="s.defaults > 0" :value="`по норме: ${s.defaults}`" severity="warn"
                v-tooltip.top="'Часть пунктов закрыта системными отметками по норме грейда'" />
           <Tag v-if="s.forced" value="закрыта принудительно" severity="warn" />
+          <Tag v-if="s.end_reason === 'annulled_results'" value="результат снят" severity="danger"
+               class="wf-nowrap" :data-testid="`session-result-withdrawn-${s.id}`"
+               v-tooltip.top="'Сессия была завершена — после аннулирования её оценки не учитываются, сотруднику нужна переоценка'" />
         </template>
       </Column>
       <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
@@ -182,7 +190,7 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import { adminSessionsApi, competenciesApi, staffApi, type AdminSessionRow,
+import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type AdminSessionRow,
   type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 
@@ -204,7 +212,16 @@ const END_REASONS: Record<string, string> = {
   tasks_cancelled: 'отменены все задания', deadline: 'истёк дедлайн', closed: 'закрыта',
   approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулирована — результат снят',
 }
-const END_REASON_OPTIONS = Object.entries(END_REASONS).map(([value, label]) => ({ value, label }))
+/** фильтр «Причина»: коды завершения — как есть, причины аннулирования — из
+    справочника с префиксом (превращается в параметр annul_reason) */
+const ANNUL_PREFIX = 'annul:'
+const annulReasons = ref<string[]>([])
+const reasonGroups = computed(() => [
+  { label: 'Завершение', items: Object.entries(END_REASONS)
+      .filter(([code]) => !code.startsWith('annulled_'))
+      .map(([value, label]) => ({ value, label })) },
+  { label: 'Аннулирована — причина', items: annulReasons.value.map((v) => ({ value: ANNUL_PREFIX + v, label: v })) },
+])
 const GOAL_LABELS: Record<string, string> = {
   probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
   promotion: 'на повышение', review: 'перф-ревью',
@@ -278,13 +295,15 @@ const fOverdue = ref(false)
 
 /** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
 function currentFilter(): SessionRegistryFilter {
+  const reason = fEndReason.value
   return {
     status: fStatus.value.join(',') || undefined,
     org_unit_id: fOrgUnit.value || undefined,
     matrix_id: fMatrix.value || undefined,
     q: fQ.value.trim() || undefined,
     overdue: fOverdue.value || undefined,
-    end_reason: fEndReason.value || undefined,
+    end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
+    annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
   }
 }
 
@@ -318,7 +337,8 @@ function onPage(p: number) {
   load()
 }
 
-// справочники фильтров: орг-единицы и версии схем из существующих API
+// справочники фильтров: орг-единицы и версии схем из существующих API,
+// причины аннулирования — из справочника session-annul-reason
 const orgUnits = ref<{ id: number; name: string }[]>([])
 /** «hard v2, soft v1» — все версии схем: снапшоты ссылаются и на устаревшие */
 const matrixOptions = ref<{ label: string; value: number }[]>([])
@@ -326,10 +346,13 @@ const matrixOptions = ref<{ label: string; value: number }[]>([])
 onMounted(async () => {
   load().catch(() => undefined)
   try {
-    const [units, schemas] = await Promise.all([staffApi.orgUnits(), competenciesApi.schemas()])
+    const [units, schemas, reasons] = await Promise.all([
+      staffApi.orgUnits(), competenciesApi.schemas(),
+      dictionariesApi.items('session-annul-reason')])
     orgUnits.value = units
     matrixOptions.value = schemas.groups.flatMap((g) =>
       g.versions.map((v) => ({ label: `${g.type_code} v${v.version}`, value: v.id })))
+    annulReasons.value = reasons.map((r) => r.value)
   } catch { /* фильтры без справочников — выбор вручную недоступен, реестр работает */ }
 })
 
@@ -341,7 +364,11 @@ function statusSeverity(status: string): string {
   if (status === 'pending_approval') return 'warn'
   return ['approved', 'completed'].includes(status) ? 'success' : 'secondary'
 }
-function endReasonLabel(code: string): string { return END_REASONS[code] || code }
+/** строка причины под статусом: у аннулированной — причина из справочника
+    (у аннулированных до справочника — код причины) */
+function endReasonLabel(s: AdminSessionRow): string {
+  return s.annul_reason || END_REASONS[s.end_reason || ''] || s.end_reason || ''
+}
 function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 function matricesText(s: AdminSessionRow): string {
   return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'

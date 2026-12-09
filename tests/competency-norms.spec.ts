@@ -47,8 +47,12 @@ vi.mock('../src/api/errors', () => ({
   ApiError: class extends Error {},
   notifyApiError: () => undefined,
 }))
-// CompetenciesTab читает query диплинка (?type=&edit=1) — мок роутера обязателен
-vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/staff/5/comp', query: {} }) }))
+// CompetenciesTab читает query диплинка (?type=&edit=1) — мок роутера обязателен;
+// useRouter зовёт модалка аннулирования внутри вкладки (адрес списка сотрудников)
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/staff/5/comp', query: {} }),
+  useRouter: () => ({ push: vi.fn(), resolve: (to: any) => ({ href: to.path }) }),
+}))
 
 import RadarChart from '../src/components/RadarChart.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'

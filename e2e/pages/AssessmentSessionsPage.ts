@@ -14,15 +14,19 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly matrix: Locator
   readonly table: Locator
   readonly filterQ: Locator
+  readonly filterEndReason: Locator
   readonly filterOverdue: Locator
   readonly bulkAnnul: Locator
   readonly bulkAnnulFiltered: Locator
   readonly dialog: Locator
   readonly annulReason: Locator
+  readonly annulComment: Locator
   readonly annulConfirm: Locator
-  readonly annulWithResults: Locator
   readonly annulWho: Locator
+  readonly annulWhoMore: Locator
+  readonly annulWhoLink: Locator
   readonly annulResultsNote: Locator
+  readonly annulImpact: Locator
 
   constructor(page: Page) {
     super(page)
@@ -32,14 +36,19 @@ export class AssessmentSessionsPage extends AdminPage {
     this.matrix = this.scope.getByTestId('session-workflow-matrix')
     this.table = this.scope.getByTestId('assessment-sessions')
     this.filterQ = this.scope.getByTestId('filter-q')
+    this.filterEndReason = this.scope.getByTestId('filter-end-reason')
     this.filterOverdue = this.scope.getByTestId('filter-overdue')
     this.bulkAnnul = this.scope.getByTestId('bulk-annul')
     this.bulkAnnulFiltered = this.scope.getByTestId('bulk-annul-filtered')
     this.dialog = page.getByTestId('annul-dialog')
     this.annulReason = page.getByTestId('annul-reason')
+    this.annulComment = page.getByTestId('annul-comment')
     this.annulConfirm = page.getByTestId('annul-confirm')
     this.annulWho = page.getByTestId('annul-who')
+    this.annulWhoMore = page.getByTestId('annul-who-more')
+    this.annulWhoLink = page.getByTestId('annul-who-link')
     this.annulResultsNote = page.getByTestId('annul-results-note')
+    this.annulImpact = page.getByTestId('annul-impact')
   }
 
   async open() {
@@ -67,6 +76,10 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`session-status-${id}`)
   }
 
+  sessionEndReason(id: number): Locator {
+    return this.table.getByTestId(`session-end-reason-${id}`)
+  }
+
   rowAnnul(id: number): Locator {
     return this.table.getByTestId(`row-annul-${id}`)
   }
@@ -81,9 +94,25 @@ export class AssessmentSessionsPage extends AdminPage {
     await this.page.waitForTimeout(600)
   }
 
-  /** Модалка аннулирования после клика по действию: превью загружено. */
+  /** Фильтр «Причина» (Select с группами): выбор значения из справочника причин. */
+  async pickEndReason(value: string) {
+    await this.filterEndReason.click()
+    await this.page.getByRole('option', { name: value }).click()
+    await this.page.waitForTimeout(600)
+  }
+
+  /** Модалка аннулирования после клика по действию: превью и словарь причин загружены. */
   async openAnnulDialog() {
     await this.dialog.waitFor()
     await this.dialog.getByTestId('annul-preview-loading').waitFor({ state: 'detached' })
+    await this.annulReason.waitFor()
+  }
+
+  /** Причина — выбор из справочника (PrimeVue Select): как выбирает пользователь;
+   *  список закрывается до следующего шага (иначе он попадает в скриншот). */
+  async pickReason(value: string) {
+    await this.annulReason.click()
+    await this.page.getByRole('option', { name: value }).click()
+    await this.page.getByRole('listbox').waitFor({ state: 'hidden' })
   }
 }

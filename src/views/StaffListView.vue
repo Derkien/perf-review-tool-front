@@ -42,6 +42,13 @@
                     @change="applyParticipantFilter" />
     </div>
 
+    <!-- список по ссылке из модалки (?ids=…): видно, что он неполный, и как снять -->
+    <p v-if="linkIds.size" class="link-note" data-testid="staff-link-note">
+      Список ограничен по ссылкой — показано {{ rows.length }} из {{ linkIds.size }}
+      <Button label="Показать всех" size="small" text data-testid="staff-link-clear"
+              @click="clearLinkIds" />
+    </p>
+
     <AppTable v-if="view === 'staff'" :value="rows" size="small" row-key="id" table-testid="staff"
                :selected-keys="selectedKeys" scrollable stripedRows
                @toggle-key="toggleKey" @toggle-all="toggleAll">
@@ -167,8 +174,8 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import { computed, h, onMounted, ref, type FunctionalComponent } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, h, onMounted, ref, watch, type FunctionalComponent } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -191,10 +198,20 @@ import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 const rows = ref<any[]>([])
 const baseRows = ref<any[]>([])
+/** Список по ссылке (?ids=1,2,3 — из модалок, где полный список скрыт за
+    ссылкой): ограничивает таблицу, остальные фильтры не трогает; снимается
+    «Показать всех». Состояние живёт в адресе — переживает обновление. */
+const linkIds = computed<Set<number>>(() => new Set(
+  String(route.query.ids || '').split(',').map(Number).filter((n) => n > 0)))
+function clearLinkIds() {
+  const { ids: _dropped, ...query } = route.query
+  void router.replace({ path: route.path, query })
+}
 /** Выбор по ключам (AppTable): переживает фильтр поиска/специализации/грейда. */
 const selectedKeys = ref<Set<string>>(new Set())
 const selectedIds = computed(() => [...selectedKeys.value].map(Number))
@@ -304,7 +321,8 @@ let timer: number | undefined
 function debounced() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
 
 onMounted(async () => {
-  if (auth.me?.has_subordinates) mineOnly.value = true
+  // по ссылке — без режима «моих»: иначе связанные сотрудники скрыты фильтром
+  if (auth.me?.has_subordinates && !linkIds.value.size) mineOnly.value = true
   refreshActiveStage(); loadCycles(); load()
 })
 
@@ -396,15 +414,17 @@ function onCycleChange() {
 }
 
 function applyParticipantFilter() {
-  if (!cycleId.value || participantFilter.value === 'all') {
-    rows.value = baseRows.value
-    return
+  let list = baseRows.value
+  if (cycleId.value && participantFilter.value !== 'all') {
+    list = list.filter((e: any) =>
+      participantFilter.value === 'excluded'
+        ? excludedIds.value.has(e.id)
+        : !excludedIds.value.has(e.id))
   }
-  rows.value = baseRows.value.filter((e: any) =>
-    participantFilter.value === 'excluded'
-      ? excludedIds.value.has(e.id)
-      : !excludedIds.value.has(e.id))
+  // ограничение по ссылке — поверх остальных фильтров, их не меняет
+  rows.value = linkIds.value.size ? list.filter((e: any) => linkIds.value.has(e.id)) : list
 }
+watch(linkIds, applyParticipantFilter)
 
 async function load() {
   const params: any = {}
@@ -537,6 +557,9 @@ async function sendNotify() {
   flex: 1; min-width: 220px; display: flex; align-items: center; gap: 8px;
 }
 .filter-field.grow .pi { color: #94a3b8; }
+/* пометка «список по ссылке» — как фильтр-шапка, но без рамки: одна строка */
+.link-note { display: flex; align-items: center; gap: 6px; margin: -4px 0 10px;
+  font-size: 0.85rem; color: #475569; }
 .side-empty { color: #b45309; font-weight: 600; }
 .side-note { font-weight: 400; }
 .tag-gap { margin-left: 6px; }

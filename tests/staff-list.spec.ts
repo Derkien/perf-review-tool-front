@@ -29,7 +29,19 @@ vi.mock('../src/api/endpoints', () => ({
     ]),
   },
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+// запрос роутера — состояние адреса (реактивный, как настоящий route): тесты
+// списка по ссылке (?ids=…) меняют его перед монтированием
+const { route, routerReplace } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return {
+    route: reactive({ path: '/staff', query: {} as Record<string, string> }),
+    routerReplace: vi.fn(async () => undefined),
+  }
+})
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
+  useRoute: () => route,
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask: vi.fn(async () => 'причина') }),
@@ -54,6 +66,68 @@ function mountPage() {
 const ALL = {
   canExclude: true, canInclude: true, canBroadcast: true, canSend: true, sendWindow: true,
 }
+
+/** руководитель с подчинёнными, без прав управления циклом: список грузится в режиме «моих» */
+function setManager() {
+  setActivePinia(createPinia())
+  const auth = useAuth()
+  auth.me = {
+    id: 3, email: 'lead@itgri.ru', full_name: 'Л', role: 'line-manager', roles: ['line-manager'],
+    permissions: ['ROLE_R_STAFF'], has_subordinates: true,
+  } as any
+  return auth
+}
+
+describe('StaffListView: список по ссылке (?ids=…)', () => {
+  const wait = () => new Promise((r) => setTimeout(r, 20))
+  beforeEach(() => {
+    vi.clearAllMocks()
+    route.query = {}
+  })
+
+  it('по ссылке показаны только сотрудники из неё, с пометкой; без режима «моих»', async () => {
+    setManager()
+    route.query = { ids: '2' }
+    const w = mountPage()
+    await wait()
+    expect((w.vm as any).rows.map((e: any) => e.id)).toEqual([2])
+    expect(w.find('[data-testid="staff-link-note"]').text()).toContain('показано 1 из 1')
+    // иначе связанные сотрудники скрыты фильтром «мои» по умолчанию
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.not.objectContaining({ scope: 'mine' }))
+  })
+
+  it('без ссылки список полный, у руководителя — режим «моих» и без пометки', async () => {
+    setManager()
+    const w = mountPage()
+    await wait()
+    expect((w.vm as any).rows.map((e: any) => e.id)).toEqual([1, 2])
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ scope: 'mine' }))
+    expect(w.find('[data-testid="staff-link-note"]').exists()).toBe(false)
+  })
+
+  it('«Показать всех» снимает ограничение из адреса, не трогая остальные параметры', async () => {
+    setManager()
+    route.query = { ids: '1,2', q: 'ив' }
+    const w = mountPage()
+    await wait()
+    await w.find('[data-testid="staff-link-clear"]').trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/staff', query: { q: 'ив' } })
+  })
+
+  it('ограничение следует за адресом: ушла ссылка — таблица снова полная, без перезагрузки', async () => {
+    setManager()
+    route.query = { ids: '1' }
+    const w = mountPage()
+    await wait()
+    expect((w.vm as any).rows.map((e: any) => e.id)).toEqual([1])
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    route.query = {}
+    await nextTick()
+    expect((w.vm as any).rows.map((e: any) => e.id)).toEqual([1, 2])
+    expect(w.find('[data-testid="staff-link-note"]').exists()).toBe(false)
+    expect(staffApi.listEmployees).not.toHaveBeenCalled()
+  })
+})
 
 // StaffRowActions и MassActionBar имеют разные наборы прав — отдельные пресеты
 const ROW_ALL = { canToggleCycle: true, canBroadcast: true, canSend: true, sendWindow: true }

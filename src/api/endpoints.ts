@@ -1505,6 +1505,8 @@ export type AdminSessionRow = {
   matrices: { id: number; type_code: string; version: number }[]
   self_marks: number; manager_marks: number; defaults: number; items_count: number
   forced: boolean; end_reason: string | null; end_comment: string | null
+  /** причина аннулирования — значение справочника session-annul-reason */
+  annul_reason: string | null
   created_at: string | null; closed_at: string | null
 }
 /** Отметки сессии для просмотра администратором (read-only). */
@@ -1518,6 +1520,8 @@ export type AdminSessionMarks = {
 export type SessionRegistryFilter = {
   status?: string; org_unit_id?: number; matrix_id?: number
   q?: string; overdue?: boolean; end_reason?: string
+  /** точное значение справочника причин аннулирования */
+  annul_reason?: string
 }
 /** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
 export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }
@@ -1526,6 +1530,8 @@ export type AnnulPreview = {
   results: { count: number; names: string[]; employees: number }
   /** всего затронутых сотрудников — активные и с результатом */
   employees: number
+  /** id всех затронутых сотрудников — ссылка «показать всех» на «Сотрудников» */
+  employee_ids: number[]
 }
 export type AnnulResult = {
   annulled: number[]; skipped: { id: number; reason: string }[]
@@ -1563,8 +1569,9 @@ export const adminSessionsApi = {
     return data as never
   },
   /** Аннулирование — одно действие для любых сессий: аннулируется и результат
-   *  завершённой (подтверждение — на стороне интерфейса, в теле нет режимов). */
-  async annul(selection: AnnulSelection & { reason: string; relaunch?: boolean }): Promise<AnnulResult> {
+   *  завершённой (подтверждение — на стороне интерфейса, в теле нет режимов).
+   *  reason — значение справочника «Причины аннулирования сессии», comment — необязательный. */
+  async annul(selection: AnnulSelection & { reason: string; comment?: string; relaunch?: boolean }): Promise<AnnulResult> {
     const { data, error } = await client.POST('/admin/competency-sessions/annul', {
       body: selection as never,
     })
