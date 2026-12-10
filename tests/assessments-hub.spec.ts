@@ -67,6 +67,9 @@ const mine = [
  *  мок сессии отдаёт его в sides[].can_confirm (фронт ничего не решает по роли) */
 let verdict = { self: false, soft: true, hard: false }
 let participants: any[] | null = null
+/** состав ответственных — payload бэка отдаёт его только администратору:
+ *  не-админские ответы ключа responsibles не содержат вовсе */
+let adminSides: Record<string, Record<string, unknown>> = {}
 /** утверждающий сессии и комментарии к этапам — из payload (change 3 v5) */
 let approver: { id: number; full_name: string } | null = null
 let comments: any[] = []
@@ -160,8 +163,9 @@ vi.mock('../src/api/endpoints', () => ({
         sides: [
           { role: 'self', type_code: null, status: 'draft', can_confirm: verdict.self },
           { role: 'manager', type_code: 'soft', status: 'draft', can_confirm: verdict.soft,
-            assigned_employee_ids: [7] },
-          { role: 'manager', type_code: 'hard', status: 'draft', can_confirm: verdict.hard },
+            ...adminSides.soft },
+          { role: 'manager', type_code: 'hard', status: 'draft', can_confirm: verdict.hard,
+            ...adminSides.hard },
         ], approver_user_id: null, approver, comments,
         completeness: {
           self: { covered: 1, total: 2, stages: [
@@ -176,7 +180,6 @@ vi.mock('../src/api/endpoints', () => ({
                                                     done: [], missing: ['S-пункт'] }] },
           },
         },
-        managers: { soft: [{ id: 7, full_name: 'Гриценко Ольга' }], hard: [] },
         participants,
         status_history: [{ status: 'open', at: '2026-11-20T10:00:00' }] },
     ]),
@@ -209,6 +212,15 @@ vi.mock('../src/api/endpoints', () => ({
   },
   staffApi: { card: vi.fn(async () => ({ full_name: 'Иванов И.И.', grade: 'Старший 1' })),
     listEmployees: vi.fn(async () => []) },
+  // модалка ответственных сессии (change assessment-session-responsibles)
+  adminSessionsApi: {
+    responsibles: vi.fn(async () => ({ sides: [
+      { type_code: 'soft', status: 'draft',
+        responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true }],
+        acting_employee_id: 7, at_risk: false, candidates: [] }] })),
+    setResponsible: vi.fn(async () => ({ side: null, cancelled: [], created: null })),
+  },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
@@ -231,9 +243,10 @@ import AssessmentsView from '../src/views/AssessmentsView.vue'
 import AssignmentGuide from '../src/components/AssignmentGuide.vue'
 import NotificationsView from '../src/views/NotificationsView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
+import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
 import WorkflowSchema from '../src/components/WorkflowSchema.vue'
 import { assignmentsApi, notificationsApi, reviewsApi, competenciesApi,
-  reassessmentApi, staffApi } from '../src/api/endpoints'
+  reassessmentApi, staffApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 30) {
@@ -551,6 +564,7 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     vi.clearAllMocks(); push.mockClear()
     verdict = { self: false, soft: true, hard: false }
     participants = null
+    adminSides = {}
     approver = null
     comments = []
     routeQuery = {}
@@ -594,6 +608,13 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
   it('админ: исполнители этапов, «Не подтвердили» и атрибуция (кто назначен / кто выполнил)', async () => {
     setAuth([], 'admin')
     verdict = { self: true, soft: true, hard: true }
+    // состав стороны — из payload сессии (responsibles), не из текущего реестра
+    adminSides = {
+      soft: { responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true }],
+        acting_employee_id: 7, at_risk: false },
+      hard: {},
+    }
     participants = [
       { role: 'self', type_code: null, status: 'draft',
         assigned: [{ id: 5, full_name: 'Иванов И.И.' }], confirmed_by: null, proxy_saves: [] },
@@ -606,7 +627,7 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     const w = await mountSoft()
     const card = w.find('[data-testid="session-card"]')
     expect(card.text()).toContain('Гриценко Ольга')
-    expect(card.findAll('.sc-mgr').length).toBe(1)  // hard в моке без назначенных
+    expect(card.findAll('.sc-mgr').length).toBe(1)  // hard в моке без ответственных
     // статусы сторон в моке — черновики: признак заполненности не подменяет «Подтверждена»
     expect(w.find('[data-testid="manager-confirmed-hard"]').exists()).toBe(false)
     expect(w.find('[data-testid="manager-confirmed-soft"]').exists()).toBe(false)
@@ -619,6 +640,75 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     const table = w.find('[data-testid="participants-table"]').text()
     expect(table).toContain('внёс не назначенный: Самородский Иван')
     expect(table).toContain('завершил Самородский Иван')
+  })
+
+  it('админ: список стороны с ролями «действующий»/«запасной» и пометками состояния', async () => {
+    setAuth([], 'admin')
+    adminSides = {
+      soft: { responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true },
+          { employee_id: 12, full_name: 'Смирнов Сергей', is_active: true, can_assess: false }],
+        acting_employee_id: 7, at_risk: false },
+      hard: { responsibles: [
+          { employee_id: 9, full_name: 'Самородский Иван', is_active: false, can_assess: false }],
+        acting_employee_id: 9, at_risk: false },
+    }
+    const w = await mountSoft()
+    const soft = w.find('[data-testid="manager-group-soft"]')
+    expect(soft.text()).toContain('Гриценко Ольга')
+    expect(soft.text()).toContain('действующий')
+    expect(soft.text()).toContain('Смирнов Сергей')
+    expect(soft.text()).toContain('запасной')
+    expect(soft.text()).toContain('нет права разметки')
+    const hard = w.find('[data-testid="manager-group-hard"]')
+    expect(hard.text()).toContain('Самородский Иван')
+    expect(hard.text()).toContain('деактивирован')
+    // действие администратора по составу — у открытой сессии
+    expect(w.find('[data-testid="session-responsibles-btn"]').exists()).toBe(true)
+  })
+
+  it('админ: «Ответственные…» открывает модалку состава сессии; после правки карточка перечитана', async () => {
+    setAuth([], 'admin')
+    const w = await mountSoft()
+    expect(w.find('[data-testid="responsibles-dialog"]').exists()).toBe(false)
+    await w.find('[data-testid="session-responsibles-btn"]').trigger('click')
+    await settle()
+    expect(adminSessionsApi.responsibles).toHaveBeenCalledWith(3)
+    const dialog = w.find('[data-testid="responsibles-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Гриценко Ольга')
+    w.unmount()
+
+    // changed → сессия и история перечитываются
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const w2 = await mountSoft()
+    await w2.find('[data-testid="session-responsibles-btn"]').trigger('click')
+    await settle()
+    sessionsMock.mockClear()
+    w2.findComponent(SessionResponsiblesDialog).vm.$emit('changed')
+    await settle()
+    expect(sessionsMock).toHaveBeenCalled()
+  })
+
+  it('не-админу: ни имён ответственных, ни действий администратора', async () => {
+    setAuth([], 'line-manager')
+    // даже если payload случайно принёс состав — фронт имена не рисует
+    adminSides = {
+      soft: { responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true }],
+        acting_employee_id: 7, at_risk: false },
+      hard: {},
+    }
+    const w = await mountSoft()
+    const card = w.find('[data-testid="session-card"]')
+    expect(card.text()).not.toContain('Гриценко Ольга')
+    expect(w.find('[data-testid="session-responsibles-btn"]').exists()).toBe(false)
+    expect(w.find('[data-testid="replace-responsible-btn"]').exists()).toBe(false)
+    w.unmount()
+    // а админ те же данные видит
+    setAuth([], 'admin')
+    const w2 = await mountSoft()
+    expect(w2.find('[data-testid="session-card"]').text()).toContain('Гриценко Ольга')
   })
 
   it('кнопки — только исполнителю стороны (вердикт бэка); уведомление о роли — внутри блока', async () => {
@@ -791,6 +881,19 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
       expect(tag.exists()).toBe(true)
       // названия типов через реестр, без персональных данных
       expect(tag.text()).toContain('под угрозой срыва: замените ответственного — Софты')
+      // замена — действие администратора: не-админу кнопки нет
+      expect(w.find('[data-testid="replace-responsible-btn"]').exists()).toBe(false)
+    })
+  })
+
+  it('угроза у админа: кнопка «Заменить…» открывает модалку ответственных', async () => {
+    setAuth([], 'admin')
+    await withSession((b) => ({ ...b, needs_replacement_types: ['soft'] }), async () => {
+      const w = await mountSoft()
+      await w.find('[data-testid="replace-responsible-btn"]').trigger('click')
+      await settle()
+      expect(adminSessionsApi.responsibles).toHaveBeenCalledWith(3)
+      expect(w.find('[data-testid="responsibles-dialog"]').exists()).toBe(true)
     })
   })
 

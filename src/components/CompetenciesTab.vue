@@ -35,12 +35,16 @@
                  :severity="activeSession.status === 'pending_approval' ? 'warn'
                           : activeSession.status === 'approved' ? 'success' : 'info'"
                  data-testid="session-status-tag" />
-            <!-- назначенный исполнитель этапа деактивирован — замена через реестр
-                 ответственных версии схемы; в теге только типы, без имён -->
+            <!-- действующий не может оценивать тип (change assessment-session-responsibles):
+                 замена — на сессии, админом; в теге только типы, без имён -->
             <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
                  :value="`под угрозой срыва: замените ответственного — ${atRiskTitles}`"
                  data-testid="session-at-risk"
-                 v-tooltip.top="'Назначенный ответственный деактивирован — администратору: замените его в реестре ответственных версии схемы'" />
+                 v-tooltip.top="'Действующий ответственный не может оценивать тип — администратору: назначьте другого действующим'" />
+            <Button v-if="isAdmin && activeSession.status === 'open'
+                          && activeSession.needs_replacement_types?.length"
+                    label="Заменить…" severity="warn" size="small" outlined
+                    data-testid="replace-responsible-btn" @click="openResponsibles" />
             <!-- утверждающий определён всегда (None — утверждает администратор):
                  сессия «на утверждении» не висит без адресата -->
             <span class="muted small" data-testid="session-approver"
@@ -100,9 +104,17 @@
               <span v-else-if="sd.return_comment" class="sc-missing"
                     :data-testid="`manager-returned-${sd.type_code}`"
                     v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
-              <router-link v-for="m in managerNames(sd.type_code)" :key="m.id"
-                           :to="`/staff/${m.id}`" class="sc-mgr">
-                <i class="pi pi-user" /> {{ m.full_name }}
+              <!-- состав стороны (change assessment-session-responsibles): имена и
+                   состояние — только администратору (payload без responsibles —
+                   не-админу ничего не рисуем); первый — действующий -->
+              <router-link v-for="(r, i) in sideResponsibles(sd)" :key="r.employee_id"
+                           :to="`/staff/${r.employee_id}`" class="sc-mgr">
+                <i class="pi pi-user" /> {{ r.full_name }}
+                <span class="mgr-role">{{ i === 0 ? 'действующий' : 'запасной' }}</span>
+                <Tag v-if="!r.is_active" value="деактивирован" severity="danger"
+                     v-tooltip.top="'Деактивирован в кадрах — работать со стороной не может'" />
+                <Tag v-else-if="!r.can_assess" value="нет права разметки" severity="warn"
+                     v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип'" />
               </router-link>
             </span>
           </div>
@@ -137,6 +149,11 @@
           <Button v-if="canApprove && activeSession.status === 'pending_approval'"
                   label="Вернуть на доработку" severity="warn" size="small" outlined
                   data-testid="return-side-btn" @click="returnVisible = true" />
+          <!-- состав ответственных сессии — действие администратора у открытой
+               сессии: та же модалка, что в реестре сессий -->
+          <Button v-if="isAdmin && activeSession.status === 'open'"
+                  label="Ответственные…" severity="primary" size="small" outlined
+                  data-testid="session-responsibles-btn" @click="openResponsibles" />
           <!-- продление дедлайна администратором: та же модалка, что в реестре;
                выше разрушительных действий, до отделителя -->
           <Button v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
@@ -494,6 +511,11 @@
     <!-- продление дедлайна активной сессии администратором — общая с реестром модалка -->
     <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
                           :current-deadline="activeSession?.deadline" @extended="onExtended" />
+    <!-- ответственные сессии администратором — общая с реестром модалка -->
+    <SessionResponsiblesDialog v-model:visible="respVisible" :session-id="activeSession?.id || 0"
+                               :employee-name="props.empName"
+                               :editable="activeSession?.status === 'open'"
+                               @changed="onResponsiblesChanged" />
   </div>
 </template>
 
@@ -513,9 +535,10 @@ import RadarChart from './RadarChart.vue'
 import SessionReturnDialog from './SessionReturnDialog.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
+import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
 import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
-  SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
+  ResponsibleRef, SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { timesWord } from '../domain/plural'
 import { useAuth } from '../stores/auth'
@@ -541,7 +564,6 @@ const kind = ref('')
  *  фактически выполнил) приходят только администратору. */
 type SessionSide = SessionSideDto
 type StageComp = StageRow
-type ManagerRef = { id: number; full_name: string }
 const activeSession = ref<{ id: number; goal: string; deadline: string
   status: string; sides: SessionSide[]
   /** живые системные оценки и признак принудительного закрытия стороны
@@ -549,7 +571,7 @@ const activeSession = ref<{ id: number; goal: string; deadline: string
   defaults: number; forced: boolean
   /** версии снапшота сессии: по ним идёт разметка (предвыбор версии в карточке) */
   matrix_ids?: number[]
-  /** этапы, чей назначенный исполнитель деактивирован (замена — через реестр версии) */
+  /** типы, чей действующий не может оценивать (замена — на сессии администратором) */
   needs_replacement_types?: string[]
   /** утверждающий (null — администратор) и комментарии к этапам сторон; имена
    *  авторов комментариев приходят только администратору */
@@ -557,7 +579,6 @@ const activeSession = ref<{ id: number; goal: string; deadline: string
   approver_user_id?: number | null
   completeness?: { self: { covered: number; total: number; stages: StageComp[] } | null
     manager: Record<string, { covered: number; total: number; stages: StageComp[] } | undefined> } | null
-  managers?: Record<string, ManagerRef[]>
   participants?: ParticipantRow[] | null
   status_history?: { status: string; at: string }[]
   /** история продлений дедлайна (change assessment-session-deadline-extension) */
@@ -580,7 +601,6 @@ function loadActiveSession() {
             approver: open.approver ?? null, comments: open.comments ?? [],
             approver_user_id: open.approver_user_id,
             completeness: open.completeness ?? null,
-            managers: open.managers ?? {},
             participants: open.participants ?? null,
             status_history: open.status_history || [],
             deadline_history: open.deadline_history ?? [] }
@@ -746,11 +766,11 @@ function managerStageDone(sd: SessionSide): boolean {
   const comp = managerComp(sd)
   return !!comp && comp.covered >= comp.total
 }
-/** исполнители этапа — только администратору (бэк отдаёт имена лишь ему; фронт
- *  не рендерит иконку/имя остальным даже если данные пришли) */
-function managerNames(tc: string | null): ManagerRef[] {
+/** состав стороны — только администратору (бэк отдаёт responsibles лишь ему; фронт
+ *  не рендерит имена остальным даже если данные пришли) */
+function sideResponsibles(sd: SessionSide): ResponsibleRef[] {
   if (!isAdmin.value) return []
-  return (tc && activeSession.value?.managers?.[tc]) || []
+  return sd.responsibles || []
 }
 
 /** открыть форму разметки; маркеры «уже в сессии» — какие пункты стороны
@@ -893,6 +913,17 @@ function openExtendDeadline() {
 }
 async function onExtended() {
   // как у аннулирования: плашка (сессия) и таблица истории (там колонка дедлайна)
+  await Promise.all([loadActiveSession(), load()])
+}
+
+/** ответственные сессии (change assessment-session-responsibles): та же модалка,
+ *  что в реестре; после правки состава плашка и история перечитываются */
+const respVisible = ref(false)
+function openResponsibles() {
+  if (!activeSession.value) return
+  respVisible.value = true
+}
+async function onResponsiblesChanged() {
   await Promise.all([loadActiveSession(), load()])
 }
 
@@ -1473,6 +1504,7 @@ async function deleteSessionRow(s: any) {
 .sc-mgr { display: inline-flex; align-items: center; gap: 3px; color: #2563eb;
   text-decoration: none; font-size: 0.8rem; }
 .sc-mgr:hover { color: #1d4ed8; }
+.sc-mgr .mgr-role { color: #64748b; }
 .sc-missing { color: #b45309; font-size: 0.72rem; }
 .mark-saved { flex-shrink: 0; font-size: 0.85rem; }
 .mark-actions { display: flex; gap: 10px; margin-top: 10px; }
