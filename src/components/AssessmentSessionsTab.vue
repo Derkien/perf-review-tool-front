@@ -160,7 +160,7 @@
         </template>
       </Column>
       <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
-      <Column v-if="isAdmin" header="Действия" style="width: 110px">
+      <Column v-if="isAdmin" header="Действия" style="width: 132px">
         <template #body="{ data: s }">
           <span class="acts">
             <i class="pi pi-user act" aria-label="Открыть карточку"
@@ -168,6 +168,11 @@
                @click="router.push(`/staff/${s.employee.id}`)" />
             <i class="pi pi-eye act" :data-testid="`row-marks-${s.id}`" aria-label="Отметки"
                v-tooltip.top="'Отметки сессии — только просмотр'" @click="openMarks(s)" />
+            <!-- состав ответственных — у открытой сессии: та же модалка, что в карточке -->
+            <i v-if="s.status === 'open'" class="pi pi-users act"
+               :data-testid="`row-responsibles-${s.id}`" aria-label="Ответственные"
+               v-tooltip.top="'Ответственные сессии: действующий и запасные, замена с причиной'"
+               @click="openResponsibles(s)" />
             <i v-if="!['cancelled', 'annulled'].includes(s.status)" class="pi pi-ban act danger"
                :data-testid="`row-annul-${s.id}`" aria-label="Аннулировать"
                v-tooltip.top="'Аннулировать сессию с причиной'" @click="openAnnul({ ids: [s.id] })" />
@@ -228,6 +233,9 @@
   <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
                         :current-deadline="extendCurrentDeadline" @extended="onExtended" />
   <SessionMarksDialog v-model:visible="marksVisible" :session-id="marksSessionId" />
+  <SessionResponsiblesDialog v-model:visible="respVisible" :session-id="respSessionId"
+                             :employee-name="respEmployeeName" :editable="respEditable"
+                             @changed="onResponsiblesChanged" />
 </template>
 
 <script setup lang="ts">
@@ -236,6 +244,7 @@ import AppTable from './AppTable.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
+import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
 import MassActionBar from './MassActionBar.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -561,6 +570,21 @@ const marksSessionId = ref(0)
 function openMarks(s: AdminSessionRow) {
   marksSessionId.value = s.id
   marksVisible.value = true
+}
+
+// --- ответственные сессии (change assessment-session-responsibles) ---
+const respVisible = ref(false)
+const respSessionId = ref(0)
+const respEmployeeName = ref('')
+const respEditable = ref(false)
+function openResponsibles(s: AdminSessionRow) {
+  respSessionId.value = s.id
+  respEmployeeName.value = s.employee.full_name
+  respEditable.value = s.status === 'open'
+  respVisible.value = true
+}
+function onResponsiblesChanged() {
+  void load()
 }
 </script>
 

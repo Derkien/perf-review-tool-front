@@ -76,6 +76,13 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
       skipped_closed: 0, skipped_later: 0, employees: 1 })),
     extendDeadline: vi.fn(async (): Promise<any> => ({ extended: [21], skipped: [] })),
     export: vi.fn(async () => new Blob(['xlsx'])),
+    // ответственные сессии (change assessment-session-responsibles)
+    responsibles: vi.fn(async () => ({ sides: [
+      { type_code: 'hard', status: 'draft',
+        responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true }],
+        acting_employee_id: 7, at_risk: false, candidates: [] }] })),
+    setResponsible: vi.fn(async () => ({ side: null, cancelled: [], created: null })),
   }
   const competenciesMock = {
     schemas: vi.fn(async () => ({ groups: [
@@ -154,6 +161,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import AssessmentSessionsTab from '../src/components/AssessmentSessionsTab.vue'
 import AnnulSessionDialog from '../src/components/AnnulSessionDialog.vue'
 import SessionMarksDialog from '../src/components/SessionMarksDialog.vue'
+import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
 import AdminView from '../src/views/AdminView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import { adminSessionsApi, competenciesApi, dictionariesApi } from '../src/api/endpoints'
@@ -385,6 +393,35 @@ describe('реестр сессий (2.3)', () => {
     await settle()
     expect(adminSessionsMock.marks).toHaveBeenCalledWith(21)
     expect(w.find('[data-testid="session-marks-dialog"]').text()).toContain('Только просмотр')
+  })
+
+  it('действие «Ответственные…» — только открытой сессии; открывает общую модалку состава', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 3, items: [
+      sessionRow({ id: 21, status: 'open' }),
+      sessionRow({ id: 22, status: 'pending_approval' }),
+      sessionRow({ id: 23, status: 'completed' }),
+    ] })
+    const w = mountTab()
+    await settle()
+    // состав меняется только у открытой сессии (бэк: 409 остальным) — действие одно
+    expect(w.find('[data-testid="row-responsibles-21"]').exists()).toBe(true)
+    expect(w.find('[data-testid="row-responsibles-22"]').exists()).toBe(false)
+    expect(w.find('[data-testid="row-responsibles-23"]').exists()).toBe(false)
+
+    await w.find('[data-testid="row-responsibles-21"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.responsibles).toHaveBeenCalledWith(21)
+    const dialog = w.find('[data-testid="responsibles-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Дзюба В.В.')
+    expect(dialog.text()).toContain('Гриценко Ольга')
+
+    // правка состава → реестр перечитан
+    adminSessionsMock.list.mockClear()
+    w.findComponent(SessionResponsiblesDialog).vm.$emit('changed')
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenCalled()
   })
 
   it('фильтр «требует разбора»: включённый уходит параметром, выключенный — поле не шлётся', async () => {
