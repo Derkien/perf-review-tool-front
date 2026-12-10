@@ -389,6 +389,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/competency-sessions/{session_id}/responsibles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Session Responsibles
+         * @description Ответственные сторон сессии администратору: состав с состоянием,
+         *     действующий, «под угрозой срыва», кандидаты из реестра снапшота.
+         */
+        get: operations["competency_session_responsibles_api_v1_admin_competency_sessions__session_id__responsibles_get"];
+        put?: never;
+        /**
+         * Competency Session Set Responsible
+         * @description Действия администратора по ответственным manager-стороны открытой сессии:
+         *     «act» — замена действующего (причина обязательна; прежнее задание отменено,
+         *     новому — задание и уведомление), «add»/«remove» — запасной; отметки стороны
+         *     и подтверждённые стороны не меняются; аудит до/после.
+         */
+        post: operations["competency_session_set_responsible_api_v1_admin_competency_sessions__session_id__responsibles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/cycles/{cycle_id}/competency-preflight": {
         parameters: {
             query?: never;
@@ -3650,6 +3678,20 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** ResponsibleIn */
+        ResponsibleIn: {
+            /** Action */
+            action: string;
+            /** Employee Id */
+            employee_id: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Type Code */
+            type_code: string;
+        };
         /** ReturnIn */
         ReturnIn: {
             /**
@@ -4501,6 +4543,72 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_session_responsibles_api_v1_admin_competency_sessions__session_id__responsibles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_session_set_responsible_api_v1_admin_competency_sessions__session_id__responsibles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResponsibleIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
