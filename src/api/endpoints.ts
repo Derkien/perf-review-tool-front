@@ -647,6 +647,13 @@ export const competenciesApi = {
     if (error) raise(error, 'GET /competencies/approval-queue')
     return data as never
   },
+  /** «Требует разбора» для хаба: сессии с системными оценками или принудительно
+   *  закрытой стороной, разбор которых не закрыт. */
+  async reviewQueue(): Promise<ReviewQueueRow[]> {
+    const { data, error } = await client.GET('/competencies/review-queue')
+    if (error) raise(error, 'GET /competencies/review-queue')
+    return data as never
+  },
   /** Анкеты ассесментов (активные сессии с полнотой сторон): подчинённые, админу — все. */
   async questionnaires(): Promise<QuestionnaireRow[]> {
     const { data, error } = await client.GET('/competencies/questionnaires')
@@ -1288,8 +1295,20 @@ export type ApprovalQueueRow = {
   employee: { id: number; name: string; grade: string | null
               functional_group: string | null; org_unit: string | null }
   goal: string; deadline: string
+  /** живые системные оценки сессии и признак принудительного закрытия стороны
+   *  (change assessment-session-review: предупреждение утверждающему) */
+  defaults: number; forced: boolean
   sides: { role: 'self' | 'manager'; type_code: string | null; status: string }[]
   participants: ParticipantRow[] | null
+}
+/** Строка «требует разбора» хаба «Оценки» (GET /competencies/review-queue):
+ *  утверждающему — его утверждённые, администратору — все. */
+export type ReviewQueueRow = {
+  session_id: number
+  employee: { id: number; name: string; grade: string | null
+              functional_group: string | null; org_unit: string | null }
+  goal: string; status: string
+  defaults_at_close: number; forced: boolean
 }
 export type QuestionnaireRow = {
   session_id: number
@@ -1507,6 +1526,9 @@ export type AdminSessionRow = {
   forced: boolean; end_reason: string | null; end_comment: string | null
   /** причина аннулирования — значение справочника session-annul-reason */
   annul_reason: string | null
+  /** системных оценок при закрытии и отметка разбора (change assessment-session-review) */
+  defaults_at_close: number; needs_review: boolean
+  reviewed_at: string | null; reviewed_by: string | null
   created_at: string | null; closed_at: string | null
 }
 /** Отметки сессии для просмотра администратором (read-only). */
@@ -1522,6 +1544,8 @@ export type SessionRegistryFilter = {
   q?: string; overdue?: boolean; end_reason?: string
   /** точное значение справочника причин аннулирования */
   annul_reason?: string
+  /** только сессии «требует разбора» (true); выключенный чекбокс поле не шлёт */
+  needs_review?: boolean
 }
 /** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
 export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }
@@ -1537,6 +1561,9 @@ export type AnnulResult = {
   annulled: number[]; skipped: { id: number; reason: string }[]
   relaunched: { employee_id: number; session_id: number }[]
   relaunch_failed: { employee_id: number; detail: string }[]
+}
+export type ReviewResult = {
+  reviewed: number[]; skipped: { id: number; reason: string }[]
 }
 
 /** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
@@ -1577,6 +1604,24 @@ export const adminSessionsApi = {
     })
     if (error) raise(error, '/admin/competency-sessions/annul')
     return data as never
+  },
+  /** «Разобрано» (change assessment-session-review): помечает сессии с признаками,
+   *  кто и когда закрыл разбор; неподходящие — в skipped с причиной. */
+  async reviewed(selection: AnnulSelection): Promise<ReviewResult> {
+    const { data, error } = await client.POST('/admin/competency-sessions/reviewed', {
+      body: selection as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/reviewed')
+    return data as never
+  },
+  /** Выгрузка строк реестра по фильтру — xlsx (без пагинации). */
+  async export(filters: SessionRegistryFilter): Promise<Blob> {
+    const { data, error } = await client.GET('/admin/competency-sessions/export', {
+      params: { query: filters as never },
+      parseAs: 'blob',
+    })
+    if (error) raise(error, '/admin/competency-sessions/export')
+    return data as Blob
   },
 }
 

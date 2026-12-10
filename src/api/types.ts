@@ -223,7 +223,8 @@ export interface paths {
          * Competency Sessions Registry
          * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
          *     одним групповым запросом, скрытые сессии не показываются. annul_reason —
-         *     точное значение справочника «Причины аннулирования сессии».
+         *     точное значение справочника «Причины аннулирования сессии»; needs_review —
+         *     true только «требует разбора», false — все остальные.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -272,6 +273,50 @@ export interface paths {
          *     и их id (ссылка на полный список); ничего не пишет.
          */
         post: operations["annul_preview_api_v1_admin_competency_sessions_annul_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Sessions Export
+         * @description Выгрузка реестра сессий по текущему фильтру (те же параметры, без пагинации):
+         *     признаки неполноценности и разбора — xlsx (change assessment-session-review).
+         */
+        get: operations["competency_sessions_export_api_v1_admin_competency_sessions_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/reviewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Sessions
+         * @description «Разобрано» (change assessment-session-review): выбранные или по фильтру
+         *     реестра; помечает сессии с результатом и признаками (принудительное закрытие
+         *     или системные оценки) — кто и когда закрыл разбор; неподходящие — в skipped
+         *     с причиной; только администратор.
+         */
+        post: operations["review_sessions_api_v1_admin_competency_sessions_reviewed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1357,6 +1402,28 @@ export interface paths {
          *     руководителя в разделе «Сотрудники»: подчинённые, админу — все.
          */
         get: operations["questionnaires_api_v1_competencies_questionnaires_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Queue
+         * @description Очередь «требует разбора» хаба «Оценки» (change assessment-session-review):
+         *     сессии с системными оценками или принудительно закрытой стороной, разбор
+         *     которых не закрыт; утверждающему — его утверждённые, администратору — все.
+         */
+        get: operations["review_queue_api_v1_competencies_review_queue_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3537,6 +3604,12 @@ export interface components {
             /** Type Code */
             type_code?: string | null;
         };
+        /** ReviewedIn */
+        ReviewedIn: {
+            filter?: components["schemas"]["SessionFilterIn"] | null;
+            /** Ids */
+            ids?: number[] | null;
+        };
         /** RevoteIn */
         RevoteIn: {
             /** Comment */
@@ -3589,6 +3662,8 @@ export interface components {
             end_reason?: string | null;
             /** Matrix Id */
             matrix_id?: number | null;
+            /** Needs Review */
+            needs_review?: boolean | null;
             /** Org Unit Id */
             org_unit_id?: number | null;
             /**
@@ -4125,6 +4200,7 @@ export interface operations {
                 overdue?: boolean;
                 end_reason?: string | null;
                 annul_reason?: string | null;
+                needs_review?: boolean | null;
                 page?: number;
                 page_size?: number;
             };
@@ -4197,6 +4273,77 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnnulIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_sessions_export_api_v1_admin_competency_sessions_export_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                org_unit_id?: number | null;
+                matrix_id?: number | null;
+                q?: string | null;
+                overdue?: boolean;
+                end_reason?: string | null;
+                annul_reason?: string | null;
+                needs_review?: boolean | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_sessions_api_v1_admin_competency_sessions_reviewed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewedIn"];
             };
         };
         responses: {
@@ -5999,6 +6146,26 @@ export interface operations {
         };
     };
     questionnaires_api_v1_competencies_questionnaires_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    review_queue_api_v1_competencies_review_queue_get: {
         parameters: {
             query?: never;
             header?: never;

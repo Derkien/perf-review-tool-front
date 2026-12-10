@@ -51,6 +51,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     matrices: [{ id: 31, type_code: 'hard', version: 2 }], self_marks: 3, manager_marks: 2,
     defaults: 0, items_count: 9, forced: false, end_reason: null, end_comment: null,
     annul_reason: null,
+    defaults_at_close: 0, needs_review: false, reviewed_at: null, reviewed_by: null,
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
   const adminSessionsMock = {
@@ -67,6 +68,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     })),
     annulPreview: vi.fn(async () => PREVIEW_ACTIVE),
     annul: vi.fn(async (): Promise<any> => ({ annulled: [21], skipped: [], relaunched: [], relaunch_failed: [] })),
+    reviewed: vi.fn(async (): Promise<any> => ({ reviewed: [21], skipped: [] })),
+    export: vi.fn(async () => new Blob(['xlsx'])),
   }
   const competenciesMock = {
     schemas: vi.fn(async () => ({ groups: [
@@ -81,6 +84,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     assessmentSessions: vi.fn(async (): Promise<any[]> => []),
     sessionDetail: vi.fn(async () => ({ rows: [], categories: {}, counts: {} })),
     schemasCoverage: vi.fn(async () => []),
+    approveSession: vi.fn(async () => ({ id: 7, status: 'approved' })),
   }
   const staffMock = {
     orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend' }]),
@@ -146,7 +150,7 @@ import AnnulSessionDialog from '../src/components/AnnulSessionDialog.vue'
 import SessionMarksDialog from '../src/components/SessionMarksDialog.vue'
 import AdminView from '../src/views/AdminView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
-import { adminSessionsApi, dictionariesApi } from '../src/api/endpoints'
+import { adminSessionsApi, competenciesApi, dictionariesApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) {
@@ -375,6 +379,80 @@ describe('реестр сессий (2.3)', () => {
     await settle()
     expect(adminSessionsMock.marks).toHaveBeenCalledWith(21)
     expect(w.find('[data-testid="session-marks-dialog"]').text()).toContain('Только просмотр')
+  })
+
+  it('фильтр «требует разбора»: включённый уходит параметром, выключенный — поле не шлётся', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    const cb = w.findAllComponents(Checkbox)
+      .find((x) => x.attributes('data-testid') === 'filter-needs-review')!
+    cb.vm.$emit('update:modelValue', true)
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ needs_review: true }))
+    // выключенный чекбокс поле не шлёт — фильтра нет, а не «needs_review=false»
+    cb.vm.$emit('update:modelValue', false)
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ needs_review: expect.anything() }))
+  })
+
+  it('колонка «Пометки»: красная метка «требует разбора»; закрытому разбору — приглушённое «разобрано · кто»', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 3, items: [
+      sessionRow({ id: 21, status: 'approved', needs_review: true,
+                   defaults_at_close: 4, forced: true }),
+      sessionRow({ id: 22, status: 'completed', defaults_at_close: 2,
+                   reviewed_at: '2026-12-10T12:30:00', reviewed_by: 'admin' }),
+      sessionRow({ id: 23 }),
+    ] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="session-needs-review-21"]').text()).toBe('требует разбора')
+    expect(w.find('[data-testid="session-reviewed-22"]').text()).toContain('разобрано · admin')
+    // пометки взаимоисключающие и не появляются без признаков
+    expect(w.find('[data-testid="session-reviewed-21"]').exists()).toBe(false)
+    expect(w.find('[data-testid="session-needs-review-22"]').exists()).toBe(false)
+    expect(w.find('[data-testid="session-reviewed-23"]').exists()).toBe(false)
+  })
+
+  it('действие «Разобрано»: только нуждающейся строке, подтверждение с ценой и запрос {ids}; отказ — запрос не уходит', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    // mockResolvedValue (не Once): после действия реестр перечитывается — строка нужна и там
+    adminSessionsMock.list.mockResolvedValue({ total: 2, items: [
+      sessionRow({ id: 21, status: 'completed', needs_review: true,
+                   defaults_at_close: 3, forced: true }),
+      sessionRow({ id: 22 }),
+    ] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="row-reviewed-22"]').exists()).toBe(false)
+    await w.find('[data-testid="row-reviewed-21"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Отметить «Разобрано»?',
+      message: expect.stringContaining('Кого: Дзюба В.В.') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Оценок по норме грейда: 3 · сторона закрыта принудительно') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Отменить будет нельзя') }))
+    expect(adminSessionsMock.reviewed).toHaveBeenCalledWith({ ids: [21] })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Разобрано: 1 · пропущено: 0' }))
+
+    // отказ от подтверждения: запрос не уходит
+    confirmAsk.mockResolvedValueOnce(null)
+    adminSessionsMock.reviewed.mockClear()
+    await w.find('[data-testid="row-reviewed-21"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.reviewed).not.toHaveBeenCalled()
+
+    // не-админ: действий на строках нет вовсе
+    setAuth('employee', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w2 = mountTab()
+    await settle()
+    expect(w2.find('[data-testid="row-reviewed-21"]').exists()).toBe(false)
   })
 })
 
@@ -691,6 +769,77 @@ describe('массовые действия реестра (2.3)', () => {
   })
 })
 
+describe('разбор «Разобрано» и выгрузка реестра (assessment-session-review)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('массовое «Разобрано»: K — только строки «требует разбора», тело {ids}; «все по фильтру» — при включённом фильтре', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+      sessionRow({ id: 21, status: 'completed', needs_review: true }),
+      sessionRow({ id: 22, status: 'completed', needs_review: true }),
+      sessionRow({ id: 23 }),
+    ] })
+    const w = mountTab()
+    await settle()
+    const table = w.findComponent({ name: 'AppTable' })
+    table.vm.$emit('toggle-key', '21')
+    table.vm.$emit('toggle-key', '23') // строка без признаков — в «Разобрано» не попадает
+    await settle()
+    expect(w.find('[data-testid="bulk-reviewed"]').text()).toContain('Разобрано (1)')
+    // фильтр «требует разбора» выключен — «все по фильтру» не показывается
+    expect(w.find('[data-testid="bulk-reviewed-filtered"]').exists()).toBe(false)
+    await w.find('[data-testid="bulk-reviewed"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Сессий: 1 — Дзюба В.В.') }))
+    expect(adminSessionsMock.reviewed).toHaveBeenCalledWith({ ids: [21] })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Разобрано: 1 · пропущено: 0' }))
+
+    // включённый фильтр и total (5) больше выборки — «все по фильтру» появляется
+    // (масс-бар показывается при наличии отметки: после действия выбор снят — отмечаем снова)
+    table.vm.$emit('toggle-key', '22')
+    await settle()
+    const cb = w.findAllComponents(Checkbox)
+      .find((x) => x.attributes('data-testid') === 'filter-needs-review')!
+    cb.vm.$emit('update:modelValue', true)
+    await settle()
+    await w.find('[data-testid="bulk-reviewed-filtered"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('все строки текущего фильтра «требует разбора»') }))
+    expect(adminSessionsMock.reviewed).toHaveBeenLastCalledWith({ filter: { needs_review: true } })
+  })
+
+  it('выгрузка реестра: xlsx по текущему фильтру, в имени файла — локальная дата', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    // 01:00 МСК 10.12 — в UTC ещё 9.12: имя файла не должно уезжать на вчера.
+    // Date мокается ДО монтирования: Vue отбрасывает события старше момента подписки
+    const instant = new Date('2026-12-10T01:00:00+03:00')
+    vi.setSystemTime(instant)
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="sessions-export"]').exists()).toBe(true)
+    // jsdom не скачивает: перехват клика по ссылке читает имя файла
+    const origCreate = URL.createObjectURL
+    URL.createObjectURL = () => 'blob:test'
+    let download = ''
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
+      function (this: HTMLAnchorElement) { download = this.download })
+    try {
+      await w.find('[data-testid="sessions-export"]').trigger('click')
+      await settle()
+      // без фильтров — пустой фильтр реестра; важны уходящий запрос и имя файла
+      expect(adminSessionsMock.export).toHaveBeenCalledWith({})
+      expect(download).toBe(`assessment-sessions-${instant.toLocaleDateString('sv-SE')}.xlsx`)
+    } finally {
+      click.mockRestore()
+      URL.createObjectURL = origCreate
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('просмотр отметок (2.5)', () => {
   beforeEach(() => vi.clearAllMocks())
 
@@ -798,6 +947,54 @@ describe('кнопка в карточке сотрудника (2.4)', () => {
     })
     await settle()
     expect(w.find('[data-testid="annul-session-btn"]').exists()).toBe(false)
+  })
+
+  it('сессия «на утверждении» с признаками: плашка-предупреждение и подтверждение при утверждении', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue([
+      { id: 7, goal: 'regular', status: 'pending_approval', deadline: '2026-12-23',
+        defaults: 5, forced: true,
+        sides: [], matrix_ids: [], needs_replacement_types: [], comments: [],
+        participants: null, status_history: [] },
+    ])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    const warn = w.find('[data-testid="session-review-warning"]')
+    expect(warn.exists()).toBe(true)
+    expect(warn.text()).toContain('по норме грейда — 5 · сторона закрыта принудительно')
+    expect(warn.text()).toContain('После утверждения сессия попадёт в «Требует разбора»')
+
+    await w.find('[data-testid="approve-session-btn"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Утвердить сессию',
+      message: expect.stringContaining('Кого: Дзюба В.В.') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('по норме грейда — 5 · сторона закрыта принудительно') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('сессия попадёт в «Требует разбора»') }))
+    expect(competenciesApi.approveSession).toHaveBeenCalledWith(7)
+  })
+
+  it('сессия без признаков: плашки нет, утверждение без подтверждения', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue([
+      { id: 7, goal: 'regular', status: 'pending_approval', deadline: '2026-12-23',
+        defaults: 0, forced: false,
+        sides: [], matrix_ids: [], needs_replacement_types: [], comments: [],
+        participants: null, status_history: [] },
+    ])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('[data-testid="session-review-warning"]').exists()).toBe(false)
+    await w.find('[data-testid="approve-session-btn"]').trigger('click')
+    await settle()
+    expect(confirmAsk).not.toHaveBeenCalled()
+    expect(competenciesApi.approveSession).toHaveBeenCalledWith(7)
   })
 
   it('аннулированная сессия в истории подписана «аннулирована» и называет причину', async () => {

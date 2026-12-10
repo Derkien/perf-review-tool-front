@@ -3,7 +3,9 @@ import { Locator, Page } from '@playwright/test'
 /**
  * Хаб «Оценки» (/#/assessments): «Требуют действия» (активные, с действием) и
  * «Ожидают» (без действий: причина и ожидаемый шаг) — отдельные таблицы; очередь
- * утверждения для утверждающего/админа, гайд «Как это работает», счётчик в меню.
+ * утверждения для утверждающего/админа, раздел «Требует разбора» (сессии
+ * с системными оценками — change assessment-session-review), гайд «Как это
+ * работает», счётчик в меню.
  */
 export class AssessmentsHubPage {
   readonly page: Page
@@ -15,6 +17,8 @@ export class AssessmentsHubPage {
   readonly activeCount: Locator
   readonly otherCount: Locator
   readonly approvalTable: Locator
+  readonly reviewBlock: Locator
+  readonly reviewTable: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -26,6 +30,13 @@ export class AssessmentsHubPage {
     this.activeCount = page.getByTestId('active-count')
     this.otherCount = page.getByTestId('other-count')
     this.approvalTable = page.getByTestId('approval-table')
+    this.reviewBlock = page.getByTestId('review-block')
+    this.reviewTable = page.getByTestId('review-table')
+  }
+
+  /** Метки неполноценности в строке очереди утверждения (системные оценки, принудительное закрытие). */
+  approvalMarks(sessionId: number): Locator {
+    return this.approvalTable.getByTestId(`approval-marks-${sessionId}`)
   }
 
   async open() {

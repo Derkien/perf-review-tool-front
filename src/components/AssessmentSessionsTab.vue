@@ -50,8 +50,14 @@
   <template v-else>
     <div class="head-row">
       <h2 style="margin:0">Реестр сессий</h2>
-      <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
-              v-tooltip.top="'Перезагрузить реестр'" @click="load" />
+      <span class="head-acts">
+        <Button icon="pi pi-download" text rounded size="small" :loading="exporting"
+                aria-label="Выгрузить реестр" data-testid="sessions-export"
+                v-tooltip.top="'Выгрузить строки реестра по текущему фильтру в xlsx'"
+                @click="downloadExport" />
+        <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
+                v-tooltip.top="'Перезагрузить реестр'" @click="load" />
+      </span>
     </div>
     <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
               :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
@@ -83,6 +89,10 @@
         <label class="mine-toggle">
           <Checkbox v-model="fOverdue" binary data-testid="filter-overdue" @update:model-value="reload" />
           просроченные
+        </label>
+        <label class="mine-toggle">
+          <Checkbox v-model="fNeedsReview" binary data-testid="filter-needs-review" @update:model-value="reload" />
+          требует разбора
         </label>
       </template>
       <!-- колонки — под экран без горизонтальной прокрутки: цель у номера сессии,
@@ -129,6 +139,14 @@
       </Column>
       <Column header="Пометки" style="width: 150px">
         <template #body="{ data: s }">
+          <Tag v-if="s.needs_review" value="требует разбора" severity="danger"
+               :data-testid="`session-needs-review-${s.id}`"
+               v-tooltip.top="'Системные оценки или принудительно закрытая сторона — администратор разбирает и закрывает действием «Разобрано»'" />
+          <!-- разбор закрыт: признак был, но сессия уже вне «требует разбора» —
+               кто закрыл, дата в подсказке -->
+          <span v-else-if="isReviewed(s)" class="muted small wf-nowrap"
+                :data-testid="`session-reviewed-${s.id}`"
+                v-tooltip.top="reviewedAtTip(s)">разобрано · {{ s.reviewed_by }}</span>
           <Tag v-if="s.defaults > 0" :value="`по норме: ${s.defaults}`" severity="warn"
                v-tooltip.top="'Часть пунктов закрыта системными отметками по норме грейда'" />
           <Tag v-if="s.forced" value="закрыта принудительно" severity="warn" />
@@ -149,6 +167,9 @@
             <i v-if="!['cancelled', 'annulled'].includes(s.status)" class="pi pi-ban act danger"
                :data-testid="`row-annul-${s.id}`" aria-label="Аннулировать"
                v-tooltip.top="'Аннулировать сессию с причиной'" @click="openAnnul({ ids: [s.id] })" />
+            <i v-if="s.needs_review" class="pi pi-check-circle act"
+               :data-testid="`row-reviewed-${s.id}`" aria-label="Разобрано"
+               v-tooltip.top="reviewedTip(s)" @click="askReviewedIds([s.id])" />
           </span>
         </template>
       </Column>
@@ -165,6 +186,18 @@
               :loading="busy" data-testid="bulk-annul-filtered"
               v-tooltip.top="'Аннулировать все сессии текущего фильтра, включая невыбранные'"
               @click="openAnnul({ filter: currentFilter() })" />
+      <!-- «Разобрано»: только отмеченные строки «требует разбора»; «все по фильтру» —
+           лишь при включённом фильтре «требует разбора» и когда выборка уже -->
+      <Button v-if="reviewSelection.length" icon="pi pi-check-circle"
+              :label="`Разобрано (${reviewSelection.length})…`" size="small" text :loading="busy"
+              data-testid="bulk-reviewed"
+              v-tooltip.top="'Закрыть разбор отмеченных сессий «требует разбора»'"
+              @click="askReviewedIds(reviewSelection.map((s) => s.id), true)" />
+      <Button v-if="fNeedsReview && total > reviewSelection.length" icon="pi pi-check-circle"
+              :label="`все по фильтру (${total})…`" size="small" text :loading="busy"
+              data-testid="bulk-reviewed-filtered"
+              v-tooltip.top="'Закрыть разбор всем сессиям «требует разбора» текущего фильтра, включая невыбранные'"
+              @click="askReviewedFilter()" />
     </MassActionBar>
   </template>
 
@@ -191,8 +224,10 @@ import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type AdminSessionRow,
-  type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
+  type AnnulSelection, type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
+import { useAppConfirm } from '../composables/useAppConfirm'
+import { useToast } from 'primevue/usetoast'
 
 const VIEW_OPTIONS = [
   { label: 'Сессии', value: 'sessions' },
@@ -230,6 +265,8 @@ const GOAL_LABELS: Record<string, string> = {
 const auth = useAuth()
 const router = useRouter()
 const isAdmin = computed(() => auth.me?.role === 'admin')
+const confirmDialog = useAppConfirm()
+const toast = useToast()
 
 const view = ref<'sessions' | 'matrix'>('sessions')
 
@@ -292,6 +329,7 @@ const fMatrix = ref<number | null>(null)
 const fEndReason = ref<string | null>(null)
 const fQ = ref('')
 const fOverdue = ref(false)
+const fNeedsReview = ref(false)
 
 /** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
 function currentFilter(): SessionRegistryFilter {
@@ -302,6 +340,8 @@ function currentFilter(): SessionRegistryFilter {
     matrix_id: fMatrix.value || undefined,
     q: fQ.value.trim() || undefined,
     overdue: fOverdue.value || undefined,
+    // выключенный чекбокс поле не шлёт — фильтра нет, а не «needs_review=false»
+    needs_review: fNeedsReview.value || undefined,
     end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
   }
@@ -374,6 +414,87 @@ function matricesText(s: AdminSessionRow): string {
   return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'
 }
 
+// --- «требует разбора» (change assessment-session-review) ---
+/** сессия с признаками (принудительное закрытие или системные оценки при закрытии),
+ *  у которой разбор уже закрыт — пометка «разобрано» вместо красной метки */
+function isReviewed(s: AdminSessionRow): boolean {
+  return !s.needs_review && ['completed', 'approved', 'expired'].includes(s.status)
+    && (s.forced || s.defaults_at_close > 0)
+}
+function reviewedAtTip(s: AdminSessionRow): string {
+  return s.reviewed_at ? `Разобрано: ${new Date(s.reviewed_at).toLocaleString('ru-RU')}` : 'Разобрано'
+}
+/** подсказка действия: число системных оценок и признак принудительного закрытия */
+function reviewedTip(s: AdminSessionRow): string {
+  return `Закрыть разбор — оценок по норме грейда: ${s.defaults_at_close}`
+    + (s.forced ? ' · сторона закрыта принудительно' : '')
+}
+
+/** отмеченные строки текущей страницы, применимые к «Разобрано» */
+const reviewSelection = computed(() =>
+  items.value.filter((s) => selectedKeys.value.has(String(s.id)) && s.needs_review))
+
+const REVIEW_TAIL = '\nОценки не меняются. Сессия уйдёт из «требует разбора» у утверждающего '
+  + 'и администратора. Отменить будет нельзя — новые системные оценки откроют разбор снова.'
+
+/** подтверждение «Разобрано» с ценой до нажатия; отказ — запрос не уходит */
+async function askReviewed(selection: AnnulSelection, message: string): Promise<boolean> {
+  const ok = await confirmDialog.ask({
+    header: 'Отметить «Разобрано»?',
+    message: message + REVIEW_TAIL,
+    okLabel: 'Разобрано',
+  })
+  if (ok === null) return false
+  busy.value = true
+  try {
+    const res = await adminSessionsApi.reviewed(selection)
+    toast.add({ severity: 'success', life: 4000,
+                summary: `Разобрано: ${res.reviewed.length} · пропущено: ${res.skipped.length}` })
+    clearSelection()
+    await load()
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
+  return true
+}
+
+/** одна сессия (действие строки) или отмеченные строки (массовое): у массы —
+ *  «Сессий: K» и до пяти ФИО, свыше — «и ещё X» */
+async function askReviewedIds(ids: number[], mass = false) {
+  const rows = items.value.filter((s) => ids.includes(s.id))
+  const names = rows.map((s) => s.employee.full_name)
+  const message = !mass && names.length === 1
+    ? `Кого: ${names[0]}\nСессия #${ids[0]} · цель «${goalLabel(rows[0]!.goal)}»\n\n`
+      + `Оценок по норме грейда: ${rows[0]!.defaults_at_close}`
+      + (rows[0]!.forced ? ' · сторона закрыта принудительно' : '') + '.'
+    : `Сессий: ${ids.length} — ${names.slice(0, 5).join(', ')}`
+      + (names.length > 5 ? ` и ещё ${names.length - 5}` : '')
+  await askReviewed({ ids }, message)
+}
+
+/** «все по фильтру»: выборку опишет сам фильтр — список имён в реестре */
+async function askReviewedFilter() {
+  await askReviewed({ filter: currentFilter() },
+    `Сессий: ${total.value} — все строки текущего фильтра «требует разбора» (список — в реестре)`)
+}
+
+// --- выгрузка реестра ---
+const exporting = ref(false)
+async function downloadExport() {
+  exporting.value = true
+  try {
+    const blob = await adminSessionsApi.export(currentFilter())
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    // дата в имени — локальная: UTC после полуночи по МСК дал бы вчерашний день
+    const now = new Date()
+    const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
+                 String(now.getDate()).padStart(2, '0')].join('-')
+    a.download = `assessment-sessions-${day}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+  } catch { /* raise уже показал ошибку */ } finally { exporting.value = false }
+}
+
 // --- точечные и массовые действия ---
 const annulVisible = ref(false)
 const annulSelection = ref<{ ids?: number[]; filter?: SessionRegistryFilter }>({})
@@ -396,6 +517,7 @@ function openMarks(s: AdminSessionRow) {
 
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.head-acts { display: flex; align-items: center; gap: 4px; }
 .filter-field { min-width: 150px; }
 .filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
   border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }

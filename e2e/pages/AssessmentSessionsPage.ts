@@ -27,6 +27,10 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly annulWhoLink: Locator
   readonly annulResultsNote: Locator
   readonly annulImpact: Locator
+  readonly filterNeedsReview: Locator
+  readonly exportBtn: Locator
+  readonly bulkReviewed: Locator
+  readonly bulkReviewedFiltered: Locator
 
   constructor(page: Page) {
     super(page)
@@ -49,6 +53,32 @@ export class AssessmentSessionsPage extends AdminPage {
     this.annulWhoLink = page.getByTestId('annul-who-link')
     this.annulResultsNote = page.getByTestId('annul-results-note')
     this.annulImpact = page.getByTestId('annul-impact')
+    this.filterNeedsReview = this.scope.getByTestId('filter-needs-review')
+    this.exportBtn = this.scope.getByTestId('sessions-export')
+    this.bulkReviewed = this.scope.getByTestId('bulk-reviewed')
+    this.bulkReviewedFiltered = this.scope.getByTestId('bulk-reviewed-filtered')
+  }
+
+  /** Фильтр «требует разбора»: переключается кликом по подписи — сам input
+   *  PrimeVue-чекбокса перекрыт рамкой (change assessment-session-review); текст
+   *  «требует разбора» есть и у меток строк — поэтому цель — сама подпись. */
+  async setNeedsReview(on: boolean) {
+    if ((await this.filterNeedsReview.isChecked()) !== on) {
+      await this.scope.locator('label.mine-toggle', { hasText: 'требует разбора' }).click()
+    }
+    await this.page.waitForTimeout(600)
+  }
+
+  needsReviewTag(id: number): Locator {
+    return this.table.getByTestId(`session-needs-review-${id}`)
+  }
+
+  reviewedNote(id: number): Locator {
+    return this.table.getByTestId(`session-reviewed-${id}`)
+  }
+
+  rowReviewed(id: number): Locator {
+    return this.table.getByTestId(`row-reviewed-${id}`)
   }
 
   async open() {

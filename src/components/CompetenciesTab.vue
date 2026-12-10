@@ -44,6 +44,15 @@
             </span>
           </div>
 
+          <!-- сессия «на утверждении» с системными оценками или принудительной
+               стороной: утверждающий видит неполноценность до утверждения -->
+          <div v-if="reviewWarning" class="sc-row sc-note" data-testid="session-review-warning">
+            <i class="pi pi-exclamation-triangle" />
+            Оценки выставлены не оценивающими: по норме грейда — {{ activeSession.defaults
+            }}<template v-if="activeSession.forced"> · сторона закрыта принудительно</template>.
+            После утверждения сессия попадёт в «Требует разбора».
+          </div>
+
           <!-- самооценка: счётчик «N из M» по типу — клик открывает окно полноты;
                подсказка у галочки — что она значит для завершения стороны -->
           <div class="sc-row" data-testid="self-stages">
@@ -520,6 +529,9 @@ type StageComp = StageRow
 type ManagerRef = { id: number; full_name: string }
 const activeSession = ref<{ id: number; goal: string; deadline: string
   status: string; sides: SessionSide[]
+  /** живые системные оценки и признак принудительного закрытия стороны
+   *  (change assessment-session-review: предупреждение утверждающему) */
+  defaults: number; forced: boolean
   /** версии снапшота сессии: по ним идёт разметка (предвыбор версии в карточке) */
   matrix_ids?: number[]
   /** этапы, чей назначенный исполнитель деактивирован (замена — через реестр версии) */
@@ -545,6 +557,7 @@ function loadActiveSession() {
       activeSession.value = open
         ? { id: open.id, goal: open.goal, deadline: open.deadline,
             status: open.status, sides: open.sides || [],
+            defaults: open.defaults ?? 0, forced: open.forced ?? false,
             matrix_ids: open.matrix_ids ?? [],
             needs_replacement_types: open.needs_replacement_types ?? [],
             approver: open.approver ?? null, comments: open.comments ?? [],
@@ -793,11 +806,33 @@ async function confirmMySide() {
   await Promise.all([loadActiveSession(), load()])
 }
 
+/** сессия «на утверждении» с системными оценками или принудительной стороной:
+ *  предупреждение на плашке и подтверждение при утверждении */
+const reviewWarning = computed(() => {
+  const s = activeSession.value
+  return !!s && s.status === 'pending_approval' && (s.defaults > 0 || s.forced)
+})
+
 async function approveSession() {
-  if (!activeSession.value) return
+  const s = activeSession.value
+  if (!s) return
+  // подтверждение — только у сессии с признаками; без них утверждение без вопросов
+  if (s.defaults > 0 || s.forced) {
+    const ok = await confirmDialog.ask({
+      header: 'Утвердить сессию',
+      okLabel: 'Утвердить',
+      message: `Кого: ${props.empName || '—'}\nСессия #${s.id} · цель «${goalLabel(s.goal)}»\n\n`
+        + `Оценки выставлены не оценивающими: по норме грейда — ${s.defaults}`
+        + (s.forced ? ' · сторона закрыта принудительно' : '') + '.\n'
+        + 'Результат вступит в силу, а сессия попадёт в «Требует разбора» — '
+        + 'администратор найдёт её в реестре и закроет разбор.\n\n'
+        + 'Правки — только администратору.',
+    })
+    if (ok === null) return
+  }
   busy.value = true
   try {
-    await competenciesApi.approveSession(activeSession.value.id)
+    await competenciesApi.approveSession(s.id)
     toast.add({ severity: 'success', summary: 'Сессия утверждена', life: 4000 })
     await Promise.all([loadActiveSession(), load()])
   } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
@@ -910,7 +945,8 @@ async function confirmStart() {
       return
     }
     activeSession.value = { id: sess.id, goal: sess.goal, deadline: sess.deadline,
-      status: 'open', sides: (sess as any).sides || [], approver_user_id: null }
+      status: 'open', sides: (sess as any).sides || [],
+      defaults: 0, forced: false, approver_user_id: null }
     startVisible.value = false
     // перечитываем и сессию: ответ создания не несёт полноту по этапам (v3)
     await Promise.all([loadActiveSession(), load()])

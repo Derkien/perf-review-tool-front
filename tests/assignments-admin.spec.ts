@@ -431,6 +431,9 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await settle()
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('Если сторона после этого полна — она закроется принудительно') }))
+    // непокрытые пункты уйдут по норме грейда — сессия потребует разбора (assessment-session-review)
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Сессия попадёт в «требует разбора»') }))
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Проставлено системных отметок: 3 · сторона закрыта принудительно' }))
   })

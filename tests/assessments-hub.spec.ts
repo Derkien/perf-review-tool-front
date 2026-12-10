@@ -76,10 +76,20 @@ const approvalRow = {
   session_id: 31, goal: 'baseline', deadline: '2026-12-23',
   employee: { id: 12, name: 'Дзюба Владимир', grade: 'Основной 1',
               functional_group: 'android', org_unit: 'Android' },
+  defaults: 0, forced: false,
   sides: [{ role: 'self', type_code: null, status: 'submitted' },
           { role: 'manager', type_code: 'soft', status: 'submitted' }],
   participants: null,
 }
+/** строка «требует разбора» хаба (GET /competencies/review-queue) */
+const reviewRow = {
+  session_id: 41, goal: 'regular', status: 'approved',
+  employee: { id: 12, name: 'Дзюба Владимир', grade: 'Основной 1',
+              functional_group: 'android', org_unit: 'Android' },
+  defaults_at_close: 5, forced: true,
+}
+/** ссылка карточки в тесте: настоящий RouterLink не живёт без роутера */
+const RouterLinkStub = { template: '<a :href="to"><slot /></a>', props: ['to'] }
 
 vi.mock('../src/api/endpoints', () => ({
   assignmentsApi: {
@@ -188,6 +198,7 @@ vi.mock('../src/api/endpoints', () => ({
       { user_id: 9, full_name: 'Самородский Иван', reason: 'ваш вышестоящий руководитель' },
       { user_id: 22, full_name: 'Лидеров Лид', reason: 'линейный руководитель сотрудника' }] })),
     approvalQueue: vi.fn(async () => []),
+    reviewQueue: vi.fn(async () => []),
     sessionXlsx: vi.fn(async () => new Blob()),
     xlsxCompare: vi.fn(async () => new Blob()),
   },
@@ -393,6 +404,8 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(question.header).toContain('Утвердить сессию')
     expect(question.message).toContain('Кого: Дзюба Владимир')
     expect(competenciesApi.approveSession).toHaveBeenCalledWith(31)
+    // после действия разделы хаба перечитываются, включая «Требует разбора»
+    expect(competenciesApi.reviewQueue).toHaveBeenCalledTimes(2)
 
     await w.find('button[aria-label="Вернуть на доработку сессию #31"]').trigger('click')
     await settle()
@@ -404,6 +417,52 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     await settle()
     expect(competenciesApi.returnSessionSide).toHaveBeenCalledWith(31, 'self', null, 'Уточните самооценку')
     expect(competenciesApi.returnSessionSide).toHaveBeenCalledWith(31, 'manager', 'soft', 'Уточните самооценку')
+  })
+
+  it('сессия с признаками: метки в строке очереди и пояснение в подтверждении', async () => {
+    setAuth()
+    ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { ...approvalRow, defaults: 3, forced: true },
+      { ...approvalRow, session_id: 32 },
+    ])
+    const w = await mountHub()
+    const marks = w.find('[data-testid="approval-marks-31"]')
+    expect(marks.exists()).toBe(true)
+    expect(marks.text()).toContain('по норме: 3')
+    expect(marks.text()).toContain('закрыта принудительно')
+    // у строки без признаков меток нет
+    expect(w.find('[data-testid="approval-marks-32"]').exists()).toBe(false)
+
+    await w.find('button[aria-label="Утвердить сессию #31"]').trigger('click')
+    await settle()
+    const question = askSpy.mock.calls[0]![0] as unknown as { header: string; message: string }
+    expect(question.message).toContain('по норме грейда — 3 · сторона закрыта принудительно')
+    expect(question.message).toContain('сессия попадёт в «Требует разбора»')
+  })
+
+  it('раздел «Требует разбора»: строки со ссылкой на карточку; пустой — раздела нет', async () => {
+    setAuth()
+    ;(competenciesApi.reviewQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([reviewRow])
+    const w = mount(AssessmentsView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
+    await settle()
+    const block = w.find('[data-testid="review-block"]')
+    expect(block.exists()).toBe(true)
+    expect(block.find('h2').text()).toContain('Требует разбора')
+    expect(block.text()).toContain('Дзюба Владимир')
+    expect(block.text()).toContain('#41 · плановый')
+    expect(block.text()).toContain('утверждена')
+    expect(block.text()).toContain('по норме грейда: 5')
+    expect(block.text()).toContain('закрыта принудительно')
+    // пояснение над таблицей — одно, действий правки оценок в хабе нет
+    expect(block.text()).toContain('разбор закрывается в реестре сессий')
+    expect(block.findAll('button').length).toBe(0)
+    const link = block.find('a')
+    expect(link.text()).toBe('Открыть карточку')
+    expect(link.attributes('href')).toBe('/staff/12?session=41')
+
+    const w2 = await mountHub()
+    expect(w2.find('[data-testid="review-block"]').exists()).toBe(false)
   })
 
   it('peer-форма: валидация полноты — клик по отправке без оценок не шлёт запрос', async () => {

@@ -25,6 +25,16 @@
             <b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }} · до {{ r.deadline }}
           </template>
         </Column>
+        <!-- неполноценность сессии видна до утверждения (change assessment-session-review) -->
+        <Column header="Пометки">
+          <template #body="{ data: r }">
+            <span v-if="r.defaults > 0 || r.forced" class="acts"
+                  :data-testid="`approval-marks-${r.session_id}`">
+              <Tag v-if="r.defaults > 0" :value="`по норме: ${r.defaults}`" severity="warn" />
+              <Tag v-if="r.forced" value="закрыта принудительно" severity="warn" />
+            </span>
+          </template>
+        </Column>
         <Column header="Действия">
           <template #body="{ data: r }">
             <span class="acts">
@@ -35,6 +45,43 @@
                       :aria-label="`Вернуть на доработку сессию #${r.session_id}`"
                       @click="openReturn(r)" />
             </span>
+          </template>
+        </Column>
+      </AppTable>
+    </section>
+
+    <!-- «Требует разбора»: сессии с системными оценками или принудительно закрытой
+         стороной, разбор которых не закрыт (change assessment-session-review);
+         правка оценок — администратору, разбор закрывается в реестре сессий -->
+    <section v-if="reviewRows.length" class="approval-block" data-testid="review-block">
+      <h2>Требует разбора <Badge :value="reviewRows.length" /></h2>
+      <p class="muted small review-note">
+        Сессии с системными оценками или принудительно закрытой стороной. Оценки правит администратор;
+        разбор закрывается в реестре сессий действием «Разобрано».
+      </p>
+      <AppTable :value="reviewRows" data-testid="review-table">
+        <Column header="ФИО">
+          <template #body="{ data: r }">{{ r.employee.name }}</template>
+        </Column>
+        <Column header="Сессия">
+          <template #body="{ data: r }"><b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }}</template>
+        </Column>
+        <Column header="Статус">
+          <template #body="{ data: r }">{{ sessionStatusLabel(r.status) }}</template>
+        </Column>
+        <Column header="Пометки">
+          <template #body="{ data: r }">
+            <span class="acts">
+              <Tag v-if="r.defaults_at_close > 0" :value="`по норме грейда: ${r.defaults_at_close}`" severity="warn" />
+              <Tag v-if="r.forced" value="закрыта принудительно" severity="warn" />
+            </span>
+          </template>
+        </Column>
+        <Column header="Действия">
+          <template #body="{ data: r }">
+            <router-link :to="`/staff/${r.employee.id}?session=${r.session_id}`" class="ulink">
+              Открыть карточку
+            </router-link>
           </template>
         </Column>
       </AppTable>
@@ -221,7 +268,7 @@ import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from '../components/AssignmentGuide.vue'
 import { assignmentsApi, competenciesApi, reviewsApi, staffApi } from '../api/endpoints'
-import type { ApprovalQueueRow, AssignmentDto } from '../api/endpoints'
+import type { ApprovalQueueRow, AssignmentDto, ReviewQueueRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -233,6 +280,7 @@ const confirmDialog = useAppConfirm()
 const mineRows = ref<AssignmentDto[]>([])
 const subordinateIds = ref<Set<number>>(new Set())
 const approvalRows = ref<ApprovalQueueRow[]>([])
+const reviewRows = ref<ReviewQueueRow[]>([])
 const loaded = ref(false)
 
 const OPEN = ['pending', 'notified']
@@ -379,17 +427,39 @@ const GOAL_LABELS: Record<string, string> = {
 }
 function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 
+/** человеческая подпись статуса в разделе «Требует разбора» (там только закрытые с результатом) */
+const REVIEW_STATUS_LABELS: Record<string, string> = {
+  completed: 'завершена', approved: 'утверждена', expired: 'истекла',
+}
+function sessionStatusLabel(status: string): string {
+  return REVIEW_STATUS_LABELS[status] || status
+}
+
 /** ISO-дата дедлайна сессии в короткий формат (05.12.2026); 'T00:00:00' — дата
  *  читается как локальная, а не UTC-полночь (в отрицательной зоне уезжала на день) */
 function sessionDeadline(d: string | null | undefined): string {
   return d ? new Date(`${d}T00:00:00`).toLocaleDateString('ru-RU') : ''
 }
 
+/** у сессии с признаками (системные оценки или принудительное закрытие) утверждение —
+ *  осознанное: в подтверждение добавляется пояснение последствий */
+function approvalMessage(r: ApprovalQueueRow): string {
+  const head = `Кого: ${r.employee.name}\nСессия #${r.session_id} · цель «${goalLabel(r.goal)}»\n\n`
+  if (r.defaults > 0 || r.forced) {
+    return head
+      + `Оценки выставлены не оценивающими: по норме грейда — ${r.defaults}`
+        + (r.forced ? ' · сторона закрыта принудительно' : '') + '.\n'
+      + 'Результат вступит в силу, а сессия попадёт в «Требует разбора» — '
+      + 'администратор найдёт её в реестре и закроет разбор.\n\n'
+      + 'Правки — только администратору.'
+  }
+  return head + 'Результат всех участников вступает в силу; правки — только администратору.'
+}
+
 async function approveFromHub(r: ApprovalQueueRow) {
   const ok = await confirmDialog.ask({
     header: 'Утвердить сессию',
-    message: `Кого: ${r.employee.name}\nСессия #${r.session_id} · цель «${goalLabel(r.goal)}»\n\n`
-      + 'Результат всех участников вступает в силу; правки — только администратору.',
+    message: approvalMessage(r),
     okLabel: 'Утвердить',
   })
   if (ok === null) return
@@ -463,17 +533,20 @@ async function submitPeer() {
 }
 
 async function load() {
-  const [mine, subs, queue] = await Promise.all([
+  const [mine, subs, queue, review] = await Promise.all([
     assignmentsApi.mine(),
     // фильтр «по моим подчинённым»: subjects из зоны ответственности
     hasSubordinates.value
       ? staffApi.listEmployees({ scope: 'mine' }).catch(() => []) : Promise.resolve([]),
     // очередь утверждения: утверждающему — его, админу — все
     competenciesApi.approvalQueue().catch(() => []),
+    // «требует разбора»: раздел показывается, только когда есть строки
+    competenciesApi.reviewQueue().catch(() => []),
   ])
   mineRows.value = mine
   subordinateIds.value = new Set(subs.map((e: any) => e.id as number))
   approvalRows.value = queue
+  reviewRows.value = review
   loaded.value = true
 }
 
@@ -483,6 +556,9 @@ onMounted(load)
 <style scoped>
 .approval-block { margin-bottom: 18px; }
 .approval-block h2, h2 { margin: 12px 0 8px; }
+.review-note { margin: 0 0 8px; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .counters-note { margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
 .other-block { margin-top: 20px; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
