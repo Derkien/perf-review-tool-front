@@ -126,7 +126,7 @@
             <!-- продлевали — пометка с последней сменой в подсказке -->
             <i v-if="s.deadline_changes > 0" class="pi pi-calendar-plus ext"
                :data-testid="`session-extended-${s.id}`" aria-label="дедлайн продлён"
-               v-tooltip.top="extendedTip(s)" /></span>
+               v-tooltip.top="{ value: extendedTip(s), class: 'tip-wide' }" /></span>
         </template>
       </Column>
       <Column header="Схемы" style="width: 122px">
@@ -443,10 +443,9 @@ function matricesText(s: AdminSessionRow): string {
 
 // --- продление дедлайна (change assessment-session-deadline-extension) ---
 const ACTIVE_STATUSES = ['open', 'pending_approval']
-/** подсказка пометки в колонке «Дедлайн» */
+/** подсказка пометки в колонке «Дедлайн»: сколько раз и последний, ниже — его причина */
 function extendedTip(s: AdminSessionRow): string {
-  return `Продлён: ${s.deadline_changes} ${timesWord(s.deadline_changes)}`
-    + ` · последний раз до ${s.last_extension?.to} — ${s.last_extension?.reason}`
+  return `Продлён: ${s.deadline_changes} ${timesWord(s.deadline_changes)} · последний до ${s.last_extension?.to}\n${s.last_extension?.reason}`
 }
 /** отмеченные строки текущей страницы, применимые к продлению */
 const activeSelection = computed(() =>

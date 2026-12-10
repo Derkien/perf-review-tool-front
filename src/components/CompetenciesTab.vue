@@ -29,7 +29,7 @@
             <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
             <span v-if="activeSession.deadline_history?.length" class="muted small"
                   :data-testid="`session-extended-${activeSession.id}`"
-                  v-tooltip.top="extensionTip()">· продлён:
+                  v-tooltip.top="{ value: extensionTip(), class: 'tip-wide' }">· продлён:
               {{ activeSession.deadline_history.length }} {{ timesWord(activeSession.deadline_history.length) }}</span>
             <Tag :value="sessionStatusLabel(activeSession.status)"
                  :severity="activeSession.status === 'pending_approval' ? 'warn'
@@ -896,11 +896,12 @@ async function onExtended() {
   await Promise.all([loadActiveSession(), load()])
 }
 
-/** история продлений в подсказке плашки — по строке на запись */
+/** история продлений в подсказке плашки: запись — дата → дата, причина, кто и когда;
+ *  короткие строки — даты не рвутся посередине */
 function extensionTip(): string {
   return (activeSession.value?.deadline_history || []).map((h) =>
-    `${h.from} → ${h.to} · ${h.reason} · ${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
-  ).join('\n')
+    `${h.from} → ${h.to}\n${h.reason}\n${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
+  ).join('\n\n')
 }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */

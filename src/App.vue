@@ -14,6 +14,9 @@ h2 { font-size: 1.05rem; margin: 16px 0 8px; }
 .page { padding: 16px 20px 40px; }
 .muted { color: var(--p-text-muted-color, #6b7280); font-size: 0.85rem; }
 .p-card { border-radius: 10px; }
+/* широкая подсказка (v-tooltip="{ value, class: 'tip-wide' }"): длинные тексты — история
+   продлений; стандартные 12.5rem темы рвут даты посередине */
+.p-tooltip.tip-wide { max-width: 30rem; }
 </style>
 
 <script setup lang="ts">
