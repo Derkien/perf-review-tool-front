@@ -1258,14 +1258,28 @@ export type AssignmentProgressMatrix = {
   covered: number; total: number; complete: boolean
 }
 
+/** Ответственный manager-стороны (change assessment-session-responsibles): имена и
+ *  состояние отдаются только администратору; первый в списке — действующий. */
+export type ResponsibleRef = {
+  employee_id: number; full_name: string
+  /** сотрудник деактивирован в кадрах */
+  is_active: boolean
+  /** роль учётной записи позволяет оценивать этот тип */
+  can_assess: boolean
+}
 /** Сторона-анкета сессии ассесмента (change 3): статус подтверждения, атрибуция;
  *  can_confirm — вердикт бэка, кто вправе подтвердить сторону (отдаётся только
- *  для открытой сессии и авторизованного зрителя). */
+ *  для открытой сессии и авторизованного зрителя); responsibles/acting_employee_id/
+ *  at_risk — состав ответственных с состоянием (только администратору). */
 export type SessionSide = {
   role: 'self' | 'manager'; type_code: string | null
   status: 'draft' | 'submitted'
   return_comment?: string
-  assigned_employee_ids?: number[]
+  responsibles?: ResponsibleRef[]
+  /** действующий — первый в списке responsibles */
+  acting_employee_id?: number | null
+  /** «под угрозой срыва»: действующий не может оценивать тип */
+  at_risk?: boolean
   can_confirm?: boolean
   proxy_saves?: { employee_id: number; user_id: number; at: string }[]
   confirmed_by?: number
@@ -1577,6 +1591,25 @@ export type DeadlinePreview = {
 export type DeadlineResult = {
   extended: number[]; skipped: { id: number; reason: string }[]
 }
+/** Сторона в чтении «Ответственные» (админ-эндпоинт change
+ *  assessment-session-responsibles): состав с состоянием, действующий, «под
+ *  угрозой», кандидаты — способные ответственные реестра снапшота вне списка. */
+export type SessionResponsibleSide = {
+  type_code: string | null; status: string
+  responsibles: ResponsibleRef[]
+  acting_employee_id: number | null
+  at_risk: boolean
+  candidates: { employee_id: number; full_name: string }[]
+}
+export type SessionResponsibles = { sides: SessionResponsibleSide[] }
+export type ResponsibleAction = 'act' | 'add' | 'remove'
+export type ResponsibleChange = {
+  side: SessionResponsibleSide
+  /** отменённые открытые задания прежнего действующего */
+  cancelled: number[]
+  /** созданное задание новому действующему (act), null — задание не менялось */
+  created: number | null
+}
 
 /** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
  *  и отметки — только администратор (403 бэка, кнопки скрыты не-админу). */
@@ -1652,6 +1685,29 @@ export const adminSessionsApi = {
     })
     if (error) raise(error, '/admin/competency-sessions/export')
     return data as Blob
+  },
+  /** Ответственные сторон сессии (change assessment-session-responsibles):
+   *  состав с состоянием, действующий, «под угрозой срыва», кандидаты. */
+  async responsibles(sessionId: number): Promise<SessionResponsibles> {
+    const { data, error } = await client.GET('/admin/competency-sessions/{session_id}/responsibles', {
+      params: { path: { session_id: sessionId } },
+    })
+    if (error) raise(error, '/admin/competency-sessions/{session_id}/responsibles')
+    return data as never
+  },
+  /** Действие по ответственным manager-стороны: «act» — назначить действующим
+   *  (причина обязательна, замена с отменой прежнего задания и уведомлением),
+   *  «add»/«remove» — запасной. 409 подтверждённая сторона/не-open/действующий,
+   *  422 причина/не кандидат — тексты бэка показываются на месте. */
+  async setResponsible(sessionId: number, body: {
+    type_code: string; action: ResponsibleAction; employee_id: number; reason?: string
+  }): Promise<ResponsibleChange> {
+    const { data, error } = await client.POST('/admin/competency-sessions/{session_id}/responsibles', {
+      params: { path: { session_id: sessionId } },
+      body: body as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/{session_id}/responsibles')
+    return data as never
   },
 }
 
