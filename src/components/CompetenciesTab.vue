@@ -1208,13 +1208,20 @@ function applyVersionPreselect(versions: typeof versionOptions.value) {
 
 async function loadRadar() {
   if (!kind.value) { radar.value = null; versionOptions.value = []; return }
+  const type = kind.value
   // версии именно этого ответа: параллельная перезагрузка (watch типа) не подменит их
   let versions: typeof versionOptions.value = []
   try {
-    radar.value = await competenciesApi.radar(props.employeeId, kind.value,
+    const data = await competenciesApi.radar(props.employeeId, type,
       undefined, normGradeParam(), selectedMatrixId.value || undefined)
-    versionOptions.value = versions = radar.value?.versions || []
-  } catch { radar.value = null; versionOptions.value = [] }
+    // вкладка уже другая: опоздавший ответ прежнего типа не должен её затирать
+    if (type !== kind.value) return
+    radar.value = data
+    versionOptions.value = versions = data?.versions || []
+  } catch {
+    if (type !== kind.value) return
+    radar.value = null; versionOptions.value = []
+  }
   // предвыбор — только после первой загрузки радара сотрудника и его сессии
   if (pendingPreselect.value) {
     pendingPreselect.value = false
@@ -1226,10 +1233,13 @@ async function loadRadar() {
 }
 
 async function load() {
+  const type = kind.value
   detailCat.value = null
   await loadRadar()
+  // вкладка сменилась, пока грузился радар: её загружает уже другой вызов load()
+  if (type !== kind.value) return
   try {
-    matrixRows.value = await competenciesApi.matrix(props.employeeId, kind.value)
+    matrixRows.value = await competenciesApi.matrix(props.employeeId, type)
     matrixRows.value.forEach((r) => {
       // предзаполнение: последняя разметка, при её отсутствии — уровень нормы
       // пункта (минимальный грейд, покрывающий норму; при отсутствии нормы в

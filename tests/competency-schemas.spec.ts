@@ -447,6 +447,38 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     expect(badge.text()).toContain('v2')
   })
 
+  it('быстрое переключение вкладки: опоздавший ответ прежнего типа не затирает новый', async () => {
+    // (поймано e2e type-registry 10.12) первая загрузка по хардам ещё в полёте
+    // (на монтировании она идёт дважды: onMounted + watch типа), пользователь уже
+    // на «Софтах» — поздние ответы хардов не должны попадать на вкладку
+    const pending: ((v: unknown) => void)[] = []
+    const hang = () => new Promise((r) => { pending.push(r) })
+    const radarMock = competenciesApi.radar as ReturnType<typeof vi.fn>
+    radarMock.mockImplementationOnce(hang).mockImplementationOnce(hang)
+    const softRadar = {
+      axis: ['Пункт S'], self: [3], manager: [4], norm: [5], norm_grade: 'Основной 1', gaps: [],
+      matrices: [{ id: 21, type_code: 'soft', specialty: 'dev', version: 1 }],
+      versions: [{ matrix_id: 21, version: 1, status: 'active', specialty: 'dev', latest_mark_date: null }],
+      categories: [{ name: 'Пункт S', items: [
+        { item_id: 2, name: 'Пункт S', self: 3, manager: 4, norm: 5 }] }],
+      summary: { overestimated: [], growth_zones: [], avg_self: 3, avg_manager: 4 },
+    }
+    ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce(softRadar)
+    const w = mountTab()
+    await settle()
+    // обе первые загрузки висят: бейджа по хардам ещё нет
+    expect(w.find('[data-testid="schema-version-badge"]').exists()).toBe(false)
+    await w.findAll('[data-testid="type-tabs"] button')[1]!.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="schema-version-badge"]').text()).toContain('v1')
+    // теперь пришли опоздавшие ответы по хардам (активная v4) — вкладка остаётся на софтах
+    for (const release of pending) release({ ...softRadar,
+      versions: [{ matrix_id: 12, version: 4, status: 'active', specialty: 'backend',
+                   latest_mark_date: '2026-10-01' }] })
+    await settle()
+    expect(w.find('[data-testid="schema-version-badge"]').text()).toContain('v1')
+  })
+
   it('предвыбор: активная с разметками — актуальная (0); смена шлёт matrix_id в радар (3.2)', async () => {
     const w = mountTab()
     await settle()
