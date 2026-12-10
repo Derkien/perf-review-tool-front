@@ -24,6 +24,7 @@ export class EmployeeCardPage {
   readonly finishBtn: Locator
   readonly approveBtn: Locator
   readonly returnBtn: Locator
+  readonly extendDeadlineBtn: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -43,8 +44,14 @@ export class EmployeeCardPage {
     this.finishBtn = page.getByTestId('confirm-side-btn')
     this.approveBtn = page.getByTestId('approve-session-btn')
     this.returnBtn = page.getByTestId('return-side-btn')
+    this.extendDeadlineBtn = page.getByTestId('extend-deadline-btn')
     this.completenessDialog = page.getByTestId('completeness-dialog')
     this.markForm = page.getByTestId('mark-form')
+  }
+
+  /** «продлён: N раз» на плашке активной сессии (change assessment-session-deadline-extension) */
+  sessionExtended(sessionId: number): Locator {
+    return this.sessionCard.getByTestId(`session-extended-${sessionId}`)
   }
 
   /** Вкладка компетенций напрямую (маршрут /staff/:id/comp) — плашка сессии. */

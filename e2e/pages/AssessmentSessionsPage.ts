@@ -31,6 +31,9 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly exportBtn: Locator
   readonly bulkReviewed: Locator
   readonly bulkReviewedFiltered: Locator
+  readonly filterOrgUnit: Locator
+  readonly bulkExtend: Locator
+  readonly bulkExtendFiltered: Locator
 
   constructor(page: Page) {
     super(page)
@@ -42,6 +45,7 @@ export class AssessmentSessionsPage extends AdminPage {
     this.filterQ = this.scope.getByTestId('filter-q')
     this.filterEndReason = this.scope.getByTestId('filter-end-reason')
     this.filterOverdue = this.scope.getByTestId('filter-overdue')
+    this.filterOrgUnit = this.scope.getByTestId('filter-org-unit')
     this.bulkAnnul = this.scope.getByTestId('bulk-annul')
     this.bulkAnnulFiltered = this.scope.getByTestId('bulk-annul-filtered')
     this.dialog = page.getByTestId('annul-dialog')
@@ -57,6 +61,25 @@ export class AssessmentSessionsPage extends AdminPage {
     this.exportBtn = this.scope.getByTestId('sessions-export')
     this.bulkReviewed = this.scope.getByTestId('bulk-reviewed')
     this.bulkReviewedFiltered = this.scope.getByTestId('bulk-reviewed-filtered')
+    this.bulkExtend = this.scope.getByTestId('bulk-extend')
+    this.bulkExtendFiltered = this.scope.getByTestId('bulk-extend-filtered')
+  }
+
+  /** Фильтр «Подразделение» (PrimeVue Select): охватывает подчинённые группы.
+   *  Точное имя — иначе «IT» ловил бы и группы с этим куском в названии. */
+  async pickOrgUnit(name: string) {
+    await this.filterOrgUnit.click()
+    await this.page.getByRole('option', { name, exact: true }).click()
+    await this.page.waitForTimeout(600)
+  }
+
+  rowExtend(id: number): Locator {
+    return this.table.getByTestId(`row-extend-${id}`)
+  }
+
+  /** признак продления в колонке «Дедлайн» */
+  sessionExtended(id: number): Locator {
+    return this.table.getByTestId(`session-extended-${id}`)
   }
 
   /** Фильтр «требует разбора»: переключается кликом по подписи — сам input
