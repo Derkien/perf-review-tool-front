@@ -293,8 +293,9 @@
             <span>{{ checkLabel(String(key)) }}</span>
           </div>
           <div class="muted small">
-            Оценщики получают задания оценки; без назначенных по типу версия не
-            активируется, а сессии сотрудникам не запускаются.
+            Задания оценки получает первый способный — действующий, остальные —
+            запасные; без назначенных по типу версия не активируется, а сессии
+            сотрудникам не запускаются.
           </div>
         </div>
         <!-- назначение по типу (скрыто у архивной — только чтение) -->
@@ -309,9 +310,23 @@
                   :disabled="!assessorsPick.length" data-testid="assessors-assign"
                   @click="assignPicked" />
         </div>
-        <!-- список назначенных -->
-        <AppTable :value="readiness.assessors[assessorsType] || []" size="small">
-          <Column field="name" header="Оценщик" />
+        <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
+             первый способный станет действующим в новых сессиях, остальные — запасные -->
+        <AppTable :value="assessorRows" size="small">
+          <Column header="№" style="width: 2.5rem">
+            <template #body="{ data: a }">
+              <span class="ord">{{ orderOf(a) }}.</span>
+            </template>
+          </Column>
+          <Column header="Оценщик">
+            <template #body="{ data: a }">
+              {{ a.name }}
+              <div v-if="actingId === a.employee_id" class="ord-role acting"
+                   data-testid="assessor-acting">
+                действующий в новых сессиях</div>
+              <div v-else class="ord-role">запасной</div>
+            </template>
+          </Column>
           <Column field="email" header="Email" />
           <Column header="Статус">
             <template #body="{ data: a }">
@@ -718,6 +733,16 @@ function openAssessors(g: GroupRow, v: SchemaVersion) {
   void loadEmployeeOptions()
 }
 
+/** строки списка типа — в порядке назначения (сортировка реестра — бэк, D8) */
+const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
+function orderOf(a: { employee_id: number }): number {
+  return assessorRows.value.findIndex((x) => x.employee_id === a.employee_id) + 1
+}
+/** действующий в новых сессиях — первый способный (задания уходят ему; неспособный
+ *  первый в запуске отфильтровывается) */
+const actingId = computed(() =>
+  assessorRows.value.find((a) => !a.needs_replacement && !a.no_right)?.employee_id)
+
 async function loadReadiness(matrixId: number) {
   const data = await competenciesApi.schemaReadiness(matrixId)
   readiness.value = data
@@ -857,6 +882,9 @@ async function confirmDelete(g: GroupRow, v: SchemaVersion) {
 .check-row .bad { color: #dc2626; }
 .assign-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .assign-row .grow { flex: 1; min-width: 180px; }
+.ord { color: #64748b; }
+.ord-role { font-size: 0.78rem; color: #64748b; }
+.ord-role.acting { color: #0f172a; font-weight: 600; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .small { font-size: 0.78rem; }
 :deep(.row-selected) { background: #eff6ff !important; }

@@ -164,6 +164,35 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(dialog(w).text()).not.toContain('Нет данных')
   })
 
+  it('порядок назначения — приоритет: номера; первый способный — «действующий в новых сессиях»', async () => {
+    // change assessment-session-responsibles (D8): список — порядок назначения,
+    // фронт нумерует и подписывает роли; неспособный первый действующим не станет
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru',
+        needs_replacement: false, no_right: true },
+      { employee_id: 6, name: 'Смирнов Сергей', email: 's@itgri.ru',
+        needs_replacement: false, no_right: false },
+      { employee_id: 7, name: 'Ковалёв Тимур', email: 'k@itgri.ru',
+        needs_replacement: false, no_right: false },
+    ] } }))
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      const rows = dialog(w).findAll('tbody tr')
+      expect(rows).toHaveLength(3)
+      // номера — по порядку списка
+      expect(rows[0]!.text()).toContain('1.')
+      expect(rows[2]!.text()).toContain('3.')
+      // действующий в новых сессиях — первый СПОСОБНЫЙ (Смирнов), не Логинов без права
+      expect(rows[1]!.text()).toContain('действующий в новых сессиях')
+      expect(rows[0]!.text()).toContain('запасной')
+      expect(rows[2]!.text()).toContain('запасной')
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
+
   it('реестр: убрать оценщика — модалка с ФИО; отказ не шлёт запрос, подтверждение шлёт', async () => {
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
