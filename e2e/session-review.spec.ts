@@ -142,9 +142,18 @@ test('администратор: фильтр «требует разбора»
   expect(after.needs_review).toBe(false)
   expect(after.reviewed_at).toBeTruthy()
 
-  // у утверждающего раздел «Требует разбора» больше не показывается
+  // у утвердившего этой сессии в «Требует разбора» её больше нет. Смена роли —
+  // через перезагрузку: init-скрипт логина срабатывает только при загрузке
+  // документа, hash-переход на тот же адрес его не перезагружает
+  const hub = new AssessmentsHubPage(page)
   await login(page, HEAD)
   await hub.open()
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes('/competencies/review-queue')),
+    page.reload(),
+  ])
   await expect(page.getByRole('heading', { name: 'Оценки', level: 1 })).toBeVisible()
-  await expect(hub.reviewBlock).toHaveCount(0)
+  // раздела с этой сессией нет — сам раздел может и остаться (другие сессии утверждающего)
+  await expect(hub.reviewBlock.filter({ hasText: new RegExp(`#${sessionId}\\b`) }))
+    .toHaveCount(0)
 })
