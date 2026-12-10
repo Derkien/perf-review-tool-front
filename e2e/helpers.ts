@@ -70,9 +70,13 @@ export type SessionRow = {
   matrix_ids?: number[]
   /** этапы с деактивированным исполнителем — сессия «под угрозой срыва» (change 4) */
   needs_replacement_types?: string[]
-  /** стороны сессии; assigned_employee_ids — назначенные исполнители (атрибуция change 4) */
+  /** стороны сессии; responsibles — ответственные в порядке приоритета, первый —
+   *  действующий (change assessment-session-responsibles; админский просмотр) */
   sides: { role: string; type_code: string | null; status: string
-           assigned_employee_ids?: number[] | null }[]
+           responsibles?: { employee_id: number; full_name: string
+                            is_active: boolean; can_assess: boolean }[] | null
+           acting_employee_id?: number | null
+           at_risk?: boolean }[]
   completeness: {
     self: { covered: number; total: number; stages: StageRow[] } | null
     manager: Record<string, { covered: number; total: number }> | null

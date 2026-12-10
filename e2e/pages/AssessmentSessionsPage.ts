@@ -77,6 +77,12 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`row-extend-${id}`)
   }
 
+  /** «Ответственные…» в строке — только открытой сессии (change
+   *  assessment-session-responsibles). */
+  rowResponsibles(id: number): Locator {
+    return this.table.getByTestId(`row-responsibles-${id}`)
+  }
+
   /** признак продления в колонке «Дедлайн» */
   sessionExtended(id: number): Locator {
     return this.table.getByTestId(`session-extended-${id}`)

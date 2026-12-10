@@ -199,17 +199,22 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.finishBtn.click()
     await expect(page.getByTestId('manager-confirmed-hard')).toBeVisible()
 
-    await card.openCompAs(USERS.lineManager, backendov)
+    // soft ведёт действующий стороны (change assessment-session-responsibles):
+    // по сид-реестру это Ковалёв, Логинов — запасной, кнопок ему не бывает
+    await card.openCompAs(KOVALEV, backendov)
     await expect(page.getByTestId('session-approver')).toContainText('Ванков') // правилу виден и исполнителю
     await card.selectType('Софты')
     await card.saveDraftPrefilled()
     await card.finishBtn.click()
     await expect(page.getByTestId('manager-confirmed-soft')).toBeVisible()
 
-    // администратор: исполнители этапов и кто ещё не подтвердил
+    // администратор: состав сторон (действующий и запасные) и кто ещё не подтвердил
     await card.openCompAs(USERS.admin, backendov)
     await expect(page.getByTestId('unconfirmed-list')).toContainText('самооценка')
     await expect(card.managerStage('hard').locator('..')).toContainText('Гриценко Ольга')
+    await expect(card.managerStage('soft').locator('..')).toContainText('Ковалёв Тимур')
+    await expect(card.managerStage('soft').locator('..')).toContainText('действующий')
+    await expect(card.managerStage('soft').locator('..')).toContainText('Логинов Пётр')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/06-admin-view.png' })
     await card.openCompAs(BACKENDOV, backendov)
     // самооценка размечена по обоим этапам API-ом — комментарии к этапам ставим тоже API

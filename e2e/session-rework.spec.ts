@@ -57,10 +57,12 @@ test('возврат: задание исполнителю с коммента�
   let sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
   expect(sess.approver?.full_name).toBe('Самородский Иван')
   const softSide = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
-  const assigned = softSide.assigned_employee_ids ?? []
-  expect(assigned.length, 'у soft-стороны есть назначенные исполнители').toBeGreaterThan(0)
+  // работает действующий стороны (change assessment-session-responsibles)
+  const acting = softSide.acting_employee_id!
+  expect(acting, 'у soft-стороны есть действующий').toBeTruthy()
+  expect(acting, 'утверждающий не участвует в оценке: действующий не он').not.toBe(headId)
   const executor = {
-    email: await staffEmail(request, auth, assigned.find((id) => id !== headId) ?? assigned[0]!),
+    email: await staffEmail(request, auth, acting),
     role: 'line-manager',  // права подтверждения soft — по роли
   }
 

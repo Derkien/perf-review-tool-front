@@ -1,0 +1,330 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext } from '@playwright/test'
+import { adminAuth, employeeId, login, markAll, resetFreshSessions, sessions, userAuth } from './helpers'
+import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
+import { EmployeeCardPage } from './pages/EmployeeCardPage'
+import { ImportsPage } from './pages/ImportsPage'
+import { SchemasPage } from './pages/SchemasPage'
+import { SessionResponsiblesDialog } from './pages/SessionResponsiblesDialog'
+
+/**
+ * Ответственные стороны сессии (change assessment-session-responsibles) — путь
+ * заказчика на эфемерном e2e-стеке: пара «действующий + запасный» (задание
+ * первому, запасный без кнопок) → замена в карточке администратором с причиной
+ * (задание и уведомление новому, отметки на месте) → действие строки в реестре
+ * сессий → реестр версии (порядок-приоритет, добавление запасным, удаление
+ * действующего — запасный с заданием) → деактивация действующего кадровой
+ * матрицей — запасный становится действующим.
+ *
+ * Мир спек готовит себе сам через API: реестр soft-версии переключается на пару
+ * [Логинов, Ванков], свежие сессии Дзюбы сносятся; в конце сид-состав [Ковалёв,
+ * Логинов] возвращается (штатный импорт кадровой матрицы восстанавливает кадры).
+ */
+const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
+const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }  // действующий пары
+const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }  // запасный / сид
+const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }         // запасный пары
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const SHOT_DIR = 'e2e/screenshots/session-responsibles'
+const REASON = 'E2E: действующий уходит на другой проект'
+
+type Group = { type_code: string; specialty: string
+               versions: { id: number; version: number; status: string }[] }
+/** активная soft-версия Backend: снапшот новых сессий берёт её реестр */
+async function activeSoftMatrix(r: APIRequestContext, auth: { Authorization: string }): Promise<number> {
+  const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth }))
+    .json()) as { groups: Group[] }).groups
+  const g = groups.find((x) => x.type_code === 'soft')!
+  return g.versions.find((v) => v.status === 'active')!.id
+}
+
+/** реестр soft-версии — точно заданный состав и порядок (приоритет) */
+async function setSoftRegistry(r: APIRequestContext, auth: { Authorization: string },
+                               matrixId: number, ids: number[]) {
+  const path = `/api/v1/competencies/schemas/${matrixId}/assessors`
+  const reg = (await (await r.get(path, { headers: auth })).json()) as
+    { assessors: Record<string, { employee_id: number }[]> }
+  for (const a of reg.assessors.soft ?? []) {
+    const del = await r.delete(`${path}/soft/${a.employee_id}`, { headers: auth })
+    expect(del.status(), `убрать ${a.employee_id} из реестра soft`).toBeLessThan(300)
+  }
+  const add = await r.post(path, { headers: auth,
+    data: { type_code: 'soft', employee_ids: ids } })
+  expect(add.status(), `реестр soft ← ${ids}: ${await add.text()}`).toBeLessThan(300)
+}
+
+/** открытые задания оценки сотрудника у пользователя (acting даёт задания) */
+async function openManagerTasks(r: APIRequestContext, who: { email: string; role: string },
+                                subjectId: number) {
+  const mine = (await (await r.get('/api/v1/assignments/mine', {
+    headers: await userAuth(r, who) })).json()) as
+    { kind: string; status: string; subject?: { id: number }; session_goal?: string | null }[]
+  return mine.filter((a) => a.kind === 'competency-manager' && a.subject?.id === subjectId
+    && ['pending', 'notified'].includes(a.status))
+}
+
+async function notifications(r: APIRequestContext, who: { email: string; role: string }) {
+  const resp = await r.get('/api/v1/notifications/mine?limit=100', {
+    headers: await userAuth(r, who) })
+  return (await resp.json()) as { items: { event: string; body: string; url: string }[] }
+}
+
+/** Штатный импорт кадровой матрицы (деактивация отсутствующих — по флагу). */
+async function importStaff(r: APIRequestContext, auth: { Authorization: string },
+                           file: string, deactivateMissing = false) {
+  const preview = await r.post('/api/v1/imports/staff/preview', { headers: auth,
+    multipart: { file: { name: file, mimeType: XLSX,
+                         buffer: readFileSync(`e2e/fixtures/${file}`) } } })
+  expect(preview.status(), `staff preview: ${await preview.text()}`).toBe(200)
+  const { batch_id } = (await preview.json()) as { batch_id: number }
+  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`,
+    { headers: auth, params: { deactivate_missing: deactivateMissing } })
+  expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
+}
+
+/** Мир теста: пара [Логинов, Ванков] в реестре активной soft-версии, чистая
+ *  открытая сессия Дзюбы. Возвращает id сессии и стороны. */
+async function world(r: APIRequestContext, auth: { Authorization: string }, dzuba: number) {
+  // роль учётки запасных — до назначения: состав исполнителей считается по ней
+  await userAuth(r, VANKOV)
+  await userAuth(r, KOVALEV)
+  await resetFreshSessions(r, auth, dzuba)
+  await setSoftRegistry(r, auth, await activeSoftMatrix(r, auth),
+    [await employeeId(r, LOGINOV.email), await employeeId(r, VANKOV.email)])
+  const launched = await r.post('/api/v1/competencies/assessment-sessions', {
+    headers: auth, data: { employee_id: dzuba, goal: 'regular',
+                           reason: 'e2e: пара ответственных' } })
+  expect(launched.status(), `сессия: ${await launched.text()}`).toBe(201)
+  const sessionId = (await launched.json() as { id: number }).id
+  const sess = (await sessions(r, auth, dzuba)).find((s) => s.id === sessionId)!
+  const soft = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+  expect(soft.responsibles!.map((x) => x.employee_id)).toHaveLength(2)
+  return { sessionId, soft }
+}
+
+test.describe('Ответственные стороны сессии (change assessment-session-responsibles)', () => {
+  test('пара ответственных: задание первому, запасный без кнопок; замена в карточке — задание и уведомление новому, отметки на месте', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+    const loginov = await employeeId(request, LOGINOV.email)
+    const vankov = await employeeId(request, VANKOV.email)
+    const { sessionId, soft } = await world(request, auth, dzuba)
+    // снапшот запуска: порядок реестра, Логинов — действующий
+    expect(soft.responsibles!.map((x) => x.employee_id)).toEqual([loginov, vankov])
+    expect(soft.acting_employee_id).toBe(loginov)
+    // задание — только действующему
+    expect(await openManagerTasks(request, LOGINOV, dzuba)).toHaveLength(1)
+    expect(await openManagerTasks(request, VANKOV, dzuba)).toHaveLength(0)
+
+    // запасный открывает карточку: кнопок стороны нет, работу ведёт действующий
+    const card = new EmployeeCardPage(page)
+    await card.openCompAs(VANKOV, dzuba)
+    await expect(card.continueBtn).toHaveCount(0)
+    await expect(card.finishBtn).toHaveCount(0)
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/01-spare-no-buttons.png`, fullPage: true })
+
+    // черновые отметки действующего — после замены должны остаться на месте
+    await markAll(request, LOGINOV, dzuba, sessionId, ['soft'], 'manager')
+
+    // админ: плашка показывает состав стороны с ролями
+    await card.openCompAs(ADMIN, dzuba)
+    const softGroup = card.mgrGroup('soft')
+    await expect(softGroup).toContainText('Логинов Пётр')
+    await expect(softGroup).toContainText('действующий')
+    await expect(softGroup).toContainText('Ванков Сергей')
+    await expect(softGroup).toContainText('запасной')
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-plate-side-list.png`, fullPage: true })
+
+    // замена в карточке: модалка состава, причина обязательна, последствия до нажатия
+    await card.openResponsibles()
+    const dlg = new SessionResponsiblesDialog(page)
+    await expect(dlg.side('soft')).toContainText('Логинов Пётр')
+    await expect(dlg.row(loginov)).toContainText('действующий')
+    await expect(dlg.row(vankov)).toContainText('запасной')
+    await dlg.actStart(vankov).click()
+    await expect(dlg.actReason).toBeVisible()
+    await expect(dlg.actConfirm).toBeDisabled()      // без причины действие недоступно
+    await dlg.actReason.fill(REASON)
+    await expect(dlg.actConfirm).toBeEnabled()
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/03-act-form.png` })
+    await dlg.actConfirm.click()
+    await page.getByText('Действующим назначен: Ванков Сергей').waitFor()
+    // состав перечитан: Ванков — действующий, Логинов — запасной
+    await expect(dlg.row(vankov)).toContainText('действующий')
+    await expect(dlg.row(loginov)).toContainText('запасной')
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/04-modal-after-act.png` })
+    await page.keyboard.press('Escape')
+    await expect(dlg.root).toBeHidden()
+
+    // последействия: прежнее задание отменено, новому — задание и уведомление с причиной
+    const task = await openManagerTasks(request, VANKOV, dzuba)
+    expect(task, 'задание у нового действующего').toHaveLength(1)
+    expect(task[0]!.session_goal).toBe('regular')
+    expect(await openManagerTasks(request, LOGINOV, dzuba)).toHaveLength(0)
+    const note = (await notifications(request, VANKOV)).items
+      .find((n) => n.event === 'assessment-responsible-assigned')
+    expect(note, 'уведомление новому действующему').toBeTruthy()
+    // отметки стороны не изменились
+    const matrixRows = (await (await request.get(`/api/v1/competencies/employees/${dzuba}/matrix`,
+      { headers: auth, params: { type_code: 'soft' } })).json()) as
+      { item_id: number; manager?: { level: string | null } }[]
+    expect(matrixRows.filter((r) => r.manager?.level).length).toBeGreaterThan(0)
+    // плашка — новый состав: Ванков действующий
+    await expect(card.mgrGroup('soft')).toContainText('Ванков Сергей')
+    await expect(card.mgrGroup('soft')).toContainText('действующий')
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/05-plate-after-act.png`, fullPage: true })
+  })
+
+  test('реестр сессий: действие строки «Ответственные…» — только открытой сессии', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+    const { sessionId } = await world(request, auth, dzuba)
+
+    const registry = new AssessmentSessionsPage(page)
+    await registry.open()
+    await registry.searchQ('Дзюба')
+    await registry.rowResponsibles(sessionId).click()
+    const dlg = new SessionResponsiblesDialog(page)
+    await expect(dlg.side('soft')).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/06-registry-row-modal.png` })
+    await page.keyboard.press('Escape')
+
+    // закрытой сессии действия нет: состав не меняется (бэк отвечает 409)
+    const closed = ((await (await request.get(
+      '/api/v1/admin/competency-sessions?status=completed&page_size=1', { headers: auth })).json()) as
+      { items: { id: number }[] }).items[0]
+      ?? ((await (await request.get(
+        '/api/v1/admin/competency-sessions?status=annulled&page_size=1', { headers: auth })).json()) as
+        { items: { id: number }[] }).items[0]
+    expect(closed, 'в мире есть завершённая сессия').toBeTruthy()
+    await expect(registry.rowResponsibles(closed!.id)).toHaveCount(0)
+  })
+
+  test('реестр версии: порядок — приоритет; добавление запасным; убрали действующего — запасный с заданием', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+    const loginov = await employeeId(request, LOGINOV.email)
+    const vankov = await employeeId(request, VANKOV.email)
+    const kovalev = await employeeId(request, KOVALEV.email)
+    const matrixId = await activeSoftMatrix(request, auth)
+    try {
+      await runRegistryFlow(page, request, { auth, dzuba, loginov, vankov, kovalev, matrixId })
+    } finally {
+      // сид-состав реестра обратно (следующие спеки запускают сессии по нему)
+      await setSoftRegistry(request, auth, matrixId, [kovalev, loginov])
+    }
+  })
+
+  /** Сценарий реестра версии — вынесен для finally-возврата реестра к сиду. */
+  async function runRegistryFlow(
+    page: import('@playwright/test').Page,
+    request: APIRequestContext,
+    m: { auth: { Authorization: string }; dzuba: number; loginov: number; vankov: number;
+         kovalev: number; matrixId: number },
+  ) {
+    const { auth, dzuba, loginov, vankov, kovalev } = m
+    const { sessionId, soft } = await world(request, auth, dzuba)
+    expect(soft.acting_employee_id).toBe(loginov)
+
+    const schemas = new SchemasPage(page)
+    await schemas.open()
+    const groupRow = schemas.groupRow('Backend-разработчик')
+    await schemas.expandGroup(groupRow)
+    const versionRow = schemas.versionRow('активная')
+    await schemas.openAssessorsRegistry(versionRow)
+    // порядок назначения — приоритет: номера и подписи ролей
+    const loginovRow = schemas.assessorRow('Логинов Пётр')
+    const vankovRow = schemas.assessorRow('Ванков Сергей')
+    await expect(loginovRow).toContainText('1.')
+    await expect(loginovRow).toContainText('действующий в новых сессиях')
+    await expect(vankovRow).toContainText('2.')
+    await expect(vankovRow).toContainText('запасной')
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/07-registry-order.png` })
+
+    // добавить запасным (новый ответственный версии): в конец списка стороны, без задания
+    await schemas.assignAssessor('Ковалёв Тимур')
+    await schemas.openAssessorsRegistry(versionRow)
+    const kovalevRow = schemas.assessorRow('Ковалёв Тимур')
+    await expect(kovalevRow).toContainText('3.')
+    await expect(kovalevRow).toContainText('запасной')
+    let sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    let softSide = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+    expect(softSide.responsibles!.map((x) => x.employee_id)).toEqual([loginov, vankov, kovalev])
+    expect(softSide.acting_employee_id).toBe(loginov)
+    expect(await openManagerTasks(request, KOVALEV, dzuba)).toHaveLength(0)
+
+    // убрать запасного — список стороны сжимается, задания не меняются
+    await schemas.removeAssessor('Ванков Сергей')
+    await expect(schemas.assessorRow('Ванков Сергей')).toHaveCount(0)
+    sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    softSide = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+    expect(softSide.responsibles!.map((x) => x.employee_id)).toEqual([loginov, kovalev])
+
+    // убрали действующего — запасный становится действующим с заданием и уведомлением
+    await schemas.removeAssessor('Логинов Пётр')
+    sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    softSide = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+    expect(softSide.responsibles!.map((x) => x.employee_id)).toEqual([kovalev])
+    expect(softSide.acting_employee_id).toBe(kovalev)
+    expect(sess.needs_replacement_types).toEqual([])
+    const task = await openManagerTasks(request, KOVALEV, dzuba)
+    expect(task, 'задание оценки — новому действующему').toHaveLength(1)
+    expect(task[0]!.session_goal).toBe('regular')
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/08-acting-promoted.png` })
+  })
+
+  test('деактивация действующего кадровой матрицей — запасный становится действующим с заданием', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+    const loginov = await employeeId(request, LOGINOV.email)
+    const kovalev = await employeeId(request, KOVALEV.email)
+    // пара [Логинов, Ковалёв]: действующий Логинов, запасный Ковалёв
+    await userAuth(request, KOVALEV)
+    await resetFreshSessions(request, auth, dzuba)
+    await setSoftRegistry(request, auth, await activeSoftMatrix(request, auth), [loginov, kovalev])
+    const launched = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: dzuba, goal: 'regular', reason: 'e2e: кадровый гейт' } })
+    expect(launched.status(), `сессия: ${await launched.text()}`).toBe(201)
+    const sessionId = (await launched.json() as { id: number }).id
+    expect(await openManagerTasks(request, LOGINOV, dzuba)).toHaveLength(1)
+
+    try {
+      // экран «Импорт»: штатная кадровая матрица без Логинова, деактивация включена
+      await login(page, ADMIN)
+      const imports = new ImportsPage(page)
+      await imports.open()
+      await imports.previewStaff('staff-org-seed-without-loginov.xlsx')
+      await expect(imports.toDeactivate).toContainText('Логинов Пётр')
+      await imports.enableDeactivation()
+      await imports.openApply()
+      const confirm = page.getByRole('dialog')
+      await expect(confirm).toContainText('Кого: Логинов Пётр')
+      await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/09-import-deactivate.png` })
+      const applying = page.waitForResponse((r) => r.request().method() === 'POST'
+        && r.url().includes('/api/v1/imports/') && r.url().includes('/apply'))
+      await confirm.getByRole('button', { name: 'Деактивировать' }).click()
+      expect((await applying).status()).toBe(200)
+
+      // кадровый гейт: запасный стал действующим — задание ему, угрозы нет
+      const sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+      const softSide = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+      expect(softSide.responsibles!.map((x) => x.employee_id)).toEqual([kovalev, loginov])
+      expect(softSide.acting_employee_id).toBe(kovalev)
+      expect(sess.needs_replacement_types).toEqual([])
+      expect(await openManagerTasks(request, KOVALEV, dzuba)).toHaveLength(1)
+      expect(await openManagerTasks(request, LOGINOV, dzuba)).toHaveLength(0)
+
+      // плашка админу: состав с пометкой деактивированного, «под угрозой» нет
+      const card = new EmployeeCardPage(page)
+      await card.openComp(dzuba)
+      await expect(card.mgrGroup('soft')).toContainText('Ковалёв Тимур')
+      await expect(card.mgrGroup('soft')).toContainText('деактивирован')
+      await expect(card.atRiskTag).toHaveCount(0)
+      await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/10-spare-promoted-plate.png`, fullPage: true })
+    } finally {
+      // мир обратно: полная матрица снова активирует Логинова
+      await importStaff(request, auth, 'staff-org-seed.xlsx')
+    }
+  })
+})

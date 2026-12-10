@@ -9,11 +9,13 @@ import { AdminPage } from './AdminPage'
 export class SchemasPage extends AdminPage {
   readonly root: Locator
   readonly typesTable: Locator
+  readonly assessorsDialog: Locator
 
   constructor(page: import('@playwright/test').Page) {
     super(page)
     this.root = page.getByTestId('competency-schemas')
     this.typesTable = page.getByTestId('types-table')
+    this.assessorsDialog = page.getByTestId('assessors-dialog')
   }
 
   async open() {
@@ -147,5 +149,39 @@ export class SchemasPage extends AdminPage {
   /** Единственная версия группы (без черновиков) — для rerun-проверок. */
   versionRows(): Locator {
     return this.page.locator('.versions-table').locator('tbody').getByRole('row')
+  }
+
+  // — реестр ответственных версии (change assessment-session-responsibles) —
+
+  /** Открыть реестр ответственных у строки версии. */
+  async openAssessorsRegistry(row: Locator) {
+    await row.getByTestId('version-assessors').click()
+    await this.assessorsDialog.waitFor()
+  }
+
+  /** Строка ответственного в реестре — по ФИО. */
+  assessorRow(name: string): Locator {
+    return this.assessorsDialog.getByRole('row').filter({ hasText: name }).first()
+  }
+
+  /** Назначить сотрудника ответственным версии (диалог закрывается после). */
+  async assignAssessor(name: string) {
+    await this.assessorsDialog.getByTestId('assessors-pick').click()
+    await this.page.getByRole('option', { name }).click()
+    await this.page.keyboard.press('Escape')
+    const assigning = this.page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
+    await this.assessorsDialog.getByTestId('assessors-assign').click()
+    await assigning
+    await this.assessorsDialog.waitFor({ state: 'hidden' })
+  }
+
+  /** Убрать ответственного из реестра — модалка с ФИО, подтверждение. */
+  async removeAssessor(name: string) {
+    await this.assessorRow(name).getByRole('button', { name: 'Убрать' }).click()
+    const confirm = this.page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
+    await confirm.waitFor()
+    await confirm.getByRole('button', { name: 'Убрать' }).click()
+    await confirm.waitFor({ state: 'hidden' })
   }
 }

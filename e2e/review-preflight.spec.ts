@@ -40,8 +40,9 @@ async function freshApprovedPair(r: APIRequestContext, auth: Auth, employee: num
   await markAll(r, self, employee, sess.id, sess.completeness!.self!.stages.map((s) => s.type_code), 'self')
   expect(await confirmSide(r, self, employee, sess.id, 'self'), 'подтверждение self').toBe(200)
   for (const side of sess.sides.filter((s) => s.role === 'manager')) {
-    // права разметки — по системной роли: line — soft, functional — hard
-    const executor = who(side.assigned_employee_ids![0], side.type_code === 'hard' ? 'functional-manager' : 'line-manager')
+    // работает действующий (change assessment-session-responsibles); права разметки —
+    // по системной роли: line — soft, functional — hard
+    const executor = who(side.acting_employee_id!, side.type_code === 'hard' ? 'functional-manager' : 'line-manager')
     await markAll(r, executor, employee, sess.id, [side.type_code!], 'manager')
     expect(await confirmSide(r, executor, employee, sess.id, 'manager', side.type_code),
       `подтверждение manager/${side.type_code}`).toBe(200)

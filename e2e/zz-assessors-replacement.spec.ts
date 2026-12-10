@@ -82,8 +82,13 @@ test('деактивация ответственного: сессия под �
   expect(registryIds).toContain(kovalev)
   expect(registryIds, 'замена ещё не в реестре — иначе назначение ничего не меняет').not.toContain(vankov)
   sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
-  expect(sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
-    .assigned_employee_ids).toContain(kovalev)
+  const softSideOf = (s: typeof sess) =>
+    s.sides.find((x) => x.role === 'manager' && x.type_code === 'soft')!
+  // список стороны — снапшот реестра: Ковалёв единственный и он действующий
+  const idsOf = (side: ReturnType<typeof softSideOf>) =>
+    (side.responsibles ?? []).map((r) => r.employee_id)
+  expect(idsOf(softSideOf(sess))).toEqual([kovalev])
+  expect(softSideOf(sess).acting_employee_id).toBe(kovalev)
   expect(sess.needs_replacement_types).toEqual([])
 
   try {
@@ -166,13 +171,13 @@ test('деактивация ответственного: сессия под �
     expect(assignResp.request().postDataJSON()).toMatchObject({ type_code: 'soft', employee_ids: [vankov] })
     await registry.waitFor({ state: 'hidden' })
 
-    // 5. сторона сессии переведена: угрозы нет, задание оценки ушло новому — с целью сессии
+    // 5. сторона сессии переведена: угрозы нет, способного не было — Ванков стал
+    //    действующим с заданием (список стороны — снапшот реестра + правки по ней)
     sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
     expect(sess.needs_replacement_types).toEqual([])
-    const executors = sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
-      .assigned_employee_ids!
-    expect(executors).toContain(vankov)
-    expect(executors).not.toContain(kovalev)
+    const side = softSideOf(sess)
+    expect(idsOf(side)).toEqual([vankov])
+    expect(side.acting_employee_id).toBe(vankov)
     const mine = (await (await request.get('/api/v1/assignments/mine', {
       headers: await userAuth(request, VANKOV) })).json()) as
       { kind: string; status: string; subject?: { id: number }; session_goal?: string | null }[]

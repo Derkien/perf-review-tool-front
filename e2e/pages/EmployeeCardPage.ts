@@ -25,6 +25,9 @@ export class EmployeeCardPage {
   readonly approveBtn: Locator
   readonly returnBtn: Locator
   readonly extendDeadlineBtn: Locator
+  readonly responsiblesBtn: Locator
+  readonly replaceResponsibleBtn: Locator
+  readonly atRiskTag: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -45,8 +48,22 @@ export class EmployeeCardPage {
     this.approveBtn = page.getByTestId('approve-session-btn')
     this.returnBtn = page.getByTestId('return-side-btn')
     this.extendDeadlineBtn = page.getByTestId('extend-deadline-btn')
+    this.responsiblesBtn = page.getByTestId('session-responsibles-btn')
+    this.replaceResponsibleBtn = page.getByTestId('replace-responsible-btn')
+    this.atRiskTag = page.getByTestId('session-at-risk')
     this.completenessDialog = page.getByTestId('completeness-dialog')
     this.markForm = page.getByTestId('mark-form')
+  }
+
+  /** Состав стороны оценки на плашке (действующий и запасные) — блок типа схемы. */
+  mgrGroup(typeCode: string): Locator {
+    return this.page.getByTestId(`manager-group-${typeCode}`)
+  }
+
+  /** «Ответственные…» на плашке — общая с реестром модалка. */
+  async openResponsibles() {
+    await this.responsiblesBtn.click()
+    await this.page.getByTestId('responsibles-dialog').waitFor()
   }
 
   /** «продлён: N раз» на плашке активной сессии (change assessment-session-deadline-extension) */
