@@ -11,6 +11,9 @@ export class ExtendDeadlineDialog {
   readonly date: Locator
   readonly reason: Locator
   readonly preview: Locator
+  readonly range: Locator
+  readonly empty: Locator
+  readonly error: Locator
   readonly confirm: Locator
 
   constructor(page: Page) {
@@ -20,7 +23,21 @@ export class ExtendDeadlineDialog {
     this.date = page.locator('#extend-deadline-date')
     this.reason = page.getByTestId('extend-deadline-reason')
     this.preview = page.getByTestId('extend-deadline-preview')
+    this.range = page.getByTestId('extend-deadline-range')
+    this.empty = page.getByTestId('extend-deadline-empty')
+    this.error = page.getByTestId('extend-deadline-error')
     this.confirm = page.getByTestId('extend-deadline-confirm')
+  }
+
+  /** Дата не позже нижней границы календаря (баг приёмки 10.12: не позже нынешнего
+   *  дедлайна сессии): пикер её не принимает — подсказка до выбора остаётся,
+   *  состояние ошибки не показывается. Уходящие запросы превью проверяет спек. */
+  async refuseDate(iso: string) {
+    await this.date.click()
+    await this.date.fill(iso)
+    await this.date.press('Enter')
+    await expect(this.preview).toContainText('Выберите дату')
+    await expect(this.error).toHaveCount(0)
   }
 
   /** Дата как её вводит пользователь (ISO, как показываются дедлайны); ждём,

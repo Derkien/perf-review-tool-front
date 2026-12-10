@@ -51,6 +51,17 @@ test('карточка: «Продлить дедлайн» — новая да�
   await card.openComp(DZIUBA)
   const dlg = new ExtendDeadlineDialog(page)
   await card.extendDeadlineBtn.click()
+  // прежний дедлайн виден до выбора даты — объясняет недоступные даты календаря
+  await expect(dlg.range).toHaveText(`Дедлайн: ${old}`)
+  // баг приёмки 10.12: дата не позже нынешнего дедлайна — пикер её не принимает:
+  // превью не уходит, ошибки нет
+  const previews: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes(PREVIEW)) previews.push(r.postData() ?? '')
+  })
+  await dlg.refuseDate(old)
+  expect(previews).toEqual([])
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/00-card-calendar-floor.png` })
   await dlg.pickDate(NEW)
   await dlg.reason.fill(REASON)
   // цена видна до нажатия: с какой даты на какую
@@ -119,4 +130,33 @@ test('реестр: департамент охватывает подчинён
     }
   }
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-registry-after.png` })
+})
+
+test('реестр: продлевать нечего — инлайн, без тоста ошибки; «Продлить» закрыт', async ({ page, request }) => {
+  // баг приёмки 10.12: штатный ответ превью показывался ошибкой запроса. В UI он
+  // достижим через «все по фильтру» — на дату, когда ни одна сессия не продлится
+  // (не позже самого раннего дедлайна активных); мир не зависит от сидa
+  const auth = await adminAuth(request)
+  const all = await rows(request, auth, '')
+  const earliest = all.filter((x) => ACTIVE.includes(x.status)).map((x) => x.deadline).sort()[0]!
+  const check = await request.post(PREVIEW, { headers: auth, data: { filter: {}, deadline: earliest } })
+  expect(check.status(), 'самый ранний дедлайн активных позже сегодня').toBe(200)
+  expect(((await check.json()) as { extendable: { count: number } }).extendable.count).toBe(0)
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await login(page, USERS.admin)
+  const sessionsPage = new AssessmentSessionsPage(page)
+  await sessionsPage.open()
+  await sessionsPage.checkRow(all[0]!.id)
+  // фильтров нет — «все по фильтру» покрывает всю выборку
+  await sessionsPage.bulkExtendFiltered.click()
+  const dlg = new ExtendDeadlineDialog(page)
+  await dlg.pickDate(earliest)
+  await expect(dlg.empty).toContainText(
+    'Продлевать нечего: все сессии выборки закрыты, отменены или их дедлайн уже позже')
+  await expect(dlg.error).toHaveCount(0)
+  await expect(page.getByText('Ошибка запроса')).toHaveCount(0)
+  await dlg.reason.fill(REASON)
+  await expect(dlg.confirm).toBeDisabled()
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-registry-nothing-to-extend.png` })
 })
