@@ -1167,7 +1167,7 @@ describe('продление дедлайна в реестре (assessment-sess
     expect(w.find('[data-testid="session-extended-22"]').exists()).toBe(false)
   })
 
-  it('массовое «Продлить выбранным (K)»: K — только активные из отмеченных; тело {ids}; после успеха реестр перезагружен', async () => {
+  it('массовое «Продлить выбранные (K)»: K — только активные из отмеченных; тело {ids}; после успеха реестр перезагружен', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
       sessionRow({ id: 21 }),
@@ -1182,9 +1182,9 @@ describe('продление дедлайна в реестре (assessment-sess
     table.vm.$emit('toggle-key', '23') // завершённая в K не попадает
     await settle()
     const bulk = w.find('[data-testid="bulk-extend"]')
-    expect(bulk.text()).toContain('Продлить выбранным (2)…')
-    // фильтр (5) шире выборки — «все по фильтру» тоже видна
-    expect(w.find('[data-testid="bulk-extend-filtered"]').text()).toContain('все по фильтру (5)…')
+    expect(bulk.text()).toContain('Продлить выбранные (2)…')
+    // фильтр (5) шире выборки — «все по фильтру» тоже видна, со своим глаголом
+    expect(w.find('[data-testid="bulk-extend-filtered"]').text()).toContain('Продлить все по фильтру (5)…')
     await bulk.trigger('click')
     await settle()
     w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))

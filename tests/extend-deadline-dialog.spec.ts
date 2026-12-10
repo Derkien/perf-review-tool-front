@@ -81,7 +81,6 @@ describe('модалка продления дедлайна', () => {
     const preview = w.find('[data-testid="extend-deadline-preview"]')
     expect(preview.text()).toContain('Продлится: 1 сессия · 1 сотрудник')
     expect(preview.text()).toContain('Дзюба В.В.')
-    expect(preview.text()).toContain('До даты: 2030-06-15')
   })
 
   it.each([

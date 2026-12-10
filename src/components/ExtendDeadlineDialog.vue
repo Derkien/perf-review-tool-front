@@ -30,7 +30,6 @@
           <p v-if="preview.extendable.names.length" class="who">
             {{ preview.extendable.names.join(', ') }}</p>
           <p v-if="skippedText" class="who skipped">{{ skippedText }}</p>
-          <p class="who">До даты: {{ deadlineIso }}</p>
         </template>
       </div>
     </section>

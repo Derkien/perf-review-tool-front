@@ -184,14 +184,15 @@
       </Column>
     </AppTable>
 
-    <!-- масс-действия: выбранные либо все по текущему фильтру (когда фильтр шире выборки) -->
+    <!-- масс-действия: выбранные либо все по текущему фильтру (когда фильтр шире выборки);
+         каждая кнопка называет своё действие — одинаковых «все по фильтру» не оставлять -->
     <MassActionBar :count="selectedKeys.size" :busy="busy" @clear="clearSelection">
       <Button icon="pi pi-ban" :label="`Аннулировать выбранные (${selectedKeys.size})…`" size="small"
               severity="danger" text :loading="busy" data-testid="bulk-annul"
               v-tooltip.top="'Аннулировать выбранные сессии — причина обязательна'"
               @click="openAnnul({ ids: [...selectedKeys].map(Number) })" />
       <Button v-if="total > selectedKeys.size" icon="pi pi-ban"
-              :label="`все по фильтру (${total})…`" size="small" severity="danger" text
+              :label="`Аннулировать все по фильтру (${total})…`" size="small" severity="danger" text
               :loading="busy" data-testid="bulk-annul-filtered"
               v-tooltip.top="'Аннулировать все сессии текущего фильтра, включая невыбранные'"
               @click="openAnnul({ filter: currentFilter() })" />
@@ -200,12 +201,12 @@
       <!-- продление дедлайна: активным из отмеченных; «все по фильтру» — когда
            фильтр шире выборки (признак продления у строк не проверяем — решает бэк) -->
       <Button v-if="activeSelection.length" icon="pi pi-calendar-plus"
-              :label="`Продлить выбранным (${activeSelection.length})…`" size="small" text
+              :label="`Продлить выбранные (${activeSelection.length})…`" size="small" text
               :loading="busy" data-testid="bulk-extend"
               v-tooltip.top="'Продлить дедлайн выбранных активных сессий с причиной'"
               @click="openExtend({ ids: activeSelection.map((s) => s.id) })" />
       <Button v-if="total > selectedKeys.size" icon="pi pi-calendar-plus"
-              :label="`все по фильтру (${total})…`" size="small" text
+              :label="`Продлить все по фильтру (${total})…`" size="small" text
               :loading="busy" data-testid="bulk-extend-filtered"
               v-tooltip.top="'Продлить дедлайн всем сессиям текущего фильтра, включая невыбранные'"
               @click="openExtend({ filter: currentFilter() })" />
@@ -215,7 +216,7 @@
               v-tooltip.top="'Закрыть разбор отмеченных сессий «требует разбора»'"
               @click="askReviewedIds(reviewSelection.map((s) => s.id), true)" />
       <Button v-if="fNeedsReview && total > reviewSelection.length" icon="pi pi-check-circle"
-              :label="`все по фильтру (${total})…`" size="small" text :loading="busy"
+              :label="`Разобрано: все по фильтру (${total})…`" size="small" text :loading="busy"
               data-testid="bulk-reviewed-filtered"
               v-tooltip.top="'Закрыть разбор всем сессиям «требует разбора» текущего фильтра, включая невыбранные'"
               @click="askReviewedFilter()" />
