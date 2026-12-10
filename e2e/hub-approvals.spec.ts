@@ -13,7 +13,9 @@ import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
  */
 const BACKENDOV = { email: 'backendov_b_b@itgri.ru', role: 'employee' }
 const GRITSENKO = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' } // hard
-const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' } // soft
+// change assessment-session-responsibles: работает действующий стороны — по
+// сид-реестру soft это Ковалёв (Логинов — запасной, заданий и права у него нет)
+const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' } // acting soft
 const HEAD = { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } // утверждающий
 
 test.describe('Хаб «Оценки»: состояния заданий и утверждение (23.11)', () => {
@@ -31,12 +33,12 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     const fillAllSides = async () => {
       await markAll(request, BACKENDOV, backendov, sessionId, ['hard', 'soft'], 'self')
       await markAll(request, GRITSENKO, backendov, sessionId, ['hard'], 'manager')
-      await markAll(request, LOGINOV, backendov, sessionId, ['soft'], 'manager')
+      await markAll(request, KOVALEV, backendov, sessionId, ['soft'], 'manager')
     }
     const confirmAll = async () => {
       expect(await confirmSide(request, BACKENDOV, backendov, sessionId, 'self')).toBe(200)
       expect(await confirmSide(request, GRITSENKO, backendov, sessionId, 'manager', 'hard')).toBe(200)
-      expect(await confirmSide(request, LOGINOV, backendov, sessionId, 'manager', 'soft')).toBe(200)
+      expect(await confirmSide(request, KOVALEV, backendov, sessionId, 'manager', 'soft')).toBe(200)
     }
     await fillAllSides()
     await confirmAll()
@@ -70,7 +72,7 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
 
     // исполнитель видит «возвращена» и завершает снова (API) → «Утвердить» из хаба
     expect(await confirmSide(request, BACKENDOV, backendov, sessionId, 'self')).toBe(200)
-    expect(await confirmSide(request, LOGINOV, backendov, sessionId, 'manager', 'soft')).toBe(200)
+    expect(await confirmSide(request, KOVALEV, backendov, sessionId, 'manager', 'soft')).toBe(200)
     await page.reload()
     await row.getByRole('button', { name: `Утвердить сессию #${sessionId}` }).click()
     // подтверждение модалкой с объектом действия

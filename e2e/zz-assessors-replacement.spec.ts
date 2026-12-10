@@ -8,11 +8,12 @@ import { ImportsPage } from './pages/ImportsPage'
 import { SchemasPage } from './pages/SchemasPage'
 
 /**
- * Кадровый гейт и замена ответственного (change 4), путь администратора на эфемерном
- * e2e-стеке: экран «Импорт» — штатный импорт кадровой матрицы с деактивацией
- * отсутствующих деактивировал ответственного по soft → администраторам «требует
- * замены», открытая сессия «под угрозой срыва» → в реестре версии он «требует замены»
- * → убрать и назначить другого → сторона сессии переведена, новому ушло задание
+ * Кадровый гейт и замена ответственного (change 4/assessment-session-responsibles),
+ * путь администратора на эфемерном e2e-стеке: экран «Импорт» — штатный импорт
+ * кадровой матрицы с деактивацией отсутствующих деактивировал единственного
+ * ответственного по soft → администраторам «требует замены», открытая сессия
+ * «под угрозой срыва» → в реестре версии он «требует замены» → назначить другого
+ * запасным и убрать помеченного → сторона сессии переведена, новому ушло задание
  * с целью сессии. Архивная версия — реестр только на чтение.
  *
  * Идёт последней (zz-): импорт деактивирует всех, кого нет в файле;
@@ -55,6 +56,7 @@ function versionRowOf(groupRow: Locator, version: number): Locator {
 }
 
 test('деактивация ответственного: сессия под угрозой → замена в реестре → задание уходит новому', async ({ page, request }) => {
+  test.setTimeout(120_000) // полный путь: импорт кадров, карточка, реестр, хаб, архив
   const auth = await adminAuth(request)
   const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
   const kovalev = await employeeId(request, KOVALEV)
@@ -81,6 +83,12 @@ test('деактивация ответственного: сессия под �
     .assessors.soft.map((a) => a.employee_id)
   expect(registryIds).toContain(kovalev)
   expect(registryIds, 'замена ещё не в реестре — иначе назначение ничего не меняет').not.toContain(vankov)
+  // мир спека: Ковалёв — ЕДИНСТВЕННЫЙ ответственный soft: при способном запасном
+  // кадровый гейт сразу перевёл бы сторону на него (задание и уведомление
+  // запасному), а сценарий проверяет путь «под угрозой срыва → замена в реестре»
+  const loginov = await employeeId(request, 'loginov_p_a@itgri.ru')
+  const removedLoginov = await request.delete(`${registryPath}/soft/${loginov}`, { headers: auth })
+  expect(removedLoginov.status(), `убрать Логинова: ${await removedLoginov.text()}`).toBeLessThan(300)
   sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
   const softSideOf = (s: typeof sess) =>
     s.sides.find((x) => x.role === 'manager' && x.type_code === 'soft')!
@@ -135,7 +143,8 @@ test('деактивация ответственного: сессия под �
     await expect(atRisk).toContainText('Софты')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/01-at-risk.png', fullPage: true })
 
-    // 3. реестр версии сессии: Ковалёв «требует замены»; убрать — запрос с его id
+    // 3. реестр версии сессии: Ковалёв «требует замены»; сначала назначаем замену —
+    //    последнего способного ответственного не убрать, пока сессии ждут оценку
     const schemas = new SchemasPage(page)
     await schemas.open()
     const groupRow = groupRowOf(schemas, softGroup)
@@ -147,18 +156,9 @@ test('деактивация ответственного: сессия под �
     await expect(kovalevRow).toContainText('требует замены')
     await expect(registry.getByTestId('readiness-checks')).toContainText('Уволенных оценщиков нет')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02-registry-needs-replacement.png' })
-    await kovalevRow.getByRole('button', { name: 'Убрать' }).click()
-    const confirm = page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
-    await expect(confirm).toContainText('Ковалёв Тимур')
-    const removed = page.waitForResponse((r) => r.request().method() === 'DELETE'
-      && r.url().includes(`${registryPath}/`))
-    await confirm.getByRole('button', { name: 'Убрать' }).click()
-    expect((await removed).status(), 'удаление из реестра').toBe(200)
-    await expect(kovalevRow).toHaveCount(0)
-
-    // 4. назначить другого: запрос с типом soft и id нового; диалог закрывается.
-    //    Роль учётки замены — до назначения: состав исполнителей считается по ней,
-    //    а dev-токен синхронизирует роль первым же запросом
+    //    запрос с типом soft и id нового; диалог закрывается. Роль учётки замены —
+    //    до назначения: состав исполнителей считается по ней, а dev-токен
+    //    синхронизирует роль первым же запросом
     await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV) })
     await registry.getByTestId('assessors-pick').click()
     const assigning = page.waitForResponse((r) => r.request().method() === 'POST'
@@ -170,14 +170,35 @@ test('деактивация ответственного: сессия под �
     expect(assignResp.status(), await assignResp.text()).toBe(200)
     expect(assignResp.request().postDataJSON()).toMatchObject({ type_code: 'soft', employee_ids: [vankov] })
     await registry.waitFor({ state: 'hidden' })
+    // новый входит в список стороны: пересчёт «способные впереди» события реестра
+    // немедленно делает способного Ванкова действующим — угроза снята, задание и
+    // уведомление уходят ему от события, отметки стороны не меняются
+    const withSpare = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
+    const side = softSideOf(withSpare)
+    expect(idsOf(side)).toEqual([vankov, kovalev])
+    expect(side.acting_employee_id).toBe(vankov)
+    expect(withSpare.needs_replacement_types).toEqual([])
 
-    // 5. сторона сессии переведена: угрозы нет, способного не было — Ванков стал
-    //    действующим с заданием (список стороны — снапшот реестра + правки по ней)
+    // 4. убрать помеченного — он покидает и реестр, и список стороны; работу
+    //    ведёт назначенный действующим Ванков (группа раскрыта, диалог закрылся
+    //    после назначения — reopen без ре-навигации)
+    await versionRowOf(groupRow, softVersion.version).getByTestId('version-assessors').click()
+    await registry.waitFor()
+    await kovalevRow.getByRole('button', { name: 'Убрать' }).click()
+    const confirm = page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
+    await expect(confirm).toContainText('Ковалёв Тимур')
+    const removed = page.waitForResponse((r) => r.request().method() === 'DELETE'
+      && r.url().includes(`${registryPath}/`))
+    await confirm.getByRole('button', { name: 'Убрать' }).click()
+    expect((await removed).status(), 'удаление из реестра').toBe(200)
+    await expect(kovalevRow).toHaveCount(0)
+
+    // 5. состав стороны — только новый действующий; задание с целью сессии у него
     sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
     expect(sess.needs_replacement_types).toEqual([])
-    const side = softSideOf(sess)
-    expect(idsOf(side)).toEqual([vankov])
-    expect(side.acting_employee_id).toBe(vankov)
+    const afterRemove = softSideOf(sess)
+    expect(idsOf(afterRemove)).toEqual([vankov])
+    expect(afterRemove.acting_employee_id).toBe(vankov)
     const mine = (await (await request.get('/api/v1/assignments/mine', {
       headers: await userAuth(request, VANKOV) })).json()) as
       { kind: string; status: string; subject?: { id: number }; session_goal?: string | null }[]

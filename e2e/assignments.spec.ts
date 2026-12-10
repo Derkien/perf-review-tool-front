@@ -1,5 +1,9 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import { confirmSide as confirmSideWithComments, login, USERS, employeeId } from './helpers'
+
+// change assessment-session-responsibles: задание оценки — только действующему;
+// по сид-реестру soft это Ковалёв, Логинов — запасный
+const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { MyReviewPage } from './pages/MyReviewPage'
@@ -169,10 +173,9 @@ async function myAssignments(r: APIRequestContext, who: typeof USERS.employee) {
 test.describe.serial('Задания: хаб «Оценки» и жизненный цикл', () => {
 
   test('10.1: хаб — «Требуют действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page }) => {
-    // сид: задания оценки Бэкендова для Логинова ждут его селф-ревью (запрос правки) —
-    // в «Ожидают»: неактивно, с причиной и ожидаемым шагом, без действий; слова
-    // «заблокировано» нет. Тимлид не пир своему подчинённому (ТЗ 23.11): задания
-    // «как пир» на Бэкендова у Логинова нет — только руководящая роль
+    // сид: запрос правки и задания «оценка коллеги» Бэкендова у Логинова ждут его
+    // шаг — в «Ожидают»: неактивно, с причиной и ожидаемым шагом, без действий;
+    // слова «заблокировано» нет. Тимлид не пир своему подчинённому (ТЗ 23.11)
     await login(page, USERS.lineManager)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
@@ -186,13 +189,28 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(waiting.locator('button')).toHaveCount(0)
     await expect(page.getByText('Оценка коллеги · как пир', { exact: false })).toHaveCount(0)
     await expect(page.getByText('заблокировано', { exact: false })).toHaveCount(0)
-    // счётчики отражают состояние списков: бейдж «Требуют действия» = активные
-    // строки и равен бейджу меню; «Ожидают» = свои строки и в бейдж меню не входит
-    const activeN = String(await hub.table.locator('tbody tr').count())
-    expect(Number(activeN), 'у тимлида есть активное задание').toBeGreaterThan(0)
+    // change assessment-session-responsibles: задание оценки — только действующему,
+    // Логинов — запасный стороны soft, активных заданий у него нет
+    await expect(hub.table.getByTestId('state-active')).toHaveCount(0)
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
+
+    // счётчики отражают состояние списков — под действующим стороны soft (Ковалёв,
+    // действующий сессии Дзюбы): бейдж «Требуют действия» = активные строки и равен
+    // бейджу меню; «Ожидают» = свои строки и в бейдж меню не входит
+    await page.goto('about:blank')
+    await login(page, KOVALEV)
+    await hub.open()
+    await expect(hub.table.getByText('Тип задания')).toBeVisible()
+    // строки рендерятся по ответу mine(): ждём первую, потом считаем маркеры —
+    // счётчик бейджа и таблица из одних данных, каунт по «tbody tr» гонок не переживает
+    await expect(hub.table.getByTestId('state-active').first()).toBeVisible()
+    const activeN = String(await hub.table.getByTestId('state-active').count())
     await expect(hub.activeCount).toHaveText(activeN)
     await expect(hub.menuBadge.first()).toHaveText(activeN)
-    await expect(hub.otherCount).toHaveText(String(await hub.waitingTable.locator('tbody tr').count()))
+    // секция «Ожидают» с счётчиком рендерится только при ожидающих строках
+    const waitingN = await hub.waitingTable.getByTestId('state-inactive').count()
+    if (waitingN) await expect(hub.otherCount).toHaveText(String(waitingN))
+    else await expect(hub.otherCount).toHaveCount(0)
     // анкеты подчинённых — не в хабе
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states.png', fullPage: true })

@@ -146,6 +146,34 @@ export async function employeeId(r: Page | APIRequestContext, email: string): Pr
   return found.id
 }
 
+/** email сотрудника по id (для dev-входа под действующим стороны). */
+export async function staffEmail(r: APIRequestContext, auth: { Authorization: string },
+                                 id: number): Promise<string> {
+  const rows = (await (await r.get('/api/v1/staff/employees?active=true', { headers: auth }))
+    .json()) as { id: number; email: string }[]
+  const row = rows.find((e) => e.id === id)
+  if (!row) throw new Error(`сотрудник ${id} не найден в кадрах`)
+  return row.email
+}
+
+/** Действующий manager-стороны типа открытой сессии — кто работает со стороной
+ *  (change assessment-session-responsibles); dev-вход под ним — своей ролью:
+ *  line — soft, functional — hard. */
+export async function sideExecutor(r: APIRequestContext, auth: { Authorization: string },
+                                   employeeId: number, sessionId: number,
+                                   typeCode: string): Promise<{ email: string; role: string; name: string }> {
+  const sess = (await sessions(r, auth, employeeId)).find((s) => s.id === sessionId)!
+  const side = sess.sides.find((s) => s.role === 'manager' && s.type_code === typeCode)!
+  const id = side.acting_employee_id!
+  if (!id) throw new Error(`у стороны ${typeCode} нет действующего`)
+  const name = (side.responsibles ?? []).find((x) => x.employee_id === id)?.full_name || `#${id}`
+  return {
+    email: await staffEmail(r, auth, id),
+    role: typeCode === 'hard' ? 'functional-manager' : 'line-manager',
+    name,
+  }
+}
+
 /** Разметить исполнителем все пункты типов схем (API) — уровнем грейда сотрудника. */
 export async function markAll(r: APIRequestContext, who: { email: string; role: string },
                               employeeId: number, sessionId: number, types: string[],

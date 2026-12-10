@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { adminAuth, apiAuth, employeeId, resetFreshSessions, sessions, sideComment, userAuth, USERS } from './helpers'
+import { adminAuth, apiAuth, employeeId, resetFreshSessions, sessions, sideComment, sideExecutor, userAuth, USERS } from './helpers'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
 /**
@@ -13,7 +13,6 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
  * возвращает анкету и утверждает; утверждающий всегда определён и виден в блоке.
  */
 const DZUBA = { email: 'dziuba_v_s@itgri.ru', role: 'employee' }
-const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' } // soft Дзюбы
 const GRITSENKO = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' } // hard
 const HEAD = { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } // утверждающий
 const BACKENDOV = { email: 'backendov_b_b@itgri.ru', role: 'employee' }
@@ -58,6 +57,9 @@ test.describe('Сессия ассесмента: плашка с этапами
     const sess = await newSession(request, auth, dzuba, { approver_user_id: headId })
     const total = (type: string) => sess.completeness!.self!.stages.find((s) => s.type_code === type)!.total
     const [hardN, softN] = [total('hard'), total('soft')]
+    // работает действующий стороны (change assessment-session-responsibles):
+    // состав реестра активной soft-версии меняют прежние спеки — читаем из payload
+    const soft = await sideExecutor(request, auth, dzuba, sess.id, 'soft')
     const card = new EmployeeCardPage(page)
 
     // 1. самооценка: этапы раздельны, ничего не размечено; утверждающий (назначен
@@ -103,8 +105,8 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(page.getByTestId('self-confirmed')).toBeVisible()
     await expect(card.sessionStatus).toContainText('в работе')
 
-    // 2. линейный рукль: только soft — на hard-вкладке кнопок разметки нет
-    await card.openCompAs(KOVALEV, dzuba)
+    // 2. действующий soft: на hard-вкладке кнопок разметки нет
+    await card.openCompAs({ email: soft.email, role: soft.role }, dzuba)
     await expect(card.continueBtn).toHaveCount(0)
     // пояснение «не ваша роль» — внутри блока сессии
     await expect(card.sessionCard.getByTestId('role-notice')).toBeVisible()
@@ -132,7 +134,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // 4. утверждающий: возврат анкеты с комментарием — сторона снова черновик
     await expect(card.approveBtn).toBeVisible()
     await expect(card.returnBtn).toBeVisible()
-    await expect(card.sessionCard).not.toContainText('Ковалёв') // имена оценивающих — admin/CTO
+    await expect(card.sessionCard).not.toContainText(soft.name) // имена оценивающих — admin/CTO
     await card.returnOnRework(/Самооценка/, 'Уточните самооценку по наставничеству')
     await expect(card.sessionStatus).toContainText('в работе')
     await expect(card.historyRow('в работе')).toBeVisible()
@@ -175,6 +177,8 @@ test.describe('Сессия ассесмента: плашка с этапами
         ? sess.completeness!.self!.stages.find((s) => s.type_code === type)!
         : sess.completeness!.manager![type]
     const [hardN, softN] = [stage('self', 'hard').total, stage('self', 'soft').total]
+    // работает действующий стороны (change assessment-session-responsibles)
+    const soft = await sideExecutor(request, auth, backendov, sess.id, 'soft')
     // мир теста: самооценка заполнена (черновик), hard-этап менеджера — без последнего пункта
     await markAll(request, BACKENDOV, backendov, sess.id, ['hard', 'soft'], 'self')
     await markAll(request, GRITSENKO, backendov, sess.id, ['hard'], 'manager', 1)
@@ -199,9 +203,8 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.finishBtn.click()
     await expect(page.getByTestId('manager-confirmed-hard')).toBeVisible()
 
-    // soft ведёт действующий стороны (change assessment-session-responsibles):
-    // по сид-реестру это Ковалёв, Логинов — запасной, кнопок ему не бывает
-    await card.openCompAs(KOVALEV, backendov)
+    // soft ведёт действующий стороны
+    await card.openCompAs({ email: soft.email, role: soft.role }, backendov)
     await expect(page.getByTestId('session-approver')).toContainText('Ванков') // правилу виден и исполнителю
     await card.selectType('Софты')
     await card.saveDraftPrefilled()
@@ -212,9 +215,8 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.openCompAs(USERS.admin, backendov)
     await expect(page.getByTestId('unconfirmed-list')).toContainText('самооценка')
     await expect(card.managerStage('hard').locator('..')).toContainText('Гриценко Ольга')
-    await expect(card.managerStage('soft').locator('..')).toContainText('Ковалёв Тимур')
+    await expect(card.managerStage('soft').locator('..')).toContainText(soft.name)
     await expect(card.managerStage('soft').locator('..')).toContainText('действующий')
-    await expect(card.managerStage('soft').locator('..')).toContainText('Логинов Пётр')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/06-admin-view.png' })
     await card.openCompAs(BACKENDOV, backendov)
     // самооценка размечена по обоим этапам API-ом — комментарии к этапам ставим тоже API
@@ -227,7 +229,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // утвердить любую сессию — кнопки видит он, ему же видны оценивающие этапов
     await card.openCompAs(USERS.admin, backendov)
     await expect(card.sessionCard).toContainText('Гриценко Ольга')
-    await expect(card.sessionCard).toContainText('Логинов Пётр')
+    await expect(card.sessionCard).toContainText(soft.name)
     await expect(card.approveBtn).toBeVisible()
     await card.approveBtn.click()
     await expect(page.getByText('Сессия утверждена')).toBeVisible()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { adminAuth, confirmSide, employeeId, login, markAll, resetFreshSessions,
-  sessions, sideComment, userAuth } from './helpers'
+  sessions, sideComment, staffEmail, userAuth } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { NotificationsPage } from './pages/NotificationsPage'
@@ -31,15 +31,6 @@ async function approvalOpen(request: import('@playwright/test').APIRequestContex
     { kind: string; status: string; subject?: { id: number } }[]
   return mine.filter((a) => a.kind === 'assessment-approval' && a.subject?.id === employeeId
     && ['pending', 'notified'].includes(a.status))
-}
-
-async function staffEmail(request: import('@playwright/test').APIRequestContext,
-                          auth: { Authorization: string }, id: number) {
-  const rows = (await (await request.get('/api/v1/staff/employees?active=true', { headers: auth })).json()) as
-    { id: number; email: string }[]
-  const row = rows.find((e) => e.id === id)
-  if (!row) throw new Error(`сотрудник ${id} не найден в кадрах`)
-  return row.email
 }
 
 test('возврат: задание исполнителю с комментарием и deep link; комментарий обязателен; уведомление', async ({ page, request }) => {
