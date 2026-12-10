@@ -1626,8 +1626,8 @@ export const adminSessionsApi = {
     if (error) raise(error, '/admin/competency-sessions/reviewed')
     return data as never
   },
-  /** Превью продления дедлайна: ничего не пишет; 422 — продлевать нечего
-   *  (все сессии выборки закрыты/отменены/с дедлайном не раньше новой даты). */
+  /** Превью продления дедлайна: ничего не пишет; «продлевать нечего» — не ошибка,
+   *  а ответ с нулём (все сессии выборки закрыты/отменены/с дедлайном не раньше новой даты). */
   async deadlinePreview(selection: AnnulSelection, deadline: string): Promise<DeadlinePreview> {
     const { data, error } = await client.POST('/admin/competency-sessions/deadline/preview', {
       body: { ...selection, deadline } as never,

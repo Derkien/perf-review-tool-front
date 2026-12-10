@@ -4,10 +4,17 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import DatePicker from 'primevue/datepicker'
 import { ApiError } from '../src/api/errors'
+import { localIsoDate } from '../src/domain/date'
 
 // change assessment-session-deadline-extension: общая модалка продления дедлайна.
-// Мокается только API-слой: действия проверяются по уходящим запросам с точными
+// Мокается только API-слой: действия проверяются по уходящим запросам с точным
 // аргументами; дата задаётся моделью DatePicker (ввод + Enter — путь e2e).
+
+function tomorrow(): Date {
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  return d
+}
 const { toastAdd, adminSessionsMock } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const adminSessionsMock = {
@@ -50,7 +57,8 @@ function mountDialog(props: Record<string, unknown> = {}) {
 const confirm = (w: ReturnType<typeof mount>) => w.find('[data-testid="extend-deadline-confirm"]')
 
 describe('модалка продления дедлайна', () => {
-  beforeEach(() => vi.clearAllMocks())
+  // reset, а не clear: упавший тест не должен оставлять следующему свою заготовку «once»
+  beforeEach(() => vi.resetAllMocks())
 
   it('до выбора даты — подсказка, превью не запрашивается', async () => {
     const w = mountDialog({ currentDeadline: '2026-12-23' })
@@ -150,22 +158,47 @@ describe('модалка продления дедлайна', () => {
       + 'сессии с более поздним дедлайном пропускаются')
   })
 
-  it('превью 422 «продлевать нечего»: точный инлайн-текст, действие недоступно', async () => {
-    adminSessionsMock.deadlinePreview.mockRejectedValueOnce(
-      new ApiError('продлевать нечего', { status: 422 }))
-    const w = mountDialog({ currentDeadline: '2026-12-23' })
+  it.each([
+    ['2027-01-09', '2027-01-10'],
+    ['2026-12-31', '2027-01-01'],
+    // просроченная: назад не откатываем, нижняя граница остаётся «завтра»
+    ['2026-10-01', ''],
+  ])('одиночное продление, дедлайн %s: календарь предлагает только даты после него', async (current, min) => {
+    // баг приёмки 10.12: календарь предлагал даты раньше дедлайна, сервер отвечал
+    // «продлевать нечего», модалка показывала тост-ошибку и «2030 → 2026»
+    const w = mountDialog({ currentDeadline: current })
     await w.setProps({ visible: true })
     await settle()
+    const minDate = w.findComponent(DatePicker).props('minDate')!
+    expect(localIsoDate(minDate)).toBe(min || localIsoDate(tomorrow()))
+    // прежний дедлайн виден до выбора даты — иначе неясно, почему ранние даты недоступны
+    expect(w.find('[data-testid="extend-deadline-range"]').text()).toBe(`Дедлайн: ${current}`)
+  })
+
+  it('масса: минимальная дата — завтра; превью с нулём — инлайн «Продлевать нечего», без ошибки', async () => {
+    adminSessionsMock.deadlinePreview.mockResolvedValueOnce({
+      extendable: { count: 0, names: [] }, skipped_closed: 1, skipped_later: 2, employees: 0 })
+    const w = mountDialog()
+    await w.setProps({ visible: true })
+    await settle()
+    expect(localIsoDate(w.findComponent(DatePicker).props('minDate')!)).toBe(localIsoDate(tomorrow()))
+    expect(w.find('[data-testid="extend-deadline-range"]').exists()).toBe(false)
     pickDate(w)
     await settle()
-    expect(w.find('[data-testid="extend-deadline-preview"]').text())
+    const preview = w.find('[data-testid="extend-deadline-preview"]')
+    expect(preview.text())
       .toContain('Продлевать нечего: все сессии выборки закрыты, отменены или их дедлайн уже позже')
+    expect(w.find('[data-testid="extend-deadline-error"]').exists()).toBe(false)
     await w.find('[data-testid="extend-deadline-reason"]').setValue('причина есть')
     expect(confirm(w).attributes('disabled')).toBeDefined()
   })
 
-  it('превью не посчиталось (не 422): явное состояние ошибки, действие недоступно', async () => {
-    adminSessionsMock.deadlinePreview.mockRejectedValueOnce(new Error('boom'))
+  it.each([
+    ['сетевая ошибка', () => new Error('boom')],
+    // реальная форма ошибки из raise(): status в теле ответа нет — он всегда undefined
+    ['ApiError без статуса', () => new ApiError('продлевать нечего', { url: '/preview' })],
+  ])('превью не посчиталось (%s): явное состояние ошибки, действие недоступно', async (_, make) => {
+    adminSessionsMock.deadlinePreview.mockRejectedValueOnce(make())
     const w = mountDialog()
     await w.setProps({ visible: true })
     await settle()

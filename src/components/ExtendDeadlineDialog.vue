@@ -7,7 +7,7 @@
           :style="{ width: '560px', maxWidth: '94vw' }" data-testid="extend-deadline-dialog">
     <section>
       <p class="eyebrow">Дата</p>
-      <DatePicker v-model="date" date-format="yy-mm-dd" :min-date="tomorrow" show-icon
+      <DatePicker v-model="date" date-format="yy-mm-dd" :min-date="minDate" show-icon
                   placeholder="Новая дата дедлайна" input-id="extend-deadline-date"
                   class="w100" aria-label="Новая дата дедлайна" />
     </section>
@@ -37,11 +37,9 @@
     <section>
       <p class="eyebrow">Что будет</p>
       <ul class="effects">
-        <template v-if="deadlineIso">
-          <li v-if="isSingle" data-testid="extend-deadline-range">
-            Дедлайн: {{ currentDeadline }} → {{ deadlineIso }}</li>
-          <li v-else>Всем выбранным — до {{ deadlineIso }}; сессии с более поздним дедлайном пропускаются</li>
-        </template>
+        <li v-if="isSingle" data-testid="extend-deadline-range">
+          Дедлайн: {{ currentDeadline }}<template v-if="deadlineIso"> → {{ deadlineIso }}</template></li>
+        <li v-else-if="deadlineIso">Всем выбранным — до {{ deadlineIso }}; сессии с более поздним дедлайном пропускаются</li>
         <li>открытые задания сессии переезжают на новый срок;</li>
         <li>сотрудник, исполнители и утверждающий получат уведомление с причиной;</li>
         <li>статус сессии не меняется, смена сохраняется в истории сессии.</li>
@@ -75,7 +73,6 @@ import Dialog from 'primevue/dialog'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import { adminSessionsApi, type AnnulSelection, type DeadlinePreview } from '../api/endpoints'
-import { ApiError } from '../api/errors'
 import { localIsoDate } from '../domain/date'
 import { employeesWord, sessionsWord } from '../domain/plural'
 
@@ -86,20 +83,32 @@ const emit = defineEmits<{ extended: [] }>()
 const toast = useToast()
 
 const REASON_MAX = 500
-/** продление — только вперёд: не раньше завтра (валидация бэка продублирована) */
-const tomorrow = new Date()
-tomorrow.setDate(tomorrow.getDate() + 1)
+
+/** нижняя граница календаря — на момент открытия: завтра (валидация бэка
+ *  продублирована), а если известен нынешний дедлайн позже — день после него:
+ *  раньше него продлевать нечего (баг приёмки 10.12 — такие даты предлагались) */
+function calendarFloor(): Date {
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  if (!props.currentDeadline) return tomorrow
+  const [y, m, d] = props.currentDeadline.split('-').map(Number)
+  const afterDeadline = new Date(y, m - 1, d + 1)
+  return afterDeadline > tomorrow ? afterDeadline : tomorrow
+}
+const minDate = ref(new Date())
 
 const date = ref<Date | null>(null)
 const preview = ref<DeadlinePreview | null>(null)
 const previewLoading = ref(false)
-const nothingToExtend = ref(false)
+/** превью вернуло ноль — штатное «продлевать нечего», а не ошибка */
+const nothingToExtend = computed(() => preview.value?.extendable.count === 0)
 const previewError = ref(false)
 const reason = ref('')
 const busy = ref(false)
 
 const deadlineIso = computed(() => (date.value ? localIsoDate(date.value) : ''))
-/** одиночное продление из карточки/реестра знает прежний дедлайн — показываем переход */
+/** одиночное продление из карточки/реестра знает прежний дедлайн: он виден сразу
+ *  (объясняет недоступные даты календаря), после выбора даты — переход */
 const isSingle = computed(() => !!props.currentDeadline)
 
 const canConfirm = computed(() =>
@@ -119,10 +128,10 @@ watch(visible, (open) => {
   // сброс прошлого открытия до запросов — никаких старых чисел и причин
   date.value = null
   preview.value = null
-  nothingToExtend.value = false
   previewError.value = false
   reason.value = ''
   busy.value = false
+  minDate.value = calendarFloor()
 })
 
 let seq = 0
@@ -130,13 +139,11 @@ let seq = 0
 function loadPreview() {
   if (!date.value) {
     preview.value = null
-    nothingToExtend.value = false
     previewError.value = false
     return
   }
   const id = ++seq
   preview.value = null
-  nothingToExtend.value = false
   previewError.value = false
   previewLoading.value = true
   adminSessionsApi.deadlinePreview(props.selection, localIsoDate(date.value))
@@ -144,11 +151,10 @@ function loadPreview() {
       if (id !== seq) return
       preview.value = p
     })
-    .catch((e) => {
+    .catch(() => {
+      // любая ошибка превью — не ошибка действия: сказано на месте, «Продлить» закрыт
       if (id !== seq) return
-      // 422 «продлевать нечего» — штатный ответ: инлайн в модалке (тост уже показал raise)
-      if (e instanceof ApiError && e.status === 422) nothingToExtend.value = true
-      else previewError.value = true
+      previewError.value = true
     })
     .finally(() => {
       if (id === seq) previewLoading.value = false
