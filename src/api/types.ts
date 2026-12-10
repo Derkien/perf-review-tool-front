@@ -279,6 +279,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/competency-sessions/deadline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend Deadline
+         * @description Продление дедлайна (change assessment-session-deadline-extension): выбранным
+         *     или по фильтру реестра; активным — новая дата, история на сессии, переезд
+         *     открытых заданий, аудит и уведомление участникам; закрытые, отменённые и с
+         *     дедлайном позже новой — в skipped с причиной; только администратор.
+         */
+        post: operations["extend_deadline_api_v1_admin_competency_sessions_deadline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-sessions/deadline/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deadline Preview
+         * @description Состав продления дедлайна до нажатия (design реш. D3): сколько продлится,
+         *     сколько пропущено (неактивные отдельно от «дедлайн уже позже»), число
+         *     сотрудников; ничего не пишет; только администратор.
+         */
+        post: operations["deadline_preview_api_v1_admin_competency_sessions_deadline_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/competency-sessions/export": {
         parameters: {
             query?: never;
@@ -3098,6 +3143,19 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** DeadlineIn */
+        DeadlineIn: {
+            /** Deadline */
+            deadline: string;
+            filter?: components["schemas"]["SessionFilterIn"] | null;
+            /** Ids */
+            ids?: number[] | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** DecisionIn */
         DecisionIn: {
             /**
@@ -4273,6 +4331,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnnulIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extend_deadline_api_v1_admin_competency_sessions_deadline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeadlineIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deadline_preview_api_v1_admin_competency_sessions_deadline_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeadlineIn"];
             };
         };
         responses: {

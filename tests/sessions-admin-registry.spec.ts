@@ -4,6 +4,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import Checkbox from 'primevue/checkbox'
+import DatePicker from 'primevue/datepicker'
 import Select from 'primevue/select'
 import MultiSelect from 'primevue/multiselect'
 
@@ -52,6 +53,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     defaults: 0, items_count: 9, forced: false, end_reason: null, end_comment: null,
     annul_reason: null,
     defaults_at_close: 0, needs_review: false, reviewed_at: null, reviewed_by: null,
+    deadline_changes: 0, last_extension: null,
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
   const adminSessionsMock = {
@@ -69,6 +71,10 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     annulPreview: vi.fn(async () => PREVIEW_ACTIVE),
     annul: vi.fn(async (): Promise<any> => ({ annulled: [21], skipped: [], relaunched: [], relaunch_failed: [] })),
     reviewed: vi.fn(async (): Promise<any> => ({ reviewed: [21], skipped: [] })),
+    deadlinePreview: vi.fn(async () => ({
+      extendable: { count: 1, names: ['Дзюба В.В.'] },
+      skipped_closed: 0, skipped_later: 0, employees: 1 })),
+    extendDeadline: vi.fn(async (): Promise<any> => ({ extended: [21], skipped: [] })),
     export: vi.fn(async () => new Blob(['xlsx'])),
   }
   const competenciesMock = {
@@ -929,8 +935,9 @@ describe('кнопка в карточке сотрудника (2.4)', () => {
     const side = actions.element as HTMLElement
     const buttons = Array.from(side.querySelectorAll('[data-testid]')).map((b) =>
       b.getAttribute('data-testid'))
-    // сверху вниз: работа с сессией, разрушительное — отдельно и последним
-    expect(buttons).toEqual(['approve-session-btn', 'return-side-btn', 'annul-session-btn'])
+    // сверху вниз: работа с сессией, продление, разрушительное — отдельно и последним
+    expect(buttons).toEqual(['approve-session-btn', 'return-side-btn', 'extend-deadline-btn',
+                             'annul-session-btn'])
     expect(side.querySelector('[data-testid="annul-session-btn"]')!.closest('.sc-side-danger'))
       .not.toBeNull()
   })
@@ -947,6 +954,7 @@ describe('кнопка в карточке сотрудника (2.4)', () => {
     })
     await settle()
     expect(w.find('[data-testid="annul-session-btn"]').exists()).toBe(false)
+    expect(w.find('[data-testid="extend-deadline-btn"]').exists()).toBe(false)
   })
 
   it('сессия «на утверждении» с признаками: плашка-предупреждение и подтверждение при утверждении', async () => {
@@ -1010,5 +1018,207 @@ describe('кнопка в карточке сотрудника (2.4)', () => {
     await settle()
     expect(w.find('.history-table').text()).toContain('аннулирована')
     expect(w.find('[data-testid="history-annul-reason-7"]').text()).toBe('Ошибка запуска')
+  })
+
+  // --- продление дедлайна (change assessment-session-deadline-extension) ---
+  const cardSession = (over: Record<string, unknown>) => ({
+    id: 7, goal: 'regular', status: 'open', deadline: '2026-12-23', sides: [],
+    matrix_ids: [], needs_replacement_types: [], comments: [], participants: null,
+    status_history: [], deadline_history: [], ...over,
+  })
+
+  it('продление из карточки: кнопка админу на активной сессии, превью уходит с {ids} сессии', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue([cardSession({})])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    const btn = w.find('[data-testid="extend-deadline-btn"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await settle()
+    // дата ещё не выбрана — превью не запрошено; выбор даты запускает его
+    expect(adminSessionsMock.deadlinePreview).not.toHaveBeenCalled()
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    expect(adminSessionsMock.deadlinePreview).toHaveBeenCalledWith({ ids: [7] }, '2030-06-15')
+    expect(w.find('[data-testid="extend-deadline-range"]').text())
+      .toBe('Дедлайн: 2026-12-23 → 2030-06-15')
+  })
+
+  it('сессия вне активных статусов — кнопки продления нет', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue(
+      [cardSession({ status: 'completed' })])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('[data-testid="extend-deadline-btn"]').exists()).toBe(false)
+  })
+
+  it('продлевавшаяся сессия: пометка «продлён: N раз»; без продлений пометки нет', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions.mockResolvedValue([cardSession({
+      deadline: '2030-06-15',
+      deadline_history: [{ from: '2026-12-23', to: '2030-06-15', reason: 'отпуск оценивающих',
+                           by: 'admin@itgri.ru', at: '2026-12-10T12:00:00' }],
+    })])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('[data-testid="session-extended-7"]').text()).toContain('продлён: 1 раз')
+
+    competenciesMock.assessmentSessions.mockResolvedValue([cardSession({})])
+    const w2 = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w2.find('[data-testid="session-extended-7"]').exists()).toBe(false)
+  })
+
+  it('два продления: форма слова «2 раза»', async () => {
+    setAuth('admin')
+    const entry = (to: string) => ({ from: '2026-12-23', to, reason: 'отпуск',
+                                     by: 'admin@itgri.ru', at: '2026-12-10T12:00:00' })
+    competenciesMock.assessmentSessions.mockResolvedValue([cardSession({
+      deadline: '2030-07-01', deadline_history: [entry('2030-06-15'), entry('2030-07-01')],
+    })])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    expect(w.find('[data-testid="session-extended-7"]').text()).toContain('продлён: 2 раза')
+  })
+
+  it('успешное продление: запрос с причиной, сессия перечитана — новая дата и запись на плашке', async () => {
+    setAuth('admin')
+    competenciesMock.assessmentSessions
+      .mockResolvedValueOnce([cardSession({})])
+      .mockResolvedValue([cardSession({
+        deadline: '2030-06-15',
+        deadline_history: [{ from: '2026-12-23', to: '2030-06-15', reason: 'отпуск',
+                             by: 'admin@itgri.ru', at: '2026-12-10T12:00:00' }],
+      })])
+    const w = mount(CompetenciesTab, {
+      props: CARD_PROPS, global: { stubs: { teleport: true, RadarChart: true } },
+    })
+    await settle()
+    await w.find('[data-testid="extend-deadline-btn"]').trigger('click')
+    await settle()
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    await w.find('[data-testid="extend-deadline-reason"]').setValue('отпуск')
+    await w.find('[data-testid="extend-deadline-confirm"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.extendDeadline).toHaveBeenCalledWith(
+      { ids: [7] }, '2030-06-15', 'отпуск')
+    expect(w.find('[data-testid="session-extended-7"]').text()).toContain('продлён: 1 раз')
+    expect(w.find('[data-testid="session-card"]').text()).toContain('2030-06-15')
+  })
+})
+
+describe('продление дедлайна в реестре (assessment-session-deadline-extension)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('действие строки: активной сессии админу, открывает модалку с {ids}; неактивной — нет', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 3, items: [
+      sessionRow({ id: 21 }),
+      sessionRow({ id: 22, status: 'pending_approval' }),
+      sessionRow({ id: 23, status: 'completed' }),
+    ] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="row-extend-21"]').exists()).toBe(true)
+    expect(w.find('[data-testid="row-extend-22"]').exists()).toBe(true)
+    expect(w.find('[data-testid="row-extend-23"]').exists()).toBe(false)
+
+    await w.find('[data-testid="row-extend-21"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="extend-deadline-dialog"]').exists()).toBe(true)
+    expect(adminSessionsMock.deadlinePreview).not.toHaveBeenCalled()
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    expect(adminSessionsMock.deadlinePreview).toHaveBeenCalledWith({ ids: [21] }, '2030-06-15')
+    expect(w.find('[data-testid="extend-deadline-range"]').text())
+      .toBe('Дедлайн: 2026-12-23 → 2030-06-15')
+
+    // не-админ: колонки действий нет вовсе
+    setAuth('employee', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w2 = mountTab()
+    await settle()
+    expect(w2.find('[data-testid="row-extend-21"]').exists()).toBe(false)
+  })
+
+  it('колонка «Дедлайн»: пометка продления только у продлевавшихся строк', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 2, items: [
+      sessionRow({ id: 21, deadline_changes: 2,
+                   last_extension: { to: '2027-01-05', reason: 'отпуск оценивающих',
+                                     at: '2026-12-10T12:00:00' } }),
+      sessionRow({ id: 22 }),
+    ] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="session-extended-21"]').exists()).toBe(true)
+    expect(w.find('[data-testid="session-extended-22"]').exists()).toBe(false)
+  })
+
+  it('массовое «Продлить выбранным (K)»: K — только активные из отмеченных; тело {ids}; после успеха реестр перезагружен', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+      sessionRow({ id: 21 }),
+      sessionRow({ id: 22, status: 'pending_approval' }),
+      sessionRow({ id: 23, status: 'completed' }),
+    ] })
+    const w = mountTab()
+    await settle()
+    const table = w.findComponent({ name: 'AppTable' })
+    table.vm.$emit('toggle-key', '21')
+    table.vm.$emit('toggle-key', '22')
+    table.vm.$emit('toggle-key', '23') // завершённая в K не попадает
+    await settle()
+    const bulk = w.find('[data-testid="bulk-extend"]')
+    expect(bulk.text()).toContain('Продлить выбранным (2)…')
+    // фильтр (5) шире выборки — «все по фильтру» тоже видна
+    expect(w.find('[data-testid="bulk-extend-filtered"]').text()).toContain('все по фильтру (5)…')
+    await bulk.trigger('click')
+    await settle()
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    await w.find('[data-testid="extend-deadline-reason"]').setValue('отпуск')
+    await w.find('[data-testid="extend-deadline-confirm"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.extendDeadline).toHaveBeenCalledWith(
+      { ids: [21, 22] }, '2030-06-15', 'отпуск')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Продлено: 1 · пропущено: 0' }))
+    // после успеха выбор снят и реестр перезагружен (изначальный load + перечитывание)
+    expect(adminSessionsMock.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('«все по фильтру»: тело {filter}, без прежнего дедлайна', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [sessionRow({})] })
+    const w = mountTab()
+    await settle()
+    // без отметки строки масс-панель скрыта
+    expect(w.find('[data-testid="bulk-extend-filtered"]').exists()).toBe(false)
+    const table = w.findComponent({ name: 'AppTable' })
+    table.vm.$emit('toggle-key', '21')
+    await settle()
+    await w.find('[data-testid="bulk-extend-filtered"]').trigger('click')
+    await settle()
+    w.findComponent(DatePicker).vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    expect(w.find('[data-testid="extend-deadline-range"]').exists()).toBe(false)
+    await w.find('[data-testid="extend-deadline-reason"]').setValue('общий сдвиг')
+    await w.find('[data-testid="extend-deadline-confirm"]').trigger('click')
+    await settle()
+    expect(adminSessionsMock.extendDeadline).toHaveBeenCalledWith(
+      expect.objectContaining({ filter: expect.objectContaining({}) }), '2030-06-15', 'общий сдвиг')
   })
 })

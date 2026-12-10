@@ -104,6 +104,7 @@ import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import { adminSessionsApi, dictionariesApi, type AnnulPreview, type AnnulSelection } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { employeesWord, plural, sessionsWord } from '../domain/plural'
 
 const props = defineProps<{ selection: AnnulSelection }>()
 const visible = defineModel<boolean>('visible', { default: false })
@@ -138,20 +139,6 @@ const allLink = computed(() => router.resolve({
 }).href)
 const canConfirm = computed(() => !!reason.value)
 
-/** форма слова по числу: 1, 21, 101 — one; 2–4, 22–24 — few; иначе many (11–14 — many) */
-function plural(n: number, one: string, few: string, many: string): string {
-  const ten = n % 10, hundred = n % 100
-  if (ten === 1 && hundred !== 11) return one
-  return ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? few : many
-}
-/** 1 сессия / 2 сессии / 5 сессий / 21 сессия */
-function sessionsWord(n: number): string {
-  return plural(n, 'сессия', 'сессии', 'сессий')
-}
-/** 1 сотрудник / 2 сотрудника / 5 сотрудников */
-function employeesWord(n: number): string {
-  return plural(n, 'сотрудник', 'сотрудника', 'сотрудников')
-}
 /** 1 сотруднику / 2 сотрудникам / 5 сотрудникам */
 function employeesTo(n: number): string {
   return `${n} ${plural(n, 'сотруднику', 'сотрудникам', 'сотрудникам')}`

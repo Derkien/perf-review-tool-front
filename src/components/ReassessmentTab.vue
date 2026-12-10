@@ -120,6 +120,7 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { staffApi, reassessmentApi, type ReassessmentSummary, type LaunchProgress,
   type AssignmentProgressMatrix } from '../api/endpoints'
+import { localIsoDate } from '../domain/date'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const toast = useToast()
@@ -172,7 +173,7 @@ function selection(): Parameters<typeof reassessmentApi.launch>[0] {
     functional_group: functionalGroup.value,
     org_unit_id: orgUnitId.value,
     employee_ids: employeeIds.value,
-    due_date: dueDate.value ? dueDate.value.toISOString().slice(0, 10) : null,
+    due_date: dueDate.value ? localIsoDate(dueDate.value) : null,
     reason: bypassReason.value.trim() || null,
   }
 }
@@ -225,7 +226,7 @@ async function doLaunch() {
     header: 'Запустить переоценку?',
     message: `Кого: ${preview.value.selected} в выборке (${totalCreated.value} получат задания)`
       + `\nФильтры: ${filtersText()}`
-      + `\nДедлайн: ${dueDate.value ? dueDate.value.toISOString().slice(0, 10) : 'без срока'}`
+      + `\nДедлайн: ${dueDate.value ? localIsoDate(dueDate.value) : 'без срока'}`
       + `\nОкно свежести: ${preview.value.freshness_days ?? '—'} дн.`
       + (reason ? `\nИсключение минимального периода: ${reason}` : ''),
     okLabel: 'Запустить',

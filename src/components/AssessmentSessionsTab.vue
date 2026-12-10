@@ -122,7 +122,11 @@
         <template #body="{ data: s }">
           <span class="wf-nowrap" :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}
             <i v-if="s.overdue" class="pi pi-exclamation-triangle" aria-label="просрочено"
-               v-tooltip.top="'Дедлайн истёк'" /></span>
+               v-tooltip.top="'Дедлайн истёк'" />
+            <!-- продлевали — пометка с последней сменой в подсказке -->
+            <i v-if="s.deadline_changes > 0" class="pi pi-calendar-plus ext"
+               :data-testid="`session-extended-${s.id}`" aria-label="дедлайн продлён"
+               v-tooltip.top="extendedTip(s)" /></span>
         </template>
       </Column>
       <Column header="Схемы" style="width: 122px">
@@ -167,6 +171,11 @@
             <i v-if="!['cancelled', 'annulled'].includes(s.status)" class="pi pi-ban act danger"
                :data-testid="`row-annul-${s.id}`" aria-label="Аннулировать"
                v-tooltip.top="'Аннулировать сессию с причиной'" @click="openAnnul({ ids: [s.id] })" />
+            <!-- продление — только активным сессиям (бэк классифицирует те же статусы) -->
+            <i v-if="['open', 'pending_approval'].includes(s.status)" class="pi pi-calendar-plus act"
+               :data-testid="`row-extend-${s.id}`" aria-label="Продлить дедлайн"
+               v-tooltip.top="'Продлить дедлайн с причиной'"
+               @click="openExtend({ ids: [s.id] }, s.deadline)" />
             <i v-if="s.needs_review" class="pi pi-check-circle act"
                :data-testid="`row-reviewed-${s.id}`" aria-label="Разобрано"
                v-tooltip.top="reviewedTip(s)" @click="askReviewedIds([s.id])" />
@@ -188,6 +197,18 @@
               @click="openAnnul({ filter: currentFilter() })" />
       <!-- «Разобрано»: только отмеченные строки «требует разбора»; «все по фильтру» —
            лишь при включённом фильтре «требует разбора» и когда выборка уже -->
+      <!-- продление дедлайна: активным из отмеченных; «все по фильтру» — когда
+           фильтр шире выборки (признак продления у строк не проверяем — решает бэк) -->
+      <Button v-if="activeSelection.length" icon="pi pi-calendar-plus"
+              :label="`Продлить выбранным (${activeSelection.length})…`" size="small" text
+              :loading="busy" data-testid="bulk-extend"
+              v-tooltip.top="'Продлить дедлайн выбранных активных сессий с причиной'"
+              @click="openExtend({ ids: activeSelection.map((s) => s.id) })" />
+      <Button v-if="total > selectedKeys.size" icon="pi pi-calendar-plus"
+              :label="`все по фильтру (${total})…`" size="small" text
+              :loading="busy" data-testid="bulk-extend-filtered"
+              v-tooltip.top="'Продлить дедлайн всем сессиям текущего фильтра, включая невыбранные'"
+              @click="openExtend({ filter: currentFilter() })" />
       <Button v-if="reviewSelection.length" icon="pi pi-check-circle"
               :label="`Разобрано (${reviewSelection.length})…`" size="small" text :loading="busy"
               data-testid="bulk-reviewed"
@@ -203,6 +224,8 @@
 
   <AnnulSessionDialog v-model:visible="annulVisible" :selection="annulSelection"
                       @annulled="onAnnulled" />
+  <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
+                        :current-deadline="extendCurrentDeadline" @extended="onExtended" />
   <SessionMarksDialog v-model:visible="marksVisible" :session-id="marksSessionId" />
 </template>
 
@@ -210,6 +233,7 @@
 // shortcut: сортировка DataTable — в пределах загруженной страницы (сервер отдаёт по id desc)
 import AppTable from './AppTable.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
+import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
 import MassActionBar from './MassActionBar.vue'
 import { computed, onMounted, ref } from 'vue'
@@ -227,6 +251,8 @@ import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type Admi
   type AnnulSelection, type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { localIsoDate } from '../domain/date'
+import { timesWord } from '../domain/plural'
 import { useToast } from 'primevue/usetoast'
 
 const VIEW_OPTIONS = [
@@ -414,6 +440,32 @@ function matricesText(s: AdminSessionRow): string {
   return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'
 }
 
+// --- продление дедлайна (change assessment-session-deadline-extension) ---
+const ACTIVE_STATUSES = ['open', 'pending_approval']
+/** подсказка пометки в колонке «Дедлайн» */
+function extendedTip(s: AdminSessionRow): string {
+  return `Продлён: ${s.deadline_changes} ${timesWord(s.deadline_changes)}`
+    + ` · последний раз до ${s.last_extension?.to} — ${s.last_extension?.reason}`
+}
+/** отмеченные строки текущей страницы, применимые к продлению */
+const activeSelection = computed(() =>
+  items.value.filter((s) => selectedKeys.value.has(String(s.id)) && ACTIVE_STATUSES.includes(s.status)))
+
+const extendVisible = ref(false)
+const extendSelection = ref<{ ids?: number[]; filter?: SessionRegistryFilter }>({})
+/** прежний дедлайн — только одиночному продлению (строка реестра) */
+const extendCurrentDeadline = ref<string | undefined>(undefined)
+function openExtend(selection: { ids?: number[]; filter?: SessionRegistryFilter },
+                    currentDeadline?: string) {
+  extendSelection.value = selection
+  extendCurrentDeadline.value = currentDeadline
+  extendVisible.value = true
+}
+function onExtended() {
+  clearSelection()
+  void load()
+}
+
 // --- «требует разбора» (change assessment-session-review) ---
 /** сессия с признаками (принудительное закрытие или системные оценки при закрытии),
  *  у которой разбор уже закрыт — пометка «разобрано» вместо красной метки */
@@ -485,11 +537,8 @@ async function downloadExport() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    // дата в имени — локальная: UTC после полуночи по МСК дал бы вчерашний день
-    const now = new Date()
-    const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
-                 String(now.getDate()).padStart(2, '0')].join('-')
-    a.download = `assessment-sessions-${day}.xlsx`
+    // дата в имени — локальная (тот же хелпер, что у дат дедлайнов)
+    a.download = `assessment-sessions-${localIsoDate(new Date())}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
   } catch { /* raise уже показал ошибку */ } finally { exporting.value = false }
@@ -529,6 +578,7 @@ function openMarks(s: AdminSessionRow) {
 .act { cursor: pointer; color: #2563eb; }
 .act:hover { color: #1d4ed8; }
 .act.danger { color: #dc2626; }
+.ext { color: #2563eb; margin-left: 4px; }
 .dl-overdue { color: #dc2626; font-weight: 600; }
 .cell-nochange { color: #64748b; font-style: italic; }
 .wf-nowrap { white-space: nowrap; }

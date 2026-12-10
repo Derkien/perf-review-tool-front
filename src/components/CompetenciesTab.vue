@@ -26,6 +26,11 @@
           <div class="sc-row sc-head">
             <b>Session #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
             дедлайн {{ activeSession.deadline }}
+            <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
+            <span v-if="activeSession.deadline_history?.length" class="muted small"
+                  :data-testid="`session-extended-${activeSession.id}`"
+                  v-tooltip.top="extensionTip()">· продлён:
+              {{ activeSession.deadline_history.length }} {{ timesWord(activeSession.deadline_history.length) }}</span>
             <Tag :value="sessionStatusLabel(activeSession.status)"
                  :severity="activeSession.status === 'pending_approval' ? 'warn'
                           : activeSession.status === 'approved' ? 'success' : 'info'"
@@ -132,6 +137,11 @@
           <Button v-if="canApprove && activeSession.status === 'pending_approval'"
                   label="Вернуть на доработку" severity="warn" size="small" outlined
                   data-testid="return-side-btn" @click="returnVisible = true" />
+          <!-- продление дедлайна администратором: та же модалка, что в реестре;
+               выше разрушительных действий, до отделителя -->
+          <Button v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
+                  label="Продлить дедлайн…" severity="primary" size="small" outlined
+                  data-testid="extend-deadline-btn" @click="openExtendDeadline" />
           <!-- аннулирование активной сессии администратором: та же модалка, что в
                реестре; отдельно от остальных действий — внизу за отделителем -->
           <div v-if="isAdmin && ['open', 'pending_approval'].includes(activeSession.status)"
@@ -481,6 +491,9 @@
     <!-- аннулирование активной сессии администратором — общая с реестром модалка -->
     <AnnulSessionDialog v-model:visible="annulVisible" :selection="annulSelection"
                         data-testid="card-annul-dialog" @annulled="onAnnulled" />
+    <!-- продление дедлайна активной сессии администратором — общая с реестром модалка -->
+    <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
+                          :current-deadline="activeSession?.deadline" @extended="onExtended" />
   </div>
 </template>
 
@@ -499,10 +512,12 @@ import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
 import SessionReturnDialog from './SessionReturnDialog.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
+import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
 import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
   SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { timesWord } from '../domain/plural'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useToast } from 'primevue/usetoast'
@@ -544,7 +559,9 @@ const activeSession = ref<{ id: number; goal: string; deadline: string
     manager: Record<string, { covered: number; total: number; stages: StageComp[] } | undefined> } | null
   managers?: Record<string, ManagerRef[]>
   participants?: ParticipantRow[] | null
-  status_history?: { status: string; at: string }[] } | null>(null)
+  status_history?: { status: string; at: string }[]
+  /** история продлений дедлайна (change assessment-session-deadline-extension) */
+  deadline_history?: { from: string; to: string; reason: string; by: string; at: string }[] } | null>(null)
 
 /** выполненная загрузка сессии — предвыбор версии ждёт её (правило смотрит на сессию) */
 let sessionLoad: Promise<void> = Promise.resolve()
@@ -565,7 +582,8 @@ function loadActiveSession() {
             completeness: open.completeness ?? null,
             managers: open.managers ?? {},
             participants: open.participants ?? null,
-            status_history: open.status_history || [] }
+            status_history: open.status_history || [],
+            deadline_history: open.deadline_history ?? [] }
         : null
     } catch { activeSession.value = null }
   })()
@@ -862,6 +880,27 @@ function openAnnulSession() {
 }
 async function onAnnulled() {
   await Promise.all([loadActiveSession(), load()])
+}
+
+/** продление дедлайна активной сессии: выборка — ровно эта сессия; после —
+ *  плашка и дедлайн перечитываются */
+const extendVisible = ref(false)
+const extendSelection = ref<{ ids: number[] }>({ ids: [] })
+function openExtendDeadline() {
+  if (!activeSession.value) return
+  extendSelection.value = { ids: [activeSession.value.id] }
+  extendVisible.value = true
+}
+async function onExtended() {
+  // как у аннулирования: плашка (сессия) и таблица истории (там колонка дедлайна)
+  await Promise.all([loadActiveSession(), load()])
+}
+
+/** история продлений в подсказке плашки — по строке на запись */
+function extensionTip(): string {
+  return (activeSession.value?.deadline_history || []).map((h) =>
+    `${h.from} → ${h.to} · ${h.reason} · ${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
+  ).join('\n')
 }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */

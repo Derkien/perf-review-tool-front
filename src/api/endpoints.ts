@@ -1529,6 +1529,9 @@ export type AdminSessionRow = {
   /** системных оценок при закрытии и отметка разбора (change assessment-session-review) */
   defaults_at_close: number; needs_review: boolean
   reviewed_at: string | null; reviewed_by: string | null
+  /** сколько раз продлевали дедлайн и последняя смена (change assessment-session-deadline-extension) */
+  deadline_changes: number
+  last_extension: { to: string; reason: string; at: string } | null
   created_at: string | null; closed_at: string | null
 }
 /** Отметки сессии для просмотра администратором (read-only). */
@@ -1564,6 +1567,15 @@ export type AnnulResult = {
 }
 export type ReviewResult = {
   reviewed: number[]; skipped: { id: number; reason: string }[]
+}
+/** Превью продления дедлайна: продлеваются только активные с более ранним дедлайном. */
+export type DeadlinePreview = {
+  extendable: { count: number; names: string[] }
+  skipped_closed: number; skipped_later: number
+  employees: number
+}
+export type DeadlineResult = {
+  extended: number[]; skipped: { id: number; reason: string }[]
 }
 
 /** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
@@ -1612,6 +1624,24 @@ export const adminSessionsApi = {
       body: selection as never,
     })
     if (error) raise(error, '/admin/competency-sessions/reviewed')
+    return data as never
+  },
+  /** Превью продления дедлайна: ничего не пишет; 422 — продлевать нечего
+   *  (все сессии выборки закрыты/отменены/с дедлайном не раньше новой даты). */
+  async deadlinePreview(selection: AnnulSelection, deadline: string): Promise<DeadlinePreview> {
+    const { data, error } = await client.POST('/admin/competency-sessions/deadline/preview', {
+      body: { ...selection, deadline } as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/deadline/preview')
+    return data as never
+  },
+  /** Продление дедлайна (change assessment-session-deadline-extension): активным
+   *  с более ранним дедлайном — новая дата, история, уведомление; причина 1–500. */
+  async extendDeadline(selection: AnnulSelection, deadline: string, reason: string): Promise<DeadlineResult> {
+    const { data, error } = await client.POST('/admin/competency-sessions/deadline', {
+      body: { ...selection, deadline, reason } as never,
+    })
+    if (error) raise(error, '/admin/competency-sessions/deadline')
     return data as never
   },
   /** Выгрузка строк реестра по фильтру — xlsx (без пагинации). */
