@@ -1281,6 +1281,9 @@ export type SessionSide = {
   /** «под угрозой срыва»: действующий не может оценивать тип */
   at_risk?: boolean
   can_confirm?: boolean
+  /** отказ не по роли: смотрящий — держатель права, но не действующий
+   *  (запасной или вне списка); причина — вердикт бэка, не вывод фронта */
+  confirm_block?: 'not_acting'
   proxy_saves?: { employee_id: number; user_id: number; at: string }[]
   confirmed_by?: number
   /** закрыта системой принудительным закрытием, а не исполнителем */

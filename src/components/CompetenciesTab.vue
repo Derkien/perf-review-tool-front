@@ -121,7 +121,7 @@
 
           <!-- уведомление о роли — внутри блока сессии -->
           <div v-if="roleNotice" class="sc-row" data-testid="role-notice">
-            <Tag :value="roleNotice" severity="secondary" v-tooltip.top="orgMarkHint" />
+            <Tag :value="roleNotice" severity="secondary" v-tooltip.top="roleNoticeHint" />
           </div>
 
           <!-- администратору: кто из участников какую сторону не подтвердил -->
@@ -643,14 +643,26 @@ const mySide = computed<SessionSide | null>(() => {
 const mySideDraft = computed(() =>
   activeSession.value?.status === 'open' && mySide.value?.status === 'draft')
 
-/** уведомление о роли — внутри блока сессии: держатель права разметки смотрит
- *  сторону оценки, которую подтверждает не он (например, функц. рукль — soft) */
-const roleNotice = computed(() => {
+/** сторона текущего типа, которую смотрящий не подтверждает (вердикт бэка) */
+const notMySide = computed<SessionSide | null>(() => {
   const s = activeSession.value
-  if (!s || props.perms.is_self || !props.perms.edit_marks || mySide.value) return ''
+  if (!s || props.perms.is_self || !props.perms.edit_marks || mySide.value) return null
   const side = (s.sides || []).find((x) => x.role === 'manager' && x.type_code === kind.value)
-  return side && side.status !== 'submitted' ? `разметка ${kind.value} — не ваша роль` : ''
+  return side && side.status !== 'submitted' ? side : null
 })
+/** уведомление о блокировке — внутри блока сессии: держатель права разметки смотрит
+ *  сторону оценки, которую подтверждает не он. Причину называет бэк: не его роль
+ *  (например, функц. рукль — soft) либо не действующий (запасной) — confirm_block */
+const roleNotice = computed(() =>
+  notMySide.value?.confirm_block === 'not_acting'
+    ? `оценку ${kind.value} ведёт действующий ответственный`
+    : notMySide.value ? `разметка ${kind.value} — не ваша роль` : '')
+const roleNoticeHint = computed(() =>
+  notMySide.value?.confirm_block === 'not_acting'
+    ? 'Продолжить и завершить сторону может только действующий ответственный. '
+      + 'Запасной подключится, когда администратор назначит его действующим, — '
+      + 'придут задание и уведомление.'
+    : orgMarkHint.value)
 
 /** этапы моей стороны (все) и те, что пока нельзя завершить (полнота обязательна) */
 const sideStages = computed<StageComp[]>(() => {

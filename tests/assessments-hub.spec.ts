@@ -744,6 +744,22 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     expect(notice.text()).toContain('разметка soft — не ваша роль')
   })
 
+  it('запасной (роль подходит, но он не действующий): кнопок нет, пояснение называет причину — ведёт действующий', async () => {
+    // регрессия live 11.12: пояснение выводилось из роли и писало запасному
+    // «не ваша роль»; причина — только вердикт бэка (confirm_block)
+    setAuth([], 'line-manager')
+    verdict = { self: false, soft: false, hard: false }
+    adminSides = { soft: { confirm_block: 'not_acting' }, hard: {} }
+    const w = await mountSoft()
+    adminSides = {}
+    expect(w.find('[data-testid="open-mark-form-btn"]').exists()).toBe(false)
+    expect(w.find('[data-testid="confirm-side-btn"]').exists()).toBe(false)
+    const notice = w.find('[data-testid="session-card"] [data-testid="role-notice"]')
+    expect(notice.exists()).toBe(true)
+    expect(notice.text()).toContain('оценку soft ведёт действующий ответственный')
+    expect(notice.text()).not.toContain('не ваша роль')
+  })
+
   it('оцениваемый с правом разметки вносит самооценку, а не оценку самого себя', async () => {
     // регрессия одноролевой модели: тимлид на своей карточке работал с manager-стороной
     setAuth([], 'line-manager')

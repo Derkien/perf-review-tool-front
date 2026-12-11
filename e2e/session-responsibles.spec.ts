@@ -158,6 +158,12 @@ test.describe('Ответственные стороны сессии (change as
     await card.openCompAs(VANKOV, dzuba)
     await expect(card.continueBtn).toHaveCount(0)
     await expect(card.finishBtn).toHaveCount(0)
+    // на soft (его роль) пояснение называет причину — ведёт действующий, а не «не ваша роль»
+    await card.selectType('Софты')
+    await expect(card.continueBtn).toHaveCount(0)
+    const notice = card.sessionCard.getByTestId('role-notice')
+    await expect(notice).toContainText('ведёт действующий ответственный')
+    await expect(notice).not.toContainText('не ваша роль')
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/01-spare-no-buttons.png`, fullPage: true })
 
     // черновые отметки действующего — после замены должны остаться на месте
