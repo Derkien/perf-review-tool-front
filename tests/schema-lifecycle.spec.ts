@@ -58,7 +58,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
-import { competenciesApi, staffApi } from '../src/api/endpoints'
+import { competenciesApi } from '../src/api/endpoints'
 
 async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
@@ -161,30 +161,26 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   })
 
   it('назначение сменило действующего на открытых сессиях — строка в окне называет сессию, тип и кто → кто', async () => {
-    // заказчик 11.12: правка реестра выглядела так, будто ничего не произошло
-    const list = staffApi.listEmployees as ReturnType<typeof vi.fn>
-    const baseImpl = list.getMockImplementation() as unknown as () => Promise<unknown>
-    list.mockImplementation(async () => [
-      { id: 5, full_name: 'Логинов Пётр' }, { id: 6, full_name: 'Смирнов Сергей' },
-      { id: 7, full_name: 'Бэкендов Борис' }])
+    // заказчик 11.12: правка реестра выглядела так, будто ничего не произошло.
+    // Имена — из ответа: в кадровом списке фронта (одни активные) есть только
+    // Логинов, остальных там нет — по id строка показала бы «#6», «#7»
     ;(competenciesApi.assignAssessors as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       added: 1, assignments_created: 1, assignments_cancelled: 1, spares_added: 0,
-      acting_changed: [{ session_id: 2, employee_id: 7, type_code: 'soft',
-        former_employee_id: 5, acting_employee_id: 6 }] })
-    try {
-      const w = await mountExpanded()
-      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
-      await settle()
-      ;(w.vm as any).assessorsPick = [6]
-      await settle()
-      await w.find('[data-testid="assessors-assign"]').trigger('click')
-      await settle()
-      expect(notice(w).text()).toContain('Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
-        + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены.')
-      // задания пересозданы — предупреждением, а не «всё прошло успешно»
-      expect((w.vm as any).registryNotice.severity).toBe('warn')
-      expect(toastAdd).not.toHaveBeenCalled()
-    } finally { list.mockImplementation(baseImpl) }
+      acting_changed: [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
+        type_code: 'soft', former_employee_id: 5, former_employee_name: 'Логинов Пётр',
+        acting_employee_id: 6, acting_employee_name: 'Смирнов Сергей' }] })
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    ;(w.vm as any).assessorsPick = [6]
+    await settle()
+    await w.find('[data-testid="assessors-assign"]').trigger('click')
+    await settle()
+    expect(notice(w).text()).toContain('Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
+      + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены.')
+    // задания пересозданы — предупреждением, а не «всё прошло успешно»
+    expect((w.vm as any).registryNotice.severity).toBe('warn')
+    expect(toastAdd).not.toHaveBeenCalled()
   })
 
   it('диалог ответственных: после версии другого типа — тип и список из загруженного чек-листа, не «Нет данных»', async () => {

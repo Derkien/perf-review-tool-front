@@ -771,10 +771,10 @@ const registryNotice = ref<{ severity: 'success' | 'info' | 'warn'; text: string
 watch(assessorsType, () => { registryNotice.value = null })
 
 /** Последствия правки реестра для открытых сессий — по следствию из ответа
- *  (id, имена — из списка сотрудников): где сменился действующий, кому вошли
- *  запасные; ничего не поменялось — сказать это явно (заказчик 11.12: правка
- *  реестра выглядела так, будто в системе ничего не произошло). Сменившийся
- *  действующий — предупреждением: задания пересозданы. */
+ *  (имена — с бэка): где сменился действующий, кому вошли запасные; ничего не
+ *  поменялось — сказать это явно (заказчик 11.12: правка реестра выглядела так,
+ *  будто в системе ничего не произошло). Сменившийся действующий —
+ *  предупреждением: задания пересозданы. */
 function showEffects(r: RegistryEffects): void {
   registryNotice.value = {
     severity: r.acting_changed.length ? 'warn' : 'info',
@@ -783,12 +783,10 @@ function showEffects(r: RegistryEffects): void {
 }
 
 function effectsText(r: RegistryEffects): string {
-  const name = (id: number | null) =>
-    employeeOptions.value.find((o) => o.value === id)?.label || (id ? `#${id}` : '—')
   if (r.acting_changed.length) {
     return 'Действующий сменился: ' + r.acting_changed.map((c) =>
-      `сессия #${c.session_id} (${name(c.employee_id)}), ${c.type_code}: `
-      + `${name(c.former_employee_id)} → ${name(c.acting_employee_id)}`).join('; ')
+      `сессия #${c.session_id} (${c.employee_name}), ${c.type_code}: `
+      + `${c.former_employee_name ?? '—'} → ${c.acting_employee_name}`).join('; ')
       + '. Задания пересозданы, уведомления отправлены.'
   }
   return r.spares_added

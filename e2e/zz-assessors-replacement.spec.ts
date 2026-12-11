@@ -186,6 +186,9 @@ test('деактивация ответственного: сессия под �
     await expect(notice).toBeVisible()
     await expect(notice).toContainText('Действующий сменился')
     await expect(notice).toContainText(`сессия #${sessionId}`)
+    // имена — с бэка: деактивированный прежде действующий в кадровом списке
+    // (только активные) не находится, строка показывала «#4 → …»
+    await expect(notice).not.toContainText(/#\d+ →/)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02b-registry-acting-changed.png' })
     await page.keyboard.press('Escape')
     await registry.waitFor({ state: 'hidden' })

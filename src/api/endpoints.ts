@@ -466,8 +466,11 @@ export const reviewsApi = {
 export type RegistryEffects = {
   assignments_created: number
   assignments_cancelled: number
-  acting_changed: { session_id: number; employee_id: number; type_code: string
-    former_employee_id: number | null; acting_employee_id: number | null }[]
+  /** имена — с бэка: уволенного прежнего действующего нет в кадровом списке
+   *  фронта (там только активные), по id интерфейс показал бы «#4» */
+  acting_changed: { session_id: number; employee_id: number; employee_name: string | null
+    type_code: string; former_employee_id: number | null; former_employee_name: string | null
+    acting_employee_id: number | null; acting_employee_name: string | null }[]
   spares_added: number
 }
 
