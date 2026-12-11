@@ -3078,34 +3078,22 @@ export interface components {
         };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_import_dictionaries_apply_api_v1_admin_dictionaries_import_apply_post */
         Body_import_dictionaries_apply_api_v1_admin_dictionaries_import_apply_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_import_dictionaries_preview_api_v1_admin_dictionaries_import_preview_post */
         Body_import_dictionaries_preview_api_v1_admin_dictionaries_import_preview_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_preview_import_api_v1_imports__import_type__preview_post */
         Body_preview_import_api_v1_imports__import_type__preview_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** BroadcastIn */
