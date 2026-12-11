@@ -230,9 +230,17 @@ test('деактивация ответственного: сессия под �
     await expect(row.getByTestId('session-goal')).toContainText('цель: плановый · до')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/03-hub-new-executor.png', fullPage: true })
 
-    // 7. архивная версия: реестр на чтение — ни назначения, ни удаления
-    const archived = groups.flatMap((g) => g.versions.map((v) => ({ g, v })))
-      .find((x) => x.v.status === 'archived')!
+    // 7. архивная версия: реестр на чтение — ни назначения, ни удаления.
+    //    Самодостаточно: архивная в мире есть только после прежних спеков полного
+    //    прогона — в изолированном создаём её сами (устаревшая → архив через API)
+    const allVersions = groups.flatMap((g) => g.versions.map((v) => ({ g, v })))
+    const archived = allVersions.find((x) => x.v.status === 'archived')
+      ?? allVersions.find((x) => x.v.status === 'deprecated')!
+    if (archived.v.status !== 'archived') {
+      const resp = await request.post(`/api/v1/competencies/schemas/${archived.v.id}/archive`,
+        { headers: auth })
+      expect(resp.status(), `архив: ${await resp.text()}`).toBeLessThan(300)
+    }
     await page.goto('about:blank')
     await login(page, ADMIN)
     await schemas.open()
