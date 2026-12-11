@@ -209,7 +209,20 @@ test.describe('Ответственные стороны сессии (change as
     // плашка — новый состав: Ванков действующий
     await expect(card.mgrGroup('soft')).toContainText('Ванков Сергей')
     await expect(card.mgrGroup('soft')).toContainText('действующий')
+    await expect(page.getByTestId('unconfirmed-list')).toContainText('soft — Ванков Сергей')
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/05-plate-after-act.png`, fullPage: true })
+
+    // обратная замена: новый действующий с бóльшим id — «Не подтвердили» называет
+    // его, а не прежнего (регрессия 11.12: участники стороны шли в порядке id)
+    await card.openResponsibles()
+    await dlg.actStart(loginov).click()
+    await dlg.actReason.fill(REASON)
+    await dlg.actConfirm.click()
+    await expect(dlg.row(loginov)).toContainText('действующий')
+    await page.keyboard.press('Escape')
+    await expect(dlg.root).toBeHidden()
+    await expect(page.getByTestId('unconfirmed-list')).toContainText('soft — Логинов Пётр')
+    await expect(page.getByTestId('unconfirmed-list')).not.toContainText('soft — Ванков Сергей')
   })
 
   test('реестр сессий: действие строки «Ответственные…» — только открытой сессии', async ({ page, request }) => {
