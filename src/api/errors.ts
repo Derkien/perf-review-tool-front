@@ -26,7 +26,9 @@ export interface ErrorEntry {
   message: string
   url?: string
   status?: number
-  user?: string
+  /** обезличенный идентификатор пользователя: журнал уходит в консоль и при
+   *  подключении — во внешние системы, email туда писать нельзя (PII-правило) */
+  user_id?: number
   route?: string
   context?: Record<string, unknown>
 }
@@ -36,7 +38,7 @@ export function logError(entry: Omit<ErrorEntry, 'at'>) {
   const me = localStorage.getItem('me')
   const full: ErrorEntry = {
     at: new Date().toISOString(),
-    user: me ? JSON.parse(me)?.email : undefined,
+    user_id: me ? JSON.parse(me)?.id : undefined,
     route: location.hash,
     ...entry,
   }

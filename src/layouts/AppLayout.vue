@@ -52,7 +52,7 @@
           <span v-if="e.status" class="muted">HTTP {{ e.status }}</span>
         </div>
         <div class="err-msg">{{ e.message }}</div>
-        <div class="muted err-ctx">{{ e.user }} · {{ e.route }} · {{ e.url }}</div>
+        <div class="muted err-ctx">{{ e.user_id }} · {{ e.route }} · {{ e.url }}</div>
       </div>
       <p v-if="!errorLog.length" class="muted">ошибок нет 🎉</p>
     </Dialog>
