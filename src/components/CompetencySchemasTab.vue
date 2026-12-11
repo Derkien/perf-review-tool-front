@@ -356,6 +356,12 @@
                   v-tooltip.top="readiness.ready ? '' : 'Закройте пункты чек-листа'"
                   data-testid="mark-ready" @click="markReady" />
         </div>
+        <!-- результат правки реестра — строкой в самом окне (оно остаётся открытым):
+             тосты поверх открытого окна складываются стопкой и перекрывают его шапку -->
+        <Message v-if="registryNotice" :severity="registryNotice.severity" :closable="false"
+                 data-testid="registry-notice">
+          {{ registryNotice.text }}
+        </Message>
       </div>
     </Dialog>
   </div>
@@ -363,7 +369,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -729,6 +735,7 @@ function openAssessors(g: GroupRow, v: SchemaVersion) {
   // в диалоге — только загруженное: чек-лист и тип прежней версии не показываются
   readiness.value = null
   assessorsType.value = ''
+  registryNotice.value = null
   void loadReadiness(v.id)
   void loadEmployeeOptions()
 }
@@ -757,10 +764,24 @@ async function refreshAssessors() {
   if (assessorsVersion.value) await loadReadiness(assessorsVersion.value.id)
 }
 
+/** результат правки реестра — строкой в самом (открытом) окне, без тостов:
+ *  тосты поверх окна складываются стопкой и перекрывают его шапку */
+const registryNotice = ref<{ severity: 'success' | 'info' | 'warn'; text: string } | null>(null)
+// следствие относится к типу, который правили: при смене типа строка сбрасывается
+watch(assessorsType, () => { registryNotice.value = null })
+
 /** Последствия правки реестра для открытых сессий — по следствию из ответа
  *  (id, имена — из списка сотрудников): где сменился действующий, кому вошли
  *  запасные; ничего не поменялось — сказать это явно (заказчик 11.12: правка
- *  реестра выглядела так, будто в системе ничего не произошло). */
+ *  реестра выглядела так, будто в системе ничего не произошло). Сменившийся
+ *  действующий — предупреждением: задания пересозданы. */
+function showEffects(r: RegistryEffects): void {
+  registryNotice.value = {
+    severity: r.acting_changed.length ? 'warn' : 'info',
+    text: effectsText(r),
+  }
+}
+
 function effectsText(r: RegistryEffects): string {
   const name = (id: number | null) =>
     employeeOptions.value.find((o) => o.value === id)?.label || (id ? `#${id}` : '—')
@@ -783,12 +804,11 @@ async function assignPicked() {
     const r = await competenciesApi.assignAssessors(assessorsVersion.value.id,
       assessorsType.value, assessorsPick.value)
     assessorsPick.value = []
-    toast.add({ severity: 'success', summary: 'Ответственные назначены',
-      detail: effectsText(r), life: 9000 })
     // окно остаётся открытым: результат виден сразу, без повторного открытия
     // (заказчик 11.12); список и чек-лист перечитаны на месте
     await refreshAssessors()
     await load()
+    showEffects(r)
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
@@ -819,10 +839,9 @@ async function removeAssessorRow(a: { employee_id: number; name: string;
   try {
     const r = await competenciesApi.removeAssessor(assessorsVersion.value.id,
       assessorsType.value, a.employee_id)
-    toast.add({ severity: 'success', summary: 'Ответственный убран',
-      detail: effectsText(r), life: 9000 })
     await refreshAssessors()
     await load()
+    showEffects(r)
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
@@ -832,28 +851,30 @@ async function copyFromPrevious() {
     .filter((v) => v.id !== assessorsVersion.value?.id)
     .sort((a, b) => b.version - a.version)[0]
   if (!prev) {
-    toast.add({ severity: 'warn', summary: 'Предыдущей версии нет', life: 4000 })
+    registryNotice.value = { severity: 'warn', text: 'Предыдущей версии нет' }
     return
   }
   assessorsBusy.value = true
   try {
     const r = await competenciesApi.copyAssessors(assessorsVersion.value.id, prev.id)
+    // окно остаётся открытым — перенесённый список виден на месте
+    await refreshAssessors()
     // «0» — не успех: объясняем, почему ничего не перенесено
     if (r.copied > 0) {
+      // по перечитанному списку версии — сколько перенесённых не способны работать
       const fired = Object.values(readiness.value?.assessors || {}).flat()
         .filter((a) => a.needs_replacement).length
-      toast.add({ severity: 'success', summary: `Скопировано ответственных: ${r.copied}`,
-        detail: fired ? `Из них требует замены (деактивированы): ${fired}` : undefined, life: 6000 })
-      assessorsVisible.value = false
+      registryNotice.value = { severity: 'success',
+        text: `Скопировано ответственных: ${r.copied}`
+          + (fired ? `. Требует замены (деактивированы): ${fired}` : '') }
       await load()
     } else if (r.already > 0) {
-      toast.add({ severity: 'info', summary: 'Уже скопировано',
-        detail: `Все ответственные предыдущей версии (${r.already}) уже перенесены`, life: 6000 })
+      registryNotice.value = { severity: 'info',
+        text: `Уже скопировано: все ответственные предыдущей версии (${r.already}) уже перенесены` }
     } else {
-      toast.add({ severity: 'warn', summary: 'Нечего копировать',
-        detail: 'В предыдущей версии нет назначенных ответственных — назначите вручную', life: 6000 })
+      registryNotice.value = { severity: 'warn',
+        text: 'Нечего копировать: в предыдущей версии нет назначенных ответственных — назначите вручную' }
     }
-    await refreshAssessors()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 

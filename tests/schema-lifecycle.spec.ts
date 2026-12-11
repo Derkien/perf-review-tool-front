@@ -71,6 +71,8 @@ function versionRow(w: Wrapper, statusText: string) {
 }
 
 const dialog = (w: Wrapper) => w.find('[data-testid="assessors-dialog"]')
+/** строка результата правки реестра — в самом (открытом) окне, не тост */
+const notice = (w: Wrapper) => w.find('[data-testid="registry-notice"]')
 
 describe('CompetencySchemasTab: ЖЦ версии и реестр оценщиков (change 4)', () => {
   beforeEach(() => { vi.clearAllMocks() })
@@ -147,12 +149,18 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     // чек-лист перечитаны на месте; ничего не сменилось — так и сказано
     expect(dialog(w).exists()).toBe(true)
     expect(competenciesApi.schemaReadiness).toHaveBeenCalledTimes(2)
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-      summary: 'Ответственные назначены',
-      detail: 'Действующие на открытых сессиях не менялись.' }))
+    // результат — строкой в самом окне: тосты поверх открытого окна складываются
+    // стопкой и перекрывают его шапку (поймано на скриншотах e2e 11.12)
+    expect(notice(w).text()).toContain('Действующие на открытых сессиях не менялись.')
+    expect((w.vm as any).registryNotice.severity).toBe('info')
+    expect(toastAdd).not.toHaveBeenCalled()
+    // следствие относится к типу, который правили: при смене типа строка уходит
+    ;(w.vm as any).assessorsType = 'hard'
+    await settle()
+    expect(notice(w).exists()).toBe(false)
   })
 
-  it('назначение сменило действующего на открытых сессиях — тост называет сессию, тип и кто → кто', async () => {
+  it('назначение сменило действующего на открытых сессиях — строка в окне называет сессию, тип и кто → кто', async () => {
     // заказчик 11.12: правка реестра выглядела так, будто ничего не произошло
     const list = staffApi.listEmployees as ReturnType<typeof vi.fn>
     const baseImpl = list.getMockImplementation() as unknown as () => Promise<unknown>
@@ -171,9 +179,11 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       await settle()
       await w.find('[data-testid="assessors-assign"]').trigger('click')
       await settle()
-      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-        detail: 'Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
-          + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены.' }))
+      expect(notice(w).text()).toContain('Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
+        + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены.')
+      // задания пересозданы — предупреждением, а не «всё прошло успешно»
+      expect((w.vm as any).registryNotice.severity).toBe('warn')
+      expect(toastAdd).not.toHaveBeenCalled()
     } finally { list.mockImplementation(baseImpl) }
   })
 
@@ -251,6 +261,9 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       await remove.trigger('click')
       await settle()
       expect(competenciesApi.removeAssessor).toHaveBeenCalledWith(35, 'soft', 5)
+      // результат — строкой в окне, тостами не перекрывается
+      expect(notice(w).text()).toContain('Действующие на открытых сессиях не менялись.')
+      expect(toastAdd).not.toHaveBeenCalled()
     } finally { readiness.mockImplementation(baseImpl) }
   })
 
@@ -277,32 +290,32 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     } finally { readiness.mockImplementation(baseImpl) }
   })
 
-  it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех', async () => {
+  it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех; окно остаётся открытым', async () => {
     const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
     const w = await mountExpanded()
-    const open = async () => {
-      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
-      await settle()
-    }
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
     const pressCopy = async () => {
       await w.findAll('button').find((b) => b.text().includes('Скопировать с предыдущей'))!.trigger('click')
       await settle()
     }
-    const lastToast = () => toastAdd.mock.calls.at(-1)![0]
-    await open()
     await pressCopy()
     expect(copy).toHaveBeenCalledWith(35, 34)  // предыдущая = v4
-    expect(lastToast().severity).toBe('success')
+    // серьёзность — по состоянию: классы PrimeVue в jsdom не грузятся
+    expect((w.vm as any).registryNotice.severity).toBe('success')
+    expect(notice(w).text()).toContain('Скопировано ответственных: 2')
+    // перенесённый список виден на месте — без повторного открытия
+    expect(dialog(w).exists()).toBe(true)
 
     copy.mockResolvedValueOnce({ copied: 0, already: 2, source_total: 2 })
-    await open(); await pressCopy()
-    expect(lastToast().severity).toBe('info')     // повторный клик — не «успех с нулём»
-    expect(lastToast().summary).toContain('Уже скопировано')
+    await pressCopy()
+    expect((w.vm as any).registryNotice.severity).toBe('info')     // повторный клик — не «успех с нулём»
+    expect(notice(w).text()).toContain('Уже скопировано')
 
     copy.mockResolvedValueOnce({ copied: 0, already: 0, source_total: 0 })
-    await open(); await pressCopy()
-    expect(lastToast().severity).toBe('warn')
-    expect(lastToast().summary).toContain('Нечего копировать')
+    await pressCopy()
+    expect((w.vm as any).registryNotice.severity).toBe('warn')
+    expect(notice(w).text()).toContain('Нечего копировать')
   })
 
   it('«Готова к активации»: неготовая — disabled; готовая — запрос, окно закрывается', async () => {

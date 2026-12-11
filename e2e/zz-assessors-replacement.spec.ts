@@ -179,9 +179,14 @@ test('деактивация ответственного: сессия под �
     const assignResp = await assigning
     expect(assignResp.status(), await assignResp.text()).toBe(200)
     expect(assignResp.request().postDataJSON()).toMatchObject({ type_code: 'soft', employee_ids: [vankov] })
-    // окно остаётся открытым; следствие правки — тост называет смену действующего
+    // окно остаётся открытым; следствие правки — строкой в самом окне (тосты поверх
+    // окна складывались стопкой и перекрывали его шапку): называет смену действующего
     // (заказчик 11.12: правка реестра не должна выглядеть так, будто ничего не произошло)
-    await expect(page.locator('.p-toast-detail').filter({ hasText: 'Действующий сменился' })).toBeVisible()
+    const notice = registry.getByTestId('registry-notice')
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText('Действующий сменился')
+    await expect(notice).toContainText(`сессия #${sessionId}`)
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02b-registry-acting-changed.png' })
     await page.keyboard.press('Escape')
     await registry.waitFor({ state: 'hidden' })
     // новый входит в список стороны: пересчёт «способные впереди» события реестра

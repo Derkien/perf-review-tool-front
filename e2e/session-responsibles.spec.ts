@@ -323,6 +323,13 @@ async function runRegistryFlow(
     const task = await openManagerTasks(request, KOVALEV, dzuba)
     expect(task, 'задание оценки — новому действующему').toHaveLength(1)
     expect(task[0]!.session_goal).toBe('regular')
+    // результат серии правок — строкой в самом окне (заказчик 11.12: видно сразу,
+    // без переоткрытия); тосты поверх окна его не перекрывают — регрессия на стек
+    // тостов, закрывавший шапку: крестик принимает клик и после «назначить, убрать, убрать»
+    const registry = schemas.assessorsDialog
+    await expect(registry.getByTestId('registry-notice')).toContainText('Действующий сменился')
+    await expect(registry.getByTestId('registry-notice')).toContainText(`сессия #${sessionId}`)
+    await registry.locator('.p-dialog-close-button').click({ trial: true })
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/08-acting-promoted.png` })
   }
 
