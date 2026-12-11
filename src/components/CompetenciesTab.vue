@@ -3,9 +3,10 @@
     <div class="comp-head">
       <div class="kind-row">
         <!-- селектор версий постоянен: одна версия — неактивен, компоновка
-             вкладки не «пляшет» при смене этапа (v3) -->
+             вкладки не «пляшет» при смене этапа (v3); ширина фиксирована —
+             «Текущая (v2)» и «Текущая» не раздвигают строку при смене типа -->
         <Select v-model="selectedMatrixId" :options="versionSelectOptions"
-                option-label="label" option-value="value" size="small"
+                option-label="label" option-value="value" size="small" class="version-select"
                 :disabled="versionSelectOptions.length < 2"
                 data-testid="version-select" @update:model-value="onVersionChange" />
         <!-- табы типов: ровно один активен — повторный клик не сбрасывает выбор (v4) -->
@@ -1540,6 +1541,7 @@ async function deleteSessionRow(s: any) {
 .w100 { width: 100%; box-sizing: border-box; }
 .comp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
 .kind-row { display: flex; align-items: center; gap: 10px; }
+.version-select { min-width: 12rem; }
 .info-ico { cursor: help; margin-left: 8px; font-size: 0.9rem; }
 /* построчная сетка; графики в одну строку: холсты одинаковой высоты, стартуют
    на одном Y → легенды внизу в одну линию, ничего не прыгает при кликах */
