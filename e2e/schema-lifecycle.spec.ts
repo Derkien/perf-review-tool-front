@@ -28,11 +28,15 @@ test('change 4: черновик → ответственные → готова
   await expect(registry.locator('.pi-times-circle')).toHaveCount(1)
   await expect(registry.getByTestId('mark-ready')).toBeDisabled()
 
-  // назначить оценщика soft — целевое действие: окно закрывается без крестика
+  // назначить оценщика soft — окно остаётся открытым: результат виден сразу
+  // (заказчик 11.12), список перечитан на месте; закрывает сценарий
   await registry.getByTestId('assessors-pick').click()
   await page.getByRole('option', { name: 'Логинов Пётр' }).click()
   await page.keyboard.press('Escape')
   await registry.getByTestId('assessors-assign').click()
+  await expect(registry.getByRole('row').filter({ hasText: 'Логинов Пётр' }))
+    .toContainText('действующий в новых сессиях')
+  await page.keyboard.press('Escape')
   await registry.waitFor({ state: 'hidden' })
 
   // «Готова к активации» → статус «готова»; «Активировать» на месте (окно закрылось)

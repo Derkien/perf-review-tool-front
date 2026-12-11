@@ -460,6 +460,17 @@ export const reviewsApi = {
   },
 }
 
+/** Следствие правки реестра ответственных версии для её открытых сессий: где
+ *  сменился действующий (id — имена подставляет интерфейс из списка сотрудников)
+ *  и скольким сессиям вошли запасные. Приходит с назначением и удалением. */
+export type RegistryEffects = {
+  assignments_created: number
+  assignments_cancelled: number
+  acting_changed: { session_id: number; employee_id: number; type_code: string
+    former_employee_id: number | null; acting_employee_id: number | null }[]
+  spares_added: number
+}
+
 export const competenciesApi = {
   /** matrixId — селектор версий; compareSessionIds — сравнение сессий-пар (≤2, v2). */
   async radar(employeeId: number | string, kind: string, compareSessionIds?: number[],
@@ -786,7 +797,7 @@ export const competenciesApi = {
     return data as never
   },
   async assignAssessors(matrixId: number, typeCode: string,
-                        employeeIds: number[]): Promise<{ added: number }> {
+                        employeeIds: number[]): Promise<{ added: number } & RegistryEffects> {
     const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors', {
       params: { path: { matrix_id: matrixId } },
       body: { type_code: typeCode, employee_ids: employeeIds } as never,
@@ -795,7 +806,7 @@ export const competenciesApi = {
     return data as never
   },
   async removeAssessor(matrixId: number, typeCode: string,
-                       employeeId: number): Promise<{ removed: boolean }> {
+                       employeeId: number): Promise<{ removed: boolean } & RegistryEffects> {
     const { data, error } = await client.DELETE('/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}', {
       params: { path: { matrix_id: matrixId, type_code: typeCode, employee_id: employeeId } },
     })

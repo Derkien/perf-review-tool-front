@@ -378,7 +378,7 @@ import RadarChart from './RadarChart.vue'
 import { competenciesApi, competencyTypesApi, staffApi } from '../api/endpoints'
 import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
-import type { CompetencyTypeAllRow, RadarData, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
+import type { CompetencyTypeAllRow, RadarData, RegistryEffects, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { trackAction } from '../api/endpoints'
@@ -757,36 +757,64 @@ async function refreshAssessors() {
   if (assessorsVersion.value) await loadReadiness(assessorsVersion.value.id)
 }
 
+/** Последствия правки реестра для открытых сессий — по следствию из ответа
+ *  (id, имена — из списка сотрудников): где сменился действующий, кому вошли
+ *  запасные; ничего не поменялось — сказать это явно (заказчик 11.12: правка
+ *  реестра выглядела так, будто в системе ничего не произошло). */
+function effectsText(r: RegistryEffects): string {
+  const name = (id: number | null) =>
+    employeeOptions.value.find((o) => o.value === id)?.label || (id ? `#${id}` : '—')
+  if (r.acting_changed.length) {
+    return 'Действующий сменился: ' + r.acting_changed.map((c) =>
+      `сессия #${c.session_id} (${name(c.employee_id)}), ${c.type_code}: `
+      + `${name(c.former_employee_id)} → ${name(c.acting_employee_id)}`).join('; ')
+      + '. Задания пересозданы, уведомления отправлены.'
+  }
+  return r.spares_added
+    ? 'Действующие не менялись: новые ответственные вошли запасными '
+      + `(открытых сессий: ${r.spares_added}).`
+    : 'Действующие на открытых сессиях не менялись.'
+}
+
 async function assignPicked() {
   if (!assessorsVersion.value || !assessorsPick.value.length) return
   assessorsBusy.value = true
   try {
-    await competenciesApi.assignAssessors(assessorsVersion.value.id,
+    const r = await competenciesApi.assignAssessors(assessorsVersion.value.id,
       assessorsType.value, assessorsPick.value)
     assessorsPick.value = []
-    toast.add({ severity: 'success', summary: 'Ответственные назначены', life: 4000 })
-    // целевое действие выполнено — модальное окно закрывается без ручного крестика
-    assessorsVisible.value = false
+    toast.add({ severity: 'success', summary: 'Ответственные назначены',
+      detail: effectsText(r), life: 9000 })
+    // окно остаётся открытым: результат виден сразу, без повторного открытия
+    // (заказчик 11.12); список и чек-лист перечитаны на месте
+    await refreshAssessors()
     await load()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
 async function removeAssessorRow(a: { employee_id: number; name: string }) {
   if (!assessorsVersion.value) return
-  // подтверждение модалкой с объектом действия («Кого»)
+  // подтверждение модалкой с объектом действия («Кого») и последствиями до нажатия
   const ok = await confirmDialog.ask({
     header: 'Убрать из оценщиков',
     message: `Кого: ${a.name}\nТип: ${assessorsType.value}, версия v${assessorsVersion.value.version}\n\n`
-      + 'Его открытые задания оценки по этой версии будут отменены, сторона сессии '
-      + 'останется остальным ответственным. Подтверждённые им стороны не меняются.',
+      + (actingId.value === a.employee_id
+        ? 'Он действующий: на открытых сессиях этой версии действующим станет следующий '
+          + 'способный ответственный. Его задание отменится, новому будут созданы задание '
+          + 'и уведомление, ему уйдёт уведомление о переназначении.'
+        : 'Он запасной: заданий нет, действующие на открытых сессиях не меняются.')
+      + '\nПодтверждённые им стороны не меняются.',
     okLabel: 'Убрать', danger: true,
   })
   if (ok === null) return
   assessorsBusy.value = true
   try {
-    await competenciesApi.removeAssessor(assessorsVersion.value.id,
+    const r = await competenciesApi.removeAssessor(assessorsVersion.value.id,
       assessorsType.value, a.employee_id)
+    toast.add({ severity: 'success', summary: 'Ответственный убран',
+      detail: effectsText(r), life: 9000 })
     await refreshAssessors()
+    await load()
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 

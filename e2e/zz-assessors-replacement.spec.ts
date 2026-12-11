@@ -166,7 +166,7 @@ test('деактивация ответственного: сессия под �
     await expect(kovalevRow).toContainText('требует замены')
     await expect(registry.getByTestId('readiness-checks')).toContainText('Уволенных оценщиков нет')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02-registry-needs-replacement.png' })
-    //    запрос с типом soft и id нового; диалог закрывается. Роль учётки замены —
+    //    запрос с типом soft и id нового; диалог остаётся открытым. Роль учётки замены —
     //    до назначения: состав исполнителей считается по ней, а dev-токен
     //    синхронизирует роль первым же запросом
     await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV) })
@@ -179,6 +179,10 @@ test('деактивация ответственного: сессия под �
     const assignResp = await assigning
     expect(assignResp.status(), await assignResp.text()).toBe(200)
     expect(assignResp.request().postDataJSON()).toMatchObject({ type_code: 'soft', employee_ids: [vankov] })
+    // окно остаётся открытым; следствие правки — тост называет смену действующего
+    // (заказчик 11.12: правка реестра не должна выглядеть так, будто ничего не произошло)
+    await expect(page.locator('.p-toast-detail').filter({ hasText: 'Действующий сменился' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await registry.waitFor({ state: 'hidden' })
     // новый входит в список стороны: пересчёт «способные впереди» события реестра
     // немедленно делает способного Ванкова действующим — угроза снята, задание и

@@ -5,12 +5,14 @@ import Aura from '@primevue/themes/aura'
 
 // change 4: реестр оценщиков и ЖЦ версии. Мокается только API-слой — клики
 // проверяются по уходящим запросам с точными id.
-const { ask, toastAdd, versions, readyAll, notReady } = vi.hoisted(() => {
+const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(() => {
   const v = (id: number, version: number, status: string, extra: Record<string, unknown> = {}) =>
     ({ id, version, status, items_count: 4, created_at: '2026-11-01T10:00:00', ...extra })
   return {
     ask: vi.fn(async () => true),
     toastAdd: vi.fn(),
+    noEffects: { assignments_created: 0, assignments_cancelled: 0,
+      acting_changed: [], spares_added: 0 },
     versions: [
       v(31, 1, 'archived', { ready: true }),
       v(32, 2, 'deprecated', { ready: true }),
@@ -42,8 +44,9 @@ vi.mock('../src/api/endpoints', () => ({
     markSchemaReady: vi.fn(async () => ({ id: 35, status: 'ready' })),
     activateSchema: vi.fn(async () => ({ id: 34, status: 'active' })),
     archiveSchema: vi.fn(async () => ({ id: 32, status: 'archived' })),
-    assignAssessors: vi.fn(async () => ({ added: 1 })),
-    removeAssessor: vi.fn(async () => ({ removed: true })),
+    // следствие правки для открытых сессий приходит с каждым ответом реестра
+    assignAssessors: vi.fn(async () => ({ added: 1, ...noEffects })),
+    removeAssessor: vi.fn(async () => ({ removed: true, ...noEffects })),
     copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2 })),
     matrixItems: vi.fn(async () => []), schemaDemo: vi.fn(), schemaTemplate: vi.fn(),
     schemaExport: vi.fn(), previewSchemaImport: vi.fn(), applySchemaImport: vi.fn(),
@@ -55,7 +58,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
-import { competenciesApi } from '../src/api/endpoints'
+import { competenciesApi, staffApi } from '../src/api/endpoints'
 
 async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
@@ -122,7 +125,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(btn.attributes('disabled')).toBeDefined()
   })
 
-  it('реестр: непокрытый тип — незакрытый пункт; назначение закрывает окно', async () => {
+  it('реестр: непокрытый тип — незакрытый пункт; после назначения окно остаётся открытым', async () => {
     ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValueOnce(notReady)
     const w = await mountExpanded()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
@@ -140,7 +143,38 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     await w.find('[data-testid="assessors-assign"]').trigger('click')
     await settle()
     expect(competenciesApi.assignAssessors).toHaveBeenCalledWith(35, 'soft', [5])
-    expect(dialog(w).exists()).toBe(false)  // целевое действие — окно закрылось
+    // заказчик 11.12: окно не закрывается — результат виден сразу; список и
+    // чек-лист перечитаны на месте; ничего не сменилось — так и сказано
+    expect(dialog(w).exists()).toBe(true)
+    expect(competenciesApi.schemaReadiness).toHaveBeenCalledTimes(2)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Ответственные назначены',
+      detail: 'Действующие на открытых сессиях не менялись.' }))
+  })
+
+  it('назначение сменило действующего на открытых сессиях — тост называет сессию, тип и кто → кто', async () => {
+    // заказчик 11.12: правка реестра выглядела так, будто ничего не произошло
+    const list = staffApi.listEmployees as ReturnType<typeof vi.fn>
+    const baseImpl = list.getMockImplementation() as unknown as () => Promise<unknown>
+    list.mockImplementation(async () => [
+      { id: 5, full_name: 'Логинов Пётр' }, { id: 6, full_name: 'Смирнов Сергей' },
+      { id: 7, full_name: 'Бэкендов Борис' }])
+    ;(competenciesApi.assignAssessors as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      added: 1, assignments_created: 1, assignments_cancelled: 1, spares_added: 0,
+      acting_changed: [{ session_id: 2, employee_id: 7, type_code: 'soft',
+        former_employee_id: 5, acting_employee_id: 6 }] })
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      ;(w.vm as any).assessorsPick = [6]
+      await settle()
+      await w.find('[data-testid="assessors-assign"]').trigger('click')
+      await settle()
+      expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+        detail: 'Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
+          + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены.' }))
+    } finally { list.mockImplementation(baseImpl) }
   })
 
   it('диалог ответственных: после версии другого типа — тип и список из загруженного чек-листа, не «Нет данных»', async () => {
@@ -211,6 +245,8 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       const [question] = ask.mock.calls[0] as unknown as [{ header: string; message: string }]
       expect(question.header).toBe('Убрать из оценщиков')
       expect(question.message).toContain('Кого: Логинов Пётр')
+      // последствия до нажатия — по роли в списке: он единственный способный, действующий
+      expect(question.message).toContain('Он действующий: на открытых сессиях')
       ask.mockResolvedValueOnce(true)
       await remove.trigger('click')
       await settle()

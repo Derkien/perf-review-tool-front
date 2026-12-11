@@ -86,8 +86,9 @@ export class SchemasPage extends AdminPage {
     return this.page.locator('.versions-table').getByRole('row').filter({ hasText: statusText }).first()
   }
 
-  /** Назначить первого сотрудника ответственным по типу версии (диалог
-   *  «Ответственные» закрывается после назначения). */
+  /** Назначить первого сотрудника ответственным по типу версии. Диалог
+   *  «Ответственные» после назначения остаётся открытым (результат виден сразу,
+   *  заказчик 11.12) — закрывает сценарий. */
   async assignFirstAssessor(row: Locator) {
     await row.getByTestId('version-assessors').click()
     const registry = this.page.getByTestId('assessors-dialog')
@@ -96,7 +97,11 @@ export class SchemasPage extends AdminPage {
     // «единственный ответственный — сам сотрудник» закроет ему сессию
     await this.page.getByRole('option', { name: 'Гриценко Ольга' }).click()
     await this.page.keyboard.press('Escape')
+    const assigning = this.page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
     await registry.getByTestId('assessors-assign').click()
+    await assigning
+    await this.page.keyboard.press('Escape')
     await registry.waitFor({ state: 'hidden' })
   }
 
@@ -164,7 +169,8 @@ export class SchemasPage extends AdminPage {
     return this.assessorsDialog.getByRole('row').filter({ hasText: name }).first()
   }
 
-  /** Назначить сотрудника ответственным версии (диалог закрывается после). */
+  /** Назначить сотрудника ответственным версии. Диалог после назначения остаётся
+   *  открытым (результат виден сразу) — закрывает сценарий. */
   async assignAssessor(name: string) {
     await this.assessorsDialog.getByTestId('assessors-pick').click()
     await this.page.getByRole('option', { name }).click()
@@ -173,6 +179,7 @@ export class SchemasPage extends AdminPage {
       (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
     await this.assessorsDialog.getByTestId('assessors-assign').click()
     await assigning
+    await this.page.keyboard.press('Escape')
     await this.assessorsDialog.waitFor({ state: 'hidden' })
   }
 
