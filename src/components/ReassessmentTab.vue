@@ -64,14 +64,17 @@
   </Message>
 
   <h2 style="margin: 18px 0 8px">Запуски</h2>
-  <p v-if="!launches.length" class="muted" data-testid="empty-launches">Переоценка ещё не запускалась</p>
+  <!-- общий список запусков (спека assignments-admin): переоценка и оценка
+       коллег — наравне, с типом запуска -->
+  <p v-if="!launches.length" class="muted" data-testid="empty-launches">Запусков ещё не было</p>
   <div v-for="l in launches" :key="l.launch_id" class="card launch">
     <div class="launch-head" @click="openIds.has(l.launch_id)
       ? openIds.delete(l.launch_id) : openIds.add(l.launch_id)">
       <i class="pi pi-play-circle" />
       <div class="launch-title">
         <b>Запуск #{{ l.launch_id }}</b>
-        <Tag :value="sourceLabel(l.source)" severity="info" />
+        <Tag :value="kindLabel(l.kind)" severity="info" :data-testid="`launch-kind-${l.launch_id}`" />
+        <Tag :value="sourceLabel(l.source)" severity="secondary" />
         <Tag v-if="l.cycle_id" :value="`цикл #${l.cycle_id}`" severity="secondary" />
         <Tag v-if="l.cancelled_at" value="отменён" severity="warning" />
       </div>
@@ -85,7 +88,7 @@
     <div v-if="openIds.has(l.launch_id)" class="launch-body">
       <div v-for="u in l.unfinished" :key="u.assignment_id" class="group-row">
         <span class="row-name">{{ u.subject?.name || u.assignee?.name }}</span>
-        <span class="muted small">{{ u.kind === 'competency-self' ? 'самооценка' : `руководителю (${u.matrix_kind})` }}</span>
+        <span class="muted small">{{ taskLabel(u) }}</span>
         <span class="muted small">исполнитель: {{ u.assignee?.name }}</span>
         <Tag v-if="u.overdue" value="просрочено" severity="danger" />
         <template v-if="u.progress?.matrices?.length">
@@ -181,6 +184,21 @@ function selection(): Parameters<typeof reassessmentApi.launch>[0] {
 function sourceLabel(source: string): string {
   return ({ manual: 'вручную', schema_activation: 'активация схемы (устар.)',
             cycle_start: 'автоматический, цикл' } as Record<string, string>)[source] || source
+}
+
+/** тип запуска в общем списке — наравне с источником */
+function kindLabel(kind: string): string {
+  return ({ 'competency-reassessment': 'Переоценка компетенций',
+            'peer-review': 'Оценка коллег' } as Record<string, string>)[kind] || kind
+}
+
+/** подпись задания запуска по его типу: пир-задание — не «руководителю» */
+function taskLabel(u: { kind: string; matrix_kind?: string | null }): string {
+  if (u.kind === 'competency-self') return 'самооценка'
+  if (u.kind === 'competency-manager') return `руководителю (${u.matrix_kind})`
+  return ({ 'peer-review': 'оценка коллеги', 'self-review': 'карточка селф-ревью',
+            'assessment-approval': 'утверждение ассесмента' } as Record<string, string>)[u.kind]
+    || u.kind
 }
 
 function summaryTotal(s: ReassessmentSummary): number {

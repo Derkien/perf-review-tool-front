@@ -82,3 +82,34 @@ describe('дата дедлайна переоценки — локальная,
       expect.objectContaining({ due_date: '2030-06-15' }))
   })
 })
+
+// Общий список запусков (спека assignments-admin): запуски оценки коллег стоят
+// наравне с переоценкой — с типом; строки заданий не выдают их за оценку
+// компетенций (заказчик 11.12: «Бэкендов два раза, исполнители Логинов и Гриценко»).
+describe('общий список запусков — тип запуска виден', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('запуск оценки коллег показан со своим типом; пир-задание — не «руководителю»', async () => {
+    reassessmentMock.launches.mockResolvedValueOnce([{
+      launch_id: 1, kind: 'peer-review', source: 'manual', cycle_id: null, created_at: null,
+      cancelled_at: null, summary: {}, counts: { done: 0, open: 2, cancelled: 0 },
+      unfinished: [
+        { assignment_id: 9, kind: 'peer-review', matrix_kind: null, overdue: false,
+          assignee: { id: 5, name: 'Логинов Пётр' }, subject: { id: 7, name: 'Бэкендов Борис' },
+          grade: null, due_date: null, progress: { matrices: [] } },
+        { assignment_id: 10, kind: 'competency-manager', matrix_kind: 'hard', overdue: false,
+          assignee: { id: 3, name: 'Гриценко Ольга' }, subject: { id: 7, name: 'Бэкендов Борис' },
+          grade: null, due_date: null, progress: { matrices: [] } },
+      ],
+    }] as never)
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="launch-kind-1"]').text()).toBe('Оценка коллег')
+    await w.find('.launch-head').trigger('click')
+    await settle()
+    const rows = w.findAll('.group-row')
+    expect(rows[0]!.text()).toContain('оценка коллеги')
+    expect(rows[0]!.text()).not.toContain('руководителю')
+    expect(rows[1]!.text()).toContain('руководителю (hard)')
+  })
+})
