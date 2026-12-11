@@ -642,6 +642,26 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     expect(table).toContain('завершил Самородский Иван')
   })
 
+  it('админ: «Не подтвердили» называет только действующего — запасный сторону не подтверждает', async () => {
+    setAuth([], 'admin')
+    adminSides = {
+      soft: { responsibles: [
+          { employee_id: 7, full_name: 'Гриценко Ольга', is_active: true, can_assess: true },
+          { employee_id: 9, full_name: 'Логинов Пётр', is_active: true, can_assess: true }],
+        acting_employee_id: 7, at_risk: false },
+      hard: {},
+    }
+    participants = [
+      { role: 'manager', type_code: 'soft', status: 'draft',
+        assigned: [{ id: 7, full_name: 'Гриценко Ольга' }, { id: 9, full_name: 'Логинов Пётр' }],
+        confirmed_by: null, proxy_saves: [] },
+    ]
+    const w = await mountSoft()
+    const unconfirmed = w.find('[data-testid="unconfirmed-list"]').text()
+    expect(unconfirmed).toContain('soft — Гриценко Ольга')
+    expect(unconfirmed).not.toContain('Логинов Пётр')
+  })
+
   it('админ: список стороны с ролями «действующий»/«запасной» и пометками состояния', async () => {
     setAuth([], 'admin')
     adminSides = {

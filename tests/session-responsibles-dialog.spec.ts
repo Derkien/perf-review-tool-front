@@ -100,6 +100,17 @@ describe('модалка ответственных сессии', () => {
     expect(q(w, 'responsible-side-hard').text()).toContain('под угрозой срыва')
   })
 
+  it('список стороны пуст: подсказка ведёт в реестр версии, «добавить запасным» не предлагает', async () => {
+    // бэк не даёт «достроить» пустой список: первый в нём — действующий без задания
+    responsiblesMock.mockResolvedValueOnce({ sides: [softSide({
+      responsibles: [], acting_employee_id: null, at_risk: true })] })
+    const w = mountDialog()
+    await open(w)
+    expect(q(w, 'responsible-side-soft').text())
+      .toContain('назначьте ответственного в реестре версии схемы')
+    expect(q(w, 'candidates-soft').exists()).toBe(false)
+  })
+
   it('у действующего действий нет; запасному способному — «Назначить действующим», запасному — «Убрать»', async () => {
     const w = mountDialog()
     await open(w)
@@ -163,7 +174,7 @@ describe('модалка ответственных сессии', () => {
     responsiblesMock.mockResolvedValueOnce({ sides: [] })
     const w = mountDialog()
     await open(w)
-    expect(w.text()).toContain('manager-сторон у сессии нет')
+    expect(w.text()).toContain('Сторон оценки у сессии нет')
     responsiblesMock.mockRejectedValueOnce(new Error('boom'))
     const w2 = mountDialog()
     await open(w2)

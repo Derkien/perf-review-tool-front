@@ -14,7 +14,7 @@
 
     <div v-else-if="data" class="resp-body">
       <p v-if="!data.sides.length" class="state muted">
-        manager-сторон у сессии нет — ответственных не назначается</p>
+        Сторон оценки у сессии нет — ответственных не назначается</p>
 
       <section v-for="side in data.sides" :key="side.type_code || ''"
                class="side" :data-testid="`responsible-side-${side.type_code}`">
@@ -49,8 +49,12 @@
                     @click="askRemove(side, r)" />
           </span>
         </div>
+        <!-- пустой список не «достраивается» запасным (бэк отвечает 422): первый в
+             нём — действующий; его назначают с причиной из запасных либо событием
+             реестра версии -->
         <p v-if="!side.responsibles.length" class="muted small">
-          Ответственных нет — назначьте действующим из кандидатов ниже</p>
+          Ответственных нет — назначьте ответственного в реестре версии схемы:
+          он станет действующим с заданием</p>
 
         <!-- форма замены: причина со счётчиком, последствия до нажатия -->
         <div v-if="actTarget && actTarget.side.type_code === side.type_code"
@@ -84,8 +88,9 @@
           {{ actionError }}</Message>
 
         <!-- кандидаты: способные ответственные реестра версии снапшота вне списка -->
-        <div v-if="canEdit(side)" class="cands" :data-testid="`candidates-${side.type_code}`">
-          <b class="cands-title">Кандидаты — из реестра версии снапшота</b>
+        <div v-if="canEdit(side) && side.responsibles.length" class="cands"
+             :data-testid="`candidates-${side.type_code}`">
+          <b class="cands-title">Кандидаты — ответственные реестра версии схемы, ещё не в списке</b>
           <p v-if="!side.candidates.length" class="muted small" :data-testid="`candidates-empty-${side.type_code}`">
             Кандидатов нет — добавить запасного можно, назначив его ответственным версии схемы</p>
           <div v-for="c in side.candidates" :key="c.employee_id" class="cand-row"

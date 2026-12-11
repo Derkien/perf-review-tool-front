@@ -723,12 +723,13 @@ function commentAuthor(c: SideComment): string {
   return c.author_name ? `${c.author_name}:` : 'Комментарий оценивающего:'
 }
 
-/** администратору: кто из участников какую сторону ещё не подтвердил */
+/** администратору: кто из участников какую сторону ещё не подтвердил; сторону
+ *  подтверждает только действующий (первый в списке) — запасных не называем */
 const unconfirmed = computed(() => (activeSession.value?.participants || [])
   .filter((p) => p.status !== 'submitted')
   .map((p) => p.role === 'self'
     ? `${p.assigned[0]?.full_name || 'сотрудник'} — самооценка`
-    : `${p.type_code} — ${p.assigned.map((a) => a.full_name).join(', ') || 'исполнитель не назначен'}`))
+    : `${p.type_code} — ${p.assigned[0]?.full_name || 'исполнитель не назначен'}`))
 
 /** модальное окно полноты этапа: что отмечено / не отмечено (клик по счётчику) */
 const completenessVisible = ref(false)
