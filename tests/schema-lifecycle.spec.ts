@@ -254,6 +254,29 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     } finally { readiness.mockImplementation(baseImpl) }
   })
 
+  it('убрать неспособного — подтверждение предупреждает: на сессии он может быть действующим «под угрозой»', async () => {
+    // живой показ 11.12: неспособному писали «он запасной, ничего не меняется»,
+    // хотя на открытой сессии он был действующим — правка реестра сменила действующего
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Смирнов Сергей', email: 's@itgri.ru', needs_replacement: false },
+      { employee_id: 8, name: 'Ковалёв Тимур', email: 'k@itgri.ru',
+        needs_replacement: false, no_right: true }] } }))
+    try {
+      const w = await mountExpanded()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      ask.mockResolvedValueOnce(null as unknown as boolean)
+      await dialog(w).findAll('button[aria-label="Убрать"]')[1]!.trigger('click')
+      await settle()
+      const [question] = ask.mock.calls[0] as unknown as [{ message: string }]
+      expect(question.message).toContain('Кого: Ковалёв Тимур')
+      expect(question.message).toContain('Он не может оценивать этот тип')
+      expect(question.message).not.toContain('Он запасной')
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
+
   it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех', async () => {
     const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
     const w = await mountExpanded()
