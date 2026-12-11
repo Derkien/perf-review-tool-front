@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator } from '@playwright/test'
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
+import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { ImportsPage } from './pages/ImportsPage'
@@ -143,6 +144,15 @@ test('деактивация ответственного: сессия под �
     await expect(atRisk).toContainText('Софты')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/01-at-risk.png', fullPage: true })
 
+    // 2a. реестр сессий админки: та же пометка в строке — выход из угрозы
+    //     действием строки «Ответственные» или заменой в реестре версии
+    const sessionsPage = new AssessmentSessionsPage(page)
+    await sessionsPage.open()
+    await sessionsPage.searchQ('Дзюба')
+    await expect(sessionsPage.table.getByTestId(`session-at-risk-${sessionId}`))
+      .toHaveText('под угрозой срыва')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/01b-registry-at-risk.png' })
+
     // 3. реестр версии сессии: Ковалёв «требует замены»; сначала назначаем замену —
     //    последнего способного ответственного не убрать, пока сессии ждут оценку
     const schemas = new SchemasPage(page)
@@ -230,6 +240,11 @@ test('деактивация ответственного: сессия под �
     await expect(registry.getByTestId('assessors-assign')).toHaveCount(0)
     await expect(registry.getByRole('button', { name: 'Убрать' })).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/04-archived-readonly.png' })
+
+    // 8. в реестре сессий пометка «под угрозой срыва» снята заменой
+    await sessionsPage.open()
+    await sessionsPage.searchQ('Дзюба')
+    await expect(sessionsPage.table.getByTestId(`session-at-risk-${sessionId}`)).toHaveCount(0)
   } finally {
     // мир обратно: полная матрица снова активирует Ковалёва
     await importStaff(request, auth, 'staff-org-seed.xlsx')
