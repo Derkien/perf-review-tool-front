@@ -151,6 +151,11 @@
           <span v-else-if="isReviewed(s)" class="muted small wf-nowrap"
                 :data-testid="`session-reviewed-${s.id}`"
                 v-tooltip.top="reviewedAtTip(s)">разобрано · {{ s.reviewed_by }}</span>
+          <!-- действующий ответственный не может оценивать тип: в теге без имён,
+               этапы и выход — в подсказке (change assessment-session-responsibles) -->
+          <Tag v-if="s.needs_replacement_types?.length" value="под угрозой срыва" severity="warn"
+               class="wf-nowrap" :data-testid="`session-at-risk-${s.id}`"
+               v-tooltip.top="atRiskTip(s)" />
           <Tag v-if="s.defaults > 0" :value="`по норме: ${s.defaults}`" severity="warn"
                v-tooltip.top="'Часть пунктов закрыта системными отметками по норме грейда'" />
           <Tag v-if="s.forced" value="закрыта принудительно" severity="warn" />
@@ -489,6 +494,11 @@ function reviewedAtTip(s: AdminSessionRow): string {
 function reviewedTip(s: AdminSessionRow): string {
   return `Закрыть разбор — оценок по норме грейда: ${s.defaults_at_close}`
     + (s.forced ? ' · сторона закрыта принудительно' : '')
+}
+/** «под угрозой срыва»: этапы без способного действующего и выход из угрозы */
+function atRiskTip(s: AdminSessionRow): string {
+  return `Действующий ответственный не может оценивать: ${s.needs_replacement_types?.join(', ')}. `
+    + 'Администратору: действие «Ответственные» — назначите другого действующим'
 }
 
 /** отмеченные строки текущей страницы, применимые к «Разобрано» */

@@ -460,6 +460,18 @@ describe('реестр сессий (2.3)', () => {
     expect(w.find('[data-testid="session-reviewed-23"]').exists()).toBe(false)
   })
 
+  it('колонка «Пометки»: «под угрозой срыва» — строке с неспособным действующим; без угрозы метки нет', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
+      sessionRow({ id: 21, needs_replacement_types: ['soft'] }),
+      sessionRow({ id: 22, needs_replacement_types: [] }),
+    ] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="session-at-risk-21"]').text()).toBe('под угрозой срыва')
+    expect(w.find('[data-testid="session-at-risk-22"]').exists()).toBe(false)
+  })
+
   it('действие «Разобрано»: только нуждающейся строке, подтверждение с ценой и запрос {ids}; отказ — запрос не уходит', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     // mockResolvedValue (не Once): после действия реестр перечитывается — строка нужна и там

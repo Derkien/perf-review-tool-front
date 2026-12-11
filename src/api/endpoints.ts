@@ -1546,6 +1546,9 @@ export type AdminSessionRow = {
   /** сколько раз продлевали дедлайн и последняя смена (change assessment-session-deadline-extension) */
   deadline_changes: number
   last_extension: { to: string; reason: string; at: string } | null
+  /** типы, чей действующий не может оценивать, — «под угрозой срыва» (change
+   *  assessment-session-responsibles); у закрытой сессии пуст */
+  needs_replacement_types?: string[]
   created_at: string | null; closed_at: string | null
 }
 /** Отметки сессии для просмотра администратором (read-only). */
