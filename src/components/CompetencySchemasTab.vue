@@ -23,7 +23,8 @@
     <!-- все версии — строками одной таблицы, роль — группой строк (design реш. D13):
          статус и ответственные видны без раскрытия, пункты версии — панелью по выбору строки -->
     <AppTable :value="versionRows" row-key="id" size="small" :rows="100" table-testid="schemas-table"
-              row-group-mode="subheader" group-rows-by="group_key" @row-click="openPanel($event.data)">
+              row-group-mode="subheader" group-rows-by="group_key" @row-click="openPanel($event.data)"
+              :pt="{ rowGroupHeaderCell: { colspan: VERSION_COLUMNS } }">
       <template #groupheader="{ data: r }">
         <div class="group-head" :data-testid="`schema-group-${r.type_code}-${r.specialty}`">
           <b>{{ r.specialty }}</b>
@@ -478,6 +479,10 @@ const groupActive = (key: string): SchemaVersion | undefined =>
 type VersionRow = SchemaVersion & { group_key: string; specialty: string; type_code: string }
 const versionRows = computed<VersionRow[]>(() => groups.value.flatMap((g) =>
   g.versions.map((v) => ({ ...v, group_key: g.key, specialty: g.specialty, type_code: g.type_code }))))
+/** колонок в таблице версий. PrimeVue даёт ячейке заголовка группы colspan на одну
+ *  меньше — полоса роли обрывалась до «Действия»; через pass-through ставим своё
+ *  (тест сверяет с числом колонок шапки). */
+const VERSION_COLUMNS = 6
 /** первый способный по порядку назначения — действующий в новых сессиях */
 const firstCapable = (v: SchemaVersion): number | undefined =>
   v.assessors?.find((a) => a.capable)?.employee_id

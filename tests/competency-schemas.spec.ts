@@ -353,6 +353,13 @@ describe('CompetencySchemasTab: все версии — в одной табли
     expect(table.find('[data-testid="schema-assessor-12-7"]').text()).toContain('запасной')
     // без ответственных — сказано прямо, а не пустая ячейка
     expect(table.findAll('[data-testid="schema-assessors-empty"]')).toHaveLength(3)
+    // полоса роли накрывает строку целиком: ячейка заголовка — на все колонки таблицы
+    // (PrimeVue ставит colspan = число колонок − 1: полоса обрывалась до «Действия»)
+    const columns = table.findAll('thead th').length
+    expect(columns).toBeGreaterThan(1)
+    const headerCells = table.findAll('tr.p-datatable-row-group-header > td')
+    expect(headerCells.length).toBeGreaterThan(0)
+    for (const cell of headerCells) expect(cell.attributes('colspan')).toBe(String(columns))
   })
 
   it('выбор строки открывает панель пунктов: загрузка → порядок, категория, описания по грейдам; другая версия — без пунктов прежней', async () => {
