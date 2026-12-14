@@ -94,6 +94,13 @@
           <Checkbox v-model="fNeedsReview" binary data-testid="filter-needs-review" @update:model-value="reload" />
           требует разбора
         </label>
+        <!-- реестр открыт на сессиях одного запуска (ссылка из списка запусков):
+             фильтр виден и снимается на месте -->
+        <span v-if="fLaunch" class="launch-chip" data-testid="filter-launch-chip">
+          запуск #{{ fLaunch }}
+          <i class="pi pi-times" aria-label="Снять фильтр по запуску" role="button"
+             data-testid="filter-launch-clear" @click="clearLaunch" />
+        </span>
       </template>
       <!-- колонки — под экран без горизонтальной прокрутки: цель у номера сессии,
            подразделение — под сотрудником, причина — под статусом -->
@@ -101,6 +108,14 @@
         <template #body="{ data: s }">
           <router-link :to="`/staff/${s.employee.id}?session=${s.id}`" class="ulink">#{{ s.id }}</router-link>
           <span class="muted small"> · {{ goalLabel(s.goal) }}</span>
+          <!-- каким запуском создана: ссылка ведёт в список запусков; без запуска —
+               запущена из карточки сотрудника (change assessment-launch-linkage) -->
+          <div class="small wf-nowrap">
+            <router-link v-if="s.launch_id" :to="`/admin/reassessment?launch=${s.launch_id}`"
+                         class="ulink" :data-testid="`session-launch-${s.id}`">запуск #{{ s.launch_id }}</router-link>
+            <span v-else class="muted small" :data-testid="`session-launch-${s.id}`"
+                  v-tooltip.top="'Запущена из карточки сотрудника — вне запуска'">персонально</span>
+          </div>
         </template>
       </Column>
       <Column header="Сотрудник" style="width: 180px">
@@ -110,7 +125,7 @@
       </Column>
       <Column header="Статус" style="width: 140px">
         <template #body="{ data: s }">
-          <Tag :value="statusLabel(s.status)" :severity="statusSeverity(s.status)"
+          <Tag :value="sessionStatusLabel(s.status)" :severity="sessionStatusSeverity(s.status)"
                :data-testid="`session-status-${s.id}`" />
           <!-- аннулированная называет причину из справочника; комментарий — в подсказке -->
           <div v-if="s.end_reason" class="muted small" v-tooltip.top="s.end_comment || ''"
@@ -165,12 +180,16 @@
         </template>
       </Column>
       <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
-      <Column v-if="isAdmin" header="Действия" style="width: 132px">
+      <Column v-if="isAdmin" header="Действия" style="width: 156px">
         <template #body="{ data: s }">
           <span class="acts">
             <i class="pi pi-user act" aria-label="Открыть карточку"
                v-tooltip.top="'Открыть карточку сотрудника'"
                @click="router.push(`/staff/${s.employee.id}`)" />
+            <!-- задания сессии: кто какое задание получил и в каком оно состоянии -->
+            <i class="pi pi-list act" :data-testid="`row-tasks-${s.id}`" aria-label="Задания"
+               v-tooltip.top="'Задания сессии: этапы, исполнители, состояния'"
+               @click="openTasks(s)" />
             <i class="pi pi-eye act" :data-testid="`row-marks-${s.id}`" aria-label="Отметки"
                v-tooltip.top="'Отметки сессии — только просмотр'" @click="openMarks(s)" />
             <!-- состав ответственных — у открытой сессии: та же модалка, что в карточке -->
@@ -238,6 +257,8 @@
   <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
                         :current-deadline="extendCurrentDeadline" @extended="onExtended" />
   <SessionMarksDialog v-model:visible="marksVisible" :session-id="marksSessionId" />
+  <SessionTasksDialog v-model:visible="tasksVisible" :session-id="tasksSessionId"
+                      :employee-name="tasksEmployeeName" :tasks="tasksRows" />
   <SessionResponsiblesDialog v-model:visible="respVisible" :session-id="respSessionId"
                              :employee-name="respEmployeeName" :editable="respEditable"
                              @changed="onResponsiblesChanged" />
@@ -250,9 +271,10 @@ import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
 import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
+import SessionTasksDialog from './SessionTasksDialog.vue'
 import MassActionBar from './MassActionBar.vue'
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -266,6 +288,7 @@ import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type Admi
   type AnnulSelection, type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { SESSION_STATUS_LABELS, sessionStatusLabel, sessionStatusSeverity } from '../domain/assessment'
 import { localIsoDate } from '../domain/date'
 import { timesWord } from '../domain/plural'
 import { useToast } from 'primevue/usetoast'
@@ -275,15 +298,9 @@ const VIEW_OPTIONS = [
   { label: 'Матрица переходов', value: 'matrix' },
 ]
 
-const STATUS_OPTIONS = [
-  { label: 'в работе', value: 'open' },
-  { label: 'на утверждении', value: 'pending_approval' },
-  { label: 'утверждена', value: 'approved' },
-  { label: 'завершена', value: 'completed' },
-  { label: 'истекла', value: 'expired' },
-  { label: 'отменена', value: 'cancelled' },
-  { label: 'аннулирована', value: 'annulled' },
-]
+/** подписи состояний — общие для всех списков сессий (domain/assessment) */
+const STATUS_OPTIONS = Object.entries(SESSION_STATUS_LABELS)
+  .map(([value, label]) => ({ value, label }))
 const END_REASONS: Record<string, string> = {
   tasks_cancelled: 'отменены все задания', deadline: 'истёк дедлайн', closed: 'закрыта',
   approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулирована — результат снят',
@@ -304,6 +321,7 @@ const GOAL_LABELS: Record<string, string> = {
 }
 
 const auth = useAuth()
+const route = useRoute()
 const router = useRouter()
 const isAdmin = computed(() => auth.me?.role === 'admin')
 const confirmDialog = useAppConfirm()
@@ -371,6 +389,14 @@ const fEndReason = ref<string | null>(null)
 const fQ = ref('')
 const fOverdue = ref(false)
 const fNeedsReview = ref(false)
+/** сессии одного запуска — реестр открывается на них ссылкой из списка запусков
+ *  (?launch_id=N); тот же фильтр уходит и в массовое «все по фильтру» */
+const fLaunch = ref<number | null>(null)
+/** снять фильтр запуска — параметр убирается из адреса (адрес остаётся честным);
+ *  реестр перечитывает слежение за адресом ниже */
+function clearLaunch() {
+  void router.replace({ query: { ...route.query, launch_id: undefined } })
+}
 
 /** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
 function currentFilter(): SessionRegistryFilter {
@@ -385,6 +411,7 @@ function currentFilter(): SessionRegistryFilter {
     needs_review: fNeedsReview.value || undefined,
     end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
+    launch_id: fLaunch.value || undefined,
   }
 }
 
@@ -425,7 +452,14 @@ const orgUnits = ref<{ id: number; name: string }[]>([])
 const matrixOptions = ref<{ label: string; value: number }[]>([])
 
 onMounted(async () => {
-  load().catch(() => undefined)
+  // ссылки на сессии запуска (?launch_id=N) — из списка запусков и из карточки.
+  // Вкладки админки живут в DOM одновременно: компонент не перемонтируется —
+  // слушаем адрес, а не читаем его один раз при монтировании
+  watch(() => route.query.launch_id, (wanted) => {
+    fLaunch.value = Number(wanted) > 0 ? Number(wanted) : null
+    page.value = 1
+    load().catch(() => undefined)
+  }, { immediate: true })
   try {
     const [units, schemas, reasons] = await Promise.all([
       staffApi.orgUnits(), competenciesApi.schemas(),
@@ -437,20 +471,12 @@ onMounted(async () => {
   } catch { /* фильтры без справочников — выбор вручную недоступен, реестр работает */ }
 })
 
-function statusLabel(status: string): string {
-  return STATUS_OPTIONS.find((o) => o.value === status)?.label || status
-}
-function statusSeverity(status: string): string {
-  if (status === 'open') return 'info'
-  if (status === 'pending_approval') return 'warn'
-  return ['approved', 'completed'].includes(status) ? 'success' : 'secondary'
-}
+function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 /** строка причины под статусом: у аннулированной — причина из справочника
     (у аннулированных до справочника — код причины) */
 function endReasonLabel(s: AdminSessionRow): string {
   return s.annul_reason || END_REASONS[s.end_reason || ''] || s.end_reason || ''
 }
-function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 function matricesText(s: AdminSessionRow): string {
   return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'
 }
@@ -596,6 +622,18 @@ function openResponsibles(s: AdminSessionRow) {
 function onResponsiblesChanged() {
   void load()
 }
+
+// --- задания сессии (change assessment-launch-linkage): данные — из строки реестра ---
+const tasksVisible = ref(false)
+const tasksSessionId = ref(0)
+const tasksEmployeeName = ref('')
+const tasksRows = ref<AdminSessionRow['tasks']>([])
+function openTasks(s: AdminSessionRow) {
+  tasksSessionId.value = s.id
+  tasksEmployeeName.value = s.employee.full_name
+  tasksRows.value = s.tasks
+  tasksVisible.value = true
+}
 </script>
 
 <style scoped>
@@ -605,6 +643,9 @@ function onResponsiblesChanged() {
 .filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
   border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
 .mine-toggle { display: flex; gap: 6px; align-items: center; font-size: .85rem; white-space: nowrap; }
+.launch-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+.launch-chip .pi-times { cursor: pointer; font-size: .75rem; }
 .w100 { width: 100%; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }

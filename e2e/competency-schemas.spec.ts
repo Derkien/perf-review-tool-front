@@ -98,7 +98,7 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // v3: единая плашка сессии — шапка, этапы self с полнотой, кнопки управления
     const sessionCard = page.locator('[data-testid="session-card"]')
     await expect(sessionCard).toBeVisible()
-    await expect(sessionCard).toContainText(/Session #\d+/)
+    await expect(sessionCard).toContainText(/Сессия #\d+/)
     await expect(page.locator('[data-testid="self-stages"] .sc-stage').first()).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/04b-session-card.png', fullPage: true })
     // запуск не открывает форму сам: «Продолжить» в плашке — кликаем

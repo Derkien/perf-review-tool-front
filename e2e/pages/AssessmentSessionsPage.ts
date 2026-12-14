@@ -83,6 +83,28 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`row-responsibles-${id}`)
   }
 
+  /** Задания сессии в строке — этапы, исполнители, состояния (change
+   *  assessment-launch-linkage). */
+  rowTasks(id: number): Locator {
+    return this.table.getByTestId(`row-tasks-${id}`)
+  }
+
+  /** Запуск, создавший сессию, в колонке «Сессия»; персональная — «персонально». */
+  sessionLaunch(id: number): Locator {
+    return this.table.getByTestId(`session-launch-${id}`)
+  }
+
+  /** Чип фильтра «запуск #N» — реестр открыт на сессиях запуска. */
+  launchChip(): Locator {
+    return this.scope.getByTestId('filter-launch-chip')
+  }
+
+  /** Реестр на сессиях одного запуска — ссылкой из списка запусков / из карточки. */
+  async openLaunch(launchId: number) {
+    await this.gotoSection(`/admin/assessment-sessions?launch_id=${launchId}`)
+    await this.launchChip().waitFor()
+  }
+
   /** признак продления в колонке «Дедлайн» */
   sessionExtended(id: number): Locator {
     return this.table.getByTestId(`session-extended-${id}`)

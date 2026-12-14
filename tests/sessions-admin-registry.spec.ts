@@ -54,6 +54,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     annul_reason: null,
     defaults_at_close: 0, needs_review: false, reviewed_at: null, reviewed_by: null,
     deadline_changes: 0, last_extension: null,
+    // сессия без запуска (из карточки) — launch-linkage; задания — по этапам
+    launch_id: null, tasks: [], needs_replacement_types: [],
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
   const adminSessionsMock = {
@@ -116,6 +118,15 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
   return { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
            adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS }
 })
+// адрес — реактивный, как настоящий route: вкладка слушает ?launch_id (ссылка на
+// сессии запуска), а снятие фильтра убирает параметр через router.replace
+const { routeMock, routerReplace } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return {
+    routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }),
+    routerReplace: vi.fn(async () => undefined),
+  }
+})
 
 vi.mock('../src/api/endpoints', () => ({
   adminSessionsApi: adminSessionsMock,
@@ -142,12 +153,12 @@ vi.mock('../src/api/endpoints', () => ({
 }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push: vi.fn(), replace: routerReplace,
     // адрес полного списка сотрудников — как в hash-роутере: путь + строка запроса
     resolve: (to: { path: string; query: Record<string, string> }) => ({
       href: `${to.path}?${new URLSearchParams(to.query).toString()}` }),
   }),
-  useRoute: () => ({ path: '/admin', query: {} }),
+  useRoute: () => routeMock,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: поведение модалки подтверждения мокается — тесты читают текст через args
@@ -321,6 +332,67 @@ describe('реестр сессий (2.3)', () => {
     const w2 = mountTab()
     await settle()
     expect(w2.find('[data-testid="row-annul-21"]').exists()).toBe(false)
+  })
+
+  // «запуск → сессии → задания» читается и из реестра (assessment-launch-linkage)
+  it('сессия знает свой запуск: ссылка на запуск, персональная — помечена; задания сессии — по этапам из строки', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
+      sessionRow({ id: 21, launch_id: 7, tasks: [
+        { id: 10, role: 'self', type_code: null, assignee_employee_id: 5,
+          assignee_name: 'Дзюба В.В.', status: 'done' },
+        { id: 11, role: 'manager', type_code: 'hard', assignee_employee_id: 7,
+          assignee_name: 'Гриценко Ольга', status: 'pending' },
+      ] }),
+      sessionRow({ id: 22 }),
+    ] })
+    // ссылки — стабом router-link с содержимым: читаем адрес и текст ссылки
+    const w = mount(AssessmentSessionsTab, {
+      global: { stubs: { teleport: true, RouterLink: true }, renderStubDefaultSlot: true } })
+    await settle()
+    const link = w.find('[data-testid="session-launch-21"]')
+    expect(link.text()).toBe('запуск #7')
+    expect(link.attributes('to')).toBe('/admin/reassessment?launch=7')
+    // из карточки сотрудника — без запуска
+    expect(w.find('[data-testid="session-launch-22"]').text()).toBe('персонально')
+
+    await w.find('[data-testid="row-tasks-21"]').trigger('click')
+    await settle()
+    const rows = w.find('[data-testid="session-tasks-dialog"]')
+      .findAll('[data-testid="session-tasks"] tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Самооценка')
+    expect(rows[0]!.text()).toContain('выполнено')
+    expect(rows[1]!.text()).toContain('Оценка · hard')
+    expect(rows[1]!.text()).toContain('Гриценко Ольга')
+    expect(rows[1]!.text()).toContain('открыто')
+  })
+
+  it('ссылка ?launch_id=N: реестр открывается на сессиях запуска с чипом; чип снимает фильтр и убирает параметр из адреса', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    routeMock.query = { launch_id: '7' }
+    try {
+      const w = mountTab()
+      await settle()
+      expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({ launch_id: 7 }))
+      expect(w.find('[data-testid="filter-launch-chip"]').text()).toContain('запуск #7')
+
+      await w.find('[data-testid="filter-launch-clear"]').trigger('click')
+      expect(routerReplace).toHaveBeenCalledWith({ query: { launch_id: undefined } })
+      // роутер убрал параметр из адреса — реестр перечитан без фильтра, чипа нет
+      routeMock.query = {}
+      await settle()
+      expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.not.objectContaining({ launch_id: 7 }))
+      expect(w.find('[data-testid="filter-launch-chip"]').exists()).toBe(false)
+
+      // вкладки админки не перемонтируются: новый адрес с запуском — реестр снова на его сессиях
+      routeMock.query = { launch_id: '7' }
+      await settle()
+      expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({ launch_id: 7 }))
+      expect(w.find('[data-testid="filter-launch-chip"]').text()).toContain('запуск #7')
+    } finally {
+      routeMock.query = {}
+    }
   })
 
   it('фильтры уходят точными параметрами запроса', async () => {

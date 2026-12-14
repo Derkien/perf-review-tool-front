@@ -7,7 +7,7 @@ import { defineComponent, h } from 'vue'
 import type { ReassessmentSummary } from '../src/api/endpoints'
 
 // мок API-слоя контура заданий (vi.hoisted: фабрика vi.mock поднимается вверх файла)
-const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow } = vi.hoisted(() => {
+const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessionsMock } = vi.hoisted(() => {
   // подтверждение и тост — именованные моки: тесты читают, что модалка сказала
   // до нажатия и что сообщение назвало после
   const confirmAsk = vi.fn(async () => 'ok' as const)
@@ -27,7 +27,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow } = vi
     })),
     launches: vi.fn(async () => [{
       launch_id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
-      created_at: '2026-11-01T10:00:00', cancelled_at: null,
+      created_at: '2026-11-01T10:00:00', cancelled_at: null, session_count: 2,
       counts: { done: 1, open: 2, cancelled: 0 },
       unfinished: [{
         assignment_id: 11, kind: 'competency-manager', matrix_kind: 'soft',
@@ -64,12 +64,48 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow } = vi
     remind: vi.fn(async () => ({ ok: true, sent: 1 })),
     bulk: vi.fn(async () => ({ ok: true, requested: 1, applied: 1, sessions_cancelled: [] })),
   }
-  return { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow }
+  // состав запуска — строки реестра сессий с заданиями по этапам (launch-linkage)
+  const sessionsMock = {
+    list: vi.fn(async () => ({
+      total: 2,
+      items: [
+        { id: 31, employee: { id: 5, full_name: 'Иванов И.И.' }, org_unit: null, goal: 'regular',
+          status: 'open', deadline: '2026-11-30', overdue: false, deadline_changes: 0,
+          last_extension: null, matrices: [{ id: 9, type_code: 'soft', version: 2 }],
+          self_marks: 2, manager_marks: 0, defaults: 0, items_count: 5, forced: false,
+          defaults_at_close: 0, reviewed_at: null, reviewed_by: null, needs_review: false,
+          needs_replacement_types: [], launch_id: 7,
+          tasks: [
+            { id: 10, role: 'self', type_code: null, assignee_employee_id: 5,
+              assignee_name: 'Иванов И.И.', status: 'done' },
+            { id: 11, role: 'manager', type_code: 'soft', assignee_employee_id: 2,
+              assignee_name: 'Рукль Р.Р.', status: 'notified' },
+          ],
+          end_reason: null, end_comment: null, annul_reason: null,
+          created_at: '2026-11-01T10:00:00', closed_at: null },
+        { id: 32, employee: { id: 6, full_name: 'Сидоров С.С.' }, org_unit: null, goal: 'regular',
+          status: 'cancelled', deadline: '2026-11-30', overdue: false, deadline_changes: 0,
+          last_extension: null, matrices: [], self_marks: 0, manager_marks: 0, defaults: 0,
+          items_count: 0, forced: false, defaults_at_close: 0, reviewed_at: null, reviewed_by: null,
+          needs_review: false, needs_replacement_types: [], launch_id: 7, tasks: [],
+          end_reason: null, end_comment: null, annul_reason: null,
+          created_at: '2026-11-01T10:00:00', closed_at: null },
+      ],
+    })),
+  }
+  return { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessionsMock }
+})
+// адрес — реактивный, как настоящий route: ссылку на запуск (?launch=N) вкладка
+// слушает и после монтирования (вкладки админки не перемонтируются)
+const { routeMock } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return { routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }) }
 })
 
 vi.mock('../src/api/endpoints', () => ({
   reassessmentApi: reassessmentMock,
   adminAssignmentsApi: registryMock,
+  adminSessionsApi: sessionsMock,
   deliveryApi: { outbox: vi.fn(async () => ({
     total: 2,
     items: [
@@ -108,7 +144,7 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin' }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => routeMock }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки; здесь мокаем,
 // чтобы тесты «клик → уходящий запрос» не зависели от UI подтверждения
@@ -125,7 +161,7 @@ import AdminAssignmentsTab from '../src/components/AdminAssignmentsTab.vue'
 import AdminView from '../src/views/AdminView.vue'
 import Select from 'primevue/select'
 import InputNumber from 'primevue/inputnumber'
-import { reassessmentApi, adminAssignmentsApi } from '../src/api/endpoints'
+import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) {
@@ -155,6 +191,16 @@ function setAuth(perms: string[]) {
 const HostReassessment = defineComponent({
   render: () => h('div', [h(ReassessmentTab)]),
 })
+
+/** раскрыть строку запуска — шевроном таблицы */
+async function expandLaunch(w: ReturnType<typeof mount>) {
+  await w.find('[data-testid="launches-table"] .p-datatable-row-toggle-button').trigger('click')
+  await settle()
+}
+
+/** ссылки — стабом router-link, рисующим слот: тесты читают адрес (to) и текст */
+const MOUNT_LINKS = {
+  stubs: { teleport: true, RouterLink: true }, renderStubDefaultSlot: true }
 
 describe('ReassessmentTab: конвейер запуска (9.2)', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -294,12 +340,11 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
     await settle()
-    const text = w.text()
+    const text = w.find('[data-testid="launches-table"]').text()
     expect(text).toContain('выполнено 1 из 3')
     expect(text).toContain('цикл #3')
-    // незаполненные — под раскрытием карточки запуска
-    await w.find('.launch-head').trigger('click')
-    await settle()
+    // незаполненные — под раскрытием строки запуска
+    await expandLaunch(w)
     expect(w.text()).toContain('просрочено')
 
     await w.find('[data-testid="btn-cancel-launch"]').trigger('click')
@@ -311,8 +356,7 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
     await settle()
-    await w.find('.launch-head').trigger('click')
-    await settle()
+    await expandLaunch(w)
     await w.find('[data-testid="btn-force-close"]').trigger('click')
     await settle()
     expect(reassessmentApi.forceClose).toHaveBeenCalledWith({
@@ -326,14 +370,127 @@ describe('ReassessmentTab: конвейер запуска (9.2)', () => {
       side_closed: true, session_status: 'pending_approval' })
     const w = mount(HostReassessment, { global: { stubs: { teleport: true } } })
     await settle()
-    await w.find('.launch-head').trigger('click')
-    await settle()
+    await expandLaunch(w)
     await w.find('[data-testid="btn-force-close"]').trigger('click')
     await settle()
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('она закроется принудительно, без подтверждения исполнителя') }))
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Проставлено системных отметок: 3 · сторона закрыта принудительно · сессия на утверждении' }))
+  })
+})
+
+// Запуск показывает, что создал: «сам запуск должен включать и ссылаться на те
+// ассессмент-сессии, которые стартанули… перейти вообще куда-либо — нихрена не
+// понятно» (заказчик 14.12; change assessment-launch-linkage).
+describe('ReassessmentTab: состав запуска — сессии → задания', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.query = {}
+  })
+
+  it('строка запуска: число сессий — ссылка в реестр сессий этого запуска', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(HostReassessment, {
+      global: MOUNT_LINKS })
+    await settle()
+    const link = w.find('[data-testid="launch-sessions-7"]')
+    expect(link.text()).toBe('2')
+    expect(link.attributes('to')).toBe('/admin/assessment-sessions?launch_id=7')
+    // состав ещё не раскрыт — реестр сессий не читался
+    expect(adminSessionsApi.list).not.toHaveBeenCalled()
+  })
+
+  it('раскрытие запуска читает его сессии фильтром по запуску; в строках — сотрудник, состояние, открытые задания', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(HostReassessment, {
+      global: MOUNT_LINKS })
+    await settle()
+    await expandLaunch(w)
+    expect(adminSessionsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
+    const table = w.find('[data-testid="launch-sessions"]')
+    // строки тела: заголовок вложенной таблицы — потомок tbody внешней, отсекаем
+    const rows = table.findAll('.p-datatable-tbody > tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Иванов И.И.')
+    expect(rows[0]!.text()).toContain('в работе')
+    // открытые задания сессии — этап и исполнитель
+    expect(rows[0]!.text()).toContain('Оценка · soft: Рукль Р.Р.')
+    expect(rows[0]!.text()).toContain('самооценка 2/5')
+    expect(rows[1]!.text()).toContain('Сидоров С.С.')
+    expect(rows[1]!.text()).toContain('отменена')
+    expect(rows[1]!.text()).toContain('открытых нет')
+    // в карточку сотрудника — из строки сессии
+    expect(rows[0]!.find('[to="/staff/5"]').exists()).toBe(true)
+    expect(rows[0]!.find('[to="/staff/5?session=31"]').exists()).toBe(true)
+
+    // свернули и раскрыли снова — реестр не перечитывается
+    await w.find('[data-testid="launches-table"] .p-datatable-row-toggle-button').trigger('click')
+    await settle()
+    await w.find('[data-testid="launches-table"] .p-datatable-row-toggle-button').trigger('click')
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="launch-sessions"]').exists()).toBe(true)
+  })
+
+  it('«Задания» сессии открывают её задания по этапам — с исполнителем и состоянием', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(HostReassessment, {
+      global: MOUNT_LINKS })
+    await settle()
+    expect(w.find('[data-testid="session-tasks-dialog"]').exists()).toBe(false)
+    await expandLaunch(w)
+    await w.find('[data-testid="launch-session-tasks-31"]').trigger('click')
+    await settle()
+    const dlg = w.find('[data-testid="session-tasks-dialog"]')
+    expect(dlg.text()).toContain('Иванов И.И.')
+    const rows = dlg.findAll('[data-testid="session-tasks"] tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Самооценка')
+    expect(rows[0]!.text()).toContain('Иванов И.И.')
+    expect(rows[0]!.text()).toContain('выполнено')
+    expect(rows[1]!.text()).toContain('Оценка · soft')
+    expect(rows[1]!.text()).toContain('Рукль Р.Р.')
+    expect(rows[1]!.text()).toContain('открыто · уведомлён')
+  })
+
+  it('после запуска новый запуск раскрыт — его сессии читаны и на экране', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(HostReassessment, {
+      global: MOUNT_LINKS })
+    await settle()
+    expect(adminSessionsApi.list).not.toHaveBeenCalled()
+    await w.find('[data-testid="btn-preview"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
+    expect(w.find('[data-testid="launch-sessions"]').text()).toContain('Иванов И.И.')
+  })
+
+  it('ссылка ?launch=N после монтирования (вкладки админки не перемонтируются): список перечитан и раскрыт на запуске', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(HostReassessment, { global: MOUNT_LINKS })
+    await settle()
+    expect(w.find('[data-testid="launch-sessions"]').exists()).toBe(false)
+
+    // ранние тесты файла не размонтируют обёртки — их наблюдатели тоже слышат адрес;
+    // поэтому «список перечитан» — по факту нового вызова, а не по точному числу
+    const callsBefore = vi.mocked(reassessmentApi.launches).mock.calls.length
+    routeMock.query = { launch: '7' }
+    await settle()
+    expect(vi.mocked(reassessmentApi.launches).mock.calls.length).toBeGreaterThan(callsBefore)
+    expect(w.find('[data-testid="launch-sessions"]').text()).toContain('Иванов И.И.')
+  })
+
+  it('ссылка ?launch=N открывает список на типе запуска и раскрывает его', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    routeMock.query = { launch: '7' }
+    const w = mount(HostReassessment, {
+      global: MOUNT_LINKS })
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
+    expect(w.find('[data-testid="launch-sessions"]').text()).toContain('Иванов И.И.')
   })
 })
 

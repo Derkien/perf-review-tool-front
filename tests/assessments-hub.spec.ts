@@ -570,11 +570,31 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     routeQuery = {}
   })
 
+  // запуск → сессия → задания читается и из карточки (assessment-launch-linkage)
+  it('сессия, созданная запуском: администратору в блоке сессии ссылка на запуск; без запуска и не-админу её нет', async () => {
+    setAuth([], 'admin')
+    const w = await mountSoft()
+    expect(w.find('[data-testid="session-launch-3"]').exists()).toBe(false)
+
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const base = (await competenciesApi.assessmentSessions(5))[0] as Record<string, unknown>
+    sessionsMock.mockResolvedValueOnce([{ ...base, launch_id: 7 }])
+    const w2 = await mountSoft()
+    const link = w2.find('[data-testid="session-launch-3"]')
+    expect(link.text()).toContain('запуск #7')
+    expect(link.attributes('to')).toBe('/admin/reassessment?launch=7')
+
+    sessionsMock.mockResolvedValueOnce([{ ...base, launch_id: 7 }])
+    setAuth([], 'line-manager')
+    const w3 = await mountSoft()
+    expect(w3.find('[data-testid="session-launch-3"]').exists()).toBe(false)
+  })
+
   it('счётчики «N из M» по этапам; перечня неразмеченных и исполнителей не-админу не показывают', async () => {
     setAuth([], 'line-manager')
     const w = await mountSoft()
     const card = w.find('[data-testid="session-card"]')
-    expect(card.text()).toContain('Session #3')
+    expect(card.text()).toContain('Сессия #3')
     expect(card.text()).toContain('«задать базу»')
     expect(w.find('[data-testid="self-stage-hard"]').text()).toContain('0 из 1')
     expect(w.find('[data-testid="self-stage-hard"]').find('.pi-check-circle').exists()).toBe(false)

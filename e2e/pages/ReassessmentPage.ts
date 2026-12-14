@@ -4,21 +4,48 @@ import { AdminPage } from './AdminPage'
 /**
  * Вкладка «Переоценка компетенций»: конвейер запуска (фильтры → предпросмотр →
  * модалка → сводка → список запусков), принудительное закрытие схем с пробелами,
- * отмена запуска.
+ * отмена запуска. Список запусков (change assessment-launch-linkage) — таблица
+ * с переключателем типа; раскрытый запуск показывает свои сессии и задания.
  */
 export class ReassessmentPage extends AdminPage {
   readonly previewBlock: Locator
   readonly launchSummary: Locator
+  readonly launchesTable: Locator
+  readonly launchSessions: Locator
+  readonly emptyLaunches: Locator
 
   constructor(page: Page) {
     super(page)
     this.previewBlock = page.getByTestId('preview-block')
     this.launchSummary = page.getByTestId('launch-summary')
+    this.launchesTable = page.getByTestId('launches-table')
+    // вложенная таблица сессий раскрытого запуска (тесты держат раскрытым один запуск)
+    this.launchSessions = page.getByTestId('launch-sessions')
+    this.emptyLaunches = page.getByTestId('empty-launches')
   }
 
   async open() {
     await this.gotoSection('/admin')
     await this.tab('Переоценка компетенций').click()
+  }
+
+  /** Список запусков по ссылке на один запуск (из реестра сессий, из карточки):
+   *  тип списка — как у запуска, запуск раскрыт. */
+  async openLaunch(launchId: number) {
+    await this.gotoSection(`/admin/reassessment?launch=${launchId}`)
+    await this.launchesTable.waitFor()
+  }
+
+  /** Строка запуска по номеру («#1» не ловит «#10»). */
+  launchRow(launchId: number): Locator {
+    return this.launchesTable.getByRole('row')
+      .filter({ hasText: new RegExp(`Запуск #${launchId}\\b`) }).first()
+  }
+
+  /** Переключить тип запусков («Переоценка компетенций» / «Оценка коллег»). */
+  async selectKind(label: string) {
+    await this.page.getByTestId('launch-kind-filter').click()
+    await this.page.getByRole('option', { name: label }).click()
   }
 
   async selectGroup(name: string) {
@@ -48,9 +75,11 @@ export class ReassessmentPage extends AdminPage {
     await this.dialog().getByRole('button', { name: 'Запустить' }).click()
   }
 
-  /** Раскрыть запуск в списке (последний — сверху). */
+  /** Раскрыть последний запуск в списке (сверху); уже раскрытый не сворачивать —
+   *  новый запуск после запуска раскрыт сам. */
   async expandFirstLaunch() {
-    await this.page.locator('.launch-head').first().click()
+    const toggle = this.launchesTable.locator('.p-datatable-row-toggle-button').first()
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
   }
 
   /** Кнопки «закрыть принудительно» на каждую незакрытую схему с пробелами. */

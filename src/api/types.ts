@@ -181,7 +181,8 @@ export interface paths {
         };
         /**
          * Reassessment Launches
-         * @description Список запусков (ручные и автоматические) с живым прогрессом.
+         * @description Список запусков (ручные и автоматические) с живым прогрессом и числом
+         *     созданных сессий (assessment-launch-linkage; у оценки коллег — 0).
          */
         get: operations["reassessment_launches_api_v1_admin_competency_reassessment_launches_get"];
         put?: never;
@@ -224,7 +225,8 @@ export interface paths {
          * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
          *     одним групповым запросом, скрытые сессии не показываются. annul_reason —
          *     точное значение справочника «Причины аннулирования сессии»; needs_review —
-         *     true только «требует разбора», false — все остальные.
+         *     true только «требует разбора», false — все остальные; launch_id — состав
+         *     запуска (assessment-launch-linkage), не участвует в массовых действиях.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -399,16 +401,18 @@ export interface paths {
         /**
          * Competency Session Responsibles
          * @description Ответственные сторон сессии администратору: состав с состоянием,
-         *     действующий, «под угрозой срыва», кандидаты из реестра снапшота.
+         *     действующий, «под угрозой срыва». Состав меняют только события реестра
+         *     версии и кадров (design реш. D6).
          */
         get: operations["competency_session_responsibles_api_v1_admin_competency_sessions__session_id__responsibles_get"];
         put?: never;
         /**
          * Competency Session Set Responsible
-         * @description Действия администратора по ответственным manager-стороны открытой сессии:
-         *     «act» — замена действующего (причина обязательна; прежнее задание отменено,
-         *     новому — задание и уведомление), «add»/«remove» — запасной; отметки стороны
-         *     и подтверждённые стороны не меняются; аудит до/после.
+         * @description Действие администратора по ответственным manager-стороны открытой сессии:
+         *     «act» — назначить действующим запасного (причина обязательна; прежнее задание
+         *     отменено, новому — задание и уведомление); отметки стороны и подтверждённые
+         *     стороны не меняются; аудит до/после. Добавление/убирание запасного — правкой
+         *     реестра версии (design реш. D6).
          */
         post: operations["competency_session_set_responsible_api_v1_admin_competency_sessions__session_id__responsibles_post"];
         delete?: never;
@@ -3748,6 +3752,8 @@ export interface components {
             annul_reason?: string | null;
             /** End Reason */
             end_reason?: string | null;
+            /** Launch Id */
+            launch_id?: number | null;
             /** Matrix Id */
             matrix_id?: number | null;
             /** Needs Review */
@@ -4289,6 +4295,7 @@ export interface operations {
                 end_reason?: string | null;
                 annul_reason?: string | null;
                 needs_review?: boolean | null;
+                launch_id?: number | null;
                 page?: number;
                 page_size?: number;
             };

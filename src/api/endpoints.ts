@@ -1395,6 +1395,8 @@ export type LaunchProgress = {
   cycle_id: number | null
   created_at: string | null
   cancelled_at: string | null
+  /** сколько сессий создал запуск; у оценки коллег сессий нет (change assessment-launch-linkage) */
+  session_count: number
   counts: { done: number; open: number; cancelled: number }
   unfinished: {
     assignment_id: number; kind: string; matrix_kind: string | null
@@ -1566,7 +1568,22 @@ export type AdminSessionRow = {
   /** типы, чей действующий не может оценивать, — «под угрозой срыва» (change
    *  assessment-session-responsibles); у закрытой сессии пуст */
   needs_replacement_types?: string[]
+  /** каким запуском создана сессия; null — запущена из карточки сотрудника
+   *  («персональная»), change assessment-launch-linkage */
+  launch_id: number | null
+  /** задания сессии — все, с состоянием: этап, исполнитель, состояние */
+  tasks: SessionTaskRow[]
   created_at: string | null; closed_at: string | null
+}
+/** Задание сессии в строке реестра: связь «запуск → сессии → задания» */
+export type SessionTaskRow = {
+  id: number
+  role: 'self' | 'manager' | 'approval'
+  /** тип оценки для manager-задания */
+  type_code: string | null
+  assignee_employee_id: number | null
+  assignee_name: string | null
+  status: string
 }
 /** Отметки сессии для просмотра администратором (read-only). */
 export type AdminSessionMarks = {
@@ -1583,6 +1600,8 @@ export type SessionRegistryFilter = {
   annul_reason?: string
   /** только сессии «требует разбора» (true); выключенный чекбокс поле не шлёт */
   needs_review?: boolean
+  /** сессии одного запуска (change assessment-launch-linkage) */
+  launch_id?: number
 }
 /** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
 export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }

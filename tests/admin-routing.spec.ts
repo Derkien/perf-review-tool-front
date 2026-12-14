@@ -7,7 +7,8 @@ import { createPinia, setActivePinia } from 'pinia'
 const pushMock = vi.hoisted(() => vi.fn())
 const replaceMock = vi.hoisted(() => vi.fn())
 // без reactive: тесты меняют params ДО mount — чтения в computed хватает
-const routeState = vi.hoisted(() => ({ params: {} as Record<string, string> }))
+const routeState = vi.hoisted(() => ({
+  params: {} as Record<string, string>, query: {} as Record<string, string> }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,

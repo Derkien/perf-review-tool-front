@@ -65,7 +65,7 @@ test.describe('Сессия ассесмента: плашка с этапами
     // 1. самооценка: этапы раздельны, ничего не размечено; утверждающий (назначен
     //    при запуске) виден участникам в блоке сессии
     await card.openCompAs(DZUBA, dzuba)
-    await expect(card.sessionCard).toContainText(`Session #${sess.id}`)
+    await expect(card.sessionCard).toContainText(`Сессия #${sess.id}`)
     await expect(page.getByTestId('session-approver')).toContainText('Самородский')
     await expect(card.selfStage('hard')).toContainText(`0 из ${hardN}`)
     await expect(card.selfStage('soft')).toContainText(`0 из ${softN}`)

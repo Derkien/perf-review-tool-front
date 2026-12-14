@@ -64,56 +64,152 @@
   </Message>
 
   <h2 style="margin: 18px 0 8px">Запуски</h2>
-  <!-- общий список запусков (спека assignments-admin): переоценка и оценка
-       коллег — наравне, с типом запуска -->
-  <p v-if="!launches.length" class="muted" data-testid="empty-launches">Запусков ещё не было</p>
-  <div v-for="l in launches" :key="l.launch_id" class="card launch">
-    <div class="launch-head" @click="openIds.has(l.launch_id)
-      ? openIds.delete(l.launch_id) : openIds.add(l.launch_id)">
-      <i class="pi pi-play-circle" />
-      <div class="launch-title">
-        <b>Запуск #{{ l.launch_id }}</b>
-        <Tag :value="kindLabel(l.kind)" severity="info" :data-testid="`launch-kind-${l.launch_id}`" />
-        <Tag :value="sourceLabel(l.source)" severity="secondary" />
-        <Tag v-if="l.cycle_id" :value="`цикл #${l.cycle_id}`" severity="secondary" />
-        <Tag v-if="l.cancelled_at" value="отменён" severity="warning" />
-      </div>
-      <div class="muted small">
-        выполнено {{ l.counts.done }} из {{ l.counts.done + l.counts.open + l.counts.cancelled }}
-        <template v-if="l.counts.open">· открытых: {{ l.counts.open }}</template>
-      </div>
-      <i :class="openIds.has(l.launch_id) ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-         class="chev" />
-    </div>
-    <div v-if="openIds.has(l.launch_id)" class="launch-body">
-      <div v-for="u in l.unfinished" :key="u.assignment_id" class="group-row">
-        <span class="row-name">{{ u.subject?.name || u.assignee?.name }}</span>
-        <span class="muted small">{{ taskLabel(u) }}</span>
-        <span class="muted small">исполнитель: {{ u.assignee?.name }}</span>
-        <Tag v-if="u.overdue" value="просрочено" severity="danger" />
-        <template v-if="u.progress?.matrices?.length">
-          <span v-for="m in u.progress.matrices" :key="m.matrix_id" class="pill small">
-            {{ m.type_code }} {{ m.specialty }}: {{ m.complete ? '✓' : `${m.covered}/${m.total}` }}
-          </span>
-          <Button v-for="m in u.progress.matrices.filter((x) => !x.complete)"
-                  :key="`fc-${m.matrix_id}`" label="Закрыть принудительно" size="small"
-                  severity="warn" text data-testid="btn-force-close"
-                  @click.stop="forceClose(u, m)" />
-        </template>
-      </div>
-      <p v-if="!l.unfinished.length" class="muted small">Незаполненных нет</p>
-      <div class="actions" v-if="l.counts.open">
-        <Button icon="pi pi-ban" label="Отменить незаполненные" size="small" severity="danger" text
-                :loading="busy" data-testid="btn-cancel-launch"
-                @click.stop="cancelLaunch(l)" />
-      </div>
-    </div>
+  <!-- общий список запусков (спека assignments-admin): переоценка и оценка коллег.
+       Вкладка — о переоценке, поэтому список открывается на ней; оценка коллег
+       (сессий не создаёт) — переключением типа. Запуск показывает, что создал:
+       сессии → задания (change assessment-launch-linkage) -->
+  <div class="launch-toolbar">
+    <Select v-model="launchKind" :options="KIND_OPTIONS" option-label="label" option-value="value"
+            size="small" data-testid="launch-kind-filter" @change="expanded = {}" />
+    <span class="muted small">Запуск раскрывается в свои сессии и задания</span>
   </div>
+  <p v-if="!visibleLaunches.length" class="muted" data-testid="empty-launches">{{ emptyLaunchesText }}</p>
+  <AppTable v-else :value="visibleLaunches" row-key="launch_id" size="small" table-testid="launches-table"
+            v-model:expanded-rows="expanded" @row-click="onLaunchRowClick">
+    <Column expander style="width: 2.5rem" />
+    <Column header="Запуск" style="width: 150px">
+      <template #body="{ data: l }">
+        <b>Запуск #{{ l.launch_id }}</b>
+        <Tag v-if="l.cancelled_at" value="отменён" severity="warning" />
+      </template>
+    </Column>
+    <Column header="Сессий" style="width: 110px">
+      <template #body="{ data: l }">
+        <!-- сессии запуска — здесь же, в раскрытии; ссылка ведёт в реестр сессий запуска -->
+        <router-link v-if="isReassessment(l)" :to="`/admin/assessment-sessions?launch_id=${l.launch_id}`"
+                     class="ulink" :data-testid="`launch-sessions-${l.launch_id}`"
+                     v-tooltip.top="'Сессии запуска в реестре сессий'">{{ l.session_count }}</router-link>
+        <span v-else class="muted" v-tooltip.top="'Запуск оценки коллег сессий не создаёт'">—</span>
+      </template>
+    </Column>
+    <Column header="Задания" style="width: 230px">
+      <template #body="{ data: l }">
+        <span class="wf-nowrap">выполнено {{ l.counts.done }} из {{ tasksTotal(l) }}</span>
+        <span v-if="l.counts.open" class="muted small"> · открытых {{ l.counts.open }}</span>
+      </template>
+    </Column>
+    <Column header="Когда" style="width: 120px">
+      <template #body="{ data: l }"><span class="small wf-nowrap">{{ when(l) }}</span></template>
+    </Column>
+    <Column header="Источник">
+      <template #body="{ data: l }">
+        {{ sourceLabel(l.source) }}<span v-if="l.cycle_id" class="muted small"> · цикл #{{ l.cycle_id }}</span>
+      </template>
+    </Column>
+    <Column header="Действия" style="width: 230px">
+      <template #body="{ data: l }">
+        <Button v-if="l.counts.open" icon="pi pi-ban" label="Отменить незаполненные" size="small"
+                severity="danger" text :loading="busy" data-testid="btn-cancel-launch"
+                @click.stop="cancelLaunch(l)" />
+      </template>
+    </Column>
+
+    <template #expansion="{ data: l }">
+      <div class="launch-body">
+        <!-- состав запуска переоценки: сессии со ссылками в карточку и заданиями -->
+        <template v-if="isReassessment(l)">
+          <p class="cap small">Сессии запуска</p>
+          <p v-if="sessionsLoading.has(l.launch_id)" class="muted small">Сессии запуска загружаются…</p>
+          <AppTable v-else-if="sessionsOf(l).length" :value="sessionsOf(l)" size="small"
+                    table-testid="launch-sessions" class="launch-sessions">
+            <Column header="Сессия" style="width: 90px">
+              <template #body="{ data: s }">
+                <router-link :to="`/staff/${s.employee.id}?session=${s.id}`" class="ulink"
+                             :data-testid="`launch-session-${s.id}`">#{{ s.id }}</router-link>
+              </template>
+            </Column>
+            <Column header="Сотрудник" style="width: 170px">
+              <template #body="{ data: s }">
+                <router-link :to="`/staff/${s.employee.id}`" class="ulink">{{ s.employee.full_name }}</router-link>
+              </template>
+            </Column>
+            <Column header="Статус" style="width: 170px">
+              <template #body="{ data: s }">
+                <Tag :value="sessionStatusLabel(s.status)" :severity="sessionStatusSeverity(s.status)" />
+                <Tag v-if="s.needs_replacement_types?.length" value="под угрозой срыва" severity="warn" />
+              </template>
+            </Column>
+            <Column header="Дедлайн" style="width: 100px">
+              <template #body="{ data: s }">
+                <span class="wf-nowrap" :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}</span>
+              </template>
+            </Column>
+            <Column header="Заполнено" style="width: 150px">
+              <template #body="{ data: s }">
+                <template v-if="s.items_count">
+                  <div class="wf-nowrap">самооценка {{ s.self_marks }}/{{ s.items_count }}</div>
+                  <div class="wf-nowrap">руководители {{ s.manager_marks }}/{{ s.items_count }}</div>
+                </template>
+                <span v-else class="muted">—</span>
+              </template>
+            </Column>
+            <Column header="Открытые задания">
+              <template #body="{ data: s }">
+                <span v-for="t in openTasksOf(s)" :key="t.id" class="pill small">
+                  {{ taskStageLabel(t) }}: {{ t.assignee_name || '—' }}</span>
+                <span v-if="!openTasksOf(s).length" class="muted small">открытых нет</span>
+              </template>
+            </Column>
+            <Column header="Действия" style="width: 100px">
+              <template #body="{ data: s }">
+                <Button label="Задания" size="small" text :data-testid="`launch-session-tasks-${s.id}`"
+                        v-tooltip.top="'Все задания сессии: этапы, исполнители, состояния'"
+                        @click.stop="openTasks(s)" />
+              </template>
+            </Column>
+          </AppTable>
+          <p v-else class="muted small">У запуска нет сессий</p>
+        </template>
+
+        <!-- задания запуска: открытые, с принудительным закрытием разметки -->
+        <p v-if="l.unfinished.length" class="cap small">
+          {{ isReassessment(l) ? 'Открытые задания запуска' : 'Задания запуска — кто кого оценивает' }}
+        </p>
+        <div v-for="u in l.unfinished" :key="u.assignment_id" class="group-row">
+          <router-link v-if="u.subject?.id" :to="`/staff/${u.subject.id}`" class="row-name ulink">
+            {{ u.subject.name || '—' }}</router-link>
+          <span v-else class="row-name">{{ u.assignee?.name || '—' }}</span>
+          <span class="muted small">{{ taskLabel(u) }}</span>
+          <!-- кто оценивает кого: и оцениваемый, и оценщик — в карточку сотрудника -->
+          <span class="muted small">исполнитель:
+            <router-link :to="`/staff/${u.assignee.id}`" class="ulink">{{ u.assignee.name || '—' }}</router-link></span>
+          <Tag v-if="u.overdue" value="просрочено" severity="danger" />
+          <template v-if="u.progress?.matrices?.length">
+            <span v-for="m in u.progress.matrices" :key="m.matrix_id" class="pill small">
+              {{ m.type_code }} {{ m.specialty }}: {{ m.complete ? '✓' : `${m.covered}/${m.total}` }}
+            </span>
+            <Button v-for="m in u.progress.matrices.filter((x: AssignmentProgressMatrix) => !x.complete)"
+                    :key="`fc-${m.matrix_id}`" label="Закрыть принудительно" size="small"
+                    severity="warn" text data-testid="btn-force-close"
+                    @click.stop="forceClose(u, m)" />
+          </template>
+        </div>
+        <p v-if="!l.unfinished.length" class="muted small">Незаполненных заданий нет</p>
+      </div>
+    </template>
+  </AppTable>
+
+  <SessionTasksDialog v-model:visible="tasksVisible" :session-id="tasksSessionId"
+                      :employee-name="tasksEmployeeName" :tasks="tasksRows" />
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import AppTable from './AppTable.vue'
+import SessionTasksDialog from './SessionTasksDialog.vue'
 import Button from 'primevue/button'
+import Column from 'primevue/column'
 import DatePicker from 'primevue/datepicker'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
@@ -121,13 +217,16 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
-import { staffApi, reassessmentApi, type ReassessmentSummary, type LaunchProgress,
+import { adminSessionsApi, staffApi, reassessmentApi, type AdminSessionRow,
+  type ReassessmentSummary, type LaunchProgress,
   type AssignmentProgressMatrix } from '../api/endpoints'
+import { sessionStatusLabel, sessionStatusSeverity, taskStageLabel } from '../domain/assessment'
 import { localIsoDate } from '../domain/date'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const route = useRoute()
 
 const functionalGroup = ref<string | null>(null)
 const orgUnitId = ref<number | null>(null)
@@ -137,7 +236,6 @@ const busy = ref(false)
 const preview = ref<ReassessmentSummary | null>(null)
 const summary = ref<ReassessmentSummary | null>(null)
 const launches = ref<LaunchProgress[]>([])
-const openIds = reactive(new Set<number>())
 
 const functionalGroups = ref<{ label: string; value: string }[]>([])
 const orgOptions = ref<{ label: string; value: number }[]>([])
@@ -184,12 +282,6 @@ function selection(): Parameters<typeof reassessmentApi.launch>[0] {
 function sourceLabel(source: string): string {
   return ({ manual: 'вручную', schema_activation: 'активация схемы (устар.)',
             cycle_start: 'автоматический, цикл' } as Record<string, string>)[source] || source
-}
-
-/** тип запуска в общем списке — наравне с источником */
-function kindLabel(kind: string): string {
-  return ({ 'competency-reassessment': 'Переоценка компетенций',
-            'peer-review': 'Оценка коллег' } as Record<string, string>)[kind] || kind
 }
 
 /** подпись задания запуска по его типу: пир-задание — не «руководителю» */
@@ -255,7 +347,11 @@ async function doLaunch() {
     summary.value = await reassessmentApi.launch(selection())
     preview.value = null
     toast.add({ severity: 'success', summary: 'Переоценка запущена', life: 4000 })
+    // новый запуск раскрыт: его сессии и задания — сразу на экране
+    launchKind.value = 'competency-reassessment'
+    expanded.value = {}
     await loadLaunches()
+    if (summary.value.launch_id) expanded.value = { [summary.value.launch_id]: true }
   } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }
@@ -306,12 +402,107 @@ async function forceClose(
   } catch { /* raise уже показал ошибку */ }
 }
 
-async function loadLaunches() {
-  launches.value = await reassessmentApi.launches()
+// --- список запусков: тип, раскрытие, состав «сессии → задания» ---
+
+/** тип запусков в списке: вкладка — о переоценке, список открывается на ней;
+ *  запуск оценки коллег сессий не создаёт — показывается переключением */
+const KIND_OPTIONS = [
+  { label: 'Переоценка компетенций', value: 'competency-reassessment' },
+  { label: 'Оценка коллег', value: 'peer-review' },
+]
+const launchKind = ref('competency-reassessment')
+const isReassessment = (l: LaunchProgress) => l.kind === 'competency-reassessment'
+const visibleLaunches = computed(() => launches.value.filter((l) => l.kind === launchKind.value))
+const emptyLaunchesText = computed(() => {
+  if (!launches.value.length) return 'Запусков ещё не было'
+  const mine = launchKind.value === 'competency-reassessment' ? 'переоценки компетенций' : 'оценки коллег'
+  const other = launches.value.length - visibleLaunches.value.length
+  const theirs = launchKind.value === 'competency-reassessment' ? 'оценки коллег' : 'переоценки компетенций'
+  return `Запусков ${mine} ещё не было${other ? ` · запусков ${theirs}: ${other} — переключите тип` : ''}`
+})
+
+function tasksTotal(l: LaunchProgress): number {
+  return l.counts.done + l.counts.open + l.counts.cancelled
 }
 
+function when(l: LaunchProgress): string {
+  return l.created_at
+    ? new Date(l.created_at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : '—'
+}
+
+/** раскрытые запуски — карта «id запуска → true»: так их хранит DataTable при data-key */
+const expanded = ref<Record<string, boolean>>({})
+function onLaunchRowClick(e: { data: LaunchProgress; originalEvent: MouseEvent }) {
+  // клик по шеврону таблица раскрывает сама — второй переключатель не нужен
+  if ((e.originalEvent.target as HTMLElement).closest('.p-datatable-row-toggle-button')) return
+  const key = String(e.data.launch_id)
+  const next = { ...expanded.value }
+  if (next[key]) delete next[key]
+  else next[key] = true
+  expanded.value = next
+}
+
+/** сессии раскрытого запуска — тот же реестр сессий с фильтром по запуску */
+const launchSessions = reactive(new Map<number, AdminSessionRow[]>())
+const sessionsLoading = reactive(new Set<number>())
+function sessionsOf(l: LaunchProgress): AdminSessionRow[] {
+  return launchSessions.get(l.launch_id) || []
+}
+async function ensureSessions(launchId: number) {
+  if (launchSessions.has(launchId)) return
+  sessionsLoading.add(launchId)
+  try {
+    const res = await adminSessionsApi.list({ launch_id: launchId, page_size: 200 })
+    launchSessions.set(launchId, res.items)
+  } catch { /* raise уже показал ошибку */ } finally {
+    sessionsLoading.delete(launchId)
+  }
+}
+/** состав раскрытых запусков — и при раскрытии, и при перечитывании списка */
+function syncOpenSessions() {
+  return Promise.all(Object.keys(expanded.value).map(Number).map(ensureSessions))
+}
+watch(expanded, syncOpenSessions)
+
+const OPEN_TASK_STATUSES = ['pending', 'notified']
+function openTasksOf(s: AdminSessionRow) {
+  return s.tasks.filter((t) => OPEN_TASK_STATUSES.includes(t.status))
+}
+
+// --- задания сессии: модалка, данные — из строки реестра ---
+const tasksVisible = ref(false)
+const tasksSessionId = ref(0)
+const tasksEmployeeName = ref('')
+const tasksRows = ref<AdminSessionRow['tasks']>([])
+function openTasks(s: AdminSessionRow) {
+  tasksSessionId.value = s.id
+  tasksEmployeeName.value = s.employee.full_name
+  tasksRows.value = s.tasks
+  tasksVisible.value = true
+}
+
+async function loadLaunches() {
+  launches.value = await reassessmentApi.launches()
+  // состав раскрытых запусков перечитывается вместе со списком
+  launchSessions.clear()
+  await syncOpenSessions()
+}
+
+/** ссылка на запуск (?launch=N — из строки реестра сессий, из блока сессии карточки):
+ *  список перечитан, открыт на типе этого запуска, запуск раскрыт. Вкладки админки
+ *  живут в DOM одновременно — компонент не перемонтируется, слушаем адрес */
+async function openLinkedLaunch() {
+  await loadLaunches().catch(() => undefined)
+  const l = launches.value.find((x) => x.launch_id === Number(route.query.launch))
+  if (!l) return
+  launchKind.value = l.kind
+  expanded.value = { [l.launch_id]: true }
+}
+watch(() => route.query.launch, openLinkedLaunch)
+
 onMounted(async () => {
-  loadLaunches().catch(() => undefined)
+  await openLinkedLaunch()
   try {
     const [employees, units] = await Promise.all([
       staffApi.listEmployees({ active: true }),
@@ -334,12 +525,16 @@ onMounted(async () => {
 .preview { background: #f8fafc; }
 .skip-row { display: flex; gap: 8px; align-items: baseline; margin: 2px 0; flex-wrap: wrap; }
 .skip-detail { flex-basis: 100%; color: #b45309; }
-.launch-head { display: flex; gap: 10px; align-items: center; cursor: pointer; }
-.launch-title { flex: 1; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.launch-body { margin-top: 10px; border-top: 1px solid #f1f5f9; padding-top: 8px; }
+.launch-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+.launch-body { padding: 4px 0 4px 12px; }
+.launch-sessions { margin-bottom: 8px; }
+.cap { margin: 4px 0 4px; color: #475569; font-weight: 600; }
 .group-row { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
 .row-name { min-width: 180px; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .pill { display: inline-block; background: #eef2ff; border-radius: 999px; padding: 2px 8px; margin-right: 4px; }
 .actions { display: flex; gap: 10px; margin-top: 8px; }
-.chev { color: #94a3b8; }
+.wf-nowrap { white-space: nowrap; }
+.dl-overdue { color: #dc2626; font-weight: 600; }
 </style>
