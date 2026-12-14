@@ -1714,7 +1714,7 @@ export interface paths {
         put?: never;
         /**
          * Assessors Copy
-         * @description Перенести ответственных с предыдущей версии (уволенных — с пометкой).
+         * @description Перенести ответственных с предыдущей версии (только способных, design реш. D4).
          */
         post: operations["assessors_copy_api_v1_competencies_schemas__matrix_id__assessors_copy_post"];
         delete?: never;
