@@ -1,10 +1,12 @@
 <template>
   <!-- Ответственные сессии (change assessment-session-responsibles): одна модалка
-       для карточки и реестра. Список стороны — снапшот запуска и правок: первый —
-       действующий, остальные — запасные; состояние исполнителей и кандидаты — из
-       ответа админ-эндпоинта (имена отдаются только администратору). Замена —
-       с обязательной причиной и последствиями до нажатия; ошибки 409/422 — инлайн
-       (глобальный тост уже показал endpoints — вторым каналом не дублируем). -->
+       для карточки и реестра. Видно только состав стороны — действующий и запасные
+       — и одно действие: назначить действующим (с причиной и последствиями до
+       нажатия). Состав меняют события реестра версии и кадров; блока «Кандидаты»
+       и действий над запасными нет (заказчик 14.12: «только смущает пользователя»).
+       Состояние — из ответа админ-эндпоинта (имена отдаются только администратору).
+       Результат — строкой в окне; ошибки 409/422 — инлайн (глобальный тост уже
+       показал endpoints — вторым каналом не дублируем). -->
   <Dialog v-model:visible="visible" modal :header="header"
           :style="{ width: '640px', maxWidth: '94vw' }" data-testid="responsibles-dialog">
     <p v-if="loading" class="state muted" data-testid="responsibles-loading">Загрузка состава…</p>
@@ -37,24 +39,21 @@
                v-tooltip.top="'Сотрудник деактивирован в кадрах — работать со стороной не может'" />
           <Tag v-else-if="!r.can_assess" value="нет права разметки" severity="warn"
                v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип'" />
-          <span v-if="canEdit(side)" class="acts">
-            <!-- замена — только способному запасному (неспособному бэк ответит 422);
-                 у действующего действий нет: не убрать и повторно не назначить -->
-            <Button v-if="i > 0 && r.can_assess && r.is_active" label="Назначить действующим"
-                    size="small" text :data-testid="`act-start-${r.employee_id}`"
-                    @click="startAct(side, r)" />
-            <Button v-if="i > 0" icon="pi pi-ban" severity="danger" text rounded size="small"
-                    aria-label="Убрать из ответственных" :data-testid="`remove-${r.employee_id}`"
-                    v-tooltip.top="'Убрать запасного из списка'"
-                    @click="askRemove(side, r)" />
-          </span>
+          <!-- замена — только способному запасному (неспособному бэк ответит 422);
+               у действующего действий нет: не убрать и повторно не назначить -->
+          <Button v-if="canEdit(side) && i > 0 && r.can_assess && r.is_active"
+                  class="act" label="Назначить действующим" size="small" text
+                  :data-testid="`act-start-${r.employee_id}`" @click="startAct(side, r)" />
         </div>
-        <!-- пустой список не «достраивается» запасным (бэк отвечает 422): первый в
-             нём — действующий; его назначают с причиной из запасных либо событием
-             реестра версии -->
+        <!-- пустой список не «достраивается»: первый в нём — действующий, его даёт
+             событие реестра версии -->
         <p v-if="!side.responsibles.length" class="muted small">
           Ответственных нет — назначьте ответственного в реестре версии схемы:
           он станет действующим с заданием</p>
+
+        <!-- результат замены — строкой в окне, тосты его не перекрывают -->
+        <Message v-if="notice && notice.side === side.type_code" severity="success" :closable="false"
+                 data-testid="responsibles-notice">{{ notice.text }}</Message>
 
         <!-- форма замены: причина со счётчиком, последствия до нажатия -->
         <div v-if="actTarget && actTarget.side.type_code === side.type_code"
@@ -76,7 +75,7 @@
                       placeholder="Почему меняется действующий — попадёт в аудит и уведомление" />
           </label>
           <div class="form-actions">
-            <Button label="Назначить" severity="primary" size="small" :loading="busy"
+            <Button label="Назначить" size="small" :loading="busy"
                     :disabled="!actReason.trim()" data-testid="act-confirm" @click="submitAct" />
             <Button label="Отмена" size="small" text data-testid="act-cancel" @click="cancelAct" />
           </div>
@@ -84,23 +83,13 @@
 
         <!-- ошибка последнего действия стороны (409/422 бэка) — инлайн; глобальный
              тост raise уже показал — вторым каналом не дублируем -->
-        <Message v-if="actionError" severity="error" :closable="false" data-testid="action-error">
-          {{ actionError }}</Message>
+        <Message v-if="actionError && actionError.side === side.type_code" severity="error" :closable="false"
+                 data-testid="action-error">{{ actionError.text }}</Message>
 
-        <!-- кандидаты: способные ответственные реестра версии снапшота вне списка -->
-        <div v-if="canEdit(side) && side.responsibles.length" class="cands"
-             :data-testid="`candidates-${side.type_code}`">
-          <b class="cands-title">Кандидаты — ответственные реестра версии схемы, ещё не в списке</b>
-          <p v-if="!side.candidates.length" class="muted small" :data-testid="`candidates-empty-${side.type_code}`">
-            Кандидатов нет — добавить запасного можно, назначив его ответственным версии схемы</p>
-          <div v-for="c in side.candidates" :key="c.employee_id" class="cand-row"
-               :data-testid="`candidate-row-${c.employee_id}`">
-            <span class="who">{{ c.full_name }}</span>
-            <Button label="Добавить запасным" size="small" text
-                    :data-testid="`add-candidate-${c.employee_id}`"
-                    @click="askAdd(side, c)" />
-          </div>
-        </div>
+        <p v-if="canEdit(side) && side.responsibles.length" class="muted small hint"
+           data-testid="composition-hint">
+          Состав меняется в реестре версии схемы — здесь только выбирают, кто действует.
+        </p>
       </section>
     </div>
   </Dialog>
@@ -113,11 +102,9 @@ import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
-import { useToast } from 'primevue/usetoast'
 import { adminSessionsApi, type ResponsibleRef, type SessionResponsibleSide,
   type SessionResponsibles } from '../api/endpoints'
 import { errMsg } from '../api/errors'
-import { useAppConfirm } from '../composables/useAppConfirm'
 
 const props = defineProps<{
   sessionId: number
@@ -128,15 +115,15 @@ const props = defineProps<{
 const visible = defineModel<boolean>('visible', { default: false })
 const emit = defineEmits<{ changed: [] }>()
 
-const toast = useToast()
-const confirmDialog = useAppConfirm()
 const REASON_MAX = 500
 
 const data = ref<SessionResponsibles | null>(null)
 const loading = ref(false)
 const loadError = ref(false)
 const busy = ref(false)
-const actionError = ref('')
+/** результат и ошибка последнего действия — строкой в своей стороне */
+const notice = ref<{ side: string | null; text: string } | null>(null)
+const actionError = ref<{ side: string | null; text: string } | null>(null)
 /** открытая форма замены: кого назначаем действующим (сторона + сотрудник) */
 const actTarget = ref<{ side: SessionResponsibleSide; ref: ResponsibleRef } | null>(null)
 const actReason = ref('')
@@ -174,13 +161,15 @@ watch(visible, (open) => {
   data.value = null
   actTarget.value = null
   actReason.value = ''
-  actionError.value = ''
+  notice.value = null
+  actionError.value = null
   busy.value = false
   void load()
 })
 
 function startAct(side: SessionResponsibleSide, ref: ResponsibleRef) {
-  actionError.value = ''
+  actionError.value = null
+  notice.value = null
   actTarget.value = { side, ref }
   actReason.value = ''
 }
@@ -189,61 +178,26 @@ function cancelAct() {
   actReason.value = ''
 }
 
-async function runAction(body: {
-  type_code: string; action: 'act' | 'add' | 'remove'; employee_id: number; reason: string
-}, successMessage: string) {
+async function submitAct() {
+  const t = actTarget.value
+  if (!t || !actReason.value.trim()) return
   busy.value = true
-  actionError.value = ''
+  actionError.value = null
   try {
-    await adminSessionsApi.setResponsible(props.sessionId, body)
-    toast.add({ severity: 'success', life: 5000, summary: successMessage })
+    await adminSessionsApi.setResponsible(props.sessionId, {
+      type_code: t.side.type_code || '', action: 'act',
+      employee_id: t.ref.employee_id, reason: actReason.value.trim() })
+    notice.value = { side: t.side.type_code, text: `Действующим назначен: ${t.ref.full_name}` }
     actTarget.value = null
     actReason.value = ''
     await load()
     emit('changed')
   } catch (e) {
     // текст бэка (409/422) — инлайн; глобальный тост уже показал raise
-    actionError.value = errMsg(e)
+    actionError.value = { side: t.side.type_code, text: errMsg(e) }
   } finally {
     busy.value = false
   }
-}
-
-async function submitAct() {
-  const t = actTarget.value
-  if (!t || !actReason.value.trim()) return
-  await runAction(
-    { type_code: t.side.type_code || '', action: 'act',
-      employee_id: t.ref.employee_id, reason: actReason.value.trim() },
-    `Действующим назначен: ${t.ref.full_name}`)
-}
-
-async function askAdd(side: SessionResponsibleSide, candidate: { employee_id: number; full_name: string }) {
-  const ok = await confirmDialog.ask({
-    header: 'Добавить запасным',
-    message: `Кого: ${candidate.full_name}\nТип: оценка ${side.type_code}\n\n`
-      + 'Встанет запасным в конец списка стороны. Задание ему не создаётся — '
-      + 'работает действующий. Чтобы передать работу — назначьте его действующим.',
-    okLabel: 'Добавить запасным',
-  })
-  if (ok === null) return
-  await runAction(
-    { type_code: side.type_code || '', action: 'add', employee_id: candidate.employee_id, reason: '' },
-    `Добавлен запасным: ${candidate.full_name}`)
-}
-
-async function askRemove(side: SessionResponsibleSide, ref: ResponsibleRef) {
-  const ok = await confirmDialog.ask({
-    header: 'Убрать из ответственных',
-    message: `Кого: ${ref.full_name}\nТип: оценка ${side.type_code}\n\n`
-      + 'Покинет список стороны открытой сессии. Задания не меняются — он запасной. '
-      + 'Действующего так убрать нельзя: сначала назначьте другого действующим.',
-    okLabel: 'Убрать', danger: true,
-  })
-  if (ok === null) return
-  await runAction(
-    { type_code: side.type_code || '', action: 'remove', employee_id: ref.employee_id, reason: '' },
-    `Убран из ответственных: ${ref.full_name}`)
 }
 </script>
 
@@ -257,7 +211,7 @@ async function askRemove(side: SessionResponsibleSide, ref: ResponsibleRef) {
 .resp-row .who { min-width: 200px; }
 .role { color: #475569; font-size: 0.85rem; }
 .role.acting { color: #0f172a; font-weight: 600; }
-.acts { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.act { margin-left: auto; }
 .act-form { border-top: 1px dashed #e2e8f0; padding-top: 10px;
   display: flex; flex-direction: column; gap: 8px; }
 .impact { margin: 0; font-size: 0.9rem; color: #0f172a; }
@@ -269,11 +223,7 @@ async function askRemove(side: SessionResponsibleSide, ref: ResponsibleRef) {
 .counter { margin-left: auto; font-weight: 400; }
 .req { color: #dc2626; }
 .form-actions { display: flex; gap: 8px; }
-.cands { border-top: 1px dashed #e2e8f0; padding-top: 8px;
-  display: flex; flex-direction: column; gap: 6px; }
-.cands-title { font-size: 0.85rem; }
-.cand-row { display: flex; align-items: center; gap: 8px; }
-.cand-row .who { min-width: 200px; }
+.hint { margin: 0; }
 .w100 { width: 100%; box-sizing: border-box; }
 .state { margin: 0; font-size: 0.85rem; }
 .state-error { color: #b45309; }

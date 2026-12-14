@@ -3,7 +3,9 @@ import { Locator, Page } from '@playwright/test'
 /**
  * Модалка «Ответственные сессии» (change assessment-session-responsibles) —
  * общая для карточки сотрудника и реестра сессий. Локаторы состава и действий
- * живут только здесь: спеки описывают сценарий администратора.
+ * живут только здесь: спеки описывают сценарий администратора. Состав меняют
+ * только события реестра версии и кадров — в модалке одно действие: назначить
+ * действующим (заказчик 14.12: без «Кандидатов»).
  */
 export class SessionResponsiblesDialog {
   readonly page: Page
@@ -11,6 +13,8 @@ export class SessionResponsiblesDialog {
   readonly actReason: Locator
   readonly actConfirm: Locator
   readonly actCancel: Locator
+  /** строка результата последнего действия — в самой модалке, не тост */
+  readonly notice: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -18,6 +22,7 @@ export class SessionResponsiblesDialog {
     this.actReason = page.getByTestId('act-reason')
     this.actConfirm = page.getByTestId('act-confirm')
     this.actCancel = page.getByTestId('act-cancel')
+    this.notice = page.getByTestId('responsibles-notice')
   }
 
   /** Блок стороны по типу схемы. */
@@ -25,7 +30,7 @@ export class SessionResponsiblesDialog {
     return this.root.getByTestId(`responsible-side-${typeCode}`)
   }
 
-  /** Строка ответственного (или кандидата) по id сотрудника. */
+  /** Строка ответственного по id сотрудника. */
   row(employeeId: number): Locator {
     return this.root.getByTestId(`responsible-row-${employeeId}`)
   }
@@ -35,26 +40,12 @@ export class SessionResponsiblesDialog {
     return this.root.getByTestId(`act-start-${employeeId}`)
   }
 
-  /** Кандидат из реестра снапшота. */
-  candidateRow(employeeId: number): Locator {
-    return this.root.getByTestId(`candidate-row-${employeeId}`)
-  }
-
-  addCandidate(employeeId: number): Locator {
-    return this.root.getByTestId(`add-candidate-${employeeId}`)
-  }
-
-  /** Подтверждение «Убрать из ответственных» (useAppConfirm) — крестик отмены. */
-  removeConfirm(): Locator {
-    return this.page.getByRole('dialog').filter({ hasText: 'Убрать из ответственных' })
-  }
-
   /** Заменить действующего запасным с причиной: форма заполнена, действие подтверждено. */
   async replaceActing(spareEmployeeId: number, reason: string) {
     await this.actStart(spareEmployeeId).click()
     await this.actReason.waitFor()
     await this.actReason.fill(reason)
     await this.actConfirm.click()
-    await this.page.getByText('Действующим назначен').waitFor()
+    await this.notice.waitFor()
   }
 }

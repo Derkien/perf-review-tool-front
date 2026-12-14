@@ -45,12 +45,11 @@ describe('API-контракт: ответственные сессии (change 
     expect(config.params?.path).toEqual({ session_id: 21 })
   })
 
-  it.each([
-    ['act', { type_code: 'soft', action: 'act', employee_id: 7, reason: 'уходит в отпуск' }],
-    ['add', { type_code: 'soft', action: 'add', employee_id: 9, reason: '' }],
-    ['remove', { type_code: 'hard', action: 'remove', employee_id: 9, reason: '' }],
-  ] as const)('setResponsible (%s): POST с точным телом действия', async (_act, body) => {
+  it('setResponsible: POST с точным телом — единственное действие «назначить действующим»', async () => {
+    // добавление/убирание запасного на сессии снято (заказчик 14.12): состав
+    // меняют только события реестра версии и кадров
     postMock.mockClear()
+    const body = { type_code: 'soft', action: 'act', employee_id: 7, reason: 'уходит в отпуск' } as const
     await adminSessionsApi.setResponsible(21, body)
     const [url, config] = postMock.mock.calls[0] as unknown as PostCall
     expect(url).toBe('/admin/competency-sessions/{session_id}/responsibles')

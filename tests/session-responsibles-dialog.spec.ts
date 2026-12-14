@@ -7,10 +7,10 @@ import { ApiError } from '../src/api/errors'
 // change assessment-session-responsibles: общая модалка ответственных сессии
 // (карточка и реестр). Мокается только API-слой: действия — по уходящим запросам
 // с точными телами; ошибки API — реальной формой (ApiError от raise()).
+// Состав меняют только события реестра версии и кадров — в модалке нет ни
+// «Кандидатов», ни действий над запасными (заказчик 14.12).
 
-const { toastAdd, ask, responsiblesMock, setResponsibleMock } = vi.hoisted(() => ({
-  toastAdd: vi.fn(),
-  ask: vi.fn(async (_q: unknown): Promise<string | null> => 'ok'),
+const { responsiblesMock, setResponsibleMock } = vi.hoisted(() => ({
   responsiblesMock: vi.fn(),
   setResponsibleMock: vi.fn(),
 }))
@@ -18,8 +18,6 @@ const { toastAdd, ask, responsiblesMock, setResponsibleMock } = vi.hoisted(() =>
 vi.mock('../src/api/endpoints', () => ({
   adminSessionsApi: { responsibles: responsiblesMock, setResponsible: setResponsibleMock },
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
-vi.mock('../src/composables/useAppConfirm', () => ({ useAppConfirm: () => ({ ask }) }))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -33,7 +31,7 @@ async function settle(ms = 20) {
 type Wrapper = ReturnType<typeof mount>
 
 /** сторона soft: действующий Гриценко (способный), запасные — способный Смирнов,
- *  деактивированный Ковалёв и Логинов без права разметки; кандидат — Ванков */
+ *  деактивированный Ковалёв и Логинов без права разметки */
 function softSide(extra: Record<string, unknown> = {}) {
   return {
     type_code: 'soft', status: 'draft', at_risk: false,
@@ -44,7 +42,6 @@ function softSide(extra: Record<string, unknown> = {}) {
       { employee_id: 9, full_name: 'Логинов Пётр', is_active: true, can_assess: false },
     ],
     acting_employee_id: 7,
-    candidates: [{ employee_id: 10, full_name: 'Ванков Сергей' }],
     ...extra,
   }
 }
@@ -65,7 +62,6 @@ const q = (w: Wrapper, t: string) => w.find(`[data-testid="${t}"]`)
 describe('модалка ответственных сессии', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    ask.mockImplementation(async () => 'ok')
     responsiblesMock.mockResolvedValue(twoSides())
     setResponsibleMock.mockResolvedValue({ side: softSide(), cancelled: [55], created: 77 })
   })
@@ -85,7 +81,8 @@ describe('модалка ответственных сессии', () => {
     expect(q(w, 'responsible-side-soft').exists()).toBe(true)
   })
 
-  it('состав: порядок с ролями «действующий»/«запасной», пометки неспособных, кандидаты', async () => {
+  it('состав: порядок с ролями «действующий»/«запасной», пометки неспособных; без «Кандидатов»', async () => {
+    // заказчик 14.12: «зачем видеть что-то дополнительное, что будет смущать»
     const w = mountDialog()
     await open(w)
     const side = q(w, 'responsible-side-soft')
@@ -95,45 +92,52 @@ describe('модалка ответственных сессии', () => {
     // состояние исполнителей — из payload (is_active/can_assess)
     expect(q(w, 'responsible-row-8').text()).toContain('деактивирован')
     expect(q(w, 'responsible-row-9').text()).toContain('нет права разметки')
-    expect(q(w, 'candidate-row-10').text()).toContain('Ванков Сергей')
     // «под угрозой» у hard-стороны из ответа
     expect(q(w, 'responsible-side-hard').text()).toContain('под угрозой срыва')
+    // блока «Кандидаты» нет ни у одной стороны
+    expect(w.find('[data-testid^="candidates-"]').exists()).toBe(false)
+    expect(w.find('[data-testid^="candidate-row-"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Кандидат')
+  })
+
+  it('вместо «Кандидатов» — одна строка: состав меняется в реестре версии', async () => {
+    const w = mountDialog()
+    await open(w)
+    const hint = q(w, 'composition-hint')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('Состав меняется в реестре версии схемы')
   })
 
   it('список стороны пуст: подсказка ведёт в реестр версии, «добавить запасным» не предлагает', async () => {
-    // бэк не даёт «достроить» пустой список: первый в нём — действующий без задания
+    // пустой список не «достраивается»: первый в нём — действующий без задания
     responsiblesMock.mockResolvedValueOnce({ sides: [softSide({
       responsibles: [], acting_employee_id: null, at_risk: true })] })
     const w = mountDialog()
     await open(w)
     expect(q(w, 'responsible-side-soft').text())
       .toContain('назначьте ответственного в реестре версии схемы')
-    expect(q(w, 'candidates-soft').exists()).toBe(false)
+    expect(w.find('[data-testid^="candidates-"]').exists()).toBe(false)
   })
 
-  it('у действующего действий нет; запасному способному — «Назначить действующим», запасному — «Убрать»', async () => {
+  it('действие одно: способному запасному — «Назначить действующим»; у действующего и неспособных действий нет', async () => {
     const w = mountDialog()
     await open(w)
     expect(q(w, 'act-start-7').exists()).toBe(false)
-    expect(q(w, 'remove-7').exists()).toBe(false)
     // неспособного запасного нельзя сделать действующим (бэк 422) — действия не показывают
     expect(q(w, 'act-start-8').exists()).toBe(false)
     expect(q(w, 'act-start-9').exists()).toBe(false)
-    expect(q(w, 'remove-8').exists()).toBe(true)
-    expect(q(w, 'remove-9').exists()).toBe(true)
     // способному запасному — замена доступна
     expect(q(w, 'act-start-12').exists()).toBe(true)
-    // кандидат добавляется запасным
-    expect(q(w, 'add-candidate-10').exists()).toBe(true)
+    // убрать запасного на сессии нельзя — состав меняет реестр версии
+    expect(w.findAll('button[aria-label="Убрать из ответственных"]')).toHaveLength(0)
   })
 
-  it('подтверждённая сторона: состав заморожен — действий и кандидатов нет', async () => {
+  it('подтверждённая сторона: состав заморожен — действий и подсказки нет', async () => {
     responsiblesMock.mockResolvedValueOnce({ sides: [softSide({ status: 'submitted' })] })
     const w = mountDialog()
     await open(w)
     expect(q(w, 'act-start-12').exists()).toBe(false)
-    expect(q(w, 'remove-8').exists()).toBe(false)
-    expect(q(w, 'add-candidate-10').exists()).toBe(false)
+    expect(q(w, 'composition-hint').exists()).toBe(false)
     expect(q(w, 'responsible-side-soft').text()).toContain('Подтверждена')
   })
 
@@ -141,8 +145,7 @@ describe('модалка ответственных сессии', () => {
     const w = mountDialog({ editable: false })
     await open(w)
     expect(q(w, 'act-start-12').exists()).toBe(false)
-    expect(q(w, 'remove-8').exists()).toBe(false)
-    expect(q(w, 'add-candidate-10').exists()).toBe(false)
+    expect(q(w, 'composition-hint').exists()).toBe(false)
   })
 
   it('повторное открытие другой сессии: запрос с её id, данных прежней в DOM нет, форма сброшена', async () => {
@@ -152,7 +155,7 @@ describe('модалка ответственных сессии', () => {
           type_code: 'soft',
           responsibles: [{ employee_id: 31, full_name: 'Самородский Иван',
                            is_active: true, can_assess: true }],
-          acting_employee_id: 31, candidates: [] })] }))
+          acting_employee_id: 31 })] }))
     const w = mountDialog()
     await open(w)
     // открыли форму замены и начали писать причину
@@ -165,7 +168,6 @@ describe('модалка ответственных сессии', () => {
     expect(responsiblesMock).toHaveBeenLastCalledWith(22)
     expect(w.text()).toContain('Самородский Иван')
     expect(w.text()).not.toContain('Гриценко Ольга')
-    expect(w.text()).not.toContain('Ванков Сергей')
     // форма прошлого открытия не осталась
     expect(q(w, 'act-form').exists()).toBe(false)
   })
@@ -200,8 +202,10 @@ describe('модалка ответственных сессии', () => {
     // причина уходит после trim (1–500 — правило бэка)
     expect(setResponsibleMock).toHaveBeenCalledWith(21, {
       type_code: 'soft', action: 'act', employee_id: 12, reason: 'переводится в другой отдел' })
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-      severity: 'success', summary: 'Действующим назначен: Смирнов Сергей' }))
+    // результат — строкой в своей стороне (тосты открытое окно перекрывали)
+    expect(q(w, 'responsibles-notice').text()).toBe('Действующим назначен: Смирнов Сергей')
+    expect(q(w, 'responsibles-notice').exists()).toBe(true)
+    expect(q(w, 'responsible-side-hard').find('[data-testid="responsibles-notice"]').exists()).toBe(false)
     // состав перечитан и карточке/реестру сказано обновиться
     expect(responsiblesMock).toHaveBeenCalledTimes(2)
     expect(w.emitted('changed')).toBeTruthy()
@@ -211,7 +215,7 @@ describe('модалка ответственных сессии', () => {
   it.each([
     ['409 подтверждённая сторона', () => new ApiError('сторона подтверждена — состав заморожен', { url: '/u' })],
     ['422 без причины', () => new ApiError('причина замены обязательна (1–500 символов)', { url: '/u' })],
-  ])('ошибка действия (%s) — инлайн в форме, тост не дублируется, окно открыто', async (_n, make) => {
+  ])('ошибка действия (%s) — инлайн в своей стороне, окно открыто', async (_n, make) => {
     const err = make()
     setResponsibleMock.mockRejectedValueOnce(err)
     const w = mountDialog()
@@ -221,7 +225,9 @@ describe('модалка ответственных сессии', () => {
     await q(w, 'act-confirm').trigger('click')
     await settle()
     expect(q(w, 'action-error').text()).toContain(err.message)
-    expect(toastAdd).not.toHaveBeenCalled()
+    // ошибка относится к стороне, где действовали, — не показывается в остальных
+    expect(w.findAll('[data-testid="action-error"]')).toHaveLength(1)
+    expect(q(w, 'responsible-side-hard').find('[data-testid="action-error"]').exists()).toBe(false)
     expect(w.emitted('changed')).toBeFalsy()
     expect(q(w, 'act-form').exists()).toBe(true)
   })
@@ -234,60 +240,5 @@ describe('модалка ответственных сессии', () => {
     await settle()
     expect(q(w, 'act-form').exists()).toBe(false)
     expect(setResponsibleMock).not.toHaveBeenCalled()
-  })
-
-  it('добавить запасного: подтверждение «Кого: ФИО» с последствиями, запрос add без причины', async () => {
-    const w = mountDialog()
-    await open(w)
-    await q(w, 'add-candidate-10').trigger('click')
-    expect(ask).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Добавить запасным',
-      message: expect.stringContaining('Кого: Ванков Сергей'),
-    }))
-    await settle()
-    expect(setResponsibleMock).toHaveBeenCalledWith(21, {
-      type_code: 'soft', action: 'add', employee_id: 10, reason: '' })
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-      severity: 'success', summary: 'Добавлен запасным: Ванков Сергей' }))
-    expect(w.emitted('changed')).toBeTruthy()
-  })
-
-  it('убрать запасного: подтверждение с ФИО, запрос remove; отказ — запроса нет', async () => {
-    ask.mockImplementation(async () => null)
-    const w = mountDialog()
-    await open(w)
-    await q(w, 'remove-8').trigger('click')
-    expect(ask).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Кого: Ковалёв Тимур') }))
-    await settle()
-    expect(setResponsibleMock).not.toHaveBeenCalled()
-
-    ask.mockImplementation(async () => 'ok')
-    await q(w, 'remove-8').trigger('click')
-    await settle()
-    expect(setResponsibleMock).toHaveBeenCalledWith(21, {
-      type_code: 'soft', action: 'remove', employee_id: 8, reason: '' })
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-      severity: 'success', summary: 'Убран из ответственных: Ковалёв Тимур' }))
-  })
-
-  it('ошибка add/remove — инлайн, тост не дублируется', async () => {
-    setResponsibleMock.mockRejectedValueOnce(
-      new ApiError('действующего не убрать — сначала назначьте другого действующим', { url: '/u' }))
-    const w = mountDialog()
-    await open(w)
-    await q(w, 'remove-8').trigger('click')
-    await settle()
-    expect(q(w, 'action-error').text())
-      .toContain('действующего не убрать — сначала назначьте другого действующим')
-    expect(toastAdd).not.toHaveBeenCalled()
-    expect(w.emitted('changed')).toBeFalsy()
-  })
-
-  it('пустой список кандидатов — объяснение на месте, не ошибка', async () => {
-    responsiblesMock.mockResolvedValueOnce({ sides: [softSide({ candidates: [] })] })
-    const w = mountDialog()
-    await open(w)
-    expect(q(w, 'candidates-empty-soft').text()).toContain('Кандидатов нет')
   })
 })

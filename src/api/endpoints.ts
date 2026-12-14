@@ -1613,21 +1613,21 @@ export type DeadlineResult = {
 }
 /** Сторона в чтении «Ответственные» (админ-эндпоинт change
  *  assessment-session-responsibles): состав с состоянием, действующий, «под
- *  угрозой», кандидаты — способные ответственные реестра снапшота вне списка. */
+ *  угрозой». Состав меняют только события реестра версии и кадров — на сессии
+ *  лишь выбирают действующего (заказчик 14.12: без «Кандидатов»). */
 export type SessionResponsibleSide = {
   type_code: string | null; status: string
   responsibles: ResponsibleRef[]
   acting_employee_id: number | null
   at_risk: boolean
-  candidates: { employee_id: number; full_name: string }[]
 }
 export type SessionResponsibles = { sides: SessionResponsibleSide[] }
-export type ResponsibleAction = 'act' | 'add' | 'remove'
+export type ResponsibleAction = 'act'
 export type ResponsibleChange = {
   side: SessionResponsibleSide
   /** отменённые открытые задания прежнего действующего */
   cancelled: number[]
-  /** созданное задание новому действующему (act), null — задание не менялось */
+  /** созданное задание новому действующему, null — задание не менялось */
   created: number | null
 }
 

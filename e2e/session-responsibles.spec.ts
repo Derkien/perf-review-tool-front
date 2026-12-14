@@ -184,6 +184,11 @@ test.describe('Ответственные стороны сессии (change as
     await expect(dlg.side('soft')).toContainText('Логинов Пётр')
     await expect(dlg.row(loginov)).toContainText('действующий')
     await expect(dlg.row(vankov)).toContainText('запасной')
+    // заказчик 14.12: только состав стороны — без «Кандидатов» и действий над запасными;
+    // вместо них одна строка, где меняется состав
+    await expect(dlg.root).not.toContainText('Кандидат')
+    await expect(dlg.root.getByTestId('composition-hint'))
+      .toContainText('Состав меняется в реестре версии схемы')
     await dlg.actStart(vankov).click()
     await expect(dlg.actReason).toBeVisible()
     await expect(dlg.actConfirm).toBeDisabled()      // без причины действие недоступно
@@ -191,7 +196,8 @@ test.describe('Ответственные стороны сессии (change as
     await expect(dlg.actConfirm).toBeEnabled()
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/03-act-form.png` })
     await dlg.actConfirm.click()
-    await page.getByText('Действующим назначен: Ванков Сергей').waitFor()
+    // результат — строкой в самой модалке (тосты открытое окно перекрывали)
+    await expect(dlg.notice).toContainText('Действующим назначен: Ванков Сергей')
     // состав перечитан: Ванков — действующий, Логинов — запасной
     await expect(dlg.row(vankov)).toContainText('действующий')
     await expect(dlg.row(loginov)).toContainText('запасной')
