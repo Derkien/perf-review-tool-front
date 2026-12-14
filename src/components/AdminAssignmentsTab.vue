@@ -52,7 +52,7 @@
         <span v-else class="muted">—</span>
       </template>
     </Column>
-    <Column header="Статус">
+    <Column header="Статус" style="min-width: 250px">
       <template #body="{ data: a }">
         <Tag :value="STATUS_LABEL[a.status] || a.status"
              :severity="a.status === 'done' ? 'success' : a.status === 'cancelled' ? 'secondary' : 'info'" />
@@ -76,9 +76,13 @@
       </template>
     </Column>
     <Column header="Обновлено">
-      <template #body="{ data: a }">{{ a.done_at || a.created_at || '' }}</template>
+      <template #body="{ data: a }">
+        <span class="wf-nowrap">
+          {{ a.done_at || a.created_at ? new Date(a.done_at || a.created_at!).toLocaleString('ru') : '' }}
+        </span>
+      </template>
     </Column>
-    <Column header="Действия" style="width: 260px">
+    <Column header="Действия" style="width: 200px">
       <template #body="{ data: a }">
         <AssignmentRowActions :assignment="a" @cancel="cancelOne(a)" @remind="remindOne(a)"
                               @force-close="(m) => forceClose(a, m)" />
@@ -314,6 +318,11 @@ async function bulk(action: 'cancel' | 'remind') {
 }
 
 onMounted(() => {
+  // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
+  // не перемонтируются, иначе после запуска реестр заданий устаревал
+  watch(() => route.path, (path) => {
+    if (path === '/admin/assignments') load().catch(() => undefined)
+  })
   // фильтр запуска: в карточке запуска — её запуск, иначе — по адресу (?launch_id=N,
   // ссылка «Заданий открыто» карточки). Вкладки админки живут в DOM одновременно:
   // компонент не перемонтируется — слушаем адрес и пропс; без изменений при
@@ -338,6 +347,7 @@ onMounted(() => {
   border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
 .mine-toggle { display: flex; gap: 6px; align-items: center; font-size: .85rem; white-space: nowrap; }
 .w100 { width: 100%; }
+.wf-nowrap { white-space: nowrap; }
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
 .ulink { color: #2563eb; cursor: pointer; }
 .ulink:hover { text-decoration: underline; }

@@ -125,7 +125,7 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
     for (const r of runRows) expect(await ofCycle(r.employee_id), r.name).toHaveLength(1)
     // автозапуск виден в «Запусках»: пометка цикла, источник — старт цикла
     const launches = (await (await request.get('/api/v1/admin/competency-reassessment/launches',
-      { headers: auth })).json()) as { launch_id: number; source: string; cycle_id: number | null }[]
+      { headers: auth })).json()) as { id: number; source: string; cycle_id: number | null }[]
     const auto = launches.find((l) => l.source === 'cycle_start' && l.cycle_id === cycleId)
     expect(auto, 'запуск решений preflight — в списке запусков').toBeDefined()
     // до-джойн кнопкой: цикл стартовал — «Ассесменты цикла (до-джойн)» открывает
@@ -162,11 +162,11 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
     expect(after.excluded.map((e) => e.employee_id)).not.toContain(backendov)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/preflight/04-dojoin-deferred.png', fullPage: true })
 
-    // автозапуск виден в «Запусках» админки: пометка «автоматический, цикл» и номер цикла
+    // автозапуск виден в «Запусках» админки: пометка «автоматически, старт цикла» и номер цикла
     const reassessment = new ReassessmentPage(page)
     await reassessment.open()
-    const autoRow = reassessment.launchRow(auto!.launch_id)
-    await expect(autoRow).toContainText('автоматический, цикл')
+    const autoRow = reassessment.launchRow(auto!.id)
+    await expect(autoRow).toContainText('автоматически, старт цикла')
     await expect(autoRow).toContainText(`цикл #${cycleId}`)
   })
 

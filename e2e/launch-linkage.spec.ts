@@ -60,7 +60,8 @@ test('мастер → карточка запуска → состав → за
   const launches = new ReassessmentPage(page)
   await launches.openWizard()
 
-  // шаг 1 → шаг 2: поиск по фамилии, «Показать»; что произойдёт — состав сессии
+  // шаг 1 → шаг 2: поиск по фамилии один задаёт выборку (группа и подразделение
+  // не обязательны); «Показать»
   await launches.search(surnameOf(emp.full_name))
   await launches.show()
   const row = launches.wizardRow(emp.full_name)
@@ -68,6 +69,16 @@ test('мастер → карточка запуска → состав → за
   await expect(row.getByRole('checkbox')).toBeChecked()
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/01-wizard-check-list.png' })
+
+  // совсем без условий выборки — пустая: случайный запуск по всем не собирается
+  await page.getByTestId('btn-back').click()
+  await launches.search('')
+  await launches.show()
+  await expect(page.getByTestId('wizard-empty')).toContainText('сотрудников нет')
+  await page.getByTestId('btn-back').click()
+  await launches.search(surnameOf(emp.full_name))
+  await launches.show()
+  await expect(launches.wizardRow(emp.full_name)).toBeVisible()
 
   // шаг 3: запуск открывает карточку созданного запуска
   await launches.openLaunchConfirm()
@@ -100,10 +111,16 @@ test('мастер → карточка запуска → состав → за
   await launches.cardSessions.getByRole('link', { name: `#${sessionId}`, exact: true }).click()
   const card = new EmployeeCardPage(page)
   await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
-  await expect(card.sessionCard.getByTestId(`session-launch-${sessionId}`)).toHaveText(`запуск #${launchId}`)
+  // ссылка «· запуск #N» в шапке сессии — в карточку запуска
+  await expect(card.sessionCard.getByTestId(`session-launch-${sessionId}`)).toContainText(`запуск #${launchId}`)
   await card.sessionCard.getByTestId(`session-launch-${sessionId}`).click()
   await expect(page).toHaveURL(new RegExp(`/admin/reassessment/${launchId}$`))
   await expect(launches.cardRow(emp.full_name)).toContainText('в работе')
+
+  // «← К запускам» — список перечитан: созданный запуск уже в строках (список
+  // живёт в KeepAlive, обновляется по возврату — без перезагрузки страницы)
+  await launches.card.getByTestId('launch-back').click()
+  await expect(launches.launchRow(launchId)).toContainText('в работе')
 })
 
 test('запуск из карточки сотрудника — запуск на одного; реестр ведёт в его карточку', async ({ page, request }) => {
@@ -142,6 +159,8 @@ test('причина пропуска называет сессию, галоч�
   await login(page, USERS.admin)
   const launches = new ReassessmentPage(page)
   await launches.openWizard()
+  // выборку задаёт фильтр группы, поиск по фамилии её сужает (контракт выборки)
+  await launches.selectGroup('backend')
   await launches.search(surnameOf(emp.full_name))
   await launches.show()
   const row = launches.wizardRow(emp.full_name)

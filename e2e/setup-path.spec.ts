@@ -1,0 +1,103 @@
+import { test, expect } from '@playwright/test'
+import { USERS, login, adminAuth } from './helpers'
+import { AdminPage } from './pages/AdminPage'
+import { CoveragePage } from './pages/CoveragePage'
+
+/**
+ * Путь настройки системы (change competency-setup-path): четыре шага над списком
+ * схем показывают состояние числом и ведут прямо к месту работы — шаг 2 в
+ * покрытие «нет схемы», шаг 3 к строкам версий без ответственного и в реестр
+ * ответственных, шаг 4 к запускам; у закрытого шага действия нет. Числа спека
+ * сверяются с данными API (мир накапливает изменения прежних спеков). Тест сам
+ * ничего не меняет.
+ */
+test('путь настройки: шаги — числами из данных, действия ведут к месту работы, закрытый шаг — без действия', async ({ page }) => {
+  const auth = await adminAuth(page.request)
+  const get = async <T>(path: string): Promise<T> =>
+    (await page.request.get(`/api/v1${path}`, { headers: auth })).json() as Promise<T>
+  const types = await get<{ code: string }[]>('/competencies/types/all')
+  const coverage = await get<{ status: string }[]>('/competencies/schemas/coverage')
+  const { groups } = await get<{ groups: { versions: {
+    status: string; assessors: { capable: boolean }[] | null }[] }[] }>('/competencies/schemas')
+  // шаг 2: роли без схемы; шаг 3: активные версии без способного ответственного
+  const missing = coverage.filter((r) => r.status === 'missing').length
+  const withoutAssessors = groups.flatMap((g) => g.versions)
+    .filter((v) => v.status === 'active' && !v.assessors?.some((a) => a.capable)).length
+
+  await login(page, USERS.admin)
+  const admin = new AdminPage(page)
+  await admin.gotoSection('/admin/schemas')
+
+  // панель строится из данных: пока они едут — заглушка, нулей и «можно запускать» нет
+  await expect(page.getByTestId('setup-path')).toBeVisible()
+  await expect(page.getByTestId('setup-loading')).toHaveCount(0)
+  await expect(page.getByTestId('setup-step-types')).toContainText(`типов: ${types.length}`)
+  await expect(page.getByTestId('setup-step-schemas')).toContainText(`ролей без схемы: ${missing}`)
+  await expect(page.getByTestId('setup-step-assessors')).toContainText(`версий без ответственных: ${withoutAssessors}`)
+  const openSteps = Number(missing > 0) + Number(withoutAssessors > 0)
+  await expect(page.getByTestId('setup-ready-state')).toHaveText(
+    openSteps ? `не закрыто шагов: ${openSteps}` : 'можно запускать')
+  await expect(page.getByTestId('setup-to-launches')).toHaveAttribute('href', '/admin/reassessment')
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/01-steps.png' })
+
+  // шаг 2: незакрытый — ссылкой в покрытие с фильтром «нет схемы» (видны только
+  // роли без схемы); закрытый — без действия
+  const coverageLink = page.getByTestId('setup-schemas-coverage')
+  if (missing > 0) {
+    await coverageLink.click()
+    await expect(page).toHaveURL(/\/admin\/schemas-coverage/)
+    const panel = new CoveragePage(page)
+    await panel.table.waitFor()
+    const statuses = panel.table.locator('[data-testid^="coverage-status-"]')
+    await expect(statuses).toHaveCount(missing)
+    for (const s of await statuses.all()) await expect(s).toContainText('нет схемы')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/02-coverage-missing.png' })
+  } else {
+    await expect(coverageLink).toHaveCount(0)
+  }
+
+  // шаг 3: «К строкам» — таблица только версий без способного ответственного;
+  // закрытый — без действия
+  await admin.gotoSection('/admin/schemas')
+  await expect(page.getByTestId('setup-path')).toBeVisible()
+  const rowsButton = page.getByTestId('setup-assessors-rows')
+  if (withoutAssessors === 0) {
+    await expect(rowsButton).toHaveCount(0)
+  } else {
+    await rowsButton.click()
+    await expect(page.getByTestId('assessors-filter-chip')).toBeVisible()
+    const rows = page.getByTestId('schemas-table').locator('tr').filter({
+      has: page.getByTestId('schema-status'),
+    })
+    await expect(rows).toHaveCount(withoutAssessors)
+    await expect(rows.first()).toContainText('активная')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/03-versions-without-assessors.png' })
+
+    // строка → реестр ответственных версии (место назначения); ссылка-счётчик
+    // открытых сессий ведёт в реестр сессий с фильтрами версии и открытых — и
+    // закрывает окно: вкладки админки не перемонтируются, диалог иначе остаётся
+    // поверх реестра. Открытых сессий у версии может не быть — тогда строки ссылки
+    await rows.first().getByTestId('version-assessors').click()
+    const dialog = page.getByTestId('assessors-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('Ответственные')
+    const link = dialog.getByTestId('registry-open-sessions-link')
+    await expect(link.or(dialog.getByTestId('registry-open-sessions-none'))).toHaveCount(1)
+    if (await link.count()) {
+      await link.click()
+      await expect(page).toHaveURL(/\/admin\/assessment-sessions\?matrix_id=\d+&status=open/)
+      await expect(dialog).toHaveCount(0)
+      const sessions = page.getByTestId('assessment-sessions').locator('.p-datatable-tbody > tr')
+      await expect(sessions.first()).toBeVisible()
+      for (const s of await sessions.all()) await expect(s).toContainText(/в работе|на утверждении/)
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/04-registry-open-sessions.png' })
+    }
+  }
+
+  // шаг 4 → список запусков (ссылка всегда: запуск возможен и при незакрытых
+  // шагах — мастер пропустит кого нельзя, с причиной)
+  await admin.gotoSection('/admin/schemas')
+  await page.getByTestId('setup-to-launches').click()
+  await expect(page).toHaveURL(/\/admin\/reassessment$/)
+  await expect(page.getByTestId('launches-table')).toBeVisible()
+})

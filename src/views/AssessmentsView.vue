@@ -6,8 +6,8 @@
     <!-- счётчик у пункта меню = то, что ждёт именно вас (совпадает с числом «Требует действия») -->
     <p class="muted small counters-note" data-testid="counters-note">
       <i class="pi pi-info-circle" />
-      «Требует действия» — ваш шаг: задания и сессии на утверждении (совпадает с бейджем у пункта меню).
-      «Ожидают» — действий не требуют: у каждой строки названо, чего ждёт и кто сделает.
+      «Требует действия» — ваш шаг: задания, сессии на утверждении и разбор. Бейдж у пункта меню
+      считает только задания. «Ожидают» — действий не требуют: у каждой строки названо, чего ждёт и кто сделает.
     </p>
 
     <div class="filters">
@@ -60,7 +60,7 @@
             </div>
           </template>
         </Column>
-        <Column header="Состояние">
+        <Column header="Состояние" style="width: 170px">
           <template #body="{ data: r }">
             <Tag :value="r.stateTag" :severity="r.stateSeverity"
                  :data-testid="r.state === 'action' ? 'state-active' : `state-${r.state}`" />
@@ -81,7 +81,7 @@
                          data-testid="waiting-session-link">к сессии сотрудника →</router-link>
           </template>
         </Column>
-        <Column header="Действие">
+        <Column header="Действие" style="width: 190px">
           <template #body="{ data: r }">
             <span class="acts">
               <!-- действие словами и прямо на исполнение -->
@@ -599,6 +599,9 @@ h2 { margin: 12px 0 8px; }
 /* цель и дедлайн сессии — строкой под видом задания */
 .session-goal { display: block; margin-top: 2px; white-space: normal; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+/* действие — словами в одну строку: «Заполнить оценку» не переносится */
+.acts:not(.marks) { white-space: nowrap; }
+.acts.marks { margin-top: 4px; }
 .ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }
 .rate-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }

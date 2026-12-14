@@ -172,45 +172,56 @@ async function myAssignments(r: APIRequestContext, who: typeof USERS.employee) {
 
 test.describe.serial('Задания: хаб «Оценки» и жизненный цикл', () => {
 
-  test('10.1: хаб — «Требуют действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page }) => {
+  test('10.1: хаб — «Требует действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page }) => {
     // сид: запрос правки и задания «оценка коллеги» Бэкендова у Логинова ждут его
-    // шаг — в «Ожидают»: неактивно, с причиной и ожидаемым шагом, без действий;
-    // слова «заблокировано» нет. Тимлид не пир своему подчинённому (ТЗ 23.11)
+    // шаг — в «Ожидают»: неактивно, с причиной, без действий; слова «заблокировано»
+    // нет. Тимлид не пир своему подчинённому (ТЗ 23.11)
     await login(page, USERS.lineManager)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
     await expect(hub.table.getByText('Тип задания')).toBeVisible()
     await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
-    const waiting = hub.waitingTable.locator('tr')
-      .filter({ hasText: 'Оценка коллеги' }).filter({ has: page.getByTestId('state-inactive') }).first()
+    // по умолчанию — «Требует действия»; change assessment-session-responsibles:
+    // задание оценки — только действующему, Логинов — запасный стороны soft,
+    // активных заданий у него нет
+    await expect(hub.emptyQueue).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
+
+    // «Ожидают» — ждущее условия задание: неактивно, причина называет несостоявшееся
+    // селф-ревью коллеги, действий нет; «как пир» и «заблокировано» в текстах нет
+    await hub.selectState('Ожидают')
+    const waiting = hub.row('Оценка коллеги')
     await expect(waiting).toBeVisible()
-    await expect(waiting.getByTestId('state-reason')).toContainText('селф-ревью не отправлено')
-    await expect(waiting.getByTestId('state-reason')).toContainText('появится в «Требуют действия»')
+    await expect(waiting.getByTestId('state-waiting')).toBeVisible()
+    // причина — точный текст бэка для состояния селф-ревью коллеги сида
+    // (Бэкендов попросил правку): что случилось и когда задание появится
+    await expect(waiting.getByTestId('waiting-reason')).toHaveText(
+      'коллега попросил правку селф-ревью — появится здесь, когда селф-ревью снова будет отправлено')
     await expect(waiting.locator('button')).toHaveCount(0)
     await expect(page.getByText('Оценка коллеги · как пир', { exact: false })).toHaveCount(0)
     await expect(page.getByText('заблокировано', { exact: false })).toHaveCount(0)
-    // change assessment-session-responsibles: задание оценки — только действующему,
-    // Логинов — запасный стороны soft, активных заданий у него нет
-    await expect(hub.table.getByTestId('state-active')).toHaveCount(0)
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting-spare.png', fullPage: true })
 
     // счётчики отражают состояние списков — под действующим стороны soft (Ковалёв,
-    // действующий сессии Дзюбы): бейдж «Требуют действия» = активные строки и равен
-    // бейджу меню; «Ожидают» = свои строки и в бейдж меню не входит
+    // действующий сессии Дзюбы): число в кнопке состояния = строкам раздела,
+    // бейдж меню = числу «Требует действия»; «Ожидают» в бейдж меню не входит
     await page.goto('about:blank')
     await login(page, KOVALEV)
     await hub.open()
-    await expect(hub.table.getByText('Тип задания')).toBeVisible()
     // строки рендерятся по ответу mine(): ждём первую, потом считаем маркеры —
     // счётчик бейджа и таблица из одних данных, каунт по «tbody tr» гонок не переживает
     await expect(hub.table.getByTestId('state-active').first()).toBeVisible()
     const activeN = String(await hub.table.getByTestId('state-active').count())
-    await expect(hub.activeCount).toHaveText(activeN)
+    await expect(hub.stateCount).toHaveText(activeN)
+    await expect(hub.stateFilter.getByRole('button', { name: /^Требует действия/ }))
+      .toContainText(`· ${activeN}`)
     await expect(hub.menuBadge.first()).toHaveText(activeN)
-    // секция «Ожидают» с счётчиком рендерится только при ожидающих строках
-    const waitingN = await hub.waitingTable.getByTestId('state-inactive').count()
-    if (waitingN) await expect(hub.otherCount).toHaveText(String(waitingN))
-    else await expect(hub.otherCount).toHaveCount(0)
+    // число в кнопке «Ожидают» = строкам раздела (у Ковалёва ждущих нет — ждущее
+    // «оценка коллеги» висит у Логинова, раздел показывает пустое состояние)
+    await hub.selectState('Ожидают')
+    const waitingRows = await hub.table.getByTestId('state-waiting').count()
+    expect(await hub.countOf('Ожидают'), 'число состояния = строкам раздела').toBe(waitingRows)
+    if (!waitingRows) await expect(hub.emptyFilter).toBeVisible()
     // анкеты подчинённых — не в хабе
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
@@ -271,14 +282,13 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await login(page, manager)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
-    // классическая таблица: колонки и строка Дзюбы с типом задания
+    // одна таблица: колонки и строка Дзюбы с типом задания
     // (Дзюбу ищем внутри таблицы: в скрытых опциях фильтра-Select имя встречается раньше)
-    const table = page.getByTestId('assignments-table')
-    await expect(table.getByText('Тип задания')).toBeVisible()
-    await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
+    await expect(hub.table.getByText('Тип задания')).toBeVisible()
+    const row = hub.taskRow('Дзюба', 'Оценка · soft')
+    await expect(row).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/04-manager-table.png' })
     // состояние — отдельная колонка: задание Дзюбы требует действия
-    const row = table.locator('tr').filter({ hasText: 'Дзюба' }).first()
     await expect(row.getByTestId('state-active')).toBeVisible()
     // анкеты подчинённых живут в разделе «Сотрудники» (не в хабе)
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
@@ -289,7 +299,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(anketas.getByText('Оценка · soft', { exact: false }).first()).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/05-subordinates-queue.png' })
     await hub.open()
-    await expect(table.getByText('Дзюба', { exact: false })).toBeVisible()
+    await expect(hub.row('Дзюба')).toBeVisible()
 
     // полная manager-разметка soft + ПОДТВЕРЖДЕНИЕ стороны (v2) — задание
     // закрывается, счётчик уходит
@@ -297,24 +307,27 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     expect(await confirmSide(request, manager, DZUBA, 'manager', 'soft')).toBe(true)
     await page.reload()
     // моя часть готова, сессия в работе: задание Дзюбы уходит в «Ожидают» —
-    // неактивной строкой с тем, чего ждём (вместе с заданием второго назначенного
-    // за soft) — без действий и без счётчика
-    const done = hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' }).first()
+    // неактивной строкой с тем, чего ждём, — без действий
+    await hub.selectState('Ожидают')
+    const done = hub.row('Дзюба').first()
     await expect(done.getByTestId('state-waiting')).toBeVisible()
-    await expect(done.getByTestId('state-session')).toContainText('моя часть готова · ждём')
-    await expect(done.getByTestId('state-session')).toContainText('самооценку')
-    await expect(done.getByTestId('state-session')).toContainText('оценку hard')
-    await expect(done.getByTestId('state-session')).toContainText('затем сессия уйдёт на утверждение')
+    const reason = done.getByTestId('waiting-reason')
+    await expect(reason).toContainText('моя часть готова · ждём')
+    await expect(reason).toContainText('самооценку')
+    await expect(reason).toContainText('оценку hard')
+    await expect(reason).toContainText('затем сессия уйдёт на утверждение')
     await expect(done.locator('button')).toHaveCount(0)
-    await expect(hub.table.getByText('Дзюба', { exact: false })).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting.png', fullPage: true })
-    // «Решённые» — только полностью завершённые: сессия ещё в работе, строки там нет
-    await page.getByTestId('state-filter').getByRole('button', { name: 'Решённые' }).click()
-    await expect(hub.waitingTable.locator('tr').filter({ hasText: 'Дзюба' })).toHaveCount(0)
+    // в «Требует действия» строки Дзюбы больше нет; «Завершено» — только полностью
+    // завершённые: сессия ещё в работе, строки там нет
+    await hub.selectState('Требует действия')
+    await expect(hub.row('Дзюба')).toHaveCount(0)
+    await hub.selectState('Завершено')
+    await expect(hub.row('Дзюба')).toHaveCount(0)
   })
 
-  test('10.7: принудительное закрытие — отметки «по норме грейда» и счётчики полноты в сессии', async ({ page, request }) => {
-    // самооценка Косарева не свежая → запуск создаёт self-задание; заполняем 15/20-стиль (без 2 пунктов)
+  test('10.7: принудительное закрытие из реестра заданий — отметки «по норме грейда» и счётчики полноты в сессии', async ({ page, request }) => {
+    // самооценка Дзюбы не свежая → запуск создаёт self-задание; заполняем 15/20-стиль (без 2 пунктов)
     await resetTodaySessions(request, DZUBA)
     await launchReassessment(request, [DZUBA])
     const manager = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
@@ -323,24 +336,25 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await fillMarks(request, { email: 'dziuba_v_s@itgri.ru', role: 'employee' }, DZUBA, 'self', 2)
 
     await login(page, USERS.admin)
-    const reassessment = new ReassessmentPage(page)
-    await reassessment.open()
-    // раскрыть последний запуск → незаполненное задание → кнопка на каждую схему с пробелами
-    await reassessment.expandFirstLaunch()
-    // по кнопке на каждую незакрытую схему (пробелы в soft и hard — закрываем все)
-    let remaining = await reassessment.forceCloseBtns().count()
+    const assignments = new AssignmentsPage(page)
+    await assignments.open()
+    // принудительное закрытие — действие строки задания: кнопка на каждую
+    // незакрытую схему (пробелы в self soft/hard и пустой manager hard — закрываем все)
+    const forceCloseBtns = () => assignments.forceCloseBtns('Дзюба')
+    let remaining = await forceCloseBtns().count()
     expect(remaining).toBeGreaterThan(0)
     while (remaining > 0) {
-      await reassessment.openForceClose()
+      await forceCloseBtns().first().click()
       // число непокрытых зависит от мира (e2e-сид: 3 из 3) — проверяем форму текста
-      await expect(page.getByRole('dialog')).toContainText(/Непокрыто: \d+ из \d+/)
-      await expect(page.getByRole('dialog')).toContainText('По ним будут проставлены нормы грейда')
-      await expect(page.getByRole('dialog')).toContainText('пункту без нормы — уровень грейда')
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText(/Непокрыто: \d+ из \d+/)
+      await expect(dialog).toContainText('По ним будут проставлены нормы грейда')
+      await expect(dialog).toContainText('пункту без нормы — уровень грейда')
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
-      await reassessment.confirmForceClose()
+      await dialog.getByRole('button', { name: 'Закрыть принудительно' }).click()
       await expect(page.getByText('Проставлено системных отметок').first()).toBeVisible()
       remaining -= 1
-      await expect(reassessment.forceCloseBtns()).toHaveCount(remaining)
+      await expect(forceCloseBtns()).toHaveCount(remaining)
     }
 
     // сессия сотрудника: признак системных значений у статуса; в матрице
@@ -357,8 +371,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/07-default-marks.png', fullPage: true })
   })
 
-  test('10.5: конвейер админки — фильтры → предпросмотр → модалка → сводка → список запусков; отмена', async ({ page, request }) => {
-    // перезапускаемость: открытые задания прошлых прогонов дают предпросмотру
+  test('10.5: мастер запуска — фильтры → проверка списка → модалка → карточка запуска; отмена', async ({ page, request }) => {
+    // перезапускаемость: открытые задания прошлых прогонов дают проверке списка
     // «уже открытое задание» у всех — запуск не создаст ничего и поток умрёт
     const auth = await adminLogin(request)
     const reg = await (await request.get('/api/v1/admin/assignments', {
@@ -373,32 +387,47 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     }
 
     await login(page, USERS.admin)
-    const reassessment = new ReassessmentPage(page)
-    await reassessment.open()
+    const launches = new ReassessmentPage(page)
+    await launches.openWizard()
 
     // фильтр по функциональной группе backend: Логинов свободен для запуска.
-    // (android не годится с гейтами сотрудника change 3 — отсеивают целиком:
+    // (android не годится с гейтами сотрудника change 3 — отсеиваются целиком:
     // у Дзюбы открытая сессия, у Ковалёва минимальный период, Гриценко некому
-    // вести hard — предпросмотр пуст и «Запустить» недоступна)
-    await reassessment.selectGroup('backend')
-    await reassessment.preview()
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/08-pipeline-preview.png' })
+    // вести hard — строкой с блоком и без галочки)
+    await launches.selectGroup('backend')
+    await launches.show()
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/08-wizard-check-list.png' })
+
+    // что произойдёт: у запускаемого — состав сессии («самооценка»), у пропущенного — причина
+    const goRow = launches.wizardRow('Логинов Пётр')
+    await expect(goRow.getByRole('checkbox')).toBeChecked()
+    await expect(goRow).toContainText('самооценка')
+    const launchCount = Number(await page.getByTestId('wizard-launch-count').textContent())
+    expect(launchCount, 'запустится минимум Логинов').toBeGreaterThanOrEqual(1)
 
     // запуск через модалку с объектом действия
-    await reassessment.openLaunch()
-    await expect(page.getByRole('dialog')).toContainText('Окно свежести:')
+    await launches.openLaunchConfirm()
+    await expect(launches.dialog()).toContainText('Кого:')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/09-launch-modal.png' })
-    await reassessment.confirmLaunch()
-    await expect(reassessment.launchSummary).toBeVisible()
+    await launches.confirmLaunch()
+    // запуск открывает карточку созданного запуска
+    await expect(page).toHaveURL(/\/admin\/reassessment\/\d+$/)
+    const launchId = Number((await page.evaluate(() => location.hash)).match(/reassessment\/(\d+)/)![1])
+    await expect(launches.card.getByTestId('launch-status')).toHaveText('в работе')
+    await expect(launches.counter('tasks')).toBeVisible()
 
-    // запуск появился в списке с прогрессом; массовая отмена незаполненных
-    await expect(page.getByText('выполнено', { exact: false }).first()).toBeVisible()
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-summary.png' })
-    await reassessment.expandFirstLaunch()
-    await reassessment.openCancelLaunch()
-    await expect(page.getByRole('dialog')).toContainText('открытых заданий запуска')
-    await reassessment.confirmCancelLaunch()
-    await expect(page.getByText('Задания отменены')).toBeVisible()
+    // «← К запускам» — список перечитан по возврату (список живёт в KeepAlive,
+    // обновляется сам, без перезагрузки страницы): строка нового запуска с прогрессом;
+    // массовая отмена незаполненных — из карточки
+    await launches.card.getByTestId('launch-back').click()
+    await expect(launches.launchRow(launchId)).toContainText('выполнено')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-row.png' })
+    await launches.openLaunch(launchId)
+    await launches.openCancel()
+    await expect(launches.dialog()).toContainText('открытых заданий запуска')
+    await launches.confirmCancel()
+    await expect(page.getByText('Открытые задания запуска отменены')).toBeVisible()
+    await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
 
     // лог рассылки: строки со статусами; фильтр по каналу сужает таблицу
     // (уведомления дедупятся «раз в сутки» — на событие запуска полагаться нельзя)

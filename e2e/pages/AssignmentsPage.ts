@@ -27,4 +27,12 @@ export class AssignmentsPage extends AdminPage {
   rowCancel(): Locator {
     return this.page.locator('[data-testid="row-cancel"]').first()
   }
+
+  /** Кнопки принудительного закрытия по строкам сотрудника — по одной на
+   *  незакрытую схему (change assessment-launch-linkage: действие строки
+   *  реестра вместо кнопок в карточке запуска). */
+  forceCloseBtns(subject: string): Locator {
+    return this.table.getByRole('row').filter({ hasText: subject })
+      .getByTestId('row-force-close')
+  }
 }

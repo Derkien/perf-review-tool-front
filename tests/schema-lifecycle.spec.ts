@@ -75,7 +75,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
-import { competenciesApi } from '../src/api/endpoints'
+import { competenciesApi, competencyTypesApi } from '../src/api/endpoints'
 
 async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
@@ -430,6 +430,11 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     const link = block.find('[data-testid="registry-open-sessions-link"]')
     expect(link.text()).toBe('Открытых сессий по версии: 2 →')
     expect(link.attributes('to')).toBe('/admin/assessment-sessions?matrix_id=35&status=open')
+    // переход по ссылке закрывает окно: вкладки админки не перемонтируются, диалог
+    // иначе остаётся поверх реестра, куда ведёт ссылка (найдено глазами на live)
+    await link.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="assessors-dialog"]').exists()).toBe(false)
   })
 
   it('открытых сессий нет — сказано, что правка коснётся только новых', async () => {
@@ -544,10 +549,12 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
       { type_code: 'hard', specialty: 'qa', status: 'missing', active_version: null,
         versions_count: 0, items_count: 0, updated_at: null, excluded: false },
     ] as never)
+    ;(competencyTypesApi.all as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { code: 'hard', title: 'Харды', order_no: 10, is_active: true }])
     const w = await mountTab()
-    // шаг 1: типы из реестра (пустой здесь), шаг закрыт
+    // шаг 1: типы из реестра — есть, шаг закрыт
     expect(step(w, 'setup-step-types').classes()).toContain('done')
-    expect(step(w, 'setup-types-count').text()).toBe('типов: 0')
+    expect(step(w, 'setup-types-count').text()).toBe('типов: 1')
     // шаг 2: одна роль без схемы — незакрыт
     expect(step(w, 'setup-step-schemas').classes()).not.toContain('done')
     expect(step(w, 'setup-schemas-count').text()).toBe('ролей без схемы: 1')
@@ -557,24 +564,43 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
     // шаг 3: активная версия без способного ответственного (моки версий без assessors)
     expect(step(w, 'setup-step-assessors').classes()).not.toContain('done')
     expect(step(w, 'setup-assessors-count').text()).toBe('версий без ответственных: 1')
+    expect(step(w, 'setup-assessors-rows').exists()).toBe(true)
     // шаг 4: два незакрытых шага
     expect(step(w, 'setup-ready-state').text()).toBe('не закрыто шагов: 2')
     expect(step(w, 'setup-step-ready').classes()).not.toContain('done')
     expect(step(w, 'setup-to-launches').attributes('href')).toBe('/admin/reassessment')
   })
 
-  it('всё закрыто — шаги зелёные, «можно запускать»', async () => {
+  it('пока данные грузятся — шагов нет: нули и «можно запускать» до загрузки не показываются', async () => {
+    let release!: (v: unknown) => void
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(new Promise((r) => { release = r }) as never)
+    const w = await mountTab()
+    expect(step(w, 'setup-path').exists()).toBe(false)
+    expect(step(w, 'setup-loading').text()).toContain('загружается')
+    release({ groups: [] })
+    await settle()
+    expect(step(w, 'setup-path').exists()).toBe(true)
+    expect(step(w, 'setup-loading').exists()).toBe(false)
+  })
+
+  it('всё закрыто — шаги зелёные, «можно запускать»; действий у закрытых шагов нет', async () => {
     // активной версии нет — некому «не хватать» ответственных
     ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
       { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
         has_draft: false, versions: versions.filter((v) => v.status !== 'active') },
     ] })
+    ;(competencyTypesApi.all as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { code: 'soft', title: 'Софты', order_no: 20, is_active: true }])
     const w = await mountTab()
     for (const id of ['setup-step-types', 'setup-step-schemas', 'setup-step-assessors',
                       'setup-step-ready']) {
       expect(step(w, id).classes()).toContain('done')
     }
     expect(step(w, 'setup-ready-state').text()).toBe('можно запускать')
+    // закрывать нечего — «К строкам» и «Покрытие схем» не показываются
+    expect(step(w, 'setup-assessors-rows').exists()).toBe(false)
+    expect(step(w, 'setup-schemas-coverage').exists()).toBe(false)
   })
 
   it('покрытие не загрузилось — шаг 2 с явной ошибкой, не «ноль ролей без схемы»', async () => {

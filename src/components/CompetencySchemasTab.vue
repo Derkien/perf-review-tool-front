@@ -23,8 +23,8 @@
     <!-- путь настройки системы: типы → схемы ролей → ответственные → запуск. У шага —
          состояние числом и действие, которое его закрывает; незакрытый шаг ведёт
          прямо к месту работы (change competency-setup-path) -->
-    <ol class="setup-path" data-testid="setup-path">
-      <li class="step done" data-testid="setup-step-types">
+    <ol v-if="setupLoaded && !setupFailed" class="setup-path" data-testid="setup-path">
+      <li class="step" :class="{ done: registryTypes.length > 0 }" data-testid="setup-step-types">
         <span class="step-name">1. Типы компетенций</span>
         <span class="step-state" data-testid="setup-types-count">типов: {{ registryTypes.length }}</span>
         <button type="button" class="ulink" data-testid="setup-types-edit" @click="openTypes">Изменить</button>
@@ -34,15 +34,15 @@
         <span v-if="coverageFailed" class="step-state bad" data-testid="setup-schemas-failed">
           покрытие не загрузилось — обновите страницу</span>
         <span v-else class="step-state" data-testid="setup-schemas-count">ролей без схемы: {{ rolesWithoutSchema }}</span>
-        <router-link :to="{ path: '/admin/schemas-coverage', query: { missing: '1' } }" class="ulink"
-                     data-testid="setup-schemas-coverage">Покрытие схем</router-link>
+        <router-link v-if="coverageFailed || rolesWithoutSchema" :to="{ path: '/admin/schemas-coverage', query: { missing: '1' } }"
+                     class="ulink" data-testid="setup-schemas-coverage">Покрытие схем</router-link>
       </li>
       <li class="step" :class="{ done: !versionsWithoutAssessors.length }" data-testid="setup-step-assessors">
         <span class="step-name">3. Ответственные</span>
         <span class="step-state" data-testid="setup-assessors-count">
           версий без ответственных: {{ versionsWithoutAssessors.length }}</span>
-        <button type="button" class="ulink" data-testid="setup-assessors-rows" @click="onlyWithoutAssessors = true">
-          К строкам</button>
+        <button v-if="versionsWithoutAssessors.length" type="button" class="ulink"
+                data-testid="setup-assessors-rows" @click="onlyWithoutAssessors = true">К строкам</button>
       </li>
       <li class="step" :class="{ done: setupReady }" data-testid="setup-step-ready">
         <span class="step-name">4. Готово</span>
@@ -52,6 +52,11 @@
         <router-link to="/admin/reassessment" class="ulink" data-testid="setup-to-launches">Перейти к запускам</router-link>
       </li>
     </ol>
+    <!-- пока данные едут, шаги не показываются: нули и «можно запускать» до загрузки — ложь -->
+    <p v-else-if="setupFailed" class="muted small" data-testid="setup-failed">
+      Путь настройки не построен: схемы не загрузились — обновите страницу.
+    </p>
+    <p v-else class="muted small" data-testid="setup-loading">Путь настройки: загружается…</p>
 
     <!-- все версии — строками одной таблицы, роль — группой строк (design реш. D13):
          статус и ответственные видны без раскрытия, пункты версии — панелью по выбору строки -->
@@ -364,11 +369,13 @@
           </div>
         </Message>
         <!-- кого затронет правка реестра: открытые сессии версии — счётчик-ссылкой в
-             реестр сессий (заказчик 14.12: «делай ссылку на фильтр, не выводи их в модалке») -->
+             реестр сессий (заказчик 14.12: «делай ссылку на фильтр, не выводи их в модалке»).
+             Окно закрываем сами: вкладки админки не перемонтируются, диалог иначе
+             остаётся поверх реестра, куда ведёт ссылка -->
         <p class="open-sessions" data-testid="registry-open-sessions">
           <router-link v-if="openSessions.length" class="ulink"
                        :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
-                       data-testid="registry-open-sessions-link">
+                       data-testid="registry-open-sessions-link" @click="assessorsVisible = false">
             Открытых сессий по версии: {{ openSessions.length }} →
           </router-link>
           <span v-else class="muted small" data-testid="registry-open-sessions-none">
@@ -432,7 +439,7 @@
                     data-testid="assessor-stuck">
                 убрать нельзя: оценку ждут {{ a.stuck_sessions }}
                 <router-link :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
-                             class="ulink">— сначала назначьте замену</router-link>
+                             class="ulink" @click="assessorsVisible = false">— сначала назначьте замену</router-link>
               </span>
             </template>
           </Column>
@@ -546,6 +553,9 @@ const openSteps = computed(() =>
   Number(coverageFailed.value || rolesWithoutSchema.value > 0)
   + Number(versionsWithoutAssessors.value.length > 0))
 const setupReady = computed(() => openSteps.value === 0)
+/** шаги строятся из трёх загрузок: до их конца и при отказе обзора панель не показывается */
+const setupLoaded = ref(false)
+const setupFailed = ref(false)
 /** шаг 1: реестр типов живёт ниже на этой же странице */
 function openTypes() {
   document.getElementById('competency-types')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -564,6 +574,7 @@ async function load() {
     overview.value = await competenciesApi.schemas()
     openLinkedRegistry()
   } catch (e) {
+    setupFailed.value = true
     toast.add({ severity: 'error', summary: 'Не удалось загрузить схемы', detail: errMsg(e), life: 8000 })
   }
   try {
@@ -572,6 +583,7 @@ async function load() {
   try {
     coverage.value = await competenciesApi.schemasCoverage()
   } catch { coverageFailed.value = true }
+  setupLoaded.value = true
 }
 
 /** ссылка на реестр ответственных версии (?registry=<id версии>): сюда ведут

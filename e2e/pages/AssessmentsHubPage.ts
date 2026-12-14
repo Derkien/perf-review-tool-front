@@ -53,9 +53,10 @@ export class AssessmentsHubPage {
     await expect(this.section).toHaveAttribute('data-testid', STATE_TESTID[state])
   }
 
-  /** Секция выбранного состояния: hub-action / hub-waiting / hub-done. */
+  /** Секция выбранного состояния: hub-action / hub-waiting / hub-done
+   *  (только section: фильтры hub-q / hub-type… тоже начинаются с «hub-»). */
   get section(): Locator {
-    return this.page.locator('[data-testid^="hub-"]')
+    return this.page.locator('section[data-testid^="hub-"]')
   }
 
   /** Число в кнопке состояния: «Ожидают · 3» → 3. */
@@ -68,6 +69,11 @@ export class AssessmentsHubPage {
   /** Строка таблицы по подстроке (ФИО, тип задания, номер сессии). */
   row(text: string | RegExp): Locator {
     return this.table.getByRole('row').filter({ hasText: text }).first()
+  }
+
+  /** Строка задания по сотруднику и виду («Оценка · soft», «Самооценка…»). */
+  taskRow(name: string, type: string): Locator {
+    return this.table.getByRole('row').filter({ hasText: name }).filter({ hasText: type }).first()
   }
 
   /** Строка утверждения сессии — задание «Утверждение сессии» (действия «Утвердить» / «Вернуть»). */

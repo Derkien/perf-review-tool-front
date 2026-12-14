@@ -33,7 +33,8 @@
                    data-testid="launch-q" @input="debounced" />
       </span>
     </template>
-    <Column header="Запуск" style="width: 190px">
+    <!-- ширины подобраны под 1440: строки без переносов, «Запустил» не обрезан -->
+    <Column header="Запуск" style="width: 240px">
       <template #body="{ data: l }">
         <b>Запуск #{{ l.id }}</b>
         <div class="muted small wf-nowrap">
@@ -41,19 +42,21 @@
         </div>
       </template>
     </Column>
-    <Column header="Тип" style="width: 170px">
-      <template #body="{ data: l }">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</template>
+    <Column header="Тип" style="width: 185px">
+      <template #body="{ data: l }">
+        <span class="wf-nowrap">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</span>
+      </template>
     </Column>
-    <Column header="Статус" style="width: 120px">
+    <Column header="Статус" style="width: 110px">
       <template #body="{ data: l }">
         <Tag :value="LAUNCH_STATUS_LABELS[l.status]" :severity="LAUNCH_STATUS_SEVERITY[l.status]"
              :data-testid="`launch-status-${l.id}`" />
       </template>
     </Column>
-    <Column header="Сотрудников" style="width: 110px">
+    <Column header="Сотрудников" style="width: 100px">
       <template #body="{ data: l }">{{ l.counts.employees }}</template>
     </Column>
-    <Column header="Сессий заполнено" style="width: 140px">
+    <Column header="Сессий заполнено" style="width: 125px">
       <template #body="{ data: l }">
         <!-- оценка коллег сессий не создаёт -->
         <span v-if="l.kind === 'competency-reassessment'"
@@ -61,17 +64,17 @@
         <span v-else class="muted" :data-testid="`launch-filled-${l.id}`">—</span>
       </template>
     </Column>
-    <Column header="Задания" style="width: 170px">
+    <Column header="Задания" style="width: 200px">
       <template #body="{ data: l }">
         <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
           открытых {{ l.counts.tasks_open }} · выполнено {{ l.counts.tasks_done }} из {{ l.counts.tasks_total }}
         </span>
       </template>
     </Column>
-    <Column header="Дедлайн" style="width: 110px">
+    <Column header="Дедлайн" style="width: 100px">
       <template #body="{ data: l }"><span class="wf-nowrap">{{ l.due_date || '—' }}</span></template>
     </Column>
-    <Column header="Запустил">
+    <Column header="Запустил" style="min-width: 150px">
       <template #body="{ data: l }">{{ l.created_by?.name || '—' }}</template>
     </Column>
   </AppTable>
@@ -84,8 +87,8 @@ import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { adminApi, reassessmentApi, staffApi, type LaunchRow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import {
@@ -93,6 +96,7 @@ import {
 } from '../domain/assessment'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuth()
 
 /** список открывается на переоценке; оценка коллег — тем же фильтром типа */
@@ -150,6 +154,12 @@ function debounced() {
 function openLaunch(e: { data: LaunchRow }) {
   void router.push(`/admin/reassessment/${e.data.id}`)
 }
+
+// вкладки админки не перемонтируются, список — в KeepAlive: возврат из карточки
+// или мастера и возврат на вкладку перечитывают данные, фильтры — на месте
+watch(() => route.path, (path) => {
+  if (path === '/admin/reassessment') reload()
+})
 
 onMounted(async () => {
   reload()

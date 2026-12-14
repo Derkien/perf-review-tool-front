@@ -59,6 +59,13 @@ export class ReassessmentPage extends AdminPage {
 
   // --- мастер: шаг 1 «Кого оцениваем» ---
 
+  /** Фильтр функциональной группы: определяет выборку (контракт выборки —
+   *  пересечение фильтров; поиск по фамилии её сужает, сам по себе выборку не задаёт). */
+  async selectGroup(label: string) {
+    await this.scope.getByTestId('filter-group').click()
+    await this.page.getByRole('option', { name: label, exact: true }).click()
+  }
+
   /** Поиск по фамилии в выборке (уходит параметром q). */
   async search(text: string) {
     await this.scope.getByTestId('filter-q').fill(text)

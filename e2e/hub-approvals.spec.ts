@@ -4,10 +4,11 @@ import { confirmSide, markAll } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 
 /**
- * Хаб «Оценки» после правок 23.11: очередь «На утверждении» — утверждающий
- * действует из хаба («Утвердить», «Вернуть на доработку»). Состояния заданий
- * (неактивное ждёт условия без действий) — в начале assignments.spec.ts: там
- * мир сида ещё не изменён и задания оценки Логинова ждут селф-ревью.
+ * Хаб «Оценки» после правок 23.11: утверждение — строкой «Утверждение сессии»
+ * в «Требует действия» одной таблицы, утверждающий действует из хаба
+ * («Утвердить», «Вернуть на доработку»). Состояния заданий (неактивное ждёт
+ * условия без действий) — в начале assignments.spec.ts: там мир сида ещё не
+ * изменён и задания оценки Логинова ждут селф-ревью.
  * Подтверждение стороны (helpers.confirmSide) комментирует каждый этап —
  * комментарий обязателен к завершению (change 3 v5).
  */
@@ -18,7 +19,7 @@ const GRITSENKO = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' 
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' } // acting soft
 const HEAD = { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } // утверждающий
 
-test.describe('Хаб «Оценки»: состояния заданий и утверждение (23.11)', () => {
+test.describe('Хаб «Оценки»: утверждение из хаба (23.11)', () => {
   test('утверждающий действует из хаба: вернуть на доработку выбранные стороны, затем утвердить', async ({ page, request }) => {
     const auth = await adminAuth(request)
     const backendov = await employeeId(request, BACKENDOV.email)
@@ -43,13 +44,15 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     await fillAllSides()
     await confirmAll()
 
-    // утверждающему сессия пришла в «Оценки» — без задания вручную и без карточки
+    // утверждающему сессия пришла строкой «Утверждение сессии» — с номером сессии;
+    // активного задания по Бэкендову нет: стороны подтверждены, строка в разделе одна
     await login(page, HEAD)
     const hub = new AssessmentsHubPage(page)
     await hub.open()
-    const row = hub.approvalTable.locator('tr').filter({ hasText: 'Бэкендов' })
+    const row = hub.approvalRow('Бэкендов')
     await expect(row).toBeVisible()
-    await expect(row.getByTestId('state-active')).toHaveCount(0) // в списке заданий не дублируется
+    await expect(row).toContainText(`сессия #${sessionId}`)
+    await expect(hub.table.getByRole('row').filter({ hasText: 'Бэкендов' })).toHaveCount(1)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/02-approval-queue.png', fullPage: true })
 
     // вернуть на доработку: самооценку и soft (hard остаётся подтверждённой)
@@ -60,7 +63,7 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     await dialog.locator('textarea').fill('Уточните самооценку и soft')
     await dialog.getByTestId('return-confirm').click()
     await expect(page.getByText('Сессия возвращена на доработку')).toBeVisible()
-    await expect(hub.approvalTable).toHaveCount(0)  // сессия снова в работе
+    await expect(hub.approvalRow('Бэкендов')).toHaveCount(0)  // сессия снова в работе
     let side = (await sessions(request, auth, backendov)).find((s) => s.id === sessionId)!
     const statusOf = (role: string, typeCode: string | null) =>
       (side.sides as { role: string; type_code: string | null; status: string }[])
@@ -80,7 +83,7 @@ test.describe('Хаб «Оценки»: состояния заданий и у�
     await expect(confirm).toContainText('Кого: Бэкендов Борис')
     await confirm.getByRole('button', { name: 'Утвердить', exact: true }).click()
     await expect(page.getByText('Сессия утверждена')).toBeVisible()
-    await expect(hub.approvalTable).toHaveCount(0)
+    await expect(hub.approvalRow('Бэкендов')).toHaveCount(0)
     side = (await sessions(request, auth, backendov)).find((s) => s.id === sessionId)!
     expect(side.status).toBe('approved')
   })

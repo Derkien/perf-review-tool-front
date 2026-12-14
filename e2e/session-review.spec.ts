@@ -69,13 +69,13 @@ async function forcedSession(r: APIRequestContext): Promise<number> {
   return sessionId
 }
 
-test('утверждающий: неполноценная сессия видна до утверждения, подтверждение поясняет последствия; раздел «Требует разбора»', async ({ page, request }) => {
+test('утверждающий: неполноценная сессия видна до утверждения, подтверждение поясняет последствия; строка «Требует разбора»', async ({ page, request }) => {
   const sessionId = await forcedSession(request)
   await page.setViewportSize({ width: 1280, height: 900 })
   await login(page, HEAD)
   const hub = new AssessmentsHubPage(page)
   await hub.open()
-  const row = hub.approvalTable.getByRole('row').filter({ hasText: `#${sessionId}` })
+  const row = hub.approvalRow(`#${sessionId}`)
   await expect(row).toBeVisible()
   // метка неполноценности в строке очереди: системные оценки и принудительное закрытие
   await expect(hub.approvalMarks(sessionId)).toContainText('по норме:')
@@ -90,12 +90,12 @@ test('утверждающий: неполноценная сессия видн
   await confirm.getByRole('button', { name: 'Утвердить', exact: true }).click()
   await expect(page.getByText('Сессия утверждена')).toBeVisible()
 
-  // у утвердившего — раздел «Требует разбора» с этой сессией и ссылкой на карточку
+  // у утвердившего — строка «Разбор сессии» в «Требует действия», с ссылкой на карточку
   await page.reload()
-  await expect(hub.reviewBlock).toBeVisible()
-  await expect(hub.reviewTable).toContainText(`#${sessionId}`)
-  await expect(hub.reviewTable).toContainText('Дзюба Владимир')
-  await expect(hub.reviewBlock.getByRole('link', { name: 'Открыть карточку' })).toHaveAttribute(
+  const review = hub.reviewRow(`#${sessionId}`)
+  await expect(review).toBeVisible()
+  await expect(review).toContainText('Дзюба Владимир')
+  await expect(review.getByTestId('act-review')).toHaveAttribute(
     'href', expect.stringContaining(`/staff/${DZIUBA}`))
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-hub-review-block.png` })
   expect((await registryRow(request, sessionId)).status).toBe('approved')
@@ -142,7 +142,7 @@ test('администратор: фильтр «требует разбора»
   expect(after.needs_review).toBe(false)
   expect(after.reviewed_at).toBeTruthy()
 
-  // у утвердившего этой сессии в «Требует разбора» её больше нет. Смена роли —
+  // у утвердившего этой сессии строки разбора больше нет. Смена роли —
   // через перезагрузку: init-скрипт логина срабатывает только при загрузке
   // документа, hash-переход на тот же адрес его не перезагружает
   const hub = new AssessmentsHubPage(page)
@@ -153,7 +153,6 @@ test('администратор: фильтр «требует разбора»
     page.reload(),
   ])
   await expect(page.getByRole('heading', { name: 'Оценки', level: 1 })).toBeVisible()
-  // раздела с этой сессией нет — сам раздел может и остаться (другие сессии утверждающего)
-  await expect(hub.reviewBlock.filter({ hasText: new RegExp(`#${sessionId}\\b`) }))
-    .toHaveCount(0)
+  // строки разбора — в той же таблице; этой сессии там больше нет (другие могут остаться)
+  await expect(hub.reviewRow(`#${sessionId}`)).toHaveCount(0)
 })
