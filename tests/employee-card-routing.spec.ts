@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
+import EmployeeCardView from '../src/views/EmployeeCardView.vue'
+
+// адрес — реактивный, как настоящий route: компонент карточки реиспользуется
+// при переходе сотрудник → сотрудник, правило читает адрес и после монтирования
+const { routeMock, replaceMock, pushMock } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return {
+    routeMock: reactive({
+      params: {} as Record<string, string | undefined>,
+      query: {} as Record<string, string | undefined>,
+    }),
+    replaceMock: vi.fn(),
+    pushMock: vi.fn(),
+  }
+})
+
+vi.mock('vue-router', () => ({
+  useRoute: () => routeMock,
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+}))
+vi.mock('../src/api/endpoints', () => ({
+  reviewsApi: { publicSettings: vi.fn(async () => ({})), cycles: vi.fn(async () => []) },
+  staffApi: { card: vi.fn(async () => ({ full_name: 'Тестов Т.Т.', permissions: {} })) },
+  assignmentsApi: { mine: vi.fn(async () => []) },
+}))
+
+let wrapper: ReturnType<typeof shallowMount> | undefined
+
+function openAt(path: string) {
+  const [params, query] = path.split('?')
+  // /staff/{id}/{tab}?… — hash-режим без ведущего слэша в params
+  const [, , id, tab] = params.split('/')
+  routeMock.params = { id, tab }
+  // в адресах теста один параметр — session=N
+  const [key, value] = (query ?? '').split('=')
+  routeMock.query = key ? { [key]: value } : {}
+  wrapper = shallowMount(EmployeeCardView, {
+    global: {
+      // карточка берёт useToast при создании — без сервиса PrimeVue падает
+      plugins: [PrimeVue, ToastService],
+      // тултип — глобальная директив приложения (main.ts); здесь не нужна
+      directives: { tooltip: {} },
+      stubs: { RouterLink: true, teleport: true },
+    },
+  })
+}
+
+beforeEach(() => { replaceMock.mockClear() })
+afterEach(() => { wrapper?.unmount(); wrapper = undefined })
+
+describe('карточка сотрудника: ссылка на сессию открывает «Компетенции»', () => {
+  it('?session=N без вкладки — карточка встаёт на «Компетенции» (плашка сессии там)',
+    async () => {
+      openAt('/staff/5?session=7')
+      expect(replaceMock).toHaveBeenCalledWith('/staff/5/comp?session=7')
+    })
+
+  it('на «Компетенциях» с тем же параметром адрес не переписывается', () => {
+    openAt('/staff/5/comp?session=7')
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+
+  it('без параметра сессии карточка открывается как обычно', () => {
+    openAt('/staff/5')
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+
+  it('переход к другому сотруднику с той же сессией в адресе — тоже на «Компетенции»',
+    async () => {
+      openAt('/staff/9/comp?session=5')
+      expect(replaceMock).not.toHaveBeenCalled()
+      routeMock.params = { id: '5', tab: undefined }
+      await nextTick()
+      expect(replaceMock).toHaveBeenCalledWith('/staff/5/comp?session=5')
+    })
+})

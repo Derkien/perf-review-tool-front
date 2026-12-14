@@ -1,4 +1,4 @@
-import { Download, Locator } from '@playwright/test'
+import { expect, Download, Locator, type Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -13,7 +13,7 @@ export class SchemasPage extends AdminPage {
   readonly assessorsDialog: Locator
   readonly table: Locator
 
-  constructor(page: import('@playwright/test').Page) {
+  constructor(page: Page) {
     super(page)
     this.root = page.getByTestId('competency-schemas')
     this.typesTable = page.getByTestId('types-table')
@@ -37,10 +37,13 @@ export class SchemasPage extends AdminPage {
     return download
   }
 
-  /** Выбрать файл — предпросмотр открывается сам (диалог остаётся в спеке для ассертов). */
+  /** Выбрать файл — предпросмотр (или окно ошибок разбора) открывается сам; диалог
+   *  остаётся в спеке для ассертов. Прежний диалог может ещё уходить анимацией —
+   *  ждём, пока в DOM останутся только живые диалоги (иначе строгий режим). */
   async importSchema(file: string) {
     await this.panel('Матрицы компетенций').locator('input[type="file"]').setInputFiles(file)
-    await this.dialog().waitFor()
+    await this.page.locator('[role="dialog"]:not(.p-dialog-leave-active)').last().waitFor()
+    await expect(this.page.locator('.p-dialog-leave-active')).toHaveCount(0)
   }
 
   /** Повторный прогон: контент совпадает с активной версией. */
@@ -75,21 +78,36 @@ export class SchemasPage extends AdminPage {
     return this.table.locator('tbody > tr:not(.p-datatable-row-group-header)')
   }
 
-  /** Строка-заголовок группы (роль) — например 'backend' или 'Backend-разработчик'. */
-  groupRow(name: string): Locator {
+  /** Заголовок группы (роль) — например 'backend' или 'Backend-разработчик'. */
+  groupHeader(name: string): Locator {
     return this.table.locator('tr.p-datatable-row-group-header').filter({ hasText: name }).first()
   }
 
-  /** Версии одной группы — от её заголовка до заголовка следующей роли: у строк
-   *  группы столько же заголовков перед собой, сколько перед заголовком самой группы. */
+  /** Строки версий одной группы — от её заголовка до заголовка следующей роли: у
+   *  строк группы столько же заголовков перед собой, сколько перед заголовком самой
+   *  группы (заголовок следующей группы подходит под то же число — исключён).
+   *  Заголовок ждём: в пустой ещё таблице (после перехода) счёт заголовков «до
+   *  группы» — ноль, и xpath уводил на первую группу. */
   async versionsOfRow(group: Locator): Promise<Locator> {
+    await group.waitFor({ state: 'attached' })
     const headers = 'preceding-sibling::tr[contains(@class,"p-datatable-row-group-header")]'
     const before = await group.locator(`xpath=${headers}`).count()
-    return this.table.locator(`xpath=descendant::tbody/tr[count(${headers}) = ${before + 1}]`)
+    return this.table.locator(`xpath=descendant::tbody/tr[not(contains(@class,"p-datatable-row-group-header"))`
+      + ` and count(${headers}) = ${before + 1}]`)
+  }
+
+  /** Строка группы (тип — тегом, роль — текстом): например 'backend' или 'product'. */
+  groupRow(name: string): Locator {
+    return this.groupHeader(name)
   }
 
   versionsOf(name: string): Promise<Locator> {
     return this.versionsOfRow(this.groupRow(name))
+  }
+
+  /** Заголовок группы, в которой стоит строка версии, — ближайший перед ней. */
+  headerAbove(row: Locator): Locator {
+    return row.locator('xpath=preceding-sibling::tr[contains(@class,"p-datatable-row-group-header")][1]')
   }
 
   /** Строка версии по статусу ('готова', 'устаревшая', …) — в группе роли;
@@ -128,9 +146,14 @@ export class SchemasPage extends AdminPage {
    *  сначала проходит «Ответственные» (реестр обязателен) и «Готова к активации».
    *  Строка ищется по номеру версии: подпись статуса по пути меняется. */
   async openActivate(row: Locator) {
+    // строку ждём: count() не ждёт, в пустой ещё таблице черновик приняли бы
+    // за версию с кнопкой (или наоборот)
+    await row.first().waitFor({ state: 'attached' })
     if (!(await row.getByRole('button', { name: 'Активировать' }).count())) {
+      // строка той же версии — в её группе (в таблице все роли): подпись статуса по
+      // пути меняется, номер версии — нет
       const version = (await row.locator('td').first().innerText()).trim()
-      const byVersion = this.versionRows()
+      const byVersion = (await this.versionsOfRow(this.headerAbove(row)))
         .filter({ hasText: new RegExp(`^\\s*${version}(?!\\d)`) })
       await this.assignFirstAssessor(byVersion)
       await byVersion.getByTestId('version-assessors').click()

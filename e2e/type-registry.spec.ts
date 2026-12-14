@@ -50,9 +50,11 @@ test.describe.serial('Реестр типов: e2e', () => {
 
     // 4. самодостаточность: manager-разметка product-схемы у Дзюбы (45 дней назад —
     // вне окна чистки сессий assignments-e2e) — даёт истории v1 строку «руководитель»
-    // для селектора версий второго теста
-    const fm = await page.request.post('/api/v1/auth/dev-token', {
-      data: { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } })
+    // для селектора версий второго теста. Сторону ведёт только её действующий
+    // ответственный (единое правило исполнителя): по product это функц. руководитель,
+    // которого реестру назначил шаг активации; любой другой функц. рукль — 403
+    const fmUser = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' }
+    const fm = await page.request.post('/api/v1/auth/dev-token', { data: fmUser })
     const fmToken = ((await fm.json()) as { access_token: string }).access_token
     const fmHeaders = { Authorization: `Bearer ${fmToken}` }
     const dzuba = await employeeId(page, USERS.employee.email)
@@ -80,6 +82,13 @@ test.describe.serial('Реестр типов: e2e', () => {
     })
     const sess = await sessResp.json()
     expect(sessResp.status(), `session creation: ${JSON.stringify(sess)}`).toBe(201)
+    // действующий по product — назначенный в реестр при активации (первый способный)
+    const ofDzuba = await (await page.request.get(
+      `/api/v1/competencies/employees/${dzuba}/assessment-sessions`, { headers: adminHeaders })).json() as
+      { id: number; sides: { role: string; type_code: string | null; acting_employee_id: number | null }[] }[]
+    const productSide = ofDzuba.find((s) => s.id === sess.id)!.sides
+      .find((s) => s.role === 'manager' && s.type_code === 'product')
+    expect(productSide?.acting_employee_id, 'действующий по product').toBe(await employeeId(page, fmUser.email))
     for (const row of rows as { item_id: number }[]) {
       const mark = await page.request.post('/api/v1/competencies/marks', {
         headers: fmHeaders,

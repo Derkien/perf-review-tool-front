@@ -36,10 +36,13 @@ export class ReassessmentPage extends AdminPage {
     await this.launchesTable.waitFor()
   }
 
-  /** Строка запуска по номеру («#1» не ловит «#10»). */
+  /** Строка запуска по номеру: подпись «Запуск #N» — отдельным элементом (первая
+   *  ячейка строки — экспандер; текст соседних ячеек — «1», «выполнено…» — склеивается
+   *  с подписью без пробела, граница слова по строке не работает). */
   launchRow(launchId: number): Locator {
     return this.launchesTable.getByRole('row')
-      .filter({ hasText: new RegExp(`Запуск #${launchId}\\b`) }).first()
+      .filter({ has: this.page.getByText(`Запуск #${launchId}`, { exact: true }) })
+      .first()
   }
 
   /** Переключить тип запусков («Переоценка компетенций» / «Оценка коллег»). */

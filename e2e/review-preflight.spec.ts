@@ -165,10 +165,9 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
     // автозапуск виден в «Запусках» админки: пометка «автоматический, цикл» и номер цикла
     const reassessment = new ReassessmentPage(page)
     await reassessment.open()
-    await expect(page.locator('.launch').filter({ hasText: `Запуск #${auto!.launch_id}` }))
-      .toContainText('автоматический, цикл')
-    await expect(page.locator('.launch').filter({ hasText: `Запуск #${auto!.launch_id}` }))
-      .toContainText(`цикл #${cycleId}`)
+    const autoRow = reassessment.launchRow(auto!.launch_id)
+    await expect(autoRow).toContainText('автоматический, цикл')
+    await expect(autoRow).toContainText(`цикл #${cycleId}`)
   })
 
   test('конфликт ручного запуска: 409 → force_close закрывает прежнюю и запускает новую', async ({ request }) => {

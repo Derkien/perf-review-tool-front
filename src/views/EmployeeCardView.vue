@@ -123,6 +123,16 @@ function goTab(tab: string | number) {
   if (String(tab) !== activeTab.value) router.push(`/staff/${id}/${tab}`)
 }
 
+/** Ссылка на сессию (`?session=N` — запуски, реестры, уведомления) открывает
+ *  карточку там, где сессия видна: на «Компетенциях». Без этого она приводила на
+ *  «Обзор» без следа сессии. Вкладки меняются адресом уже без параметра (goTab),
+ *  поэтому назад не возвращает. */
+watch([activeTab, () => route.query.session], ([tab, sid]) => {
+  if (typeof sid === 'string' && sid && tab !== 'comp') {
+    router.replace(`/staff/${route.params.id}/comp?session=${sid}`)
+  }
+}, { immediate: true })
+
 async function load() {
   const id = String(route.params.id)
   const pub = await reviewsApi.publicSettings()

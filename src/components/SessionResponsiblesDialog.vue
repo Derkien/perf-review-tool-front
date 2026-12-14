@@ -85,12 +85,12 @@
              тост raise уже показал — вторым каналом не дублируем -->
         <Message v-if="actionError && actionError.side === side.type_code" severity="error" :closable="false"
                  data-testid="action-error">{{ actionError.text }}</Message>
-
-        <p v-if="canEdit(side) && side.responsibles.length" class="muted small hint"
-           data-testid="composition-hint">
-          Состав меняется в реестре версии схемы — здесь только выбирают, кто действует.
-        </p>
       </section>
+
+      <!-- подсказка — одна на окно: где меняется состав (в каждой стороне не дублируется) -->
+      <p v-if="data.sides.some(canEdit)" class="muted small hint" data-testid="composition-hint">
+        Состав меняется в реестре версии схемы — здесь только выбирают, кто действует.
+      </p>
     </div>
   </Dialog>
 </template>
