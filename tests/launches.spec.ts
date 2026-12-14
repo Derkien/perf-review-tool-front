@@ -175,7 +175,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     expect(w.find('[data-testid="launch-filled-7"]').text()).toBe('1 из 2')
     // задания — двумя строками (открытые / выполненные), текст — без переноса
     expect(w.find('[data-testid="launch-tasks-7"]').text().replace(/\s+/g, ' ').trim())
-      .toBe('открытых 2 · выполнено 1 из 3')
+      .toBe('открытых 2 выполнено 1 из 3')
     expect(text).toContain('2026-11-20')
     expect(text).toContain('Рукля Рукля Рукляевна')
     expect(text).toContain('автоматически, старт цикла')

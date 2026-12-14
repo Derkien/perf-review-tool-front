@@ -71,7 +71,7 @@
       <template #body="{ data: l }">
         <!-- двумя строками: открытые и выполненные — в одну колонку не влезают -->
         <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
-          открытых {{ l.counts.tasks_open }} ·<br>
+          открытых {{ l.counts.tasks_open }}<br>
           выполнено {{ l.counts.tasks_done }} из {{ l.counts.tasks_total }}
         </span>
       </template>
