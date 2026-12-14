@@ -173,7 +173,8 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     // статус, заполненность сессий («N из M»), задания, дедлайн, автор, источник
     expect(w.find('[data-testid="launch-status-7"]').text()).toBe('в работе')
     expect(w.find('[data-testid="launch-filled-7"]').text()).toBe('1 из 2')
-    expect(w.find('[data-testid="launch-tasks-7"]').text())
+    // задания — двумя строками (открытые / выполненные), текст — без переноса
+    expect(w.find('[data-testid="launch-tasks-7"]').text().replace(/\s+/g, ' ').trim())
       .toBe('открытых 2 · выполнено 1 из 3')
     expect(text).toContain('2026-11-20')
     expect(text).toContain('Рукля Рукля Рукляевна')

@@ -33,18 +33,21 @@
                    data-testid="launch-q" @input="debounced" />
       </span>
     </template>
-    <!-- ширины подобраны под 1440: строки без переносов, «Запустил» не обрезан -->
-    <Column header="Запуск" style="width: 240px">
+    <!-- ширины подобраны под 1440: строки без переносов, «Запустил» на экране.
+         Источник запуска — под типом: иначе строка даты с источником растягивает
+         первую колонку и ужимает последнюю -->
+    <Column header="Запуск" style="width: 150px">
       <template #body="{ data: l }">
         <b>Запуск #{{ l.id }}</b>
-        <div class="muted small wf-nowrap">
-          {{ when(l.created_at) }} · {{ sourceLabel(l.source) }}<template v-if="l.cycle_id"> · цикл #{{ l.cycle_id }}</template>
-        </div>
+        <div class="muted small wf-nowrap">{{ when(l.created_at) }}</div>
       </template>
     </Column>
-    <Column header="Тип" style="width: 185px">
+    <Column header="Тип" style="width: 215px">
       <template #body="{ data: l }">
-        <span class="wf-nowrap">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</span>
+        <div class="wf-nowrap">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</div>
+        <div class="muted small wf-nowrap">
+          {{ sourceLabel(l.source) }}<template v-if="l.cycle_id"> · цикл #{{ l.cycle_id }}</template>
+        </div>
       </template>
     </Column>
     <Column header="Статус" style="width: 110px">
@@ -53,10 +56,10 @@
              class="wf-nowrap" :data-testid="`launch-status-${l.id}`" />
       </template>
     </Column>
-    <Column header="Сотрудников" style="width: 100px">
+    <Column header="Сотрудников" style="width: 115px">
       <template #body="{ data: l }">{{ l.counts.employees }}</template>
     </Column>
-    <Column header="Сессий заполнено" style="width: 125px">
+    <Column header="Сессий заполнено" style="width: 105px">
       <template #body="{ data: l }">
         <!-- оценка коллег сессий не создаёт -->
         <span v-if="l.kind === 'competency-reassessment'"
@@ -64,10 +67,12 @@
         <span v-else class="muted" :data-testid="`launch-filled-${l.id}`">—</span>
       </template>
     </Column>
-    <Column header="Задания" style="width: 200px">
+    <Column header="Задания" style="width: 140px">
       <template #body="{ data: l }">
+        <!-- двумя строками: открытые и выполненные — в одну колонку не влезают -->
         <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
-          открытых {{ l.counts.tasks_open }} · выполнено {{ l.counts.tasks_done }} из {{ l.counts.tasks_total }}
+          открытых {{ l.counts.tasks_open }} ·<br>
+          выполнено {{ l.counts.tasks_done }} из {{ l.counts.tasks_total }}
         </span>
       </template>
     </Column>
