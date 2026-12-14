@@ -349,6 +349,49 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
       routeMock.query = {}
     }
   })
+
+  // найдено глазами на live: счётчик «Заданий открыто» вёл в реестр с фильтром запуска,
+  // а таблица показывала все задания — вкладка монтируется заранее, при приходе по
+  // ссылке грузили два загрузчика, и ответ устаревшего (без фильтра) приходил последним.
+  // Порядок загрузчиков поправлен (фильтр по адресу — первым), а правило общее:
+  // накладывающиеся загрузки — побеждает последний запрос
+  it('гонка загрузок: устаревший ответ не затирает свежий', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const list = vi.mocked(adminAssignmentsApi.list)
+    type Impl = (...args: Parameters<typeof list>) => ReturnType<typeof list>
+    const base = list.getMockImplementation() as Impl
+    const all = await base()
+    const ofLaunch = { ...all.items[0]!, id: 51,
+                       subject: { ...all.items[0]!.subject, id: 9, name: 'Тестов Тест' } } as typeof all.items[0]
+    let release!: (v: unknown) => void
+    let slow = true
+    // запрос с фильтром запуска отвечает сразу; первый запрос без фильтра — устаревший — последним
+    list.mockImplementation(((params?: { launch_id?: number }) => {
+      if (params?.launch_id === 9) return Promise.resolve({ ...all, items: [ofLaunch] })
+      if (slow) {
+        slow = false
+        return new Promise((r) => { release = r }) as never
+      }
+      return Promise.resolve(all)
+    }) as Impl)
+    try {
+      routeMock.path = '/admin/assignments' // возврат на вкладку: загрузка со старыми фильтрами — медленная
+      await settle()
+      routeMock.query = { launch_id: '9' } // приход по ссылке: свежая загрузка — с фильтром запуска
+      await settle()
+      release(all) // устаревший ответ пришёл последним
+      await settle()
+      expect(w.text()).toContain('Тестов Тест')
+      expect(w.find('[data-testid="assignment-launch-21"]').exists()).toBe(false)
+      expect(w.find('[data-testid="assignment-launch-51"]').exists()).toBe(true)
+    } finally {
+      list.mockImplementation(base)
+      routeMock.query = {}
+      routeMock.path = '/admin'
+    }
+  })
 })
 
 describe('AdminView: вкладки и настройки (9.4/9.7)', () => {

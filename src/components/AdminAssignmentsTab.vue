@@ -210,7 +210,12 @@ function reload() {
   load()
 }
 
+/** побеждает последний запрос: при смене фильтров и приходе по ссылке загрузки
+ *  накладываются, ответ устаревшей не должен затирать свежую (гонка: реестр по
+ *  ссылке запуска показывал все задания) */
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   try {
     const res = await adminAssignmentsApi.list({
@@ -218,12 +223,13 @@ async function load() {
       q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
       overdue: overdueOnly.value || undefined, page: page.value, page_size: pageSize,
     })
+    if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
     const pageIds = new Set(res.items.map((i) => String(i.id)))
     selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -318,11 +324,6 @@ async function bulk(action: 'cancel' | 'remind') {
 }
 
 onMounted(() => {
-  // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
-  // не перемонтируются, иначе после запуска реестр заданий устаревал
-  watch(() => route.path, (path) => {
-    if (path === '/admin/assignments') load().catch(() => undefined)
-  })
   // фильтр запуска: в карточке запуска — её запуск, иначе — по адресу (?launch_id=N,
   // ссылка «Заданий открыто» карточки). Вкладки админки живут в DOM одновременно:
   // компонент не перемонтируется — слушаем адрес и пропс; без изменений при
@@ -336,6 +337,12 @@ onMounted(() => {
     reload()
   }, { immediate: true })
   if (!presetLoaded) load().catch(() => undefined)
+  // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
+  // не перемонтируются, иначе после запуска реестр заданий устаревал. Регистрируется
+  // после фильтра по адресу: при приходе со ссылкой первым выставляется фильтр
+  watch(() => route.path, (path) => {
+    if (path === '/admin/assignments') load().catch(() => undefined)
+  })
 })
 </script>
 

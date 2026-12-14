@@ -458,17 +458,24 @@ function reload() {
   load()
 }
 
+/** побеждает последний запрос: при смене фильтров и приходе по ссылке загрузки
+ *  накладываются, ответ устаревшей не должен затирать свежую (та же гонка, что
+ *  в AdminAssignmentsTab) */
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   try {
     const res = await adminSessionsApi.list({ ...currentFilter(), page: page.value, page_size: pageSize })
+    if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
     // lazy-страница: ключи вне страницы неактуальны (семантика AdminAssignmentsTab)
     const pageIds = new Set(res.items.map((i) => String(i.id)))
     selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -484,11 +491,6 @@ const orgUnits = ref<{ id: number; name: string }[]>([])
 const matrixOptions = ref<{ label: string; value: number }[]>([])
 
 onMounted(async () => {
-  // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
-  // не перемонтируются, иначе после запуска из карточки сотрудника реестр устаревал
-  watch(() => route.path, (path) => {
-    if (path === '/admin/assessment-sessions') load().catch(() => undefined)
-  })
   // фильтр запуска и предустановки карточки запуска. Вкладки админки живут в DOM
   // одновременно: компонент не перемонтируется — слушаем адрес и пропсы, а не
   // читаем их один раз при монтировании. Без изменений при первом проходе
@@ -518,15 +520,33 @@ onMounted(async () => {
   if (!presetLoaded) load().catch(() => undefined)
   // ссылка на сессии версии (диалог реестра: «Открытых сессий по версии: N»):
   // фильтры версии и статуса берутся из адреса один раз и расходуются — дальше
-  // ими управляют поля фильтров
-  const linkMatrix = Number(route.query.matrix_id)
-  const linkStatus = String(route.query.status || '')
-  if (linkMatrix > 0 || linkStatus) {
-    if (linkMatrix > 0) fMatrix.value = linkMatrix
-    if (linkStatus) fStatus.value = linkStatus.split(',')
-    void router.replace({ query: { ...route.query, matrix_id: undefined, status: undefined } })
-    load().catch(() => undefined)
-  }
+  // ими управляют поля фильтров. Адрес слушается, а не читается при монтировании:
+  // вкладка монтируется заранее, и ссылка при уже открытой админке не фильтровала
+  let consumedLink = ''
+  watch(
+    () => [Number(route.query.matrix_id), String(route.query.status || '')] as const,
+    ([matrix, status]) => {
+      // Number(undefined) — NaN, сравнение с ним ложно: проверка через «не больше нуля»
+      if (!(matrix > 0) && !status) {
+        consumedLink = ''
+        return
+      }
+      const key = `${matrix}|${status}`
+      if (key === consumedLink) return
+      consumedLink = key
+      if (matrix > 0) fMatrix.value = matrix
+      if (status) fStatus.value = status.split(',')
+      page.value = 1
+      void router.replace({ query: { ...route.query, matrix_id: undefined, status: undefined } })
+      load().catch(() => undefined)
+    },
+    { immediate: true })
+  // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
+  // не перемонтируются, иначе после запуска из карточки сотрудника реестр устаревал.
+  // Регистрируется последним: при приходе со ссылкой фильтры выставляются раньше
+  watch(() => route.path, (path) => {
+    if (path === '/admin/assessment-sessions') load().catch(() => undefined)
+  })
   try {
     const [units, schemas, reasons] = await Promise.all([
       staffApi.orgUnits(), competenciesApi.schemas(),

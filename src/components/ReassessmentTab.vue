@@ -128,16 +128,23 @@ function when(iso: string | null): string {
     : '—'
 }
 
+/** побеждает последний запрос: поиск с дебаунсом и возврат на вкладку накладывают
+ *  загрузки, ответ устаревшей не должен затирать свежую (та же гонка, что в
+ *  AdminAssignmentsTab) */
+let loadSeq = 0
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   try {
-    launches.value = await reassessmentApi.launches({
+    const res = await reassessmentApi.launches({
       kind: f.value.kind || undefined, status: f.value.status || undefined,
       org_unit_id: f.value.orgUnitId || undefined, created_by: f.value.createdBy || undefined,
       q: f.value.q.trim() || undefined,
     })
+    if (seq !== loadSeq) return
+    launches.value = res
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

@@ -419,6 +419,60 @@ describe('реестр сессий (2.3)', () => {
     }
   })
 
+  // найдено глазами на live: вкладки админки монтируются заранее, и та же ссылка
+  // при уже открытой админке не фильтровала — параметр читался только при монтировании
+  it('deep link при уже смонтированной вкладке: фильтрует, в том числе повторно', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    mountTab()
+    await settle()
+    routeMock.query = { matrix_id: '31', status: 'open' }
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({
+      matrix_id: 31, status: 'open' }))
+    // параметр расходуется; тот же переход позже — фильтр применяется снова
+    routeMock.query = {}
+    await settle()
+    routeMock.query = { matrix_id: '31', status: 'open' }
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({
+      matrix_id: 31, status: 'open' }))
+    routeMock.query = {}
+  })
+
+  // накладывающиеся загрузки (смена фильтров, приход по ссылке): ответ устаревшего
+  // запроса приходит позже и не должен затирать свежий
+  it('гонка загрузок: побеждает последний запрос', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const list = vi.mocked(adminSessionsMock.list)
+    type Impl = (...args: Parameters<typeof list>) => ReturnType<typeof list>
+    const base = list.getMockImplementation() as Impl
+    const [row] = (await base()).items
+    const fresh = { ...row, id: 22, employee: { ...row.employee, id: 6, full_name: 'Тестов Тест' } }
+    let release!: (v: unknown) => void
+    let calls = 0
+    list.mockImplementation((() => {
+      calls += 1
+      if (calls === 1) return base()
+      if (calls === 2) return new Promise((r) => { release = r }) as never // устаревший — медленный
+      return Promise.resolve({ items: [fresh], total: 1 })
+    }) as Impl)
+    const w = mountTab()
+    await settle()
+    try {
+      routeMock.query = { matrix_id: '31', status: 'open' }
+      routeMock.path = '/admin/assessment-sessions'
+      await settle()
+      release({ items: [row], total: 1 }) // устаревший ответ пришёл последним
+      await settle()
+      expect(w.text()).toContain('Тестов Тест')
+      expect(w.text()).not.toContain(row.employee.full_name)
+    } finally {
+      list.mockImplementation(base)
+      routeMock.query = {}
+      routeMock.path = '/admin'
+    }
+  })
+
   // состав запуска: тот же реестр встроен в карточку запуска (assessment-launch-linkage)
   it('embedded: запуск и предустановки — в запросе; вида-переключателя и строки запуска нет; фильтры эмитятся карточке', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
