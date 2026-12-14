@@ -2,43 +2,49 @@ import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
- * Вкладка «Переоценка компетенций»: конвейер запуска (фильтры → предпросмотр →
- * модалка → сводка → список запусков), принудительное закрытие схем с пробелами,
- * отмена запуска. Список запусков (change assessment-launch-linkage) — таблица
- * с переключателем типа; раскрытый запуск показывает свои сессии и задания.
+ * Вкладка «Запуски» — запуск как сущность (change assessment-launch-linkage):
+ * список-таблица (/admin/reassessment), мастер запуска (/admin/reassessment/new:
+ * «Кого оцениваем» → «Проверьте список»), карточка запуска
+ * (/admin/reassessment/:id) со встроенным реестром сессий этого запуска.
  */
 export class ReassessmentPage extends AdminPage {
-  readonly previewBlock: Locator
-  readonly launchSummary: Locator
+  readonly scope: Locator
   readonly launchesTable: Locator
-  readonly launchSessions: Locator
-  readonly emptyLaunches: Locator
+  readonly wizard: Locator
+  readonly wizardRows: Locator
+  readonly card: Locator
+  /** встроенный реестр сессий запуска — тот же компонент реестра, скоуп — карточка
+   *  (вкладка «Ассесмент-сессии» живёт в DOM одновременно) */
+  readonly cardSessions: Locator
 
   constructor(page: Page) {
     super(page)
-    this.previewBlock = page.getByTestId('preview-block')
-    this.launchSummary = page.getByTestId('launch-summary')
-    this.launchesTable = page.getByTestId('launches-table')
-    // вложенная таблица сессий раскрытого запуска (тесты держат раскрытым один запуск)
-    this.launchSessions = page.getByTestId('launch-sessions')
-    this.emptyLaunches = page.getByTestId('empty-launches')
+    this.scope = this.panel('Запуски')
+    this.launchesTable = this.scope.getByTestId('launches-table')
+    this.wizard = this.scope.getByTestId('launch-wizard')
+    this.wizardRows = this.scope.getByTestId('wizard-rows')
+    this.card = this.scope.getByTestId('launch-card')
+    this.cardSessions = this.card.getByTestId('assessment-sessions')
   }
 
   async open() {
-    await this.gotoSection('/admin')
-    await this.tab('Переоценка компетенций').click()
-  }
-
-  /** Список запусков по ссылке на один запуск (из реестра сессий, из карточки):
-   *  тип списка — как у запуска, запуск раскрыт. */
-  async openLinkedLaunch(launchId: number) {
-    await this.gotoSection(`/admin/reassessment?launch=${launchId}`)
+    await this.gotoSection('/admin/reassessment')
     await this.launchesTable.waitFor()
   }
 
-  /** Строка запуска по номеру: подпись «Запуск #N» — отдельным элементом (первая
-   *  ячейка строки — экспандер; текст соседних ячеек — «1», «выполнено…» — склеивается
-   *  с подписью без пробела, граница слова по строке не работает). */
+  async openWizard() {
+    await this.open()
+    await this.scope.getByTestId('btn-new-launch').click()
+    await this.wizard.waitFor()
+  }
+
+  /** Карточка запуска по адресу — сюда ведут ссылки сессии, карточки сотрудника, реестра. */
+  async openLaunch(launchId: number) {
+    await this.gotoSection(`/admin/reassessment/${launchId}`)
+    await this.card.waitFor()
+  }
+
+  /** Строка запуска по номеру: подпись «Запуск #N» — отдельным элементом. */
   launchRow(launchId: number): Locator {
     return this.launchesTable.getByRole('row')
       .filter({ has: this.page.getByText(`Запуск #${launchId}`, { exact: true }) })
@@ -47,65 +53,69 @@ export class ReassessmentPage extends AdminPage {
 
   /** Переключить тип запусков («Переоценка компетенций» / «Оценка коллег»). */
   async selectKind(label: string) {
-    await this.page.getByTestId('launch-kind-filter').click()
+    await this.scope.getByTestId('launch-kind-filter').click()
     await this.page.getByRole('option', { name: label }).click()
   }
 
-  async selectGroup(name: string) {
-    await this.page.getByTestId('filter-group').click()
-    await this.page.getByRole('option', { name }).click()
+  // --- мастер: шаг 1 «Кого оцениваем» ---
+
+  /** Поиск по фамилии в выборке (уходит параметром q). */
+  async search(text: string) {
+    await this.scope.getByTestId('filter-q').fill(text)
   }
 
-  /** Выбрать сотрудника в фильтре «Сотрудники (пересечение фильтров)» — по ФИО. */
-  async selectEmployee(name: string) {
-    await this.page.getByTestId('filter-employees').click()
-    await this.page.getByRole('option', { name }).click()
-    await this.page.keyboard.press('Escape')
+  /** «Показать» — выбрать кандидатов и перейти к проверке списка. */
+  async show() {
+    await this.scope.getByTestId('btn-show').click()
+    await this.scope.getByTestId('wizard-step-2').waitFor()
   }
 
-  async preview() {
-    await this.page.getByTestId('btn-preview').click()
-    await this.previewBlock.waitFor()
+  // --- мастер: шаг 2 «Проверьте список» ---
+
+  wizardRow(name: string): Locator {
+    return this.wizardRows.getByRole('row').filter({ has: this.page.getByText(name, { exact: true }) }).first()
   }
 
-  /** Открыть модалку запуска (подтверждение жмёт спек — текст модалки ассертится). */
-  async openLaunch() {
-    await this.page.getByTestId('btn-launch').click()
+  /** Снять галочку у строки (галочка есть только у тех, кого можно запустить). */
+  async uncheck(name: string) {
+    await this.wizardRow(name).getByRole('checkbox').click()
+  }
+
+  /** Открыть модалку запуска; текст модалки ассертит спек. */
+  async openLaunchConfirm() {
+    await this.scope.getByTestId('btn-launch').click()
     await this.dialog().waitFor()
   }
 
   async confirmLaunch() {
-    await this.dialog().getByRole('button', { name: 'Запустить' }).click()
+    await this.dialog().getByRole('button', { name: 'Запустить', exact: true }).click()
   }
 
-  /** Раскрыть последний запуск в списке (сверху); уже раскрытый не сворачивать —
-   *  новый запуск после запуска раскрыт сам. */
-  async expandFirstLaunch() {
-    const toggle = this.launchesTable.locator('.p-datatable-row-toggle-button').first()
-    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  // --- карточка запуска ---
+
+  counter(name: 'employees' | 'filled' | 'approval' | 'tasks'): Locator {
+    return this.card.getByTestId(`launch-count-${name}`)
   }
 
-  /** Кнопки «закрыть принудительно» на каждую незакрытую схему с пробелами. */
-  forceCloseBtns(): Locator {
-    return this.page.getByTestId('btn-force-close')
+  cardRowTasks(sessionId: number): Locator {
+    return this.cardSessions.getByTestId(`row-tasks-${sessionId}`)
   }
 
-  /** Открыть модалку принудительного закрытия очередной схемы. */
-  async openForceClose() {
-    await this.forceCloseBtns().first().click()
+  cardRow(text: string | RegExp): Locator {
+    return this.cardSessions.getByRole('row').filter({ hasText: text }).first()
+  }
+
+  /** заполненность этапа в строке состава: «самооценка 7/7», «Харды 3/7 · кто» */
+  cardProgress(sessionId: number, role: string, typeCode: string): Locator {
+    return this.cardSessions.getByTestId(`session-progress-${sessionId}-${role}-${typeCode}`)
+  }
+
+  async openCancel() {
+    await this.card.getByTestId('launch-cancel').click()
     await this.dialog().waitFor()
   }
 
-  async confirmForceClose() {
-    await this.dialog().getByRole('button', { name: 'Закрыть принудительно' }).click()
-  }
-
-  async openCancelLaunch() {
-    await this.page.getByTestId('btn-cancel-launch').first().click()
-    await this.dialog().waitFor()
-  }
-
-  async confirmCancelLaunch() {
-    await this.dialog().getByRole('button', { name: 'Отменить' }).click()
+  async confirmCancel() {
+    await this.dialog().getByRole('button', { name: 'Отменить', exact: true }).click()
   }
 }

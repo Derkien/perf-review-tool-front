@@ -181,10 +181,35 @@ export interface paths {
         };
         /**
          * Reassessment Launches
-         * @description Список запусков (ручные и автоматические) с живым прогрессом и числом
-         *     созданных сессий (assessment-launch-linkage; у оценки коллег — 0).
+         * @description Список запусков (D7): фильтры тип/статус/подразделение (с поддеревом)/
+         *     автор/поиск по ФИО сотрудника запуска, новые сверху. Статус производный
+         *     (отменён / в работе / завершён), поэтому отбирается после прочих фильтров.
+         *     shortcut: строки считаются по всем запускам после фильтров выборки — при
+         *     тысячах запусков статус уйти в SQL.
          */
         get: operations["reassessment_launches_api_v1_admin_competency_reassessment_launches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-reassessment/launches/{launch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reassessment Launch Card
+         * @description Карточка запуска (D8): шапка — те же поля, что в строке списка, плюс
+         *     пропущенные при запуске (skipped_rows сводки); состав — реестры сессий и
+         *     заданий по своему фильтру launch_id.
+         */
+        get: operations["reassessment_launch_card_api_v1_admin_competency_reassessment_launches__launch_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -225,8 +250,9 @@ export interface paths {
          * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
          *     одним групповым запросом, скрытые сессии не показываются. annul_reason —
          *     точное значение справочника «Причины аннулирования сессии»; needs_review —
-         *     true только «требует разбора», false — все остальные; launch_id — состав
-         *     запуска (assessment-launch-linkage), не участвует в массовых действиях.
+         *     true только «требует разбора», false — все остальные; launch_id и filled —
+         *     состав запуска и «заполнено N» карточки запуска (assessment-launch-linkage),
+         *     в массовых действиях участвуют как обычный фильтр.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -3667,6 +3693,8 @@ export interface components {
             functional_group?: string | null;
             /** Org Unit Id */
             org_unit_id?: number | null;
+            /** Q */
+            q?: string | null;
             /** Reason */
             reason?: string | null;
         };
@@ -3752,6 +3780,8 @@ export interface components {
             annul_reason?: string | null;
             /** End Reason */
             end_reason?: string | null;
+            /** Filled */
+            filled?: boolean | null;
             /** Launch Id */
             launch_id?: number | null;
             /** Matrix Id */
@@ -4233,7 +4263,13 @@ export interface operations {
     };
     reassessment_launches_api_v1_admin_competency_reassessment_launches_get: {
         parameters: {
-            query?: never;
+            query?: {
+                kind?: string | null;
+                status?: string | null;
+                org_unit_id?: number | null;
+                created_by?: number | null;
+                q?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4247,6 +4283,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reassessment_launch_card_api_v1_admin_competency_reassessment_launches__launch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                launch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4296,6 +4372,7 @@ export interface operations {
                 annul_reason?: string | null;
                 needs_review?: boolean | null;
                 launch_id?: number | null;
+                filled?: boolean | null;
                 page?: number;
                 page_size?: number;
             };

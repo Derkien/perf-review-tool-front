@@ -54,8 +54,18 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     annul_reason: null,
     defaults_at_close: 0, needs_review: false, reviewed_at: null, reviewed_by: null,
     deadline_changes: 0, last_extension: null,
-    // сессия без запуска (из карточки) — launch-linkage; задания — по этапам
-    launch_id: null, tasks: [], needs_replacement_types: [],
+    // каждая сессия — от запуска (launch-linkage); задания — по этапам с заполненностью
+    launch_id: 7,
+    tasks: [
+      { id: 10, role: 'self', type_code: null, type_name: null, assignee_employee_id: 5,
+        assignee_name: 'Дзюба В.В.', status: 'done', filled: 3, total: 9 },
+      { id: 11, role: 'manager', type_code: 'hard', type_name: 'Харды', assignee_employee_id: 7,
+        assignee_name: 'Гриценко Ольга', status: 'pending', filled: 2, total: 9 },
+      // этап без разметки (утверждение) — заполненности нет, строки «Заполнено» не имеет
+      { id: 12, role: 'approval', type_code: null, type_name: null, assignee_employee_id: null,
+        assignee_name: null, status: 'pending', filled: null, total: null },
+    ],
+    needs_replacement_types: [],
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
   const adminSessionsMock = {
@@ -314,9 +324,12 @@ describe('реестр сессий (2.3)', () => {
     expect(text).toContain('Дзюба В.В.')
     expect(text).toContain('плановый')
     expect(text).toContain('hard v2')
-    // заполненность — двумя строками (self / manager), без переноса внутри
-    expect(text).toContain('self 3/9')
-    expect(text).toContain('manager 2/9')
+    // заполненность — по этапам и типам из заданий строки; у утверждения (без
+    // разметки) строки нет
+    expect(w.find('[data-testid="session-progress-21-self-"]').text()).toBe('самооценка 3/9')
+    expect(w.find('[data-testid="session-progress-21-manager-hard"]').text())
+      .toBe('Харды 2/9 · Гриценко Ольга')
+    expect(w.findAll('[data-testid^="session-progress-21-"]')).toHaveLength(2)
     expect(text).toContain('по норме: 2')
     expect(w.find('.dl-overdue').exists()).toBe(true)
     expect(text).toContain('закрыта принудительно')
@@ -335,37 +348,109 @@ describe('реестр сессий (2.3)', () => {
   })
 
   // «запуск → сессии → задания» читается и из реестра (assessment-launch-linkage)
-  it('сессия знает свой запуск: ссылка на запуск, персональная — помечена; задания сессии — по этапам из строки', async () => {
+  it('сессия знает свой запуск: ссылка в карточку запуска; задания сессии — по этапам из строки', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
-      sessionRow({ id: 21, launch_id: 7, tasks: [
-        { id: 10, role: 'self', type_code: null, assignee_employee_id: 5,
-          assignee_name: 'Дзюба В.В.', status: 'done' },
-        { id: 11, role: 'manager', type_code: 'hard', assignee_employee_id: 7,
-          assignee_name: 'Гриценко Ольга', status: 'pending' },
-      ] }),
-      sessionRow({ id: 22 }),
+      sessionRow({ id: 21, launch_id: 7 }),
+      sessionRow({ id: 22, launch_id: 9 }),
     ] })
     // ссылки — стабом router-link с содержимым: читаем адрес и текст ссылки
     const w = mount(AssessmentSessionsTab, {
       global: { stubs: { teleport: true, RouterLink: true }, renderStubDefaultSlot: true } })
     await settle()
-    const link = w.find('[data-testid="session-launch-21"]')
-    expect(link.text()).toBe('запуск #7')
-    expect(link.attributes('to')).toBe('/admin/reassessment?launch=7')
-    // из карточки сотрудника — без запуска
-    expect(w.find('[data-testid="session-launch-22"]').text()).toBe('персонально')
+    // карточка запуска — своим адресом (путь, не query)
+    expect(w.find('[data-testid="session-launch-21"]').text()).toBe('запуск #7')
+    expect(w.find('[data-testid="session-launch-21"]').attributes('to'))
+      .toBe('/admin/reassessment/7')
+    expect(w.find('[data-testid="session-launch-22"]').text()).toBe('запуск #9')
+    expect(w.find('[data-testid="session-launch-22"]').attributes('to'))
+      .toBe('/admin/reassessment/9')
 
     await w.find('[data-testid="row-tasks-21"]').trigger('click')
     await settle()
     const rows = w.find('[data-testid="session-tasks-dialog"]')
       .findAll('[data-testid="session-tasks"] tbody tr')
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(3)
     expect(rows[0]!.text()).toContain('Самооценка')
     expect(rows[0]!.text()).toContain('выполнено')
     expect(rows[1]!.text()).toContain('Оценка · hard')
     expect(rows[1]!.text()).toContain('Гриценко Ольга')
     expect(rows[1]!.text()).toContain('открыто')
+  })
+
+  // счётчик «Заполнено» карточки запуска — тот же фильтр реестра (change
+  // assessment-launch-linkage): включённый уходит параметром, выключенный — нет
+  it('фильтр «заполнено»: включённый — параметром filled, выключенный — поле не шлётся', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    const cb = w.findAllComponents(Checkbox)
+      .find((x) => x.attributes('data-testid') === 'filter-filled')!
+    cb.vm.$emit('update:modelValue', true)
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filled: true }))
+    cb.vm.$emit('update:modelValue', false)
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ filled: expect.anything() }))
+  })
+
+  // ссылка из диалога реестра версии: «Открытых сессий по версии: N» —
+  // фильтры применяются один раз и расходуются из адреса
+  it('deep link ?matrix_id&status: применён один раз, параметры убраны из адреса', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    routeMock.query = { matrix_id: '31', status: 'open' }
+    try {
+      const w = mountTab()
+      await settle()
+      expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({
+        matrix_id: 31, status: 'open' }))
+      expect(routerReplace).toHaveBeenCalledWith({ query: expect.not.objectContaining({
+        matrix_id: expect.anything(), status: expect.anything() }) })
+
+      // параметр потрачен: смена адреса повторного применения не даёт
+      const callsAfterApply = vi.mocked(adminSessionsMock.list).mock.calls.length
+      routeMock.query = {}
+      await settle()
+      expect(vi.mocked(adminSessionsMock.list).mock.calls.length).toBe(callsAfterApply)
+    } finally {
+      routeMock.query = {}
+    }
+  })
+
+  // состав запуска: тот же реестр встроен в карточку запуска (assessment-launch-linkage)
+  it('embedded: запуск и предустановки — в запросе; вида-переключателя и строки запуска нет; фильтры эмитятся карточке', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(AssessmentSessionsTab, {
+      props: { embedded: true, launchId: 7, statusPreset: ['open'], filledPreset: true },
+      global: { stubs: { teleport: true, RouterLink: true } } })
+    await settle()
+    // запрос — состав одного запуска с предустановками карточки
+    expect(adminSessionsMock.list).toHaveBeenCalledWith(expect.objectContaining({
+      launch_id: 7, status: 'open', filled: true, page: 1, page_size: 50 }))
+    // заголовок состава; вида «Сессии/Матрица переходов» нет; чипа запуска нет —
+    // запуск задан карточкой
+    expect(w.text()).toContain('Состав запуска')
+    expect(w.find('[data-testid="sessions-view"]').exists()).toBe(false)
+    expect(w.find('[data-testid="filter-launch-chip"]').exists()).toBe(false)
+    // строка состава не повторяет ссылку на запуск
+    expect(w.find('[data-testid="session-launch-21"]').exists()).toBe(false)
+
+    // смена фильтра внутри состава возвращается карточке (v-model предустановок)
+    const ms = w.findAllComponents(MultiSelect)
+      .find((x) => x.attributes('data-testid') === 'filter-status')!
+    ms.vm.$emit('update:modelValue', ['pending_approval'])
+    await settle()
+    expect(w.findComponent(AssessmentSessionsTab).emitted('update:statusPreset'))
+      .toEqual([[['pending_approval']]])
+    const filledCb = w.findAllComponents(Checkbox)
+      .find((x) => x.attributes('data-testid') === 'filter-filled')!
+    filledCb.vm.$emit('update:modelValue', false)
+    await settle()
+    // смена одного фильтра возвращает карточке обе предустановки (те же поля запроса)
+    expect(w.findComponent(AssessmentSessionsTab).emitted('update:filledPreset')?.at(-1))
+      .toEqual([false])
   })
 
   it('ссылка ?launch_id=N: реестр открывается на сессиях запуска с чипом; чип снимает фильтр и убирает параметр из адреса', async () => {

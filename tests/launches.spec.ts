@@ -1,0 +1,587 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { mount, config } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import Aura from '@primevue/themes/aura'
+import { createPinia, setActivePinia } from 'pinia'
+import Select from 'primevue/select'
+import DatePicker from 'primevue/datepicker'
+import type { LaunchCard, LaunchRow, ReassessmentSummary } from '../src/api/endpoints'
+
+// change assessment-launch-linkage: запуск — сущность. Список (ReassessmentTab),
+// карточка (LaunchView) и мастер (LaunchWizardView) — контур запуска переоценки.
+// Мокается только API-слой: клики проверяются по уходящим запросам с точными телами.
+const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
+  const confirmAsk = vi.fn(async (): Promise<string | null> => 'ok')
+  const toastAdd = vi.fn()
+  const push = vi.fn()
+  const replace = vi.fn(async () => undefined)
+  const reassessmentMock = {
+    launches: vi.fn(async (): Promise<LaunchRow[]> => [
+      { id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
+        created_at: '2026-11-01T10:00:00', due_date: '2026-11-20', cancelled_at: null,
+        created_by: { id: 2, name: 'Рукля Рукля Рукляевна' }, status: 'active',
+        counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 1,
+                  tasks_open: 2, tasks_done: 1, tasks_total: 3 } },
+      { id: 8, kind: 'peer-review', source: 'manual', cycle_id: null,
+        created_at: '2026-11-02T10:00:00', due_date: null, cancelled_at: null,
+        created_by: null, status: 'completed',
+        counts: { employees: 2, sessions: 0, sessions_filled: 0, on_approval: 0,
+                  tasks_open: 1, tasks_done: 0, tasks_total: 2 } },
+    ]),
+    launchCard: vi.fn(async (): Promise<LaunchCard> => ({
+      id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
+      created_at: '2026-11-01T10:00:00', due_date: '2026-11-20', cancelled_at: null,
+      created_by: { id: 2, name: 'Рукля Рукля Рукляевна' }, status: 'active',
+      counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 1,
+                tasks_open: 2, tasks_done: 1, tasks_total: 3 },
+      skipped: [],
+    })),
+    cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
+    preview: vi.fn(async (): Promise<ReassessmentSummary> => ({
+      selected: 2, freshness_days: 30,
+      created: { 'competency-self': 2, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      no_assessor_details: {}, skipped: {},
+      rows: [
+        { employee_id: 101, name: 'Тестов Тест Тестович', org_unit: 'Платформа', create: true,
+          block: null,
+          parts: [
+            { stage: 'self', type_code: null, type_name: null, verdict: 'create',
+              executors: [], duplicate_id: null },
+            { stage: 'manager', type_code: 'hard', type_name: 'Харды', verdict: 'create',
+              executors: [{ id: 9, name: 'Гриценко Ольга' }], duplicate_id: null },
+          ] },
+        { employee_id: 102, name: 'Сидорова Сидор Сидоровна', org_unit: 'Платформа',
+          create: true, block: null,
+          parts: [
+            { stage: 'self', type_code: null, type_name: null, verdict: 'свежая оценка',
+              executors: [], duplicate_id: null },
+          ] },
+        { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, create: false,
+          block: { code: 'open_session', text: 'Открыта сессия #21',
+                   available_from: null, session_id: 21, launch_id: 4, missing_types: null },
+          parts: [] },
+      ],
+      previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2 }],
+    })),
+    launch: vi.fn(async (): Promise<ReassessmentSummary> => ({
+      launch_id: 7, selected: 2, preexisting_open: 0,
+      created: { 'competency-self': 1, 'competency-manager-soft': 0, 'competency-manager-hard': 1 },
+      skipped: {},
+      no_assessor_details: {},
+    })),
+    forceClose: vi.fn(),
+  }
+  const registryMock = {
+    list: vi.fn(async () => ({
+      total: 2, kind_titles: {},
+      items: [
+        { id: 21, kind: 'competency-manager', kind_title: 'Оценка', status: 'pending',
+          due_date: null, overdue: false, blocked_reason: null, session_id: null,
+          assignee: { id: 2, name: 'Рукля Рукля Рукляевна' },
+          subject: { id: 5, name: 'Тестов Тест' }, context: {},
+          created_at: null, done_at: null, launch_id: 7, progress: { matrices: [] } },
+        { id: 22, kind: 'competency-manager', kind_title: 'Оценка', status: 'notified',
+          due_date: null, overdue: false, blocked_reason: null, session_id: null,
+          assignee: { id: 3, name: 'Гриценко Ольга' },
+          subject: { id: 6, name: 'Сидорова Сидор' }, context: {},
+          created_at: null, done_at: null, launch_id: 7, progress: { matrices: [] } },
+      ],
+    })),
+    cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn(),
+  }
+  const sessionsMock = { list: vi.fn(async () => ({ items: [], total: 0 })) }
+  return { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push, replace }
+})
+// адрес — реактивный: вкладки админки не перемонтируются
+const { routeMock } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return { routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }) }
+})
+
+vi.mock('../src/api/endpoints', () => ({
+  reassessmentApi: reassessmentMock,
+  adminAssignmentsApi: registryMock,
+  adminSessionsApi: sessionsMock,
+  competenciesApi: {
+    schemas: vi.fn(async () => ({ groups: [] })),
+    schemasCoverage: vi.fn(async () => []),
+  },
+  dictionariesApi: { items: vi.fn(async () => []) },
+  staffApi: {
+    listEmployees: vi.fn(async () => [
+      { id: 101, full_name: 'Тестов Тест Тестович', functional_group: 'backend' },
+      { id: 102, full_name: 'Сидорова Сидор Сидоровна', functional_group: 'backend' },
+    ]),
+    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Платформа', kind: 'dept', path: 'Платформа' }]),
+  },
+  adminApi: { users: vi.fn(async () => [
+    { id: 2, email: 'ruk@example.test', full_name: 'Рукля Рукля Рукляевна', role: 'line-manager',
+      is_active: true, has_logged_in: true, employee_id: 2, position: '', team: '' },
+  ]) },
+  trackAction: vi.fn(),
+  errMsg: (e: unknown) => String((e as Error)?.message || e),
+}))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push, replace }), useRoute: () => routeMock }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
+// подтверждение мокается: тесты «клик → уходящий запрос» не зависят от UI модалки
+// (реальную модалку с её текстом проверяет assignments-confirm.spec.ts)
+vi.mock('../src/composables/useAppConfirm', () => ({
+  useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
+}))
+
+config.global.config.warnHandler = () => undefined
+config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
+
+import ReassessmentTab from '../src/components/ReassessmentTab.vue'
+import LaunchView from '../src/components/LaunchView.vue'
+import LaunchWizardView from '../src/components/LaunchWizardView.vue'
+import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
+import { useAuth } from '../src/stores/auth'
+
+async function settle(ms = 20) {
+  await new Promise((r) => setTimeout(r, ms))
+}
+
+function setAuth(perms: string[]) {
+  setActivePinia(createPinia())
+  const auth = useAuth()
+  auth.me = { id: 1, email: 'a@example.test', full_name: 'A', role: 'admin', roles: ['admin'],
+              permissions: perms, has_subordinates: true } as any
+  return auth
+}
+
+/** PrimeVue Select: выбор = эмит update:modelValue (как выбрал пользователь) */
+async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown) {
+  const sel = w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)
+  if (!sel) throw new Error(`Select ${testid} not found`)
+  sel.vm.$emit('update:modelValue', value)
+  await settle()
+}
+
+describe('ReassessmentTab: список запусков (assessment-launch-linkage)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.query = {}
+  })
+
+  it('строки — сводка запуска; клик по строке — карточка; «Создать запуск» — мастер', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(reassessmentApi.launches).toHaveBeenCalledWith({ kind: 'competency-reassessment' })
+    const text = w.find('[data-testid="launches-table"]').text()
+    // статус, заполненность сессий («N из M»), задания, дедлайн, автор, источник
+    expect(w.find('[data-testid="launch-status-7"]').text()).toBe('в работе')
+    expect(w.find('[data-testid="launch-filled-7"]').text()).toBe('1 из 2')
+    expect(w.find('[data-testid="launch-tasks-7"]').text())
+      .toBe('открытых 2 · выполнено 1 из 3')
+    expect(text).toContain('2026-11-20')
+    expect(text).toContain('Рукля Рукля Рукляевна')
+    expect(text).toContain('автоматически, старт цикла')
+    expect(text).toContain('цикл #3')
+    expect(text).toContain('Переоценка компетенций')
+    // оценка коллег сессий не создаёт — не «0 из 0», а прочерк
+    expect(w.find('[data-testid="launch-filled-8"]').text()).toBe('—')
+
+    // клик по строке — карточка запуска (адрес честным путём, не query)
+    await w.find('[data-testid="launches-table"] tbody tr').trigger('click')
+    await settle()
+    expect(push).toHaveBeenCalledWith('/admin/reassessment/7')
+
+    await w.find('[data-testid="btn-new-launch"]').trigger('click')
+    await settle()
+    expect(push).toHaveBeenCalledWith('/admin/reassessment/new')
+  })
+
+  it('фильтры — параметрами запроса; поиск с дебаунсом; пустой текст называет тип', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launches.mockResolvedValueOnce([])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="launches-table-empty"]').text())
+      .toBe('Запусков «Переоценка компетенций» с такими фильтрами нет')
+
+    await pick(w, 'launch-status-filter', 'completed')
+    expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'completed' }))
+    await pick(w, 'launch-unit-filter', 1)
+    expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
+      expect.objectContaining({ org_unit_id: 1 }))
+    await w.find('[data-testid="launch-q"]').setValue('сидоров')
+    await settle(380)
+    expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: 'сидоров' }))
+  })
+
+  it('тип запуска переключается: оценка коллег — тем же фильтром, своим запросом', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pick(w, 'launch-kind-filter', 'peer-review')
+    expect(reassessmentApi.launches).toHaveBeenLastCalledWith({ kind: 'peer-review' })
+  })
+
+  it('«Запустил» — фильтр по пользователям только с ROLE_R_USERS', async () => {
+    setAuth([])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="launch-author-filter"]').exists()).toBe(false)
+    w.unmount()
+
+    setAuth(['ROLE_R_USERS'])
+    const w2 = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w2.find('[data-testid="launch-author-filter"]').exists()).toBe(true)
+    await pick(w2, 'launch-author-filter', 2)
+    expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
+      expect.objectContaining({ created_by: 2 }))
+  })
+})
+
+describe('LaunchView: карточка запуска (assessment-launch-linkage)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.query = {}
+  })
+
+  const mountCard = async (launchId = 7) => {
+    const w = mount(LaunchView, { props: { launchId },
+                                  global: { stubs: { teleport: true } } })
+    await settle()
+    return w
+  }
+
+  it('грузит launchCard(id): заголовок со статусом, мета с автором и дедлайном', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = await mountCard()
+    expect(reassessmentApi.launchCard).toHaveBeenCalledWith(7)
+    expect(w.find('[data-testid="launch-title"]').text()).toContain('Запуск #7')
+    expect(w.find('[data-testid="launch-status"]').text()).toBe('в работе')
+    expect(w.find('[data-testid="launch-meta"]').text())
+      .toContain('Запустил: Рукля Рукля Рукляевна')
+    expect(w.find('[data-testid="launch-meta"]').text()).toContain('автоматически, старт цикла')
+    expect(w.find('[data-testid="launch-meta"]').text()).toContain('Дедлайн: 2026-11-20')
+    // активный запуск — действие отмены на месте
+    expect(w.find('[data-testid="launch-cancel"]').exists()).toBe(true)
+  })
+
+  it('не загрузился — явная ошибка, не пустая заглушка', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launchCard.mockRejectedValueOnce(new Error('boom'))
+    const w = await mountCard()
+    expect(w.find('[data-testid="launch-error"]').text()).toContain('не загрузился')
+    expect(w.find('[data-testid="launch-title"]').exists()).toBe(false)
+  })
+
+  it('состав переоценки — встроенный реестр с запуском; счётчики сужают теми же фильтрами', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = await mountCard()
+    // реестр сессий открыт на сессиях запуска
+    expect(adminSessionsApi.list).toHaveBeenCalledWith(
+      expect.objectContaining({ launch_id: 7, page: 1, page_size: 50 }))
+    expect(w.text()).toContain('Состав запуска')
+    // счётчик «Заданий открыто» — ссылкой в реестр заданий с фильтром по запуску
+    expect(w.find('[data-testid="launch-count-tasks"]').attributes('to'))
+      .toBe('/admin/assignments?launch_id=7')
+
+    // «Заполнено» — предустановка чекбокса реестра
+    await w.find('[data-testid="launch-count-filled"]').trigger('click')
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ launch_id: 7, filled: true }))
+    // «На утверждении» — предустановка статуса
+    await w.find('[data-testid="launch-count-approval"]').trigger('click')
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ launch_id: 7, status: 'pending_approval' }))
+    // «Сотрудников» — сужение снято
+    await w.find('[data-testid="launch-count-employees"]').trigger('click')
+    await settle()
+    expect(adminSessionsApi.list).toHaveBeenLastCalledWith(expect.not.objectContaining({
+      filled: expect.anything() }))
+    expect(adminSessionsApi.list).toHaveBeenLastCalledWith(expect.not.objectContaining({
+      status: expect.anything() }))
+  })
+
+  it('пропущенные при запуске — строкой с причиной и ссылкой туда, где она решается', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launchCard.mockResolvedValueOnce({
+      ...(await reassessmentMock.launchCard()),
+      skipped: [
+        { employee_id: 5, name: 'Тестов Тест Тестович',
+          block: { code: 'open_session', text: 'Открыта сессия #21',
+                   available_from: null, session_id: 21, launch_id: 4, missing_types: null } },
+        { employee_id: 6, name: 'Сидорова Сидор Сидоровна',
+          block: { code: 'no_executors', text: 'нет ответственного: Харды',
+                   available_from: null, session_id: null, launch_id: null,
+                   missing_types: [{ type_code: 'hard', type_name: 'Харды', version_id: 33 },
+                                   { type_code: 'soft', type_name: 'Софты', version_id: null }] } },
+      ],
+    } as LaunchCard)
+    const w = await mountCard()
+    const rows = w.findAll('[data-testid="launch-skipped-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('Тестов Тест Тестович')
+    // открытая сессия — в карточку её запуска
+    expect(rows[0]!.find('[data-testid="launch-block-session-21"]').attributes('to'))
+      .toBe('/admin/reassessment/4')
+    // нет ответственного — в реестр версии схемы; тип без версии ссылки не имеет
+    expect(rows[1]!.find('[data-testid="launch-block-assign-hard"]').attributes('to'))
+      .toBe('/admin/schemas?registry=33')
+    expect(rows[1]!.find('[data-testid="launch-block-assign-soft"]').exists()).toBe(false)
+  })
+
+  it('запуск оценки коллег: состав — задания запуска, счётчиков сессий нет', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launchCard.mockResolvedValueOnce({
+      ...(await reassessmentMock.launchCard()), kind: 'peer-review' } as LaunchCard)
+    const w = await mountCard()
+    expect(adminAssignmentsApi.list).toHaveBeenCalledWith(
+      expect.objectContaining({ launch_id: 7, page: 1, page_size: 50 }))
+    expect(w.text()).toContain('Задания запуска')
+    // оценка коллег сессий не создаёт — счётчики заполнения и утверждения не показываются
+    expect(w.find('[data-testid="launch-count-filled"]').exists()).toBe(false)
+    expect(w.find('[data-testid="launch-count-approval"]').exists()).toBe(false)
+  })
+
+  it('отмена: имена открытых заданий в модалке; OK шлёт cancelLaunch(id) и перечитывает', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
+      total: 3, kind_titles: {},
+      items: [
+        { id: 21, kind: '', kind_title: '', status: 'pending', due_date: null, overdue: false,
+          blocked_reason: null, session_id: null,
+          assignee: { id: 2, name: 'Рукля Рукля Рукляевна' },
+          subject: { id: 5, name: 'Тестов Тест' }, context: {},
+          created_at: null, done_at: null, launch_id: 7, progress: { matrices: [] } },
+        { id: 22, kind: '', kind_title: '', status: 'notified', due_date: null, overdue: false,
+          blocked_reason: null, session_id: null,
+          assignee: { id: 9, name: 'Гриценко Ольга' },
+          subject: { id: 6, name: 'Сидорова Сидор' }, context: {},
+          created_at: null, done_at: null, launch_id: 7, progress: { matrices: [] } },
+        { id: 23, kind: '', kind_title: '', status: 'done', due_date: null, overdue: false,
+          blocked_reason: null, session_id: null,
+          assignee: { id: 9, name: 'Гриценко Ольга' },
+          subject: { id: 6, name: 'Сидорова Сидор' }, context: {},
+          created_at: null, done_at: null, launch_id: 7, progress: { matrices: [] } },
+      ],
+    } as never)
+    const w = await mountCard()
+    const cardCalls = vi.mocked(reassessmentMock.launchCard).mock.calls.length
+    await w.find('[data-testid="launch-cancel"]').trigger('click')
+    await settle()
+    // имена открытых заданий — запросом по запуску; выполненные в «Кого» не попадают
+    expect(adminAssignmentsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Отменить открытые задания?',
+      message: expect.stringContaining('Что: отмена 2 открытых заданий запуска #7') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Кого: Тестов Тест, Сидорова Сидор') }))
+
+    expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
+    // после отмены карточка перечитана
+    expect(vi.mocked(reassessmentMock.launchCard).mock.calls.length).toBeGreaterThan(cardCalls)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Открытые задания запуска отменены' }))
+  })
+
+  it('отмена: отказ в модалке — cancelLaunch не уходит', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    confirmAsk.mockResolvedValueOnce(null)
+    const w = await mountCard()
+    await w.find('[data-testid="launch-cancel"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.cancelLaunch).not.toHaveBeenCalled()
+  })
+
+  it('отменённый запуск — действия не имеет', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launchCard.mockResolvedValueOnce({
+      ...(await reassessmentMock.launchCard()), status: 'cancelled' } as LaunchCard)
+    const w = await mountCard()
+    expect(w.find('[data-testid="launch-status"]').text()).toBe('отменён')
+    expect(w.find('[data-testid="launch-cancel"]').exists()).toBe(false)
+  })
+})
+
+describe('LaunchWizardView: мастер запуска (assessment-launch-linkage)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.query = {}
+  })
+
+  /** шаг 2 — «Показать» с фильтрами */
+  async function show(w: ReturnType<typeof mount>) {
+    await pick(w, 'filter-group', 'backend')
+    await pick(w, 'filter-unit', 1)
+    await w.find('[data-testid="filter-q"]').setValue('сидоров')
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+  }
+
+  it('шаг 1: «Показать» уходит с телом фильтров и открывает шаг проверки', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="wizard-step-2"]').exists()).toBe(false)
+    await show(w)
+    expect(reassessmentApi.preview).toHaveBeenCalledWith({
+      functional_group: 'backend', org_unit_id: 1, q: 'сидоров',
+      employee_ids: undefined, due_date: null, reason: null })
+    expect(w.find('[data-testid="wizard-step-2"]').exists()).toBe(true)
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('2')
+    expect(w.find('[data-testid="wizard-step-2"]').text()).toContain('из 3')
+  })
+
+  it('шаг 2: галочки — только у запускаемых; «Что произойдёт» — пилюли и причины; пропущенный виден с причиной', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await show(w)
+    const table = w.find('[data-testid="wizard-rows"]')
+    // у запускаемых строк галочка, по умолчанию отмечены
+    expect(w.find('[data-testid="wizard-rows-check-101"]').exists()).toBe(true)
+    expect(w.find('[data-testid="wizard-rows-check-102"]').exists()).toBe(true)
+    // у пропущенного галочки нет, но строка с причиной на месте
+    expect(w.find('[data-testid="wizard-rows-check-103"]').exists()).toBe(false)
+    const text = table.text()
+    expect(text).toContain('Тестов Тест Тестович')
+    expect(text).toContain('самооценка')
+    expect(text).toContain('Харды')
+    expect(text).toContain('Гриценко Ольга')
+    expect(text).toContain('свежая оценка')
+    expect(text).toContain('Открыта сессия #21')
+    // незавершённые прежние запуски — предупреждением со ссылкой
+    const unfinished = w.find('[data-testid="previous-unfinished"]')
+    expect(unfinished.text()).toContain('запуск #4')
+    expect(unfinished.text()).toContain('открытых: 2')
+    expect(unfinished.find('router-link').attributes('to')).toBe('/admin/reassessment/4')
+  })
+
+  it('снятая галочка: счётчик и «Запустить N» уменьшаются; в запускаемом составе остаётся', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await show(w)
+    await w.find('[data-testid="wizard-rows-check-102"] input').trigger('change')
+    await settle()
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="btn-launch"]').text()).toContain('Запустить 1')
+
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await settle()
+    // запускаются отмеченные + пропущенные системой; снятая оператором — нет
+    expect(reassessmentApi.launch).toHaveBeenCalledWith({
+      functional_group: 'backend', org_unit_id: 1, q: 'сидоров',
+      employee_ids: [101, 103], due_date: null, reason: null })
+    expect(replace).toHaveBeenCalledWith('/admin/reassessment/7')
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Кого: 1 сотрудников получат сессии') }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('пропущено: 2') }))
+  })
+
+  it('нет ответственного: назначенные без права — поимённо рядом с причиной (группа 7.4)', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 0,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: {}, rows: [
+        { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, create: false,
+          block: { code: 'no_executors', text: 'Нет ответственного: Харды (hard) — назначить',
+                   available_from: null, session_id: null, launch_id: null,
+                   missing_types: [{ type_code: 'hard', type_name: 'Харды', version_id: 5 }] },
+          parts: [] },
+      ],
+      no_assessor_details: { 'Бэкендов Борис': 'hard: Рукля Р.Р. (без права разметки)' },
+    } as ReassessmentSummary)
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="wizard-rows"]').text()).toContain('Нет ответственного: Харды (hard)')
+    expect(w.find('[data-testid="wizard-no-assessor"]').text())
+      .toContain('назначенные не могут оценивать: hard: Рукля Р.Р. (без права разметки)')
+  })
+
+  it('пустая выборка: объяснение вместо таблицы, запуск недоступен', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 0,
+      created: { 'competency-self': 0, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: {}, no_assessor_details: {}, rows: [],
+    })
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="wizard-empty"]').text())
+      .toContain('По заданным фильтрам сотрудников нет')
+    expect(w.find('[data-testid="btn-launch"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('минимальный период: bypass-строка; причина исключения уходит в пересчёт и в запуск', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    // смешанный скоуп: один создаётся, один упёрся в мин-период
+    const rows: ReassessmentSummary['rows'] = [
+      { employee_id: 101, name: 'Тестов Тест Тестович', org_unit: null, create: true,
+        block: null,
+        parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
+                  executors: [], duplicate_id: null }] },
+      { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, create: false,
+        block: { code: 'min_period', text: 'минимальный период не истёк — до 2030-01-01',
+                 available_from: '2030-01-01', session_id: null, launch_id: null,
+                 missing_types: null },
+        parts: [] },
+    ]
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 1, created: { 'competency-self': 1 }, skipped: {},
+      no_assessor_details: {}, rows } as ReassessmentSummary)
+    // twice: «Показать» и «Пересчитать» с причиной — состав прежний
+    reassessmentMock.preview.mockResolvedValueOnce({
+      selected: 1, created: { 'competency-self': 1 }, skipped: {},
+      no_assessor_details: {}, rows } as ReassessmentSummary)
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="bypass-row"]').exists()).toBe(true)
+
+    await w.find('[data-testid="bypass-reason"]').setValue('  на повышение ')
+    await w.find('[data-testid="bypass-preview"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith(expect.objectContaining({
+      reason: 'на повышение' }))
+
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await settle()
+    // запускаются и запускаемые, и пропущенные мин-периодом — с причиной админа
+    expect(reassessmentApi.launch).toHaveBeenCalledWith(expect.objectContaining({
+      employee_ids: [101, 103], reason: 'на повышение' }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Запуск до срока, причина: на повышение') }))
+  })
+
+  it('дедлайн — локальная дата без сдвига в UTC; «Назад» возвращает к выборке', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    const picker = w.findAllComponents(DatePicker)
+      .find((c) => c.attributes('data-testid') === 'filter-due')!
+    // локальная полночь 15.06.2030 в поясе восточнее UTC — ещё 14-е в UTC
+    picker.vm.$emit('update:modelValue', new Date(2030, 5, 15))
+    await settle()
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.launch).toHaveBeenCalledWith(
+      expect.objectContaining({ due_date: '2030-06-15' }))
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Дедлайн: 2030-06-15') }))
+
+    await w.find('[data-testid="btn-back"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="wizard-step-1"]').exists()).toBe(true)
+  })
+})

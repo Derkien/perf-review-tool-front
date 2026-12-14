@@ -20,9 +20,47 @@
       </div>
     </div>
 
+    <!-- путь настройки системы: типы → схемы ролей → ответственные → запуск. У шага —
+         состояние числом и действие, которое его закрывает; незакрытый шаг ведёт
+         прямо к месту работы (change competency-setup-path) -->
+    <ol class="setup-path" data-testid="setup-path">
+      <li class="step done" data-testid="setup-step-types">
+        <span class="step-name">1. Типы компетенций</span>
+        <span class="step-state" data-testid="setup-types-count">типов: {{ registryTypes.length }}</span>
+        <button type="button" class="ulink" data-testid="setup-types-edit" @click="openTypes">Изменить</button>
+      </li>
+      <li class="step" :class="{ done: !coverageFailed && !rolesWithoutSchema }" data-testid="setup-step-schemas">
+        <span class="step-name">2. Схемы ролей</span>
+        <span v-if="coverageFailed" class="step-state bad" data-testid="setup-schemas-failed">
+          покрытие не загрузилось — обновите страницу</span>
+        <span v-else class="step-state" data-testid="setup-schemas-count">ролей без схемы: {{ rolesWithoutSchema }}</span>
+        <router-link :to="{ path: '/admin/schemas-coverage', query: { missing: '1' } }" class="ulink"
+                     data-testid="setup-schemas-coverage">Покрытие схем</router-link>
+      </li>
+      <li class="step" :class="{ done: !versionsWithoutAssessors.length }" data-testid="setup-step-assessors">
+        <span class="step-name">3. Ответственные</span>
+        <span class="step-state" data-testid="setup-assessors-count">
+          версий без ответственных: {{ versionsWithoutAssessors.length }}</span>
+        <button type="button" class="ulink" data-testid="setup-assessors-rows" @click="onlyWithoutAssessors = true">
+          К строкам</button>
+      </li>
+      <li class="step" :class="{ done: setupReady }" data-testid="setup-step-ready">
+        <span class="step-name">4. Готово</span>
+        <span class="step-state" data-testid="setup-ready-state">
+          {{ setupReady ? 'можно запускать' : `не закрыто шагов: ${openSteps}` }}</span>
+        <!-- запуск возможен и при незакрытых шагах: мастер пропустит кого нельзя, с причиной -->
+        <router-link to="/admin/reassessment" class="ulink" data-testid="setup-to-launches">Перейти к запускам</router-link>
+      </li>
+    </ol>
+
     <!-- все версии — строками одной таблицы, роль — группой строк (design реш. D13):
          статус и ответственные видны без раскрытия, пункты версии — панелью по выбору строки -->
-    <AppTable :value="versionRows" row-key="id" size="small" :rows="100" table-testid="schemas-table"
+    <p v-if="onlyWithoutAssessors" class="filter-chip" data-testid="assessors-filter-chip">
+      только активные версии без способного ответственного
+      <i class="pi pi-times" aria-label="Показать все версии" role="button"
+         data-testid="assessors-filter-clear" @click="onlyWithoutAssessors = false" />
+    </p>
+    <AppTable :value="shownVersions" row-key="id" size="small" :rows="100" table-testid="schemas-table"
               row-group-mode="subheader" group-rows-by="group_key" @row-click="openPanel($event.data)"
               :pt="{ rowGroupHeaderCell: { colspan: VERSION_COLUMNS } }">
       <template #groupheader="{ data: r }">
@@ -165,7 +203,7 @@
     </Drawer>
 
     <!-- реестр типов: вкладки профиля и валидация импорта строятся по нему (change 2) -->
-    <h3 style="margin:18px 0 6px">Типы компетенций</h3>
+    <h3 id="competency-types" style="margin:18px 0 6px">Типы компетенций</h3>
     <p class="muted small" style="margin:0 0 6px">
       Реестр типов: вкладки профиля сотрудников и валидация импорта строятся по нему.
       Деактивация скрывает тип из интерфейсов, схемы и разметки сохраняются; удаление не предусмотрено.
@@ -325,23 +363,18 @@
             сотрудникам не запускаются.
           </div>
         </Message>
-        <!-- кого затронет правка реестра: открытые сессии версии и их действующие -->
-        <div class="open-sessions" data-testid="registry-open-sessions">
-          <b>Открытых сессий по версии: {{ openSessions.length }}</b>
-          <div v-for="s in openSessions.slice(0, SHOWN_SESSIONS)" :key="s.session_id" class="open-session">
-            <router-link :to="`/staff/${s.employee_id}?session=${s.session_id}`" class="ulink">
-              {{ s.employee_name || '—' }}</router-link>
-            <span class="muted small">· действует: {{ s.acting_name || 'нет способного' }}</span>
-            <Tag v-if="s.at_risk" value="под угрозой срыва" severity="danger" />
-          </div>
-          <!-- до пяти строк; свыше — ссылкой в реестр сессий этой версии -->
-          <router-link v-if="openSessions.length > SHOWN_SESSIONS"
+        <!-- кого затронет правка реестра: открытые сессии версии — счётчик-ссылкой в
+             реестр сессий (заказчик 14.12: «делай ссылку на фильтр, не выводи их в модалке») -->
+        <p class="open-sessions" data-testid="registry-open-sessions">
+          <router-link v-if="openSessions.length" class="ulink"
                        :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
-                       class="ulink small" data-testid="registry-open-sessions-more">
-            и ещё {{ openSessions.length - SHOWN_SESSIONS }} — в реестре сессий</router-link>
-          <p v-if="!openSessions.length" class="muted small">
-            Открытых сессий по версии нет — правка коснётся только новых сессий.</p>
-        </div>
+                       data-testid="registry-open-sessions-link">
+            Открытых сессий по версии: {{ openSessions.length }} →
+          </router-link>
+          <span v-else class="muted small" data-testid="registry-open-sessions-none">
+            Открытых сессий по версии нет — правка коснётся только новых сессий.
+          </span>
+        </p>
         <!-- назначение по типу: список — только способные (кандидаты готовности версии) -->
         <div v-if="!assessorsReadonly" class="assign-row">
           <Select v-model="assessorsType" :options="readiness.types" size="small"
@@ -388,11 +421,19 @@
               <Tag v-else value="активен" severity="success" />
             </template>
           </Column>
+          <!-- недоступное действие не показывается: последнего способного, чью оценку
+               ждут открытые сессии, убрать нельзя — вместо кнопки причина со ссылкой -->
           <Column header="">
             <template #body="{ data: a }">
-              <Button v-if="!assessorsReadonly" icon="pi pi-ban" text rounded size="small" severity="danger"
-                      aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
+              <Button v-if="!assessorsReadonly && a.removable" icon="pi pi-ban" text rounded
+                      size="small" severity="danger" aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
                       :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
+              <span v-else-if="!assessorsReadonly && !a.removable" class="muted small stuck"
+                    data-testid="assessor-stuck">
+                убрать нельзя: оценку ждут {{ a.stuck_sessions }}
+                <router-link :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
+                             class="ulink">— сначала назначьте замену</router-link>
+              </span>
             </template>
           </Column>
         </AppTable>
@@ -418,6 +459,7 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -430,7 +472,7 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import RadarChart from './RadarChart.vue'
-import { competenciesApi, competencyTypesApi } from '../api/endpoints'
+import { competenciesApi, competencyTypesApi, type SchemasCoverageRow } from '../api/endpoints'
 import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
 import type { CompetencyTypeAllRow, RadarData, RegistryEffects, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
@@ -463,6 +505,8 @@ function checkLabel(key: string): string {
 }
 
 const overview = ref<SchemasOverview | null>(null)
+const route = useRoute()
+const router = useRouter()
 const registryTypes = ref<CompetencyTypeAllRow[]>([])
 const busy = ref(false)
 
@@ -483,6 +527,29 @@ const versionRows = computed<VersionRow[]>(() => groups.value.flatMap((g) =>
  *  меньше — полоса роли обрывалась до «Действия»; через pass-through ставим своё
  *  (тест сверяет с числом колонок шапки). */
 const VERSION_COLUMNS = 6
+
+// --- путь настройки системы: состояния шагов считаются из данных страницы ---
+/** покрытие схем — роли без схемы (шаг 2); грузится вместе с обзором. Отказ —
+ *  явное состояние шага, а не «ноль ролей без схемы» */
+const coverage = ref<SchemasCoverageRow[]>([])
+const coverageFailed = ref(false)
+const rolesWithoutSchema = computed(() => coverage.value.filter((r) => r.status === 'missing').length)
+/** активные версии без способного действующего (шаг 3): черновики закрывает чек-лист
+ *  активации, устаревшие и архивные не запускаются */
+const versionsWithoutAssessors = computed(() =>
+  versionRows.value.filter((v) => v.status === 'active' && !v.assessors?.some((a) => a.capable)))
+/** «К строкам» шага 3: таблица показывает только незакрытые версии, снятие — явное */
+const onlyWithoutAssessors = ref(false)
+const shownVersions = computed(() =>
+  onlyWithoutAssessors.value ? versionsWithoutAssessors.value : versionRows.value)
+const openSteps = computed(() =>
+  Number(coverageFailed.value || rolesWithoutSchema.value > 0)
+  + Number(versionsWithoutAssessors.value.length > 0))
+const setupReady = computed(() => openSteps.value === 0)
+/** шаг 1: реестр типов живёт ниже на этой же странице */
+function openTypes() {
+  document.getElementById('competency-types')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 /** первый способный по порядку назначения — действующий в новых сессиях */
 const firstCapable = (v: SchemaVersion): number | undefined =>
   v.assessors?.find((a) => a.capable)?.employee_id
@@ -495,13 +562,30 @@ onMounted(load)
 async function load() {
   try {
     overview.value = await competenciesApi.schemas()
+    openLinkedRegistry()
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Не удалось загрузить схемы', detail: errMsg(e), life: 8000 })
   }
   try {
     registryTypes.value = await competencyTypesApi.all()
   } catch { registryTypes.value = [] }
+  try {
+    coverage.value = await competenciesApi.schemasCoverage()
+  } catch { coverageFailed.value = true }
 }
+
+/** ссылка на реестр ответственных версии (?registry=<id версии>): сюда ведут
+ *  причины запуска «нет ответственного». Вкладки админки не перемонтируются —
+ *  слушаем адрес; параметр расходуется (адрес остаётся честным) */
+function openLinkedRegistry() {
+  const id = Number(route.query.registry)
+  if (!(id > 0)) return
+  const v = versionRows.value.find((x) => x.id === id)
+  if (!v) return
+  openAssessors(v)
+  void router.replace({ query: { ...route.query, registry: undefined } })
+}
+watch(() => route.query.registry, openLinkedRegistry)
 
 function statusLabel(status: string): string {
   return ({ draft: 'черновик', ready: 'готова', active: 'активная',
@@ -803,10 +887,9 @@ const failedChecks = computed(() => {
   }
   return out
 })
-/** открытые сессии версии с их действующими — кого затронет правка реестра */
+/** открытые сессии версии — кого затронет правка реестра: показаны счётчиком-ссылкой
+ *  в реестр сессий (сами сессии с действующими остаются в ответе готовности) */
 const openSessions = computed(() => readiness.value?.open_sessions || [])
-/** строк сессий в окне; свыше — ссылкой в реестр сессий версии */
-const SHOWN_SESSIONS = 5
 /** кого можно назначить по выбранному типу: способные, не входящие в реестр —
  *  список выбора не предлагает того, кого нельзя записать (capability-before-list) */
 const candidateOptions = computed(() =>
@@ -1037,5 +1120,16 @@ async function confirmDelete(v: VersionRow) {
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
+button.ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
 .small { font-size: 0.78rem; }
+/* путь настройки: четыре шага в ряд; закрытый — зелёный, незакрытый — с числом и действием */
+.setup-path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; list-style: none; padding: 0; margin: 0 0 12px; }
+.setup-path .step { display: flex; flex-direction: column; gap: 4px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
+.setup-path .step.done { border-color: #bbf7d0; background: #f0fdf4; }
+.step-name { font-weight: 600; color: #1e293b; }
+.step-state { color: #475569; }
+.step-state.bad { color: #b91c1c; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px; background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+.filter-chip .pi-times { cursor: pointer; }
+.stuck { display: inline; }
 </style>

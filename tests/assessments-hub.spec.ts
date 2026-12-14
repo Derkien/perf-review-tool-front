@@ -225,11 +225,12 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 const push = vi.fn()
+const routerReplace = vi.fn(async () => undefined)
 /** query маршрута — переключается тестами deep link (по умолчанию пустой) */
 let routeQuery: Record<string, string> = {}
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push }),
-  useRoute: () => ({ path: '/assessments', get query() { return routeQuery } }),
+  useRouter: () => ({ push, replace: routerReplace }),
+  useRoute: () => ({ path: '/assessments', params: { id: '5' }, get query() { return routeQuery } }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
@@ -263,135 +264,129 @@ function setAuth(perms: string[] = [], role = 'employee') {
   return auth
 }
 
-describe('AssessmentsView: хаб «Оценки» (v4: единый список с состояниями)', () => {
+describe('AssessmentsView: хаб «Оценки» (v5: одна таблица, состояния фильтром)', () => {
   beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
   const mountHub = async () => {
     const w = mount(AssessmentsView, { global: { stubs: { teleport: true } } })
     await settle()
     return w
   }
+  /** переключить состояние (SelectButton) по подписи с числом */
+  const pickState = async (w: ReturnType<typeof mount>, label: string) => {
+    const btn = w.find('[data-testid="state-filter"]').findAll('button')
+      .find((b) => b.text().startsWith(label))!
+    await btn.trigger('click')
+    await settle()
+  }
 
-  it('тип задания и состояние — отдельные колонки; состояния «заблокировано» нет', async () => {
+  it('одна таблица: состояние — фильтр с числами в подписях; теги и типы в строках', async () => {
     setAuth()
     const w = await mountHub()
     expect(assignmentsApi.mine).toHaveBeenCalledTimes(1)
+    // раздел текущего состояния + счётчик строк
+    expect(w.find('[data-testid="hub-action"]').exists()).toBe(true)
+    expect(w.find('[data-testid="state-count"]').text()).toBe('4')
+    const labels = w.find('[data-testid="state-filter"]').findAll('button').map((b) => b.text())
+    expect(labels).toEqual(['Требует действия · 4', 'Ожидают · 2', 'Завершено · 1'])
     const text = w.text()
-    for (const h of ['ФИО', 'Специализация', 'Грейд', 'Команда', 'Тип задания', 'Состояние', 'Действие']) {
+    for (const h of ['ФИО', 'Специализация', 'Грейд', 'Команда', 'Тип задания', 'Состояние',
+                     'Что ждёт / почему', 'Действие']) {
       expect(text).toContain(h)
     }
+    // типы заданий словами (очередь утверждения в этом тесте пуста — её строка
+    // «Утверждение сессии» проверяется отдельным тестом ниже)
     expect(text).toContain('Карточка селф-ревью')
     expect(text).toContain('Оценка коллеги · как пир')
     expect(text).toContain('Оценка · soft')
     expect(text).toContain('Backend')       // команда субъекта
     expect(text).toContain('просрочено')
-    // 4 задания требуют действия; 1 ждёт условия (неактивно, с причиной); 1 — «моя
-    // часть готова, сессия в работе»: остаётся на виду неактивной строкой
-    expect(w.findAll('[data-testid="state-active"]').length).toBe(4)
-    expect(w.findAll('[data-testid="state-inactive"]').length).toBe(1)
-    expect(w.findAll('[data-testid="state-waiting"]').length).toBe(1)
-    expect(w.find('[data-testid="state-reason"]').text()).toContain('селф-ревью не отправлено')
-    expect(text).not.toContain('заблокировано')
     expect(text).toContain('5 из 9')        // прогресс покрытия (1+4 из 5+4)
-    expect(text).toContain('Кузнецов')      // моя часть готова · сессия в работе
-    expect(w.findAll('tbody tr').find((r) => r.text().includes('Кузнецов'))!.find('button').exists()).toBe(false)
-    expect(text).not.toContain('Смирнов')   // сессия утверждена — только в «Решённых»
-    expect(w.find('[data-testid="approval-block"]').exists()).toBe(false)
-    expect(w.find('[data-testid="empty-queue"]').exists()).toBe(false)
+    // ровно 5 строк «требует действия» (4 задания + утверждение)
+    expect(w.findAll('[data-testid="state-active"]').length).toBe(4)
+    expect(text).not.toContain('заблокировано')
   })
 
-  it('счётчики: «Требуют действия» = активные, «Ожидают» — отдельно; пояснение, что посчитано', async () => {
+  it('«Ожидают»: причина по строке, ссылка к сессии, действий нет; «Завершено» — готово', async () => {
     setAuth()
     const w = await mountHub()
-    // 4 активных (badges = им); 2 ожидающих — в отдельном блоке, в счётчик не входят
-    expect(w.find('[data-testid="active-count"]').text()).toBe('4')
-    expect(w.find('[data-testid="waiting-block"] [data-testid="other-count"]').text()).toBe('2')
-    expect(w.find('[data-testid="counters-note"]').text())
-      .toContain('в сумме — бейдж у пункта меню')
-    // активные и ожидающие — разные таблицы
-    const active = w.find('[data-testid="assignments-table"]').text()
-    const waiting = w.find('[data-testid="waiting-table"]').text()
-    for (const name of ['Иванов', 'Сидоров', 'Петров']) expect(active).toContain(name)
-    for (const name of ['Кузнецов', 'Орлов']) expect(waiting).toContain(name)
-    expect(waiting).not.toContain('Сидоров')
-    expect(active).not.toContain('Кузнецов')
-    // у ожидающих — причина и ожидаемый следующий шаг, действий нет
-    expect(waiting).toContain('моя часть готова · ждём: самооценку, оценку hard — затем сессия уйдёт на утверждение')
-    expect(waiting).toContain('появится в «Требуют действия», когда коллега отправит селф-ревью')
-    expect(w.find('[data-testid="waiting-table"]').findAll('button').length).toBe(0)
+    await pickState(w, 'Ожидают')
+    expect(w.find('[data-testid="hub-waiting"]').exists()).toBe(true)
+    const rows = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    // у пайра причина — ровно текст бэкенда, без приписок фронта
+    const orlov = rows.find((r) => r.text().includes('Орлов'))!
+    expect(orlov.find('[data-testid="waiting-reason"]').text()).toBe('селф-ревью не отправлено')
+    expect(orlov.find('[data-testid="state-waiting"]').text()).toBe('неактивно')
+    // у задания сессии — «моя часть готова» и ссылка к сессии сотрудника
+    const kuznetsov = rows.find((r) => r.text().includes('Кузнецов'))!
+    expect(kuznetsov.find('[data-testid="waiting-reason"]').text())
+      .toContain('моя часть готова · ждём: самооценку, оценку hard')
+    expect(kuznetsov.find('[data-testid="waiting-session-link"]').attributes('to'))
+      .toBe('/staff/7?session=3')
+    // ожидающим действовать нечем
+    for (const r of rows) expect(r.findAll('button').length).toBe(0)
+
+    await pickState(w, 'Завершено')
+    expect(w.find('[data-testid="hub-done"]').exists()).toBe(true)
+    const done = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(done).toHaveLength(1)
+    expect(done[0]!.text()).toContain('Смирнов')
+    expect(done[0]!.find('[data-testid="state-done"]').text()).toBe('готово')
+    // завершённой строке причина не нужна
+    expect(done[0]!.find('[data-testid="waiting-reason"]').exists()).toBe(false)
   })
 
-  it('действие — только активному заданию; deep link ведёт сразу к разметке нужного типа', async () => {
+  it('действие — текстом и каждому своё; deep link ведёт сразу к разметке нужного типа', async () => {
     setAuth()
     const w = await mountHub()
-    expect(w.findAll('button[aria-label="Заполнить"]').length).toBe(3)  // self-review + self + manager
-    expect(w.findAll('button[aria-label="Оценить"]').length).toBe(1)    // активная пайр-оценка
-    await w.findAll('button[aria-label="Заполнить"]')[2].trigger('click')  // оценка Сидорова (soft)
+    // самооценка с прогрессом — «Продолжить», селф-ревью и оценка — свои глаголы
+    const self = w.find('[data-testid="act-self"]')
+    expect(self.text()).toBe('Продолжить самооценку')
+    expect(w.find('[data-testid="act-self-review"]').text()).toBe('Заполнить селф-ревью')
+    expect(w.find('[data-testid="act-manager"]').text()).toBe('Заполнить оценку')
+    expect(w.find('[data-testid="act-peer"]').text()).toBe('Оценить коллегу')
+
+    await w.find('[data-testid="act-manager"]').trigger('click')
+    await settle()
     expect(push).toHaveBeenCalledWith({ path: '/staff/6/comp', query: { edit: '1', type: 'soft' } })
     // самооценка — тот же deep link без типа: этап выбирается открытой вкладкой
-    await w.findAll('button[aria-label="Заполнить"]')[1].trigger('click')
+    await w.find('[data-testid="act-self"]').trigger('click')
+    await settle()
     expect(push).toHaveBeenCalledWith({ path: '/staff/5/comp', query: { edit: '1' } })
-    // ожидающие — в отдельном блоке, без действий
-    const waiting = w.find('[data-testid="waiting-table"]').findAll('tbody tr')
-      .find((r) => r.text().includes('Орлов'))!
-    expect(waiting.find('[data-testid="state-inactive"]').exists()).toBe(true)
-    expect(waiting.find('button').exists()).toBe(false)
+    // селф-ревью — в свою карточку
+    await w.find('[data-testid="act-self-review"]').trigger('click')
+    await settle()
+    expect(push).toHaveBeenCalledWith('/my-review')
   })
 
-  it('сценарий заказчика «маркер 2 при 0 действиях»: ожидающие не считаются; возврат — с комментарием и deep link', async () => {
-    // (ТЗ 23.11) у Логинова: пайр в ожидании селф-ревью + возвращённая soft-оценка
-    const blockedPeer = mine.find((m) => m.blocked_reason)!
+  it('«маркер 2 при 0 действиях»: возвращённое задание — действие и комментарий; устаревшее — не «моя часть готова»', async () => {
+    // (ТЗ 23.11) у Логинова: возвращённая soft-оценка + устаревшее прежнее задание
     const base = mine.find((m) => m.id === 3)!
     const returned = { ...base, id: 11, session_id: 31, session_status: 'open',
       return_comment: 'Уточните оценку по коммуникации',
       context: { matrix_kind: 'soft', assessment_session_id: 31 } }
-    ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([blockedPeer, returned])
-    setAuth([], 'line-manager')
-    const w = await mountHub()
-    // счётчик «Требуют действия» = 1 (возвращённое), ожидающий пайр — в «Ожидают»
-    expect(w.find('[data-testid="active-count"]').text()).toBe('1')
-    expect(w.find('[data-testid="waiting-block"] [data-testid="other-count"]').text()).toBe('1')
-    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
-      .find((r) => r.text().includes('Сидоров'))!
-    expect(row.find('[data-testid="state-active"]').exists()).toBe(true)
-    expect(row.find('[data-testid="return-comment"]').text())
-      .toContain('Возвращено на доработку: «Уточните оценку по коммуникации»')
-    // действие возвращённого — сразу к разметке soft этого сотрудника, без поиска в списке
-    await w.findAll('button[aria-label="Заполнить"]')[0]!.trigger('click')
-    expect(push).toHaveBeenCalledWith({ path: '/staff/6/comp', query: { edit: '1', type: 'soft' } })
-  })
-
-  it('после возврата прежнее закрытое задание той же стороны не «моя часть готова»: только «Решённые»', async () => {
-    // e2e: у исполнителя одновременно висели «требует действия» (возвращённое) и
-    // «моя часть готова · ждём: оценку soft» (прежнее закрытое) — по одной стороне
-    const returned = { ...mine[2]!, id: 21, session_id: 31, session_status: 'open',
-      return_comment: 'Уточните', context: { matrix_kind: 'soft', assessment_session_id: 31 } }
     const stale = { ...returned, id: 20, status: 'done' as const, return_comment: null,
       side_returned: true, session_waiting: null }
     ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([returned, stale])
     setAuth([], 'line-manager')
     const w = await mountHub()
-    expect(w.find('[data-testid="waiting-block"]').exists()).toBe(false)  // устаревшее — не в «Ожидают»
-    expect(w.text()).not.toContain('моя часть готова')
-    expect(w.find('[data-testid="active-count"]').text()).toBe('1')
-    await w.findAll('button').find((b) => b.text() === 'Решённые')!.trigger('click')
+    // возвращённое — в «Требует действия» с комментарием утверждающего
+    expect(w.find('[data-testid="state-count"]').text()).toBe('1')
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Сидоров'))!
+    expect(row.find('[data-testid="state-active"]').exists()).toBe(true)
+    expect(row.find('[data-testid="return-comment"]').text())
+      .toContain('Возвращено на доработку: «Уточните оценку по коммуникации»')
+    await row.find('[data-testid="act-manager"]').trigger('click')
     await settle()
-    expect(w.find('[data-testid="done-block"]').findAll('[data-testid="state-done"]').length).toBe(1)
-  })
+    expect(push).toHaveBeenCalledWith({ path: '/staff/6/comp', query: { edit: '1', type: 'soft' } })
 
-  it('«Решённые»: только полностью завершённые; «моя часть готова» остаётся в «Ожидают»', async () => {
-    setAuth()
-    const w = await mountHub()
-    const waiting = w.find('[data-testid="waiting-block"]')
-    expect(waiting.text()).toContain('Кузнецов')  // сессия ещё в работе — не «решённое»
-    await w.findAll('button').find((b) => b.text() === 'Решённые')!.trigger('click')
-    await settle()
-    const text = w.text()
-    expect(text).not.toContain('Кузнецов')
-    expect(text).toContain('Смирнов')       // полностью завершённые — здесь
-    expect(w.find('[data-testid="done-block"]').exists()).toBe(true)
-    expect(w.findAll('[data-testid="state-done"]').length).toBe(1)  // Смирнов: сессия утверждена
-    expect(text).toContain('сессия утверждена')
-    expect(w.find('[data-testid="assignments-table"]').exists()).toBe(false)
+    // устаревшее (side_returned) — не «моя часть готова»: в «Завершено»
+    await pickState(w, 'Завершено')
+    const done = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(done).toHaveLength(1)
+    expect(done[0]!.text()).toContain('Сидоров')
+    expect(w.text()).not.toContain('моя часть готова')
   })
 
   it('фильтр «по моим подчинённым» — только субъекты из моей зоны ответственности', async () => {
@@ -409,8 +404,11 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     setAuth()
     ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValue([approvalRow])
     const w = await mountHub()
-    expect(w.find('[data-testid="approval-table"]').text()).toContain('Дзюба Владимир')
-    await w.find('button[aria-label="Утвердить сессию #31"]').trigger('click')
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Дзюба Владимир'))!
+    expect(row.text()).toContain('Утверждение сессии')
+    expect(row.text()).toContain('все стороны подтвердили свои оценки')
+    await row.find('[data-testid="act-approve"]').trigger('click')
     await settle()
     // подтверждение модалкой с объектом действия («Кого: ФИО»), затем запрос с id сессии
     const question = askSpy.mock.calls[0]![0] as unknown as { header: string; message: string }
@@ -420,7 +418,7 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     // после действия разделы хаба перечитываются, включая «Требует разбора»
     expect(competenciesApi.reviewQueue).toHaveBeenCalledTimes(2)
 
-    await w.find('button[aria-label="Вернуть на доработку сессию #31"]').trigger('click')
+    await w.find('[data-testid="act-return"]').trigger('click')
     await settle()
     const dialog = w.find('[data-testid="return-dialog"]')
     expect(dialog.exists()).toBe(true)
@@ -432,56 +430,60 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(competenciesApi.returnSessionSide).toHaveBeenCalledWith(31, 'manager', 'soft', 'Уточните самооценку')
   })
 
-  it('сессия с признаками: метки в строке очереди и пояснение в подтверждении', async () => {
+  it('сессия с признаками: метки в строке очереди; подтверждение предупреждает о «Требует разбора»', async () => {
     setAuth()
     ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValue([
       { ...approvalRow, defaults: 3, forced: true },
       { ...approvalRow, session_id: 32 },
     ])
     const w = await mountHub()
+    // метки строки — у утверждающего до нажатия; у строки без признаков их нет
     const marks = w.find('[data-testid="approval-marks-31"]')
     expect(marks.exists()).toBe(true)
     expect(marks.text()).toContain('по норме: 3')
     expect(marks.text()).toContain('закрыта принудительно')
-    // у строки без признаков меток нет
     expect(w.find('[data-testid="approval-marks-32"]').exists()).toBe(false)
 
-    await w.find('button[aria-label="Утвердить сессию #31"]').trigger('click')
+    await w.find('[data-testid="act-approve"]').trigger('click')
     await settle()
     const question = askSpy.mock.calls[0]![0] as unknown as { header: string; message: string }
     expect(question.message).toContain('по норме грейда — 3 · сторона закрыта принудительно')
     expect(question.message).toContain('сессия попадёт в «Требует разбора»')
+    expect(competenciesApi.approveSession).toHaveBeenCalledWith(31)
   })
 
-  it('раздел «Требует разбора»: строки со ссылкой на карточку; пустой — раздела нет', async () => {
+  it('«Требует разбора»: строка в «Требует действия» со ссылкой на карточку, без правки оценок', async () => {
     setAuth()
+    // очередь утверждения без строки: ищем строку разбора однозначно
+    ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
     ;(competenciesApi.reviewQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([reviewRow])
     const w = mount(AssessmentsView, {
       global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
     await settle()
-    const block = w.find('[data-testid="review-block"]')
-    expect(block.exists()).toBe(true)
-    expect(block.find('h2').text()).toContain('Требует разбора')
-    expect(block.text()).toContain('Дзюба Владимир')
-    expect(block.text()).toContain('#41 · плановый')
-    expect(block.text()).toContain('утверждена')
-    expect(block.text()).toContain('по норме грейда: 5')
-    expect(block.text()).toContain('закрыта принудительно')
-    // пояснение над таблицей — одно, действий правки оценок в хабе нет
-    expect(block.text()).toContain('разбор закрывается в реестре сессий')
-    expect(block.findAll('button').length).toBe(0)
-    const link = block.find('a')
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Дзюба Владимир'))!
+    // тип и состояние своими словами; разбирает администратор, правки оценок в хабе нет
+    expect(row.text()).toContain('Разбор сессии')
+    expect(row.find('[data-testid="state-active"]').text()).toBe('требует разбора')
+    expect(row.text()).toContain('сессия #41 · цель: плановый')
+    expect(row.text()).toContain('утверждена')
+    // признаки разбора — тегами в строке (у разбора своего testid меток нет —
+    // это признак строки утверждения)
+    expect(row.text()).toContain('по норме грейда: 5')
+    expect(row.text()).toContain('закрыта принудительно')
+    expect(row.find('[data-testid="approval-marks-41"]').exists()).toBe(false)
+    expect(row.find('[data-testid="waiting-reason"]').text())
+      .toContain('разбор закрывается в реестре сессий')
+    const link = row.find('[data-testid="act-review"]')
     expect(link.text()).toBe('Открыть карточку')
     expect(link.attributes('href')).toBe('/staff/12?session=41')
-
-    const w2 = await mountHub()
-    expect(w2.find('[data-testid="review-block"]').exists()).toBe(false)
+    expect(row.findAll('button').length).toBe(0)
   })
 
   it('peer-форма: валидация полноты — клик по отправке без оценок не шлёт запрос', async () => {
     setAuth()
     const w = await mountHub()
-    await w.find('button[aria-label="Оценить"]').trigger('click')
+    await w.find('[data-testid="act-peer"]').trigger('click')
     await settle()
     expect(assignmentsApi.detail).toHaveBeenCalledWith(5)
     // достижения есть → кнопка активна, но без оценок — только предупреждение, без запроса
@@ -492,12 +494,17 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(reviewsApi.submitPeerReview).not.toHaveBeenCalled()
   })
 
-  it('пустая очередь: поясняющее пустое состояние', async () => {
+  it('пустые состояния: «Ничего не ждёт» в действии, отдельный текст в других состояниях', async () => {
     setAuth()
     ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
+    // очереди утверждения и разбора тоже пусты
+    ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
+    ;(competenciesApi.reviewQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
     const w = await mountHub()
     expect(w.find('[data-testid="empty-queue"]').text())
       .toContain('всё заполнено или переоценка ещё не запускалась')
+    await pickState(w, 'Ожидают')
+    expect(w.find('[data-testid="empty-filter"]').text()).toContain('Ожидающих заданий нет')
   })
 
   it('цель и дедлайн сессии — в строке задания сессии; задание без сессии строки цели не имеет', async () => {
@@ -515,6 +522,21 @@ describe('AssessmentsView: хаб «Оценки» (v4: единый списо�
     expect(sidorov.find('[data-testid="session-goal"]').exists()).toBe(false)
     const peer = active.findAll('tbody tr').find((r) => r.text().includes('Петров'))!
     expect(peer.find('[data-testid="session-goal"]').exists()).toBe(false)
+  })
+
+  // ссылка «← К моим заданиям» из блока сессии карточки (change assessments-hub-single-table)
+  it('deep link ?employee=N: фильтр сотрудника поставлен и параметр убран из адреса', async () => {
+    setAuth()
+    routeQuery = { employee: '6' }
+    const w = await mountHub()
+    expect(push).not.toHaveBeenCalled() // это не переход, а установка фильтра
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(row).toHaveLength(1)
+    expect(row[0]!.text()).toContain('Сидоров')
+    // параметр расходуется — последующие смены адреса фильтр не трогают
+    routeQuery = {}
+    await settle()
+    expect(w.find('[data-testid="assignments-table"]').findAll('tbody tr')).toHaveLength(1)
   })
 })
 
@@ -582,12 +604,29 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     const w2 = await mountSoft()
     const link = w2.find('[data-testid="session-launch-3"]')
     expect(link.text()).toContain('запуск #7')
-    expect(link.attributes('to')).toBe('/admin/reassessment?launch=7')
+    // карточка запуска — своим адресом, не query (change assessment-launch-linkage)
+    expect(link.attributes('to')).toBe('/admin/reassessment/7')
 
     sessionsMock.mockResolvedValueOnce([{ ...base, launch_id: 7 }])
     setAuth([], 'line-manager')
     const w3 = await mountSoft()
     expect(w3.find('[data-testid="session-launch-3"]').exists()).toBe(false)
+  })
+
+  // ссылка «← К моим заданиям»: участнику сессии с заданием — хаб на его заданиях
+  it('my_task: ссылка к моим заданиям в хабе; без задания в сессии её нет', async () => {
+    const sessionsMock = competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>
+    const base = (await competenciesApi.assessmentSessions(5))[0] as Record<string, unknown>
+    setAuth([], 'line-manager')
+    sessionsMock.mockResolvedValueOnce([{ ...base, my_task: true }])
+    const w = await mountSoft()
+    const link = w.find('[data-testid="session-my-tasks"]')
+    expect(link.text()).toContain('К моим заданиям')
+    expect(link.attributes('to')).toBe('/assessments?employee=5')
+
+    sessionsMock.mockResolvedValueOnce([{ ...base }])
+    const w2 = await mountSoft()
+    expect(w2.find('[data-testid="session-my-tasks"]').exists()).toBe(false)
   })
 
   it('счётчики «N из M» по этапам; перечня неразмеченных и исполнителей не-админу не показывают', async () => {

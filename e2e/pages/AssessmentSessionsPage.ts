@@ -28,6 +28,8 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly annulResultsNote: Locator
   readonly annulImpact: Locator
   readonly filterNeedsReview: Locator
+  /** фильтр «заполнено» — все стороны подтверждены (change assessment-launch-linkage) */
+  readonly filterFilled: Locator
   readonly exportBtn: Locator
   readonly bulkReviewed: Locator
   readonly bulkReviewedFiltered: Locator
@@ -58,6 +60,7 @@ export class AssessmentSessionsPage extends AdminPage {
     this.annulResultsNote = page.getByTestId('annul-results-note')
     this.annulImpact = page.getByTestId('annul-impact')
     this.filterNeedsReview = this.scope.getByTestId('filter-needs-review')
+    this.filterFilled = this.scope.getByTestId('filter-filled')
     this.exportBtn = this.scope.getByTestId('sessions-export')
     this.bulkReviewed = this.scope.getByTestId('bulk-reviewed')
     this.bulkReviewedFiltered = this.scope.getByTestId('bulk-reviewed-filtered')
@@ -89,7 +92,8 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`row-tasks-${id}`)
   }
 
-  /** Запуск, создавший сессию, в колонке «Сессия»; персональная — «персонально». */
+  /** Запуск, создавший сессию, в колонке «Сессия» — ссылкой в карточку запуска
+   *  (запуск есть у каждой сессии). */
   sessionLaunch(id: number): Locator {
     return this.table.getByTestId(`session-launch-${id}`)
   }

@@ -1,6 +1,7 @@
 <template>
-  <!-- Вкладка «Ассесмент-сессии»: реестр сессий + матрица переходов (данные каталога) -->
-  <SelectButton v-model="view" :options="VIEW_OPTIONS" option-label="label" option-value="value"
+  <!-- Вкладка «Ассесмент-сессии»: реестр сессий + матрица переходов (данные каталога).
+       В карточке запуска тот же реестр встроен составом одного запуска -->
+  <SelectButton v-if="!embedded" v-model="view" :options="VIEW_OPTIONS" option-label="label" option-value="value"
                 :allow-empty="false" size="small" data-testid="sessions-view"
                 style="margin-bottom: 10px" @update:model-value="onViewChange" />
 
@@ -49,7 +50,7 @@
   <!-- РЕЕСТР СЕССИЙ -->
   <template v-else>
     <div class="head-row">
-      <h2 style="margin:0">Реестр сессий</h2>
+      <h2 style="margin:0">{{ embedded ? 'Состав запуска' : 'Реестр сессий' }}</h2>
       <span class="head-acts">
         <Button icon="pi pi-download" text rounded size="small" :loading="exporting"
                 aria-label="Выгрузить реестр" data-testid="sessions-export"
@@ -68,7 +69,7 @@
       <template #filters>
         <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
                      placeholder="Статус" size="small" show-clear class="filter-field"
-                     data-testid="filter-status" @update:model-value="reload" />
+                     data-testid="filter-status" @update:model-value="onPresetFilter" />
         <Select v-model="fOrgUnit" :options="orgUnits" option-label="name" option-value="id"
                 placeholder="Подразделение" size="small" show-clear class="filter-field"
                 data-testid="filter-org-unit" @update:model-value="reload" />
@@ -94,9 +95,14 @@
           <Checkbox v-model="fNeedsReview" binary data-testid="filter-needs-review" @update:model-value="reload" />
           требует разбора
         </label>
+        <!-- заполненные сессии: счётчик «Заполнено» карточки запуска включает этот же фильтр -->
+        <label class="mine-toggle">
+          <Checkbox v-model="fFilled" binary data-testid="filter-filled" @update:model-value="onPresetFilter" />
+          заполнено
+        </label>
         <!-- реестр открыт на сессиях одного запуска (ссылка из списка запусков):
-             фильтр виден и снимается на месте -->
-        <span v-if="fLaunch" class="launch-chip" data-testid="filter-launch-chip">
+             фильтр виден и снимается на месте; в карточке запуска запуск задан самой карточкой -->
+        <span v-if="fLaunch && !embedded" class="launch-chip" data-testid="filter-launch-chip">
           запуск #{{ fLaunch }}
           <i class="pi pi-times" aria-label="Снять фильтр по запуску" role="button"
              data-testid="filter-launch-clear" @click="clearLaunch" />
@@ -108,13 +114,11 @@
         <template #body="{ data: s }">
           <router-link :to="`/staff/${s.employee.id}?session=${s.id}`" class="ulink">#{{ s.id }}</router-link>
           <span class="muted small"> · {{ goalLabel(s.goal) }}</span>
-          <!-- каким запуском создана: ссылка ведёт в список запусков; без запуска —
-               запущена из карточки сотрудника (change assessment-launch-linkage) -->
-          <div class="small wf-nowrap">
-            <router-link v-if="s.launch_id" :to="`/admin/reassessment?launch=${s.launch_id}`"
-                         class="ulink" :data-testid="`session-launch-${s.id}`">запуск #{{ s.launch_id }}</router-link>
-            <span v-else class="muted small" :data-testid="`session-launch-${s.id}`"
-                  v-tooltip.top="'Запущена из карточки сотрудника — вне запуска'">персонально</span>
+          <!-- каким запуском создана: ссылка в карточку запуска (в составе запуска
+               строка не повторяется) -->
+          <div v-if="!embedded" class="small wf-nowrap">
+            <router-link :to="`/admin/reassessment/${s.launch_id}`" class="ulink"
+                         :data-testid="`session-launch-${s.id}`">запуск #{{ s.launch_id }}</router-link>
           </div>
         </template>
       </Column>
@@ -147,11 +151,14 @@
       <Column header="Схемы" style="width: 122px">
         <template #body="{ data: s }"><span class="wf-nowrap">{{ matricesText(s) }}</span></template>
       </Column>
-      <Column header="Заполнено" style="width: 100px">
+      <Column header="Заполнено" style="width: 200px">
         <template #body="{ data: s }">
-          <template v-if="s.items_count">
-            <div class="wf-nowrap">self {{ s.self_marks }}/{{ s.items_count }}</div>
-            <div class="wf-nowrap">manager {{ s.manager_marks }}/{{ s.items_count }}</div>
+          <!-- по этапам и типам: «самооценка 7/7», «Харды 3/7 · кто оценивает» — из заданий строки -->
+          <template v-if="progressLines(s).length">
+            <div v-for="line in progressLines(s)" :key="line.key" class="wf-nowrap"
+                 :data-testid="`session-progress-${s.id}-${line.key}`">
+              {{ line.label }} {{ line.filled }}/{{ line.total }}<span v-if="line.who" class="muted"> · {{ line.who }}</span>
+            </div>
           </template>
           <span v-else class="muted">—</span>
         </template>
@@ -327,6 +334,20 @@ const isAdmin = computed(() => auth.me?.role === 'admin')
 const confirmDialog = useAppConfirm()
 const toast = useToast()
 
+/** В карточке запуска реестр встроен составом одного запуска: запуск задан
+ *  карточкой, а счётчики карточки («Заполнено», «На утверждении») сужают состав
+ *  теми же фильтрами реестра — предустановленными и двусторонними */
+const props = defineProps<{
+  embedded?: boolean
+  launchId?: number
+  statusPreset?: string[]
+  filledPreset?: boolean
+}>()
+const emit = defineEmits<{
+  (e: 'update:statusPreset', value: string[]): void
+  (e: 'update:filledPreset', value: boolean): void
+}>()
+
 const view = ref<'sessions' | 'matrix'>('sessions')
 
 // --- матрица переходов: читается из каталога бэка ---
@@ -389,6 +410,8 @@ const fEndReason = ref<string | null>(null)
 const fQ = ref('')
 const fOverdue = ref(false)
 const fNeedsReview = ref(false)
+/** заполненные — самооценка и все оценки подтверждены */
+const fFilled = ref(false)
 /** сессии одного запуска — реестр открывается на них ссылкой из списка запусков
  *  (?launch_id=N); тот же фильтр уходит и в массовое «все по фильтру» */
 const fLaunch = ref<number | null>(null)
@@ -396,6 +419,14 @@ const fLaunch = ref<number | null>(null)
  *  реестр перечитывает слежение за адресом ниже */
 function clearLaunch() {
   void router.replace({ query: { ...route.query, launch_id: undefined } })
+}
+
+/** фильтры, продиктованные счётчиками карточки запуска: смена внутри реестра
+ *  возвращается карточке, чтобы её счётчики показывали то же состояние */
+function onPresetFilter() {
+  emit('update:statusPreset', fStatus.value)
+  emit('update:filledPreset', fFilled.value)
+  reload()
 }
 
 /** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
@@ -409,6 +440,7 @@ function currentFilter(): SessionRegistryFilter {
     overdue: fOverdue.value || undefined,
     // выключенный чекбокс поле не шлёт — фильтра нет, а не «needs_review=false»
     needs_review: fNeedsReview.value || undefined,
+    filled: fFilled.value || undefined,
     end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
     launch_id: fLaunch.value || undefined,
@@ -452,14 +484,44 @@ const orgUnits = ref<{ id: number; name: string }[]>([])
 const matrixOptions = ref<{ label: string; value: number }[]>([])
 
 onMounted(async () => {
-  // ссылки на сессии запуска (?launch_id=N) — из списка запусков и из карточки.
-  // Вкладки админки живут в DOM одновременно: компонент не перемонтируется —
-  // слушаем адрес, а не читаем его один раз при монтировании
-  watch(() => route.query.launch_id, (wanted) => {
-    fLaunch.value = Number(wanted) > 0 ? Number(wanted) : null
-    page.value = 1
+  // фильтр запуска и предустановки карточки запуска. Вкладки админки живут в DOM
+  // одновременно: компонент не перемонтируется — слушаем адрес и пропсы, а не
+  // читаем их один раз при монтировании. Без изменений при первом проходе
+  // реестр грузит сам (presetLoaded это отличает)
+  let presetLoaded = false
+  watch(
+    () => [props.launchId, route.query.launch_id, props.statusPreset?.join(','), props.filledPreset] as const,
+    ([own, wanted, status, filled]) => {
+      const nextLaunch = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
+      // предустановки живут только в карточке запуска: там statusPreset передан
+      // всегда (v-model), а отсутствующий boolean-проп Vue приводит к false —
+      // детектор только по нему; вне карточки смена адреса не должна сбрасывать
+      // фильтры, выставленные расходуемыми ссылками (?matrix_id&status)
+      const fromCard = props.statusPreset !== undefined
+      const nextStatus = fromCard ? (status ? status.split(',') : []) : fStatus.value
+      const nextFilled = fromCard ? (filled ?? false) : fFilled.value
+      if (nextLaunch === fLaunch.value && nextFilled === fFilled.value
+          && nextStatus.join(',') === fStatus.value.join(',')) return
+      fLaunch.value = nextLaunch
+      fStatus.value = nextStatus
+      fFilled.value = nextFilled
+      page.value = 1
+      presetLoaded = true
+      load().catch(() => undefined)
+    },
+    { immediate: true })
+  if (!presetLoaded) load().catch(() => undefined)
+  // ссылка на сессии версии (диалог реестра: «Открытых сессий по версии: N»):
+  // фильтры версии и статуса берутся из адреса один раз и расходуются — дальше
+  // ими управляют поля фильтров
+  const linkMatrix = Number(route.query.matrix_id)
+  const linkStatus = String(route.query.status || '')
+  if (linkMatrix > 0 || linkStatus) {
+    if (linkMatrix > 0) fMatrix.value = linkMatrix
+    if (linkStatus) fStatus.value = linkStatus.split(',')
+    void router.replace({ query: { ...route.query, matrix_id: undefined, status: undefined } })
     load().catch(() => undefined)
-  }, { immediate: true })
+  }
   try {
     const [units, schemas, reasons] = await Promise.all([
       staffApi.orgUnits(), competenciesApi.schemas(),
@@ -479,6 +541,21 @@ function endReasonLabel(s: AdminSessionRow): string {
 }
 function matricesText(s: AdminSessionRow): string {
   return s.matrices.map((m) => `${m.type_code} v${m.version}`).join(', ') || '—'
+}
+/** заполненность стороны по этапам и типам из заданий строки — «самооценка 7/7»,
+ *  «Харды 3/7 · Гриценко»: прогресс по типам и действующий оценивающий */
+function progressLines(s: AdminSessionRow): {
+  key: string; label: string; filled: number; total: number; who: string | null
+}[] {
+  return s.tasks
+    .filter((t) => t.filled !== null && t.total !== null)
+    .map((t) => ({
+      key: `${t.role}-${t.type_code ?? ''}`,
+      label: t.role === 'self' ? 'самооценка' : (t.type_name || t.type_code || 'оценка'),
+      filled: t.filled as number,
+      total: t.total as number,
+      who: t.role === 'manager' ? t.assignee_name : null,
+    }))
 }
 
 // --- продление дедлайна (change assessment-session-deadline-extension) ---

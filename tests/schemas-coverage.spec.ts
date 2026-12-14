@@ -21,7 +21,19 @@ vi.mock('../src/api/endpoints', () => ({
   },
   trackAction: vi.fn(),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin' }) }))
+// адрес — реактивный, как настоящий route: вкладка слушает ?missing (ссылка шага
+// 2 пути настройки), а расходование параметра идёт через router.replace
+const { routeMock, routerReplace } = await vi.hoisted(async () => {
+  const { reactive } = await import('vue')
+  return {
+    routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }),
+    routerReplace: vi.fn(async () => undefined),
+  }
+})
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
+  useRoute: () => routeMock,
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 config.global.config.warnHandler = () => undefined
@@ -37,6 +49,7 @@ async function settle(ms = 20) {
 describe('SchemasCoverageTab: таблица покрытия и масс-действия', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    routeMock.query = {}
     setActivePinia(createPinia())
     // confirm-диалог не смонтирован в тестах: освобождаем синглтон между тестами
     const { _release } = await import('../src/composables/useAppConfirm')
@@ -214,5 +227,22 @@ describe('SchemasCoverageTab: таблица покрытия и масс-дей
     await saving
     await settle()
     expect(competenciesApi.coverageInclude).toHaveBeenCalledWith(['soft:Разработчик бэкенд'])
+  })
+
+  // вход с шага 2 пути настройки (?missing=1): фильтр ставится один раз и
+  // параметр расходуется — дальше фильтром управляет его поле (change
+  // competency-setup-path)
+  it('?missing=1: фильтр «нет схемы» поставлен и параметр убран из адреса; дальше фильтр ручной', async () => {
+    routeMock.query = { missing: '1' }
+    const w = mount(SchemasCoverageTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect((w.vm as any).statusFilter).toBe('missing')
+    expect(routerReplace).toHaveBeenCalledWith({ query: { missing: undefined } })
+    expect((w.vm as any).filtered.map((r: any) => r.specialty)).toEqual(['qa'])
+
+    // параметр потрачен: дальнейшие смены адреса фильтр не трогают
+    routeMock.query = {}
+    await settle()
+    expect((w.vm as any).statusFilter).toBe('missing')
   })
 })

@@ -1,7 +1,7 @@
 <template>
-  <AssignmentGuide />
+  <AssignmentGuide v-if="!embedded" />
   <div class="head-row">
-    <h2 style="margin:0">Реестр заданий</h2>
+    <h2 style="margin:0">{{ embedded ? 'Задания запуска' : 'Реестр заданий' }}</h2>
     <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
             v-tooltip.top="'Перезагрузить реестр'" @click="load" />
   </div>
@@ -18,7 +18,8 @@
       <InputText v-model="q" placeholder="Исполнитель (ФИО)" size="small" class="w100"
                  data-testid="filter-q" @input="debounced" />
     </span>
-    <InputNumber v-model="launchId" placeholder="Запуск #" size="small" class="filter-field"
+    <!-- в карточке запуска запуск задан карточкой — поля выбора запуска нет -->
+    <InputNumber v-if="!embedded" v-model="launchId" placeholder="Запуск #" size="small" class="filter-field"
                  data-testid="filter-launch" input-id="filter-launch" @update:model-value="reload" />
     <label class="mine-toggle">
       <Checkbox v-model="overdueOnly" :binary="true" data-testid="filter-overdue" @update:model-value="reload" />
@@ -35,10 +36,16 @@
     <Column header="Тип">
       <template #body="{ data: a }">{{ a.kind_title }}</template>
     </Column>
-    <Column header="Исполнитель">
-      <template #body="{ data: a }">{{ a.assignee?.name || `#${a.assignee?.id}` }}</template>
+    <Column :header="peer ? 'Кто оценивает' : 'Исполнитель'">
+      <template #body="{ data: a }">
+        {{ a.assignee?.name || `#${a.assignee?.id}` }}
+        <!-- роль оценивающего в запуске оценки коллег -->
+        <div v-if="peer && assessorRole(a)" class="muted small" data-testid="assignment-role">
+          {{ assessorRole(a) }}
+        </div>
+      </template>
     </Column>
-    <Column header="Объект">
+    <Column :header="peer ? 'Кого оценивают' : 'Объект'">
       <template #body="{ data: a }">
         <span v-if="a.subject?.id" class="ulink" role="link" data-testid="subject-link"
               @click="$router.push(`/staff/${a.subject.id}`)">{{ a.subject.name }}</span>
@@ -49,6 +56,10 @@
       <template #body="{ data: a }">
         <Tag :value="STATUS_LABEL[a.status] || a.status"
              :severity="a.status === 'done' ? 'success' : a.status === 'cancelled' ? 'secondary' : 'info'" />
+        <!-- чего ждёт открытое задание и почему — причина бэкенда -->
+        <div v-if="a.blocked_reason" class="muted small" data-testid="assignment-waiting">
+          ждёт: {{ a.blocked_reason }}
+        </div>
       </template>
     </Column>
     <Column header="Срок">
@@ -57,9 +68,10 @@
         <Tag v-if="a.overdue" value="просрочено" severity="danger" style="margin-left: 6px" />
       </template>
     </Column>
-    <Column header="Запуск">
+    <Column v-if="!embedded" header="Запуск">
       <template #body="{ data: a }">
-        <span v-if="a.launch_id" class="muted">#{{ a.launch_id }}</span>
+        <router-link v-if="a.launch_id" :to="`/admin/reassessment/${a.launch_id}`" class="ulink"
+                     :data-testid="`assignment-launch-${a.id}`">#{{ a.launch_id }}</router-link>
         <span v-else class="muted">—</span>
       </template>
     </Column>
@@ -94,8 +106,8 @@
 <script setup lang="ts">
 // shortcut: сортировка DataTable — в пределах загруженной страницы (сервер отдаёт по id desc)
 import AppTable from './AppTable.vue'
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -111,7 +123,12 @@ import { adminAssignmentsApi, reassessmentApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
+/** В карточке запуска таблица встроена составом запуска оценки коллег: запуск
+ *  задаёт карточка, заголовки называют «кто кого оценивает» (change assessment-launch-linkage) */
+const props = defineProps<{ embedded?: boolean; launchId?: number; peer?: boolean }>()
+
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 
@@ -136,6 +153,13 @@ const status = ref<string | null>(null)
 const q = ref('')
 const launchId = ref<number | null>(null)
 const overdueOnly = ref(false)
+
+/** роль оценивающего в задании оценки коллег (context.assessor_role) */
+function assessorRole(a: AssignmentDto): string | null {
+  const role = a.context?.assessor_role
+  return ({ 'line-manager': 'линейный руководитель',
+            'functional-manager': 'функциональный руководитель' } as Record<string, string>)[String(role)] || null
+}
 const items = ref<AssignmentDto[]>([])
 /** Выбор по ключам (AppTable); lazy-режим: после загрузки страницы оставляем
  *  только ключи актуальной страницы (семантика прежнего v-model). */
@@ -289,7 +313,21 @@ async function bulk(action: 'cancel' | 'remind') {
   }
 }
 
-onMounted(() => { load().catch(() => undefined) })
+onMounted(() => {
+  // фильтр запуска: в карточке запуска — её запуск, иначе — по адресу (?launch_id=N,
+  // ссылка «Заданий открыто» карточки). Вкладки админки живут в DOM одновременно:
+  // компонент не перемонтируется — слушаем адрес и пропс; без изменений при
+  // первом проходе реестр грузит сам (presetLoaded это отличает)
+  let presetLoaded = false
+  watch(() => [props.launchId, route.query.launch_id] as const, ([own, wanted]) => {
+    const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
+    if (next === launchId.value) return
+    launchId.value = next
+    presetLoaded = true
+    reload()
+  }, { immediate: true })
+  if (!presetLoaded) load().catch(() => undefined)
+})
 </script>
 
 <style scoped>

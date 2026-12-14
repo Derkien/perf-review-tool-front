@@ -3,15 +3,17 @@ import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import DatePicker from 'primevue/datepicker'
-import Select from 'primevue/select'
+import type { ReassessmentSummary } from '../src/api/endpoints'
 
-// Локальная дата дедлайна переоценки должна уходить в запрос и подтверждение
-// ровно как выбрана: локальная полночь 2030-06-15 в поясе UTC+3 — это в UTC ещё
-// 14-е, и toISOString() молча сдвигал дедлайн на день назад (дефект, который
+// Локальная дата дедлайна переоценки должна уходить в предпросмотр, подтверждение
+// и запрос ровно как выбрана: локальная полночь 2030-06-15 в поясе UTC+3 — это в UTC
+// ещё 14-е, и toISOString() молча сдвигал дедлайн на день назад (дефект, который
 // ловит этот тест — запускать с TZ восточнее UTC, например TZ=Europe/Moscow).
-const { toastAdd, confirmAsk, staffMock, reassessmentMock } = vi.hoisted(() => {
+// Форма запуска — мастер (change assessment-launch-linkage): шаг 1 → шаг 2 → запуск.
+const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const confirmAsk = vi.fn(async (): Promise<string | null> => 'ok')
+  const replace = vi.fn(async () => undefined)
   const staffMock = {
     listEmployees: vi.fn(async () => [
       { id: 5, full_name: 'Тестов Тест Тестович', functional_group: 'backend' },
@@ -19,21 +21,41 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock } = vi.hoisted(() => {
     orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend' }]),
   }
   const reassessmentMock = {
-    preview: vi.fn(async () => ({ selected: 3, created: { 'competency-self': 3 }, skipped: {} })),
-    launch: vi.fn(async () => ({ selected: 3, created: { 'competency-self': 3 }, skipped: {} })),
+    preview: vi.fn(async (): Promise<ReassessmentSummary> => ({
+      selected: 3, freshness_days: 30,
+      created: { 'competency-self': 3, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
+      skipped: {}, no_assessor_details: {},
+      rows: [
+        { employee_id: 5, name: 'Тестов Тест Тестович', org_unit: 'Backend', create: true,
+          block: null,
+          parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
+                    executors: [], duplicate_id: null }] },
+      ],
+    })),
+    launch: vi.fn(async () => ({ launch_id: 8, selected: 3,
+      created: { 'competency-self': 3 }, skipped: {}, no_assessor_details: {} })),
     launches: vi.fn(async () => []),
+    launchCard: vi.fn(async () => { throw new Error('not used here') }),
     cancelLaunch: vi.fn(),
     forceClose: vi.fn(),
   }
-  return { toastAdd, confirmAsk, staffMock, reassessmentMock }
+  return { toastAdd, confirmAsk, staffMock, reassessmentMock, replace }
 })
 
 vi.mock('../src/api/endpoints', () => ({
   staffApi: staffMock,
   reassessmentApi: reassessmentMock,
+  adminAssignmentsApi: { list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [] })),
+                         cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn() },
+  adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0 })) },
+  competenciesApi: { schemas: vi.fn(async () => ({ groups: [] })) },
+  dictionariesApi: { items: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace }),
+  useRoute: () => ({ path: '/admin', query: {} }),
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
@@ -42,7 +64,7 @@ vi.mock('../src/composables/useAppConfirm', () => ({
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
-import ReassessmentTab from '../src/components/ReassessmentTab.vue'
+import LaunchWizardView from '../src/components/LaunchWizardView.vue'
 
 async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
@@ -51,81 +73,45 @@ async function settle(ms = 20) {
 /** выбранная пользователем дата — локальные компоненты (полночь 15 июня 2030) */
 const PICKED = () => new Date(2030, 5, 15)
 
-describe('дата дедлайна переоценки — локальная, без сдвига в UTC', () => {
+async function gotoStep2(w: ReturnType<typeof mount>) {
+  await w.find('[data-testid="btn-show"]').trigger('click')
+  await settle()
+  const picker = w.findAllComponents(DatePicker)
+    .find((c) => c.attributes('data-testid') === 'filter-due')!
+  picker.vm.$emit('update:modelValue', PICKED())
+  await settle()
+}
+
+describe('дата дедлайна переоценки — локальная, без сдвига в UTC (мастер запуска)', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('предпросмотр уходит с ровно выбранной датой', async () => {
-    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
     await settle()
-    const picker = w.findAllComponents(DatePicker)
-      .find((c) => c.attributes('data-testid') === 'filter-due')!
-    picker.vm.$emit('update:modelValue', PICKED())
-    await settle()
-    await w.find('[data-testid="btn-preview"]').trigger('click')
-    await settle()
+    await gotoStep2(w)
     expect(reassessmentMock.preview).toHaveBeenCalledWith(
+      expect.objectContaining({ due_date: null }))
+    // повторный пересчёт («Пересчитать» не нужен) — дата уходит и с предпросмотром:
+    // «Назад» → снова «Показать» — тот же фильтр с датой
+    await w.find('[data-testid="btn-back"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    expect(reassessmentMock.preview).toHaveBeenLastCalledWith(
       expect.objectContaining({ due_date: '2030-06-15' }))
   })
 
-  it('текст подтверждения запуска называет ровно выбранную дату', async () => {
-    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+  it('текст подтверждения запуска называет ровно выбранную дату; в запросе — та же', async () => {
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
     await settle()
-    const picker = w.findAllComponents(DatePicker)
-      .find((c) => c.attributes('data-testid') === 'filter-due')!
-    picker.vm.$emit('update:modelValue', PICKED())
-    await settle()
-    await w.find('[data-testid="btn-preview"]').trigger('click')
-    await settle()
+    await gotoStep2(w)
     await w.find('[data-testid="btn-launch"]').trigger('click')
     await settle()
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('Дедлайн: 2030-06-15') }))
     expect(reassessmentMock.launch).toHaveBeenCalledWith(
       expect.objectContaining({ due_date: '2030-06-15' }))
-  })
-})
-
-// Общий список запусков (спека assignments-admin): список открывается на
-// переоценке, запуск оценки коллег — переключением типа (change
-// assessment-launch-linkage); строки заданий не выдают их за оценку
-// компетенций (заказчик 11.12: «Бэкендов два раза, исполнители Логинов и Гриценко»).
-describe('общий список запусков — тип запуска виден', () => {
-  beforeEach(() => vi.clearAllMocks())
-
-  it('список открывается на переоценке и говорит, где запуски оценки коллег; тот — со своим типом, пир-задание — не «руководителю»', async () => {
-    reassessmentMock.launches.mockResolvedValueOnce([{
-      launch_id: 1, kind: 'peer-review', source: 'manual', cycle_id: null, created_at: null,
-      cancelled_at: null, session_count: 0, summary: {}, counts: { done: 0, open: 2, cancelled: 0 },
-      unfinished: [
-        { assignment_id: 9, kind: 'peer-review', matrix_kind: null, overdue: false,
-          assignee: { id: 5, name: 'Логинов Пётр' }, subject: { id: 7, name: 'Бэкендов Борис' },
-          grade: null, due_date: null, progress: { matrices: [] } },
-        { assignment_id: 10, kind: 'competency-manager', matrix_kind: 'hard', overdue: false,
-          assignee: { id: 3, name: 'Гриценко Ольга' }, subject: { id: 7, name: 'Бэкендов Борис' },
-          grade: null, due_date: null, progress: { matrices: [] } },
-      ],
-    }] as never)
-    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
-    await settle()
-    expect(w.find('[data-testid="empty-launches"]').text())
-      .toContain('запусков оценки коллег: 1 — переключите тип')
-    expect(w.find('[data-testid="launches-table"]').exists()).toBe(false)
-
-    const kind = w.findAllComponents(Select)
-      .find((c) => c.attributes('data-testid') === 'launch-kind-filter')!
-    kind.vm.$emit('update:modelValue', 'peer-review')
-    await settle()
-    const table = w.find('[data-testid="launches-table"]')
-    expect(table.text()).toContain('Запуск #1')
-    // оценка коллег сессий не создаёт — не ноль-ссылка в пустой реестр
-    expect(w.find('[data-testid="launch-sessions-1"]').exists()).toBe(false)
-
-    await w.find('[data-testid="launches-table"] .p-datatable-row-toggle-button').trigger('click')
-    await settle()
-    expect(w.text()).toContain('Задания запуска — кто кого оценивает')
-    const rows = w.findAll('.group-row')
-    expect(rows[0]!.text()).toContain('оценка коллеги')
-    expect(rows[0]!.text()).not.toContain('руководителю')
-    expect(rows[1]!.text()).toContain('руководителю (hard)')
+    // успех — переход в карточку созданного запуска
+    expect(replace).toHaveBeenCalledWith('/admin/reassessment/8')
   })
 })

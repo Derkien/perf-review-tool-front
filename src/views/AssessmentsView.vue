@@ -3,98 +3,15 @@
     <h1>Оценки</h1>
     <AssignmentGuide />
 
-    <!-- очередь утверждения: утверждающему — его сессии, админу — все «на
-         утверждении» (самооценка завершена, стороны подтверждены) -->
-    <section v-if="approvalRows.length" class="approval-block" data-testid="approval-block">
-      <h2>На утверждении <Badge :value="approvalRows.length" /></h2>
-      <AppTable :value="approvalRows" data-testid="approval-table">
-        <Column header="ФИО">
-          <template #body="{ data: r }">{{ r.employee.name }}</template>
-        </Column>
-        <Column header="Специализация">
-          <template #body="{ data: r }">{{ r.employee.functional_group || '—' }}</template>
-        </Column>
-        <Column header="Грейд">
-          <template #body="{ data: r }">{{ r.employee.grade || '—' }}</template>
-        </Column>
-        <Column header="Команда">
-          <template #body="{ data: r }">{{ r.employee.org_unit || '—' }}</template>
-        </Column>
-        <Column header="Сессия">
-          <template #body="{ data: r }">
-            <b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }} · до {{ r.deadline }}
-          </template>
-        </Column>
-        <!-- неполноценность сессии видна до утверждения (change assessment-session-review) -->
-        <Column header="Пометки">
-          <template #body="{ data: r }">
-            <span v-if="r.defaults > 0 || r.forced" class="acts"
-                  :data-testid="`approval-marks-${r.session_id}`">
-              <Tag v-if="r.defaults > 0" :value="`по норме: ${r.defaults}`" severity="warn" />
-              <Tag v-if="r.forced" value="закрыта принудительно" severity="warn" />
-            </span>
-          </template>
-        </Column>
-        <Column header="Действия">
-          <template #body="{ data: r }">
-            <span class="acts">
-              <Button label="Утвердить" size="small" severity="success"
-                      :aria-label="`Утвердить сессию #${r.session_id}`"
-                      @click="approveFromHub(r)" />
-              <Button label="Вернуть на доработку" size="small" severity="warn" outlined
-                      :aria-label="`Вернуть на доработку сессию #${r.session_id}`"
-                      @click="openReturn(r)" />
-            </span>
-          </template>
-        </Column>
-      </AppTable>
-    </section>
-
-    <!-- «Требует разбора»: сессии с системными оценками или принудительно закрытой
-         стороной, разбор которых не закрыт (change assessment-session-review);
-         правка оценок — администратору, разбор закрывается в реестре сессий -->
-    <section v-if="reviewRows.length" class="approval-block" data-testid="review-block">
-      <h2>Требует разбора <Badge :value="reviewRows.length" /></h2>
-      <p class="muted small review-note">
-        Сессии с системными оценками или принудительно закрытой стороной. Оценки правит администратор;
-        разбор закрывается в реестре сессий действием «Разобрано».
-      </p>
-      <AppTable :value="reviewRows" data-testid="review-table">
-        <Column header="ФИО">
-          <template #body="{ data: r }">{{ r.employee.name }}</template>
-        </Column>
-        <Column header="Сессия">
-          <template #body="{ data: r }"><b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }}</template>
-        </Column>
-        <Column header="Статус">
-          <template #body="{ data: r }">{{ sessionStatusLabel(r.status) }}</template>
-        </Column>
-        <Column header="Пометки">
-          <template #body="{ data: r }">
-            <span class="acts">
-              <Tag v-if="r.defaults_at_close > 0" :value="`по норме грейда: ${r.defaults_at_close}`" severity="warn" />
-              <Tag v-if="r.forced" value="закрыта принудительно" severity="warn" />
-            </span>
-          </template>
-        </Column>
-        <Column header="Действия">
-          <template #body="{ data: r }">
-            <router-link :to="`/staff/${r.employee.id}?session=${r.session_id}`" class="ulink">
-              Открыть карточку
-            </router-link>
-          </template>
-        </Column>
-      </AppTable>
-    </section>
-
-    <!-- счётчики страницы = то, что ждёт именно вас (совпадает с бейджем пункта меню) -->
+    <!-- счётчик у пункта меню = то, что ждёт именно вас (совпадает с числом «Требует действия») -->
     <p class="muted small counters-note" data-testid="counters-note">
       <i class="pi pi-info-circle" />
-      Счётчики — только то, что ждёт вашего шага: задания ниже и сессии на утверждении
-      (в сумме — бейдж у пункта меню). Задания из «Ожидают» действий не требуют.
+      «Требует действия» — ваш шаг: задания и сессии на утверждении (совпадает с бейджем у пункта меню).
+      «Ожидают» — действий не требуют: у каждой строки названо, чего ждёт и кто сделает.
     </p>
 
     <div class="filters">
+      <!-- состояние — фильтр одной таблицы, с числами; по умолчанию «Требует действия» -->
       <SelectButton v-model="stateFilter" :options="stateOptions" option-label="label"
                     option-value="value" :allow-empty="false" size="small"
                     data-testid="state-filter" />
@@ -102,119 +19,94 @@
         <Checkbox v-model="subordinatesOnly" binary input-id="f-sub" data-testid="subordinates-filter" />
         по моим подчинённым
       </label>
-      <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" />
+      <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" data-testid="hub-q" />
       <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
-              placeholder="Тип задания" show-clear size="small" class="grow" />
+              placeholder="Тип задания" show-clear size="small" class="grow" data-testid="hub-type" />
       <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
               option-value="value" placeholder="Сотрудник" show-clear size="small"
-              class="grow" />
+              class="grow" data-testid="hub-employee" />
       <Select v-model="fUnit" :options="unitOptions" placeholder="Подразделение"
-              show-clear size="small" class="grow" />
+              show-clear size="small" class="grow" data-testid="hub-unit" />
     </div>
 
-    <!-- ТРЕБУЮТ ДЕЙСТВИЯ: только задания, где нужен шаг пользователя -->
-    <template v-if="stateFilter === 'open'">
-      <h2>Требуют действия
-        <Badge v-if="activeRows.length" :value="activeRows.length" data-testid="active-count"
-               v-tooltip.top="'Задания, требующие вашего действия'" />
+    <!-- ОДНА ТАБЛИЦА: задания, утверждение сессий и разбор — строками; состояние
+         выбирает, какие строки показаны. У ожидающих — причина и следующий шаг -->
+    <section :data-testid="`hub-${stateFilter}`">
+      <h2>{{ STATE_TITLES[stateFilter] }}
+        <Badge v-if="stateRows.length" :value="stateRows.length" data-testid="state-count" />
       </h2>
 
-      <AppTable :value="activeRows" data-testid="assignments-table">
+      <AppTable :value="stateRows" row-key="key" data-testid="assignments-table">
         <Column header="ФИО">
-          <template #body="{ data: a }">{{ person(a) }}</template>
+          <template #body="{ data: r }">{{ r.name }}</template>
         </Column>
         <Column header="Специализация">
-          <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
+          <template #body="{ data: r }">{{ r.spec || '—' }}</template>
         </Column>
         <Column header="Грейд">
-          <template #body="{ data: a }"><span class="nowrap">{{ a.subject?.grade || '—' }}</span></template>
+          <template #body="{ data: r }"><span class="nowrap">{{ r.grade || '—' }}</span></template>
         </Column>
         <Column header="Команда">
-          <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
+          <template #body="{ data: r }">{{ r.unit || '—' }}</template>
         </Column>
         <Column header="Тип задания">
-          <template #body="{ data: a }">
-            {{ typeTitle(a) }}
+          <template #body="{ data: r }">
+            {{ r.typeTitle }}
             <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
-            <span v-if="a.session_goal" data-testid="session-goal" class="muted small session-goal">
-              цель: {{ goalLabel(a.session_goal) }}<template v-if="a.session_deadline"> · до {{ sessionDeadline(a.session_deadline) }}</template>
-            </span>
+            <span v-if="r.typeNote" data-testid="session-goal" class="muted small session-goal">{{ r.typeNote }}</span>
             <!-- комментарий утверждающего к возврату — в карточке задания -->
-            <div v-if="a.return_comment" class="returned" data-testid="return-comment">
-              Возвращено на доработку: «{{ a.return_comment }}»
+            <div v-if="r.returnComment" class="returned" data-testid="return-comment">
+              Возвращено на доработку: «{{ r.returnComment }}»
             </div>
           </template>
         </Column>
         <Column header="Состояние">
-          <template #body="{ data: a }">
-            <Tag value="требует действия" severity="warn" data-testid="state-active" />
-            <span v-if="a.overdue" class="muted small state-note">просрочено</span>
-            <span v-if="progressText(a)" class="muted small state-note">{{ progressText(a) }}</span>
+          <template #body="{ data: r }">
+            <Tag :value="r.stateTag" :severity="r.stateSeverity"
+                 :data-testid="r.state === 'action' ? 'state-active' : `state-${r.state}`" />
+            <span v-if="r.stateNote" class="muted small state-note">{{ r.stateNote }}</span>
+            <!-- неполноценность сессии видна до утверждения и до разбора:
+                 системные оценки, принудительное закрытие стороны -->
+            <span v-if="r.marks.length" class="acts marks"
+                  :data-testid="r.approval ? `approval-marks-${r.approval.session_id}` : undefined">
+              <Tag v-for="m in r.marks" :key="m" :value="m" severity="warn" />
+            </span>
+          </template>
+        </Column>
+        <Column header="Что ждёт / почему">
+          <template #body="{ data: r }">
+            <span v-if="r.waiting" class="small" data-testid="waiting-reason">{{ r.waiting }}</span>
+            <!-- причина видна в сессии сотрудника — туда и ведём -->
+            <router-link v-if="r.sessionLink" :to="r.sessionLink" class="ulink small session-link"
+                         data-testid="waiting-session-link">к сессии сотрудника →</router-link>
           </template>
         </Column>
         <Column header="Действие">
-          <template #body="{ data: a }">
-            <!-- действие ведёт прямо к разметке нужного типа (deep link) -->
-            <Button icon="pi pi-pencil" text rounded severity="primary"
-                    v-tooltip="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
-                    :aria-label="a.kind === 'peer-review' ? 'Оценить' : 'Заполнить'"
-                    @click="openAssignment(a)" />
+          <template #body="{ data: r }">
+            <span class="acts">
+              <!-- действие словами и прямо на исполнение -->
+              <Button v-if="r.actionTitle" :label="r.actionTitle" size="small" severity="primary" outlined
+                      :data-testid="`act-${r.action}`" @click="act(r)" />
+              <template v-if="r.action === 'approve'">
+                <Button label="Утвердить" size="small" severity="success"
+                        :aria-label="`Утвердить сессию #${r.approval!.session_id}`"
+                        data-testid="act-approve" @click="approveFromHub(r.approval!)" />
+                <Button label="Вернуть на доработку" size="small" severity="warn" outlined
+                        :aria-label="`Вернуть на доработку сессию #${r.approval!.session_id}`"
+                        data-testid="act-return" @click="openReturn(r.approval!)" />
+              </template>
+              <router-link v-if="r.action === 'review'" :to="r.sessionLink" class="ulink"
+                           data-testid="act-review">Открыть карточку</router-link>
+            </span>
           </template>
         </Column>
       </AppTable>
 
-      <Message v-if="loaded && !activeRows.length" severity="info" data-testid="empty-queue">
-        Ничего не ждёт: всё заполнено или переоценка ещё не запускалась
+      <Message v-if="loaded && !stateRows.length" :severity="stateFilter === 'action' ? 'info' : 'secondary'"
+               :data-testid="stateFilter === 'action' ? 'empty-queue' : 'empty-filter'">
+        {{ EMPTY_TEXT[stateFilter] }}
       </Message>
-    </template>
-
-    <!-- ОЖИДАЮТ / РЕШЁННЫЕ: действий не требуют — у каждой строки причина и
-         ожидаемый следующий шаг; без слова «заблокировано» -->
-    <section v-if="otherRows.length" class="other-block" :data-testid="otherTestId">
-      <h2>{{ otherTitle }}
-        <Badge :value="otherRows.length" data-testid="other-count" v-tooltip.top="otherTip" />
-      </h2>
-      <AppTable :value="otherRows" data-testid="waiting-table">
-        <Column header="ФИО">
-          <template #body="{ data: a }">{{ person(a) }}</template>
-        </Column>
-        <Column header="Специализация">
-          <template #body="{ data: a }">{{ a.subject?.functional_group || '—' }}</template>
-        </Column>
-        <Column header="Грейд">
-          <template #body="{ data: a }"><span class="nowrap">{{ a.subject?.grade || '—' }}</span></template>
-        </Column>
-        <Column header="Команда">
-          <template #body="{ data: a }">{{ a.subject?.org_unit || '—' }}</template>
-        </Column>
-        <Column header="Тип задания">
-          <template #body="{ data: a }">
-            {{ typeTitle(a) }}
-            <span v-if="a.session_goal" data-testid="session-goal" class="muted small session-goal">
-              цель: {{ goalLabel(a.session_goal) }}<template v-if="a.session_deadline"> · до {{ sessionDeadline(a.session_deadline) }}</template>
-            </span>
-          </template>
-        </Column>
-        <Column header="Состояние">
-          <template #body="{ data: a }">
-            <Tag v-if="isOpen(a)" value="неактивно" severity="secondary" data-testid="state-inactive" />
-            <Tag v-else-if="isWaitingForOthers(a)" value="неактивно" severity="secondary"
-                  data-testid="state-waiting" />
-            <Tag v-else value="готово" severity="success" data-testid="state-done" />
-            <span v-if="isOpen(a) && a.blocked_reason" class="muted small state-note"
-                  data-testid="state-reason">
-              ждёт: {{ a.blocked_reason }} — появится в «Требуют действия», когда коллега отправит селф-ревью
-            </span>
-            <span v-else-if="sessionNote(a)" class="muted small state-note" data-testid="state-session">
-              {{ sessionNote(a) }}
-            </span>
-          </template>
-        </Column>
-      </AppTable>
     </section>
-    <Message v-else-if="loaded && stateFilter === 'done'" severity="secondary" data-testid="empty-filter">
-      Решённых заданий нет
-    </Message>
 
     <!-- возврат на доработку из хаба: тот же диалог, что и в блоке сессии -->
     <SessionReturnDialog v-model:visible="returnVisible" :session-id="returnRow?.session_id || 0"
@@ -252,8 +144,8 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Badge from 'primevue/badge'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
@@ -273,6 +165,7 @@ import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
+const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const auth = useAuth()
@@ -283,19 +176,16 @@ const approvalRows = ref<ApprovalQueueRow[]>([])
 const reviewRows = ref<ReviewQueueRow[]>([])
 const loaded = ref(false)
 
+const isAdmin = computed(() => auth.me?.role === 'admin')
+const hasSubordinates = computed(() => !!auth.me?.has_subordinates)
+
 const OPEN = ['pending', 'notified']
 const isOpen = (a: AssignmentDto) => OPEN.includes(a.status)
 /** активно — требует моих действий (с ним же считает бейдж меню бэк); ждёт
  *  условия — «Ожидают», без действий */
 const isActive = (a: AssignmentDto) => isOpen(a) && !a.blocked_reason
-/** задания списка: утверждение сессий живёт в очереди выше — здесь не дублируется */
+/** задания списка: утверждение сессий живёт строкой утверждения — здесь не дублируется */
 const isListed = (a: AssignmentDto) => a.kind !== 'assessment-approval'
-const isAdmin = computed(() => auth.me?.role === 'admin')
-const hasSubordinates = computed(() => !!auth.me?.has_subordinates)
-
-function person(a: AssignmentDto): string {
-  return a.subject?.name || a.assignee?.name || '—'
-}
 
 /** тип задания — что требуется пройти (hard/soft/коллега/селф-ревью) */
 function typeKey(a: AssignmentDto): string {
@@ -317,11 +207,15 @@ function typeTitle(a: AssignmentDto): string {
   return TYPE_TITLES[a.kind] || a.kind_title
 }
 
+function progressOf(a: AssignmentDto): { covered: number; total: number } {
+  const ms = (a.progress?.matrices || []) as { covered: number; total: number }[]
+  return {
+    covered: ms.reduce((s, m) => s + m.covered, 0),
+    total: ms.reduce((s, m) => s + m.total, 0),
+  }
+}
 function progressText(a: AssignmentDto): string {
-  const ms = a.progress?.matrices || []
-  if (!ms.length) return ''
-  const covered = ms.reduce((s, m) => s + (m as any).covered, 0)
-  const total = ms.reduce((s, m) => s + (m as any).total, 0)
+  const { covered, total } = progressOf(a)
   return total ? `${covered} из ${total}` : ''
 }
 
@@ -350,18 +244,170 @@ function sessionNote(a: AssignmentDto): string {
   return labels[a.session_status || ''] || ''
 }
 
-// фильтры — варианты по текущим строкам
-const stateFilter = ref<'open' | 'done'>('open')
-const stateOptions = [{ label: 'Открытые', value: 'open' }, { label: 'Решённые', value: 'done' }]
+// ---- единая строка хаба: задание, утверждение сессии или разбор ----
+type HubState = 'action' | 'waiting' | 'done'
+type HubRow = {
+  key: string
+  state: HubState
+  employeeId: number | null
+  name: string; spec: string; grade: string; unit: string
+  typeKey: string; typeTitle: string
+  /** строка под типом задания: цель и срок сессии */
+  typeNote: string
+  returnComment: string | null
+  stateTag: string; stateSeverity: 'warn' | 'secondary' | 'success'; stateNote: string
+  /** метки неполноценности сессии (системные оценки, принудительное закрытие стороны) */
+  marks: string[]
+  /** «Что ждёт / почему»: причина ожидания текстом бэкенда, у строк с действием — пусто */
+  waiting: string | null
+  /** сессия сотрудника с этой строкой — куда ведёт ссылка причины */
+  sessionLink: string | null
+  action: 'self' | 'manager' | 'self-review' | 'peer' | 'approve' | 'review' | null
+  actionTitle: string | null
+  task?: AssignmentDto
+  approval?: ApprovalQueueRow
+}
+
+/** текст действия словами: ведёт прямо на исполнение */
+function taskAction(a: AssignmentDto): HubRow['action'] {
+  if (a.kind === 'competency-self') return 'self'
+  if (a.kind === 'competency-manager') return 'manager'
+  if (a.kind === 'self-review') return 'self-review'
+  if (a.kind === 'peer-review') return 'peer'
+  return null
+}
+function actionTitle(action: HubRow['action'], a?: AssignmentDto): string | null {
+  if (action === 'self') return a && progressOf(a).covered > 0 ? 'Продолжить самооценку' : 'Начать самооценку'
+  if (action === 'manager') return 'Заполнить оценку'
+  if (action === 'self-review') return 'Заполнить селф-ревью'
+  if (action === 'peer') return 'Оценить коллегу'
+  return null
+}
+
+function sessionLinkOf(employeeId: number | null, sessionId: number | null | undefined): string | null {
+  return employeeId && sessionId ? `/staff/${employeeId}?session=${sessionId}` : null
+}
+
+function taskRow(a: AssignmentDto): HubRow {
+  const state: HubState = isActive(a) ? 'action' : (isOpen(a) || isWaitingForOthers(a)) ? 'waiting' : 'done'
+  const action = state === 'action' ? taskAction(a) : null
+  const sessionLink = a.subject?.id && a.session_id && state !== 'action'
+    ? sessionLinkOf(a.subject.id, a.session_id) : null
+  return {
+    key: `t-${a.id}`,
+    state,
+    employeeId: a.subject?.id ?? null,
+    name: a.subject?.name || a.assignee?.name || '—',
+    spec: a.subject?.functional_group || '', grade: a.subject?.grade || '', unit: a.subject?.org_unit || '',
+    typeKey: typeKey(a), typeTitle: typeTitle(a),
+    typeNote: a.session_goal
+      ? `цель: ${goalLabel(a.session_goal)}${a.session_deadline ? ` · до ${sessionDeadline(a.session_deadline)}` : ''}`
+      : '',
+    returnComment: a.return_comment || null,
+    stateTag: state === 'action' ? 'требует действия' : state === 'waiting' ? 'неактивно' : 'готово',
+    stateSeverity: state === 'action' ? 'warn' : state === 'waiting' ? 'secondary' : 'success',
+    // причина ожидания — текст бэкенда: у пайр-задания он называет состояние селф-ревью коллеги
+    waiting: state === 'waiting'
+      ? (a.blocked_reason || sessionNote(a) || 'ждёт условия') : null,
+    sessionLink,
+    action,
+    actionTitle: actionTitle(action, a),
+    // просроченное задание видно и без фильтра «просроченные»
+    stateNote: [a.overdue ? 'просрочено' : '', progressText(a)].filter(Boolean).join(' · '),
+    marks: [],
+    task: a,
+  }
+}
+
+function approvalRow(r: ApprovalQueueRow): HubRow {
+  return {
+    key: `a-${r.session_id}`,
+    state: 'action',
+    employeeId: r.employee.id,
+    name: r.employee.name,
+    spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
+    typeKey: 'approval', typeTitle: 'Утверждение сессии',
+    typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · до ${r.deadline}`,
+    returnComment: null,
+    stateTag: 'требует действия', stateSeverity: 'warn', stateNote: '',
+    marks: [
+      r.defaults > 0 ? `по норме: ${r.defaults}` : '',
+      r.forced ? 'закрыта принудительно' : '',
+    ].filter(Boolean),
+    waiting: 'все стороны подтвердили свои оценки — сессия ждёт утверждения',
+    sessionLink: sessionLinkOf(r.employee.id, r.session_id),
+    action: 'approve', actionTitle: null,
+    approval: r,
+  }
+}
+
+function reviewRow(r: ReviewQueueRow): HubRow {
+  const marks = [
+    r.defaults_at_close > 0 ? `по норме грейда: ${r.defaults_at_close}` : '',
+    r.forced ? 'закрыта принудительно' : '',
+  ].filter(Boolean)
+  return {
+    key: `r-${r.session_id}`,
+    state: 'action',
+    employeeId: r.employee.id,
+    name: r.employee.name,
+    spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
+    typeKey: 'review', typeTitle: 'Разбор сессии',
+    typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · ${sessionStatusLabel(r.status)}`,
+    returnComment: null,
+    stateTag: 'требует разбора', stateSeverity: 'warn', stateNote: '', marks,
+    waiting: `разбор не закрыт: ${marks}. Оценки правит администратор; разбор закрывается в реестре сессий действием «Разобрано»`,
+    sessionLink: sessionLinkOf(r.employee.id, r.session_id),
+    action: 'review', actionTitle: null,
+  }
+}
+
+// ---- фильтры ----
+type StateFilter = 'action' | 'waiting' | 'done'
+const STATE_TITLES: Record<StateFilter, string> = {
+  action: 'Требует действия', waiting: 'Ожидают', done: 'Завершено',
+}
+const EMPTY_TEXT: Record<StateFilter, string> = {
+  action: 'Ничего не ждёт: всё заполнено или переоценка ещё не запускалась',
+  waiting: 'Ожидающих заданий нет',
+  done: 'Завершённых заданий нет',
+}
+const stateFilter = ref<StateFilter>('action')
 const subordinatesOnly = ref(false)
 const q = ref('')
 const fType = ref<string | null>(null)
 const fEmployee = ref<number | null>(null)
 const fUnit = ref<string | null>(null)
 
+/** все строки хаба под общими фильтрами (подчинённые, поиск, тип, сотрудник,
+ *  подразделение); состояние поверх них выбирает фильтр состояния */
+const commonRows = computed<HubRow[]>(() => {
+  const rows: HubRow[] = [
+    ...approvalRows.value.map(approvalRow),
+    ...reviewRows.value.map(reviewRow),
+    ...mineRows.value.filter(isListed).map(taskRow),
+  ]
+  return rows.filter((r) => {
+    if (subordinatesOnly.value && !(r.employeeId && subordinateIds.value.has(r.employeeId))) return false
+    const needle = q.value.trim().toLowerCase()
+    if (needle && !(r.name.toLowerCase().includes(needle)
+      || r.typeTitle.toLowerCase().includes(needle))) return false
+    if (fType.value && r.typeKey !== fType.value) return false
+    if (fEmployee.value && r.employeeId !== fEmployee.value) return false
+    if (fUnit.value && r.unit !== fUnit.value) return false
+    return true
+  })
+})
+const countOf = (state: HubState) => commonRows.value.filter((r) => r.state === state).length
+/** варианты состояния — с числами строк в каждом */
+const stateOptions = computed(() => (['action', 'waiting', 'done'] as StateFilter[]).map((value) => ({
+  value, label: `${STATE_TITLES[value]} · ${countOf(value)}`,
+})))
+const stateRows = computed(() => commonRows.value.filter((r) => r.state === stateFilter.value))
+
 const typeOptions = computed(() => {
   const seen = new Map<string, string>()
-  for (const a of mineRows.value) seen.set(typeKey(a), typeTitle(a))
+  for (const r of commonRows.value) seen.set(r.typeKey, r.typeTitle)
   return [...seen.entries()].map(([value, label]) => ({ label, value }))
 })
 const employeeOptions = computed(() => {
@@ -379,44 +425,27 @@ const unitOptions = computed(() => {
   return [...units]
 })
 
-/** задания на выполнение: утверждение сессий живёт в очереди выше — здесь не дублируется */
-const taskRows = computed(() => mineRows.value.filter(isListed))
-/** строки под общими фильтрами (подчинённые, поиск, тип, сотрудник, подразделение) */
-const filteredRows = computed(() => {
-  let rows = taskRows.value
-  if (subordinatesOnly.value) rows = rows.filter((a) => a.subject?.id != null && subordinateIds.value.has(a.subject.id))
-  if (q.value.trim()) {
-    const needle = q.value.trim().toLowerCase()
-    rows = rows.filter((a) =>
-      person(a).toLowerCase().includes(needle) || typeTitle(a).toLowerCase().includes(needle))
-  }
-  if (fType.value) rows = rows.filter((a) => typeKey(a) === fType.value)
-  if (fEmployee.value) rows = rows.filter((a) => a.subject?.id === fEmployee.value)
-  if (fUnit.value) rows = rows.filter((a) => a.subject?.org_unit === fUnit.value)
-  return rows
-})
-const activeRows = computed(() => filteredRows.value.filter(isActive))
-/** «Ожидают»: ждёт условия, либо моя часть готова, а сессия ещё не закрыта */
-const isWaiting = (a: AssignmentDto) => !isActive(a) && (isOpen(a) || isWaitingForOthers(a))
-/** второй блок: в «Открытых» — ожидающие, в «Решённых» — полностью завершённые */
-const otherRows = computed(() => filteredRows.value.filter((a) => (stateFilter.value === 'open'
-  ? isWaiting(a) : !isOpen(a) && !isWaitingForOthers(a))))
-const otherTitle = computed(() => (stateFilter.value === 'open' ? 'Ожидают' : 'Решённые'))
-const otherTip = computed(() => (stateFilter.value === 'open'
-  ? 'Действий от вас не требуют: ждут условия или других участников сессии'
-  : 'Ваша часть выполнена, сессия закрыта или утверждена'))
-const otherTestId = computed(() => (stateFilter.value === 'open' ? 'waiting-block' : 'done-block'))
+/** ссылка «← К моим заданиям» из блока сессии карточки (?employee=N): хаб
+ *  открывается на заданиях этого сотрудника; параметр расходуется */
+watch(() => route.query.employee, (wanted) => {
+  const id = Number(wanted)
+  if (!(id > 0)) return
+  fEmployee.value = id
+  void router.replace({ query: { ...route.query, employee: undefined } })
+}, { immediate: true })
 
-function openAssignment(a: AssignmentDto) {
+function act(r: HubRow) {
+  const a = r.task
+  if (!a) return
   if (a.kind === 'self-review') {
-    router.push('/my-review')
+    void router.push('/my-review')
   } else if (a.kind === 'peer-review') {
-    openPeer(a)
+    void openPeer(a)
   } else if (a.subject?.id) {
     // сразу к форме разметки нужного типа (deep link: ?type= выбирает вкладку,
     // ?edit=1 открывает форму) — без поиска сотрудника в списке
     const type = String(a.context?.matrix_kind || '')
-    router.push({ path: `/staff/${a.subject.id}/comp`, query: { edit: '1', ...(type ? { type } : {}) } })
+    void router.push({ path: `/staff/${a.subject.id}/comp`, query: { edit: '1', ...(type ? { type } : {}) } })
   }
 }
 
@@ -427,7 +456,7 @@ const GOAL_LABELS: Record<string, string> = {
 }
 function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 
-/** человеческая подпись статуса в разделе «Требует разбора» (там только закрытые с результатом) */
+/** человеческая подпись статуса в строке разбора (там только закрытые с результатом) */
 const REVIEW_STATUS_LABELS: Record<string, string> = {
   completed: 'завершена', approved: 'утверждена', expired: 'истекла',
 }
@@ -540,11 +569,11 @@ async function load() {
       ? staffApi.listEmployees({ scope: 'mine' }).catch(() => []) : Promise.resolve([]),
     // очередь утверждения: утверждающему — его, админу — все
     competenciesApi.approvalQueue().catch(() => []),
-    // «требует разбора»: раздел показывается, только когда есть строки
+    // «требует разбора»: строки показываются, только когда они есть
     competenciesApi.reviewQueue().catch(() => []),
   ])
   mineRows.value = mine
-  subordinateIds.value = new Set(subs.map((e: any) => e.id as number))
+  subordinateIds.value = new Set(subs.map((e: { id: number }) => e.id))
   approvalRows.value = queue
   reviewRows.value = review
   loaded.value = true
@@ -554,27 +583,27 @@ onMounted(load)
 </script>
 
 <style scoped>
-.approval-block { margin-bottom: 18px; }
-.approval-block h2, h2 { margin: 12px 0 8px; }
-.review-note { margin: 0 0 8px; }
+h2 { margin: 12px 0 8px; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .counters-note { margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
-.other-block { margin-top: 20px; }
 .filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .filters .grow { min-width: 150px; }
 .filter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem;
   cursor: pointer; white-space: nowrap; }
 .state-note { margin-left: 6px; }
 .nowrap { white-space: nowrap; }
+.session-link { display: block; }
 /* комментарий возврата — под типом задания */
 .returned { color: #b45309; font-size: 0.8rem; margin-top: 2px; white-space: normal; }
 /* цель и дедлайн сессии — строкой под видом задания */
 .session-goal { display: block; margin-top: 2px; white-space: normal; }
-.acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }
 .rate-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w100 { width: 100%; box-sizing: border-box; }
 .actions { display: flex; gap: 10px; margin-top: 10px; }
+.muted { color: #64748b; }
+.small { font-size: 0.82rem; }
 </style>

@@ -772,7 +772,10 @@ export const competenciesApi = {
     assessors: Record<string, { employee_id: number; name: string; email: string
       active: boolean; needs_replacement: boolean
       /** активен, но роль учётной записи не позволяет оценивать тип */
-      no_right?: boolean }[]>
+      no_right?: boolean
+      /** можно убрать из реестра: он не последний способный, чью оценку ждут открытые
+       *  сессии версии; stuck_sessions — сколько таких сессий ждут */
+      removable: boolean; stuck_sessions: number }[]>
     /** открытые задания скоупа пары — их требование перейдёт на эту версию */
     unfinished_assignments: number
     /** открытые сессии версии с действующим стороны этого типа — правка реестра затрагивает их */
@@ -1401,25 +1404,61 @@ export type AssignmentDto = {
   review?: { ratings: { ach_index: number; letter: string }[]; free_text: string } | null
 }
 
-export type LaunchProgress = {
-  launch_id: number
+/** Строка списка запусков (GET /admin/competency-reassessment/launches): запуск —
+ *  сущность (переоценка компетенций и оценка коллег) со сводкой, без состава —
+ *  состав живёт в карточке запуска (change assessment-launch-linkage). */
+export type LaunchRow = {
+  id: number
   kind: string
-  source: 'manual' | 'schema_activation' | 'cycle_start'
+  source: string
   cycle_id: number | null
   created_at: string | null
+  due_date: string | null
   cancelled_at: string | null
-  /** сколько сессий создал запуск; у оценки коллег сессий нет (change assessment-launch-linkage) */
-  session_count: number
-  counts: { done: number; open: number; cancelled: number }
-  unfinished: {
-    assignment_id: number; kind: string; matrix_kind: string | null
-    assignee: { id: number; name: string | null }
-    subject: { id: number; name: string | null } | null
-    grade: string | null
-    due_date: string | null; overdue: boolean
-    progress: { matrices: AssignmentProgressMatrix[] }
+  /** кто запустил; null — автор не записан (запуски, засыпанные миграцией) */
+  created_by: { id: number; name: string } | null
+  status: 'active' | 'completed' | 'cancelled'
+  /** заполненная сессия — самооценка и все оценки подтверждены */
+  counts: {
+    employees: number; sessions: number; sessions_filled: number; on_approval: number
+    tasks_open: number; tasks_done: number; tasks_total: number
+  }
+}
+export type LaunchListFilter = {
+  kind?: string; status?: string; org_unit_id?: number; created_by?: number; q?: string
+}
+/** Почему сотрудник пропущен запуском целиком: у строки предпросмотра и в сводке
+ *  запуска. text называет суть (тип, дату, номер), ссылки — по коду причины. */
+export type LaunchBlock = {
+  code: 'open_session' | 'min_period' | 'no_executors'
+  text: string
+  /** минимальный период: с какого дня запуск возможен */
+  available_from: string | null
+  /** открытая сессия: сама сессия и её запуск */
+  session_id: number | null
+  launch_id: number | null
+  /** нет ответственного: типы, где некому оценивать, и версия для реестра */
+  missing_types: { type_code: string; type_name: string; version_id: number | null }[] | null
+}
+export type LaunchPreviewRow = {
+  employee_id: number
+  name: string
+  org_unit: string | null
+  /** система может запустить — только у таких строк есть галочка */
+  create: boolean
+  /** пропуск целиком; null — сессия создаётся */
+  block: LaunchBlock | null
+  /** что произойдёт по этапам: самооценка и оценка по каждому типу */
+  parts: {
+    stage: 'self' | 'manager'; type_code: string | null; type_name: string | null
+    /** «create» либо текст причины, почему этап не создаётся */
+    verdict: string
+    executors: { id: number; name: string }[]
+    duplicate_id: number | null
   }[]
 }
+/** Карточка запуска: строка списка + пропущенные при запуске; состав — реестры с фильтром по запуску */
+export type LaunchCard = LaunchRow & { skipped: { employee_id: number; name: string; block: LaunchBlock }[] }
 
 export type ReassessmentSummary = {
   launch_id?: number
@@ -1433,6 +1472,8 @@ export type ReassessmentSummary = {
   /** сотрудник → «тип: назначенные без права (причина)» по причине «оценщик не назначен» */
   no_assessor_details: Record<string, string>
   previous_unfinished?: { launch_id: number; source: string; open_count: number }[]
+  /** шаг «Проверьте список»: по сотруднику — что произойдёт или причина пропуска (только предпросмотр) */
+  rows?: LaunchPreviewRow[]
 }
 
 export const assignmentsApi = {
@@ -1509,6 +1550,8 @@ export type ReassessmentSelection = {
   functional_group?: string | null
   org_unit_id?: number | null
   employee_ids?: number[]
+  /** поиск по фамилии — пересекается с остальными фильтрами (мастер запуска) */
+  q?: string | null
   due_date?: string | null
   /** причина административного исключения минимального периода (только админ) */
   reason?: string | null
@@ -1529,9 +1572,18 @@ export const reassessmentApi = {
     if (error) raise(error, '/admin/competency-reassessment/launch')
     return data as never
   },
-  async launches(): Promise<LaunchProgress[]> {
-    const { data, error } = await client.GET('/admin/competency-reassessment/launches')
+  async launches(filters: LaunchListFilter = {}): Promise<LaunchRow[]> {
+    const { data, error } = await client.GET('/admin/competency-reassessment/launches', {
+      params: { query: filters as never },
+    })
     if (error) raise(error, '/admin/competency-reassessment/launches')
+    return data as never
+  },
+  async launchCard(id: number): Promise<LaunchCard> {
+    const { data, error } = await client.GET('/admin/competency-reassessment/launches/{launch_id}', {
+      params: { path: { launch_id: id } },
+    })
+    if (error) raise(error, '/admin/competency-reassessment/launches/{launch_id}')
     return data as never
   },
   async cancelLaunch(id: number): Promise<{ ok: boolean; cancelled: number }> {
@@ -1581,10 +1633,9 @@ export type AdminSessionRow = {
   /** типы, чей действующий не может оценивать, — «под угрозой срыва» (change
    *  assessment-session-responsibles); у закрытой сессии пуст */
   needs_replacement_types?: string[]
-  /** каким запуском создана сессия; null — запущена из карточки сотрудника
-   *  («персональная»), change assessment-launch-linkage */
-  launch_id: number | null
-  /** задания сессии — все, с состоянием: этап, исполнитель, состояние */
+  /** каким запуском создана сессия — запуск есть у каждой (change assessment-launch-linkage) */
+  launch_id: number
+  /** задания сессии — все, с состоянием: этап, исполнитель, состояние, заполненность оценки по типу */
   tasks: SessionTaskRow[]
   created_at: string | null; closed_at: string | null
 }
@@ -1594,9 +1645,13 @@ export type SessionTaskRow = {
   role: 'self' | 'manager' | 'approval'
   /** тип оценки для manager-задания */
   type_code: string | null
+  type_name: string | null
   assignee_employee_id: number | null
   assignee_name: string | null
   status: string
+  /** заполненность стороны: отметок из пунктов; null — этап без разметки (утверждение) */
+  filled: number | null
+  total: number | null
 }
 /** Отметки сессии для просмотра администратором (read-only). */
 export type AdminSessionMarks = {
@@ -1613,6 +1668,8 @@ export type SessionRegistryFilter = {
   annul_reason?: string
   /** только сессии «требует разбора» (true); выключенный чекбокс поле не шлёт */
   needs_review?: boolean
+  /** только заполненные — самооценка и все оценки подтверждены (счётчик карточки запуска) */
+  filled?: boolean
   /** сессии одного запуска (change assessment-launch-linkage) */
   launch_id?: number
 }

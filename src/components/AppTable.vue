@@ -22,7 +22,8 @@
                     @update:model-value="(v: boolean) => $emit('toggle-all', v)" />
         </template>
         <template #body="{ data: row }">
-          <Checkbox :model-value="selectedKeys.has(String(row[rowKey]))" binary
+          <!-- строка без права выбора (например, пропущенная запуском) галочки не имеет -->
+          <Checkbox v-if="isSelectable(row)" :model-value="selectedKeys.has(String(row[rowKey]))" binary
                     :data-testid="`${tableTestid}-check-${keyOf(row)}`"
                     @update:model-value="$emit('toggle-key', keyOf(row))" />
         </template>
@@ -65,17 +66,24 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   /** Set ключей выбранных строк; отсутствие пропа = без колонки выбора */
   selectedKeys?: Set<string> | null
+  /** кому строка даёт галочку выбора; отсутствие пропа = все строки */
+  selectable?: ((row: object) => boolean) | null
   tableTestid?: string
 }>(), {
   rowKey: 'id', rows: 20, loading: false,
-  emptyText: 'Нет данных', selectedKeys: null, tableTestid: 'app-table',
+  emptyText: 'Нет данных', selectedKeys: null, selectable: null, tableTestid: 'app-table',
 })
 
 defineEmits<{ (e: 'toggle-key', key: string): void; (e: 'toggle-all', checked: boolean): void }>()
 defineOptions({ inheritAttrs: false })
 
+function isSelectable(row: object): boolean {
+  return !props.selectable || props.selectable(row)
+}
+/** ключи строк, имеющих галочку: «выбраны все» считается по ним */
 const keys = computed(() =>
-  new Set(props.value.map((r) => String((r as Record<string, unknown>)[props.rowKey]))))
+  new Set(props.value.filter(isSelectable)
+    .map((r) => String((r as Record<string, unknown>)[props.rowKey]))))
 const allChecked = computed(() =>
   props.value.length > 0 && [...keys.value].every((k) => props.selectedKeys?.has(k)))
 function keyOf(row: object): string {

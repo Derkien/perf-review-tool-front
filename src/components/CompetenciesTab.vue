@@ -27,12 +27,12 @@
           <div class="sc-row sc-head">
             <b>Сессия #{{ activeSession.id }}</b> · цель «{{ goalLabel(activeSession.goal) }}» ·
             дедлайн {{ activeSession.deadline }}
-            <!-- каким запуском создана: администратору — в список запусков (launch-linkage);
-                 без запуска — запущена из карточки -->
+            <!-- каким запуском создана: администратору — в карточку запуска
+                 (состав, прогресс, действия); у каждой сессии запуск есть -->
             <router-link v-if="isAdmin && activeSession.launch_id"
-                         :to="`/admin/reassessment?launch=${activeSession.launch_id}`" class="ulink"
+                         :to="`/admin/reassessment/${activeSession.launch_id}`" class="ulink"
                          :data-testid="`session-launch-${activeSession.id}`"
-                         v-tooltip.top="'Сессия создана запуском переоценки — открыть запуск и его состав'">
+                         v-tooltip.top="'Сессия создана запуском — открыть карточку запуска: состав, прогресс, действия'">
               · запуск #{{ activeSession.launch_id }}</router-link>
             <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
             <span v-if="activeSession.deadline_history?.length" class="muted small"
@@ -59,6 +59,10 @@
                   v-tooltip.top="'Кто утверждает сессию, когда все стороны подтверждены: вышестоящий руководитель по цепочке либо администратор'">
               Утверждающий: <b>{{ approverName }}</b>
             </span>
+            <!-- назад в хаб «Оценки»: участнику сессии, у которого есть или было в ней
+                 задание (change assessments-hub-single-table) -->
+            <router-link v-if="activeSession.my_task" :to="`/assessments?employee=${route.params.id}`"
+                         class="ulink small" data-testid="session-my-tasks">← К моим заданиям</router-link>
           </div>
 
           <!-- сессия «на утверждении» с системными оценками или принудительной
@@ -581,8 +585,10 @@ const activeSession = ref<{ id: number; goal: string; deadline: string
   matrix_ids?: number[]
   /** типы, чей действующий не может оценивать (замена — на сессии администратором) */
   needs_replacement_types?: string[]
-  /** запуск, создавший сессию (null — персональная из карточки) */
+  /** запуск, создавший сессию (у каждой сессии есть; null — не пришёл в ответе) */
   launch_id?: number | null
+  /** у смотрящего есть или было в этой сессии задание — ссылка «← К моим заданиям» */
+  my_task?: boolean
   /** утверждающий (null — администратор) и комментарии к этапам сторон; имена
    *  авторов комментариев приходят только администратору */
   approver?: ApproverRef; comments?: SideComment[]
@@ -609,6 +615,7 @@ function loadActiveSession() {
             matrix_ids: open.matrix_ids ?? [],
             needs_replacement_types: open.needs_replacement_types ?? [],
             launch_id: open.launch_id ?? null,
+            my_task: open.my_task ?? false,
             approver: open.approver ?? null, comments: open.comments ?? [],
             approver_user_id: open.approver_user_id,
             completeness: open.completeness ?? null,

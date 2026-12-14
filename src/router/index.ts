@@ -33,7 +33,9 @@ const routes = [
         meta: { perm: 'ROLE_R_NOMINATION' } },
       { path: 'imports', component: () => import('../views/ImportsView.vue'),
         meta: { perm: 'ROLE_C_IMPORT' } },
-      { path: 'admin/:section?',
+      // третий сегмент — сущность внутри раздела: запуск (/admin/reassessment/12,
+      // мастер запуска — /admin/reassessment/new)
+      { path: 'admin/:section?/:id?',
         // подразделы админки — URL-роуты (/admin/dictionaries…): рефреш сохраняет
         // раздел; вкладки имеют собственные права, вход — по любому из списка
         component: () => import('../views/AdminView.vue'),

@@ -97,7 +97,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
@@ -120,6 +121,16 @@ const rows = ref<SchemasCoverageRow[]>([])
 const statusFilter = ref<string | null>(null)
 const typeFilter = ref<string[]>([])
 const search = ref('')
+const route = useRoute()
+const router = useRouter()
+/** вход с шага 2 пути настройки (?missing=1): панель открывается на ролях без
+ *  схемы; параметр расходуется — дальше фильтром управляет его поле. Вкладки
+ *  админки не перемонтируются, поэтому слушаем адрес */
+watch(() => route.query.missing, (wanted) => {
+  if (!wanted) return
+  statusFilter.value = 'missing'
+  void router.replace({ query: { ...route.query, missing: undefined } })
+}, { immediate: true })
 /** Выбор живёт по ключам пар: переживает смену фильтра/страницы (PrimeVue
  *  DataTable выкидывает из v-model строки вне текущего :value — инцидент 17.11:
  *  выбор тихо терялся, выгрузка уходила усечённой). */

@@ -10,7 +10,7 @@
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')" value="schemas">Матрицы компетенций</Tab>
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')" value="dictionaries">Справочники</Tab>
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')" value="schemas-coverage">Покрытие схем</Tab>
-        <Tab v-if="auth.can('ROLE_U_COMPETENCY_REASSESSMENT')" value="reassessment">Переоценка компетенций</Tab>
+        <Tab v-if="auth.can('ROLE_U_COMPETENCY_REASSESSMENT')" value="reassessment">Запуски</Tab>
         <Tab v-if="auth.can('ROLE_U_COMPETENCY_REASSESSMENT')" value="assessment-sessions">Ассесмент-сессии</Tab>
         <Tab v-if="auth.can('ROLE_U_ASSIGNMENTS')" value="assignments">Задания</Tab>
         <Tab value="rules">Правила повышений</Tab>
@@ -178,8 +178,15 @@
       <TabPanel value="schemas-coverage">
         <SchemasCoverageTab />
       </TabPanel>
+        <!-- вкладка «Запуски» — сущность: список (/admin/reassessment), мастер
+             (…/new), карточка (…/:id). Список живёт в KeepAlive — возврат из
+             карточки показывает его с прежними фильтрами -->
         <TabPanel value="reassessment">
-          <ReassessmentTab />
+          <KeepAlive include="ReassessmentTab">
+            <LaunchWizardView v-if="launchEntity === 'new'" />
+            <LaunchView v-else-if="launchId" :key="launchId" :launch-id="launchId" />
+            <ReassessmentTab v-else />
+          </KeepAlive>
         </TabPanel>
         <TabPanel value="assessment-sessions">
           <AssessmentSessionsTab />
@@ -302,6 +309,8 @@ import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
+import LaunchView from '../components/LaunchView.vue'
+import LaunchWizardView from '../components/LaunchWizardView.vue'
 import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
@@ -340,6 +349,10 @@ function goSection(section: string | number | undefined) {
   if (!section) return
   void router.push(`/admin/${section}`)
 }
+/** что открыто во вкладке «Запуски»: '' — список, 'new' — мастер, иначе id запуска */
+const launchEntity = computed(() => String(route.params?.id || ''))
+const launchId = computed(() => launchEntity.value !== 'new' && /^\d+$/.test(launchEntity.value)
+  ? Number(launchEntity.value) : 0)
 // недоступный/чужой раздел в URL — замена на первый доступный (URL остаётся честным)
 watch(activeSection, (s) => {
   if (String(route.params?.section || 'users') !== s) void router.replace(`/admin/${s}`)
