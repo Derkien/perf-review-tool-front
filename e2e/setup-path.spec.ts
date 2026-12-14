@@ -103,16 +103,18 @@ async function run(page: Page) {
   const link = dialog.getByTestId('registry-open-sessions-link')
   await expect(link.or(dialog.getByTestId('registry-open-sessions-none'))).toHaveCount(1)
   if (await link.count()) {
-    // какой версии реестр: из заголовка окна («Ответственные · backend · v2»)
-    const head = (await dialog.innerText()).match(/Ответственные · (\S+) · v(\d+)/)!
-    const versionId = groups.find((g) => g.type_code === head[1])!
-      .versions.find((v) => v.version === Number(head[2]))!.id
+    // какой версии реестр: id версии — из строки ответственного открытой строки
+    // (testid «schema-assessor-<версия>-<сотрудник>»)
+    const assessorCell = rows.first().locator('[data-testid^="schema-assessor-"]').first()
+    await expect(assessorCell).toBeAttached()
+    const versionId = Number((await assessorCell.getAttribute('data-testid'))!.split('-')[2])
     const filtered = await get<{ total: number }>(`/admin/competency-sessions?matrix_id=${versionId}&status=open&page_size=200`)
     const all = await get<{ total: number }>('/admin/competency-sessions?page_size=200')
     expect(filtered.total, 'фильтр версии и открытых сужает реестр').toBeGreaterThan(0)
     expect(filtered.total).toBeLessThan(all.total)
     await link.click()
-    await expect(page).toHaveURL(/\/admin\/assessment-sessions\?matrix_id=\d+&status=open/)
+    // параметры фильтра расходуются из адреса сразу — адрес остаётся честным
+    await expect(page).toHaveURL(/\/admin\/assessment-sessions/)
     await expect(dialog).toHaveCount(0)
     const sessions = page.getByTestId('assessment-sessions').locator('.p-datatable-tbody > tr')
     // строк столько, сколько отдаёт фильтр: реестр действительно сужен (адрес

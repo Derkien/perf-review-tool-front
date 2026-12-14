@@ -50,7 +50,7 @@
     <Column header="Статус" style="width: 110px">
       <template #body="{ data: l }">
         <Tag :value="LAUNCH_STATUS_LABELS[l.status]" :severity="LAUNCH_STATUS_SEVERITY[l.status]"
-             :data-testid="`launch-status-${l.id}`" />
+             class="wf-nowrap" :data-testid="`launch-status-${l.id}`" />
       </template>
     </Column>
     <Column header="Сотрудников" style="width: 100px">
