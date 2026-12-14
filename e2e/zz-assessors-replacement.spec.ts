@@ -50,10 +50,10 @@ function groupRowOf(schemas: SchemasPage, g: Group) {
     .filter({ hasText: g.specialty }).first()
 }
 
-/** Строка версии в раскрытой группе — по номеру. */
-function versionRowOf(groupRow: Locator, version: number): Locator {
-  return groupRow.locator('xpath=following-sibling::tr[1]').locator('.versions-table tbody tr')
-    .filter({ has: groupRow.page().locator('td:first-child', { hasText: new RegExp(`^v${version}$`) }) })
+/** Строка версии в группе роли — по номеру (первая ячейка строки — «vN»). */
+async function versionRowOf(schemas: SchemasPage, groupRow: Locator, version: number) {
+  const rows = await schemas.versionsOfRow(groupRow)
+  return rows.filter({ has: schemas.page.locator('td:first-child', { hasText: new RegExp(`^v${version}$`) }) })
 }
 
 test('деактивация ответственного: сессия под угрозой → замена в реестре → задание уходит новому', async ({ page, request }) => {
@@ -158,8 +158,7 @@ test('деактивация ответственного: сессия под �
     const schemas = new SchemasPage(page)
     await schemas.open()
     const groupRow = groupRowOf(schemas, softGroup)
-    await schemas.expandGroup(groupRow)
-    await versionRowOf(groupRow, softVersion.version).getByTestId('version-assessors').click()
+    await (await versionRowOf(schemas, groupRow, softVersion.version)).getByTestId('version-assessors').click()
     const registry = page.getByTestId('assessors-dialog')
     await registry.waitFor()
     const kovalevRow = registry.getByRole('row').filter({ hasText: 'Ковалёв' })
@@ -202,9 +201,9 @@ test('деактивация ответственного: сессия под �
     expect(withSpare.needs_replacement_types).toEqual([])
 
     // 4. убрать помеченного — он покидает и реестр, и список стороны; работу
-    //    ведёт назначенный действующим Ванков (группа раскрыта, диалог закрылся
+    //    ведёт назначенный действующим Ванков (таблица на месте, диалог закрылся
     //    после назначения — reopen без ре-навигации)
-    await versionRowOf(groupRow, softVersion.version).getByTestId('version-assessors').click()
+    await (await versionRowOf(schemas, groupRow, softVersion.version)).getByTestId('version-assessors').click()
     await registry.waitFor()
     await kovalevRow.getByRole('button', { name: 'Убрать' }).click()
     const confirm = page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
@@ -253,8 +252,7 @@ test('деактивация ответственного: сессия под �
     await login(page, ADMIN)
     await schemas.open()
     const archivedRow = groupRowOf(schemas, archived.g)
-    await schemas.expandGroup(archivedRow)
-    await versionRowOf(archivedRow, archived.v.version).getByTestId('version-assessors').click()
+    await (await versionRowOf(schemas, archivedRow, archived.v.version)).getByTestId('version-assessors').click()
     await registry.waitFor()
     await expect(registry.getByTestId('assessors-readonly-note')).toBeVisible()
     await expect(registry.getByTestId('assessors-assign')).toHaveCount(0)

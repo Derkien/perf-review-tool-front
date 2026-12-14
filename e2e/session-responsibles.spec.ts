@@ -287,9 +287,7 @@ async function runRegistryFlow(
     await login(page, ADMIN)
     const schemas = new SchemasPage(page)
     await schemas.open()
-    const groupRow = schemas.groupRow('Backend-разработчик')
-    await schemas.expandGroup(groupRow)
-    const versionRow = schemas.versionRow('активная')
+    const versionRow = await schemas.versionRow('активная', 'Backend-разработчик')
     await schemas.openAssessorsRegistry(versionRow)
     // порядок назначения — приоритет: номера и подписи ролей
     const loginovRow = schemas.assessorRow('Логинов Пётр')

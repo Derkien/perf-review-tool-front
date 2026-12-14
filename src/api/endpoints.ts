@@ -65,6 +65,9 @@ export type RadarData = {
   versions?: RadarVersion[]
   summary?: { overestimated: string[]; growth_zones: string[]; avg_self: number; avg_manager: number }
 }
+/** ответственный за оценку версии в порядке назначения; capable — активен и вправе
+ *  оценивать тип по учётной записи (первый способный — действующий в новых сессиях) */
+export type SchemaAssessor = { employee_id: number; full_name: string; capable: boolean }
 export type SchemaVersion = {
   id: number; version: number
   status: 'draft' | 'ready' | 'active' | 'deprecated' | 'archived'
@@ -72,6 +75,7 @@ export type SchemaVersion = {
   /** неактивная версия: чек-лист готовности — действие активации недоступно,
    *  пока ready=false (причины — failed_checks) */
   ready?: boolean; failed_checks?: string[]
+  assessors: SchemaAssessor[]
 }
 export type SchemaGroup = {
   type_code: string; specialty: string
@@ -758,7 +762,8 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/schemas/{matrix_id}/activate')
     return data as never
   },
-  /** Чек-лист готовности версии + реестр ответственных (change 4). */
+  /** Чек-лист готовности версии + реестр ответственных (change 4) + кого затронет
+   *  правка (открытые сессии версии) и кого можно назначить (кандидаты по типам). */
   async schemaReadiness(matrixId: number): Promise<{
     checks: Record<'items_imported' | 'norms_filled' | 'assessors_assigned'
       | 'no_fired_assessors', boolean>
@@ -770,6 +775,11 @@ export const competenciesApi = {
       no_right?: boolean }[]>
     /** открытые задания скоупа пары — их требование перейдёт на эту версию */
     unfinished_assignments: number
+    /** открытые сессии версии с действующим стороны этого типа — правка реестра затрагивает их */
+    open_sessions: { session_id: number; employee_id: number; employee_name: string | null
+      acting_employee_id: number | null; acting_name: string | null; at_risk: boolean }[]
+    /** способные и не входящие в реестр типа — только они предлагаются к назначению */
+    candidates: Record<string, { employee_id: number; full_name: string }[]>
   }> {
     const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/readiness', {
       params: { path: { matrix_id: matrixId } },
@@ -816,8 +826,11 @@ export const competenciesApi = {
     if (error) raise(error, 'DELETE assessors')
     return data as never
   },
+  /** Перенос с предыдущей версии — только способных; skipped_no_right — сколько
+   *  пропущено без права роли (change capability-before-list). */
   async copyAssessors(matrixId: number,
-                      fromMatrixId: number): Promise<{ copied: number; already: number; source_total: number }> {
+                      fromMatrixId: number): Promise<{ copied: number; already: number; source_total: number
+                        skipped_no_right: number }> {
     const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors/copy', {
       params: { path: { matrix_id: matrixId } },
       body: { from_matrix_id: fromMatrixId } as never,

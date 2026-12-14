@@ -21,9 +21,11 @@ const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(()
       v(35, 5, 'draft', { ready: false, failed_checks: ['assessors_assigned'] }),
     ],
     readyAll: { checks: { items_imported: true, norms_filled: true, assessors_assigned: true,
-      no_fired_assessors: true }, ready: true, types: ['soft'], assessors: { soft: [] } },
+      no_fired_assessors: true }, ready: true, types: ['soft'], assessors: { soft: [] },
+      open_sessions: [], candidates: { soft: [{ employee_id: 5, full_name: 'Логинов Пётр' }] } },
     notReady: { checks: { items_imported: true, norms_filled: true, assessors_assigned: false,
-      no_fired_assessors: true }, ready: false, types: ['soft'], assessors: { soft: [] } },
+      no_fired_assessors: true }, ready: false, types: ['soft'], assessors: { soft: [] },
+      open_sessions: [], candidates: {} },
   }
 })
 
@@ -34,7 +36,6 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
   competencyTypesApi: { all: vi.fn(async () => []) },
-  staffApi: { listEmployees: vi.fn(async () => [{ id: 5, full_name: 'Логинов Пётр' }]) },
   competenciesApi: {
     schemas: vi.fn(async () => ({ groups: [
       { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
@@ -47,7 +48,7 @@ vi.mock('../src/api/endpoints', () => ({
     // следствие правки для открытых сессий приходит с каждым ответом реестра
     assignAssessors: vi.fn(async () => ({ added: 1, ...noEffects })),
     removeAssessor: vi.fn(async () => ({ removed: true, ...noEffects })),
-    copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2 })),
+    copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2, skipped_no_right: 0 })),
     matrixItems: vi.fn(async () => []), schemaDemo: vi.fn(), schemaTemplate: vi.fn(),
     schemaExport: vi.fn(), previewSchemaImport: vi.fn(), applySchemaImport: vi.fn(),
     deleteSchemaDraft: vi.fn(async () => ({ ok: true })),
@@ -65,9 +66,11 @@ async function settle(ms = 30) {
 }
 
 type Wrapper = ReturnType<typeof mount>
-/** строка таблицы версий с текстом статуса (expansion рендерится только у раскрытой группы) */
+/** строка версии в общей таблице — со статусом (строки-заголовки групп статуса не несут) */
 function versionRow(w: Wrapper, statusText: string) {
-  return w.findAll('.versions-table tr').find((r) => r.text().includes(statusText))!
+  return w.findAll('[data-testid="schemas-table"] tr')
+    .filter((r) => r.find('[data-testid="schema-status"]').exists())
+    .find((r) => r.text().includes(statusText))!
 }
 
 const dialog = (w: Wrapper) => w.find('[data-testid="assessors-dialog"]')
@@ -77,10 +80,9 @@ const notice = (w: Wrapper) => w.find('[data-testid="registry-notice"]')
 describe('CompetencySchemasTab: ЖЦ версии и реестр оценщиков (change 4)', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
+  /** все версии — в одной таблице, без раскрытия группы */
   async function mountExpanded() {
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true } } })
-    await settle()
-    await w.find('.p-datatable-row-toggle-button').trigger('click')
     await settle()
     return w
   }
@@ -133,8 +135,9 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     expect(dialog(w).text()).toContain('Чек-лист готовности к активации')
-    // непокрытый тип — незакрытый пункт чек-листа; «переходного режима» нет
-    expect(dialog(w).findAll('.pi-times-circle').length).toBe(1)
+    // непокрытый тип — незакрытый пункт чек-листа, назван по имени; «переходного режима» нет
+    expect(dialog(w).find('[data-testid="readiness-line"]').text())
+      .toContain('Чек-лист готовности к активации не закрыт: Ответственные назначены по типам — soft')
     expect(dialog(w).text()).not.toContain('Переходный режим')
     expect(w.find('[data-testid="mark-ready"]').attributes('disabled')).toBeDefined()
 
@@ -376,5 +379,106 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       expect(dialog(w).find('[data-testid="assessor-no-right"]').text()).toBe('нет права разметки')
       expect(dialog(w).text()).not.toContain('активен')
     } finally { readiness.mockImplementation(baseImpl) }
+  })
+
+  // диалог реестра: готовность одной строкой, кого затронет правка, список — только
+  // из способных (design реш. D13; change capability-before-list)
+  it('готовность — одной строкой: закрытые пункты места не занимают', async () => {
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    expect(dialog(w).find('[data-testid="readiness-line"]').text())
+      .toContain('Чек-лист готовности к активации закрыт — версия готова.')
+    expect(dialog(w).find('.failed-list').exists()).toBe(false)
+  })
+
+  it('открытые сессии версии — с их действующими: понятно, кого затронет правка', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    readiness.mockResolvedValueOnce({ ...readyAll, open_sessions: [
+      { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
+        acting_employee_id: 5, acting_name: 'Логинов Пётр', at_risk: false },
+      { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор',
+        acting_employee_id: null, acting_name: null, at_risk: true },
+    ] })
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    const block = dialog(w).find('[data-testid="registry-open-sessions"]')
+    expect(block.text()).toContain('Открытых сессий по версии: 2')
+    expect(block.text()).toContain('Бэкендов Борис')
+    expect(block.text()).toContain('действует: Логинов Пётр')
+    expect(block.text()).toContain('Дзюба Виктор')
+    expect(block.text()).toContain('под угрозой срыва')
+    // сотрудник — ссылкой в карточку с его сессией
+    expect(block.find('[to="/staff/7?session=2"]').exists()).toBe(true)
+  })
+
+  it('открытых сессий больше пяти — пять строк и ссылка в реестр; нет — сказано, что правка коснётся только новых', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    readiness.mockResolvedValueOnce({ ...readyAll, open_sessions: Array.from({ length: 7 }, (_, i) => ({
+      session_id: i + 1, employee_id: i + 10, employee_name: `Тестов Тест №${i + 1}`,
+      acting_employee_id: 5, acting_name: 'Логинов Пётр', at_risk: false })) })
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    const block = dialog(w).find('[data-testid="registry-open-sessions"]')
+    expect(block.findAll('.open-session')).toHaveLength(5)
+    expect(block.find('[data-testid="registry-open-sessions-more"]').text())
+      .toContain('и ещё 2 — в реестре сессий')
+
+    // другая версия — своё состояние: сессий нет
+    ;(w.vm as any).assessorsVisible = false
+    await settle()
+    await versionRow(w, 'готова').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    const empty = dialog(w).find('[data-testid="registry-open-sessions"]')
+    expect(empty.text()).toContain('Открытых сессий по версии: 0')
+    expect(empty.text()).toContain('правка коснётся только новых сессий')
+  })
+
+  it('список назначения — только способные (кандидаты готовности); кандидатов нет — где выдать право', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    expect((w.vm as any).candidateOptions).toEqual([{ label: 'Логинов Пётр', value: 5 }])
+    expect(w.find('[data-testid="assessors-no-candidates"]').exists()).toBe(false)
+
+    readiness.mockResolvedValueOnce({ ...readyAll, candidates: {} })
+    ;(w.vm as any).assessorsVisible = false
+    await settle()
+    await versionRow(w, 'готова').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    expect((w.vm as any).candidateOptions).toEqual([])
+    expect(w.find('[data-testid="assessors-no-candidates"]').text())
+      .toContain('нет сотрудников с правом роли — назначьте роль в «Пользователи и роли»')
+  })
+
+  it('пока реестр грузится — загрузка, не «Нет данных»; ошибка запроса — явное состояние', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    let fail!: (e: unknown) => void
+    readiness.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }) as never)
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle(5)
+    expect(readiness).toHaveBeenCalledWith(35)
+    expect(dialog(w).find('[data-testid="registry-loading"]').exists()).toBe(true)
+    expect(dialog(w).text()).not.toContain('Нет данных')
+    fail(new Error('boom'))
+    await settle()
+    expect(dialog(w).find('[data-testid="registry-loading"]').exists()).toBe(false)
+    expect(dialog(w).find('[data-testid="registry-error"]').text()).toContain('Не удалось загрузить реестр версии')
+  })
+
+  it('перенос называет число пропущенных без права — предупреждением, не успехом', async () => {
+    const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
+    copy.mockResolvedValueOnce({ copied: 1, already: 0, source_total: 2, skipped_no_right: 1 })
+    const w = await mountExpanded()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    await w.findAll('button').find((b) => b.text().includes('Скопировать с предыдущей'))!.trigger('click')
+    await settle()
+    expect(notice(w).text()).toBe('Скопировано ответственных: 1. Пропущено без права оценки: 1')
+    expect((w.vm as any).registryNotice.severity).toBe('warn')
   })
 })

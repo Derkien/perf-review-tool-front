@@ -12,20 +12,23 @@ test('change 4: черновик → ответственные → готова
   await login(page, USERS.admin)
   const schemas = new SchemasPage(page)
   await schemas.open()
+  // все версии — в одной таблице (роль — заголовок группы строк); строки — в группе роли
+  const row = (status: string) => schemas.versionRow(status, 'Backend-разработчик')
 
-  await schemas.expandGroup(schemas.groupRow('Backend-разработчик'))
-  await expect(schemas.versionRow('черновик')).toContainText('v2')
-  await expect(schemas.versionRow('активная')).toContainText('v1')
+  await expect(await row('черновик')).toContainText('v2')
+  await expect(await row('активная')).toContainText('v1')
 
   // черновик без «Активировать»: новая версия проходит «Готова к активации» (ЖЦ change 4)
-  await expect(schemas.draftRow().getByRole('button', { name: 'Активировать' })).toHaveCount(0)
+  await expect(await row('черновик')).toHaveCount(1)
+  await expect((await row('черновик')).getByRole('button', { name: 'Активировать' })).toHaveCount(0)
 
-  // «Ответственные»: непокрытый тип — незакрытый пункт чек-листа; реестр —
-  // единственный источник исполнителей, «переходного режима» нет
-  await schemas.versionRow('черновик').getByTestId('version-assessors').click()
+  // «Ответственные»: непокрытый тип — незакрытый пункт чек-листа (готовность — одной
+  // строкой); реестр — единственный источник исполнителей, «переходного режима» нет
+  await (await row('черновик')).getByTestId('version-assessors').click()
   const registry = page.getByTestId('assessors-dialog')
   await expect(registry).toContainText('Чек-лист готовности к активации')
-  await expect(registry.locator('.pi-times-circle')).toHaveCount(1)
+  await expect(registry.getByTestId('readiness-line')).toContainText('не закрыт')
+  await expect(registry.getByTestId('readiness-line')).toContainText('Ответственные назначены по типам')
   await expect(registry.getByTestId('mark-ready')).toBeDisabled()
 
   // назначить оценщика soft — окно остаётся открытым: результат виден сразу
@@ -40,23 +43,23 @@ test('change 4: черновик → ответственные → готова
   await registry.waitFor({ state: 'hidden' })
 
   // «Готова к активации» → статус «готова»; «Активировать» на месте (окно закрылось)
-  await schemas.versionRow('черновик').getByTestId('version-assessors').click()
+  await (await row('черновик')).getByTestId('version-assessors').click()
   await registry.getByTestId('mark-ready').click()
   await registry.waitFor({ state: 'hidden' })
-  await expect(schemas.versionRow('готова')).toContainText('v2')
-  await schemas.versionRow('готова').getByRole('button', { name: 'Активировать' }).click()
+  await expect(await row('готова')).toContainText('v2')
+  await (await row('готова')).getByRole('button', { name: 'Активировать' }).click()
   // до нажатия видно, сколько незавершённых заданий скоупа перейдёт на новую версию
   await expect(schemas.dialog()).toContainText(/Незавершённых заданий по схеме(: \d+| нет)/)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/schema-lifecycle/03-activate-unfinished.png' })
   await schemas.confirmActivate()
-  await expect(schemas.versionRow('активная')).toContainText('v2')
-  await expect(schemas.versionRow('устаревшая')).toContainText('v1')
+  await expect(await row('активная')).toContainText('v2')
+  await expect(await row('устаревшая')).toContainText('v1')
 
   // прежняя версия — в архив; из архива можно вернуть активной
-  await schemas.versionRow('устаревшая').getByRole('button', { name: 'В архив' }).click()
+  await (await row('устаревшая')).getByRole('button', { name: 'В архив' }).click()
   await schemas.dialog().getByRole('button', { name: 'В архив' }).click()
-  await expect(schemas.versionRow('архивная')).toContainText('v1')
-  await expect(schemas.versionRow('архивная').getByRole('button', { name: 'Вернуть активной' })).toBeVisible()
+  await expect(await row('архивная')).toContainText('v1')
+  await expect((await row('архивная')).getByRole('button', { name: 'Вернуть активной' })).toBeVisible()
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/schema-lifecycle/02-lifecycle.png', fullPage: true })
 
   // маршрутизация только по реестру: новая сессия Самородского (не состоит ни в одном

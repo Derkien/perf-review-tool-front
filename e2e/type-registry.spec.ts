@@ -33,8 +33,7 @@ test.describe.serial('Реестр типов: e2e', () => {
       // отмена БЕЗ apply: в группе остаётся единственная версия без черновика
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-unchanged.png' })
       await schemas.cancel()
-      await schemas.expandGroup(schemas.groupRow('product'))
-      await expect(schemas.versionRows()).toHaveCount(1)
+      await expect(await schemas.versionsOf('product')).toHaveCount(1)
       test.skip(true, 'product-схема уже активна с прошлого прогона — версия не выросла')
     }
     await expect(page.getByRole('dialog')).toContainText('новая') // пара (product, backend) без активной версии
@@ -42,9 +41,7 @@ test.describe.serial('Реестр типов: e2e', () => {
     await schemas.apply()
 
     // 3. активация черновика через модалку подтверждения
-    const groupRow = schemas.groupRow('product')
-    await schemas.expandGroup(groupRow)
-    const draftRow = schemas.draftRow()
+    const draftRow = await schemas.draftRow('product')
     await schemas.openActivate(draftRow)
     await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await schemas.confirmActivate()

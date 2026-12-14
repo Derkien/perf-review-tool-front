@@ -2,41 +2,44 @@ import { Download, Locator } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
- * Вкладка «Матрицы компетенций»: реестр типов, импорт схемы с дифф-предпросмотром,
- * черновики и активация версий. Переиспользуется четырьмя спеками — единственное
- * место, где живут локаторы импорта и версий.
+ * Вкладка «Матрицы компетенций»: общая таблица версий (роль — заголовок группы
+ * строк), импорт схемы с дифф-предпросмотром, черновики и активация версий, реестр
+ * типов. Переиспользуется пятью спеками — единственное место, где живут локаторы
+ * импорта и версий.
  */
 export class SchemasPage extends AdminPage {
   readonly root: Locator
   readonly typesTable: Locator
   readonly assessorsDialog: Locator
+  readonly table: Locator
 
   constructor(page: import('@playwright/test').Page) {
     super(page)
     this.root = page.getByTestId('competency-schemas')
     this.typesTable = page.getByTestId('types-table')
     this.assessorsDialog = page.getByTestId('assessors-dialog')
+    this.table = page.getByTestId('schemas-table')
   }
 
   async open() {
     await this.gotoSection('/admin')
     await this.tab('Матрицы компетенций').click()
     await this.root.waitFor()
+    await this.table.waitFor()
   }
 
-  /** «Скачать шаблон» — ждём скачивание и клик в одном шаге (гонка). */
+  /** «Шаблон схемы» — ждём скачивание и клик в одном шаге (гонка). */
   async downloadTemplate(): Promise<Download> {
     const [download] = await Promise.all([
       this.page.waitForEvent('download'),
-      this.page.getByRole('button', { name: 'Скачать шаблон' }).click(),
+      this.page.getByTestId('schema-template').click(),
     ])
     return download
   }
 
-  /** Выбрать файл и открыть предпросмотр (диалог остаётся в спеке для ассертов). */
+  /** Выбрать файл — предпросмотр открывается сам (диалог остаётся в спеке для ассертов). */
   async importSchema(file: string) {
     await this.panel('Матрицы компетенций').locator('input[type="file"]').setInputFiles(file)
-    await this.page.getByRole('button', { name: 'Загрузить схему' }).click()
     await this.dialog().waitFor()
   }
 
@@ -67,23 +70,38 @@ export class SchemasPage extends AdminPage {
     await this.dialog().getByRole('button', { name: 'Отмена' }).click()
   }
 
-  /** Строка группы (type_code + specialty), например 'backend' или 'product'. */
+  /** Строки версий общей таблицы — без заголовков групп. */
+  versionRows(): Locator {
+    return this.table.locator('tbody > tr:not(.p-datatable-row-group-header)')
+  }
+
+  /** Строка-заголовок группы (роль) — например 'backend' или 'Backend-разработчик'. */
   groupRow(name: string): Locator {
-    return this.page.getByRole('row').filter({ hasText: name }).first()
+    return this.table.locator('tr.p-datatable-row-group-header').filter({ hasText: name }).first()
   }
 
-  async expandGroup(row: Locator) {
-    await row.locator('.p-datatable-row-toggle-button').click()
+  /** Версии одной группы — от её заголовка до заголовка следующей роли: у строк
+   *  группы столько же заголовков перед собой, сколько перед заголовком самой группы. */
+  async versionsOfRow(group: Locator): Promise<Locator> {
+    const headers = 'preceding-sibling::tr[contains(@class,"p-datatable-row-group-header")]'
+    const before = await group.locator(`xpath=${headers}`).count()
+    return this.table.locator(`xpath=descendant::tbody/tr[count(${headers}) = ${before + 1}]`)
   }
 
-  /** Строка черновика в раскрытой таблице версий. */
-  draftRow(): Locator {
-    return this.versionRow('черновик')
+  versionsOf(name: string): Promise<Locator> {
+    return this.versionsOfRow(this.groupRow(name))
   }
 
-  /** Строка версии по статусу в раскрытой таблице версий ('готова', 'устаревшая', …). */
-  versionRow(statusText: string): Locator {
-    return this.page.locator('.versions-table').getByRole('row').filter({ hasText: statusText }).first()
+  /** Строка версии по статусу ('готова', 'устаревшая', …) — в группе роли;
+   *  без группы — первая такая в таблице. */
+  async versionRow(statusText: string, group?: string): Promise<Locator> {
+    const rows = group ? await this.versionsOf(group) : this.versionRows()
+    return rows.filter({ hasText: statusText }).first()
+  }
+
+  /** Строка черновика в группе роли. */
+  draftRow(group?: string): Promise<Locator> {
+    return this.versionRow('черновик', group)
   }
 
   /** Назначить первого сотрудника ответственным по типу версии. Диалог
@@ -112,7 +130,7 @@ export class SchemasPage extends AdminPage {
   async openActivate(row: Locator) {
     if (!(await row.getByRole('button', { name: 'Активировать' }).count())) {
       const version = (await row.locator('td').first().innerText()).trim()
-      const byVersion = this.page.locator('.versions-table tr')
+      const byVersion = this.versionRows()
         .filter({ hasText: new RegExp(`^\\s*${version}(?!\\d)`) })
       await this.assignFirstAssessor(byVersion)
       await byVersion.getByTestId('version-assessors').click()
@@ -149,11 +167,6 @@ export class SchemasPage extends AdminPage {
     await this.page.getByTestId('type-title-input').fill(title)
     await this.page.getByTestId('type-submit').click()
     await this.typesTable.getByRole('row').filter({ hasText: code }).waitFor()
-  }
-
-  /** Единственная версия группы (без черновиков) — для rerun-проверок. */
-  versionRows(): Locator {
-    return this.page.locator('.versions-table').locator('tbody').getByRole('row')
   }
 
   // — реестр ответственных версии (change assessment-session-responsibles) —

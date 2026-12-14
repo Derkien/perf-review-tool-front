@@ -31,7 +31,7 @@ export class ReassessmentPage extends AdminPage {
 
   /** Список запусков по ссылке на один запуск (из реестра сессий, из карточки):
    *  тип списка — как у запуска, запуск раскрыт. */
-  async openLaunch(launchId: number) {
+  async openLinkedLaunch(launchId: number) {
     await this.gotoSection(`/admin/reassessment?launch=${launchId}`)
     await this.launchesTable.waitFor()
   }

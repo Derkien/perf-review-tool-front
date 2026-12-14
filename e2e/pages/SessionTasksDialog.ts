@@ -23,7 +23,7 @@ export class SessionTasksDialog {
   }
 
   async close() {
-    await this.dialog.locator('.p-dialog-header-button-close').click()
+    await this.dialog.locator('.p-dialog-close-button').click()
     await this.dialog.waitFor({ state: 'hidden' })
   }
 }

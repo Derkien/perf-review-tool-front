@@ -35,16 +35,19 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     const groupRow = schemas.groupRow('backend')
     await expect(groupRow.getByTestId('draft-badge')).toBeVisible()
 
-    // 4. демо-предпросмотр черновика (раскрытие группы → клик по черновику).
-    // Скоуп на вложенную таблицу версий: бейдж «есть черновик» матчится и в строке группы.
-    await schemas.expandGroup(groupRow)
-    const draftRow = schemas.draftRow()
+    // 4. демо-предпросмотр черновика: выбор строки версии открывает панель пунктов
+    // (бейдж «есть черновик» живёт в заголовке группы — строка ищется в группе роли)
+    const draftRow = await schemas.draftRow('backend')
     await draftRow.click()
-    await expect(page.getByText('демо-данные')).toBeVisible()
-    await expect(page.getByText('Схема ещё не опубликована')).toBeVisible()
-    await expect(page.getByText('E2E: пункт один').first()).toBeVisible()
-    await expect(page.getByText(/самооценка \d+ · рукля \d+/).first()).toBeVisible()
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/02-draft-demo.png', fullPage: true })
+    const panel = page.getByTestId('version-panel')
+    await expect(panel.getByText('демо-данные')).toBeVisible()
+    await expect(panel.getByText('Схема ещё не опубликована')).toBeVisible()
+    await expect(panel.getByText('E2E: пункт один').first()).toBeVisible()
+    await expect(panel.getByText(/самооценка \d+ · рукля \d+/).first()).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/02-draft-demo.png' })
+    // панель модальная — закрыть, прежде чем работать с таблицей
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'hidden' })
 
     // 5. активация через модалку подтверждения
     await schemas.openActivate(draftRow)

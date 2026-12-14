@@ -5,147 +5,163 @@
         <h2 style="margin:0 0 4px">Матрицы компетенций</h2>
         <p class="muted small" style="margin:0">
           Схема роли — конфигурация с версиями: черновик → активная → архивная.
-          Импорт создаёт черновик; активная версия меняется только явной активацией.
+          Загрузка файла создаёт черновик; активная версия меняется только явной активацией.
         </p>
       </div>
+      <!-- два действия: взять пустой шаблон → заполнить → загрузить; выбор файла
+           сразу открывает предпросмотр загрузки (design реш. D13) -->
       <div class="toolbar-actions">
-        <Button icon="pi pi-download" text rounded size="small" severity="secondary" aria-label="Скачать шаблон"
-                v-tooltip.top="'Скачать пустой шаблон схемы'"
-                :loading="busy" @click="downloadTemplate" />
-        <FileUpload mode="basic" custom-upload choose-label="Выбрать файл схемы"
-                    :accept="'.xlsx'" @select="onFileSelected" />
-        <Button icon="pi pi-upload" text rounded size="small" aria-label="Загрузить схему"
-                v-tooltip.top="'Импортировать заполненный шаблон схемы'"
-                :disabled="!file" :loading="busy" @click="uploadSchema" />
+        <Button icon="pi pi-download" label="Шаблон схемы" size="small" severity="secondary"
+                v-tooltip.top="'Скачать пустой шаблон схемы — заполните и загрузите обратно'"
+                :loading="busy" data-testid="schema-template" @click="downloadTemplate" />
+        <FileUpload mode="basic" custom-upload choose-icon="pi pi-upload"
+                    choose-label="Загрузить схему…" :accept="'.xlsx'" data-testid="schema-upload"
+                    @select="onFileSelected" />
       </div>
     </div>
 
-    <AppTable :value="groups" data-key="key" v-model:expanded-rows="expandedRows" size="small">
-      <Column expander style="width: 3rem" />
-      <Column header="Тип">
-        <template #body="{ data: g }">
-          <Tag :value="g.type_code"
-               :severity="g.type_code === 'hard' ? 'warn' : g.type_code === 'soft' ? 'info' : 'secondary'" />
-        </template>
-      </Column>
-      <Column field="specialty" header="Роль" />
-      <Column header="Активная версия">
-        <template #body="{ data: g }">
-          <template v-if="activeVersion(g)">
-            <Tag :value="`v${activeVersion(g)!.version}`" severity="success" />
-            <span class="muted small"> · пунктов {{ activeVersion(g)!.items_count }}</span>
-          </template>
-          <span v-else class="muted small">нет активной</span>
-        </template>
-      </Column>
-      <Column header="Черновик">
-        <template #body="{ data: g }">
-          <Tag v-if="g.has_draft" value="есть черновик" severity="warn"
+    <!-- все версии — строками одной таблицы, роль — группой строк (design реш. D13):
+         статус и ответственные видны без раскрытия, пункты версии — панелью по выбору строки -->
+    <AppTable :value="versionRows" row-key="id" size="small" :rows="100" table-testid="schemas-table"
+              row-group-mode="subheader" group-rows-by="group_key" @row-click="openPanel($event.data)">
+      <template #groupheader="{ data: r }">
+        <div class="group-head" :data-testid="`schema-group-${r.type_code}-${r.specialty}`">
+          <b>{{ r.specialty }}</b>
+          <Tag :value="r.type_code" :severity="typeSeverity(r.type_code)" />
+          <span v-if="groupActive(r.group_key)" class="muted small" data-testid="group-active">
+            активная v{{ groupActive(r.group_key)!.version }} · пунктов {{ groupActive(r.group_key)!.items_count }}
+          </span>
+          <span v-else class="muted small" data-testid="group-active">нет активной</span>
+          <Tag v-if="groupOf(r.group_key)?.has_draft" value="есть черновик" severity="warn"
                data-testid="draft-badge" />
-          <span v-else class="muted small">—</span>
-        </template>
-      </Column>
-      <Column header="Версий всего">
-        <template #body="{ data: g }">{{ g.versions.length }}</template>
-      </Column>
-      <Column header="Действия">
-        <template #body="{ data: g }">
-          <Button v-if="activeVersion(g)" icon="pi pi-file-export" text rounded size="small"
+          <!-- «Скачать текущую схему»: активная версия пары в формате импорта -->
+          <Button v-if="groupActive(r.group_key)" icon="pi pi-file-export" text rounded size="small"
                   aria-label="Скачать текущую схему"
                   v-tooltip.top="'Выгрузить активную версию в формате импорта — правь и загружай обратно'"
-                  :data-testid="`schema-export-${g.type_code}-${g.specialty}`"
-                  @click="downloadActiveSchema(g)" />
-        </template>
-      </Column>
-      <template #expansion="{ data: g }">
-        <div class="versions-block">
-          <AppTable :value="g.versions" size="small" class="versions-table"
-                     :row-class="(v: SchemaVersion) => v.id === selectedId ? 'row-selected' : ''"
-                     @row-click="selectVersion(g, $event.data)">
-            <Column header="Версия">
-              <template #body="{ data: v }"><b>v{{ v.version }}</b></template>
-            </Column>
-            <Column header="Статус">
-              <template #body="{ data: v }">
-                <Tag :value="statusLabel(v.status)" :severity="statusSeverity(v.status)"
-                     data-testid="schema-status" />
-              </template>
-            </Column>
-            <Column field="items_count" header="Пунктов" />
-            <Column header="Создана">
-              <template #body="{ data: v }">
-                <span class="small">{{ v.created_at ? new Date(v.created_at).toLocaleString('ru') : '—' }}</span>
-              </template>
-            </Column>
-            <Column header="Действия">
-              <template #body="{ data: v }">
-                <span class="acts">
-                  <!-- реестр открыт у версии любого статуса: у активной — заменить
-                       «требует замены» и дозначать ответственных; архивная — на чтение -->
-                  <Button icon="pi pi-users" text rounded size="small"
-                          aria-label="Ответственные"
-                          v-tooltip.top="'Ответственные за оценку: назначение, перенос, чек-лист готовности'"
-                          data-testid="version-assessors" @click.stop="openAssessors(g, v)" />
-                  <!-- активация — только из «готова» (новая версия проходит
-                       «Готова к активации» в диалоге ответственных); устаревшую и
-                       архивную возвращают повторной активацией. Чек-лист проверяется
-                       при каждой активации: неготовая версия — действие недоступно
-                       с причиной (regression: ready-версия застревала без кнопки) -->
-                  <Button v-if="v.status === 'ready'" icon="pi pi-check-circle" text rounded
-                          size="small" severity="success" aria-label="Активировать"
-                          :disabled="!v.ready" v-tooltip.top="activateHint(v)"
-                          data-testid="version-activate" @click.stop="confirmActivate(g, v)" />
-                  <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
-                          size="small" severity="secondary" aria-label="Вернуть активной"
-                          :disabled="!v.ready" v-tooltip.top="activateHint(v, true)"
-                          data-testid="version-reactivate" @click.stop="confirmActivate(g, v)" />
-                  <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
-                          size="small" severity="secondary" aria-label="В архив"
-                          v-tooltip.top="'Перенести в архив (руками)'"
-                          data-testid="version-archive" @click.stop="confirmArchive(v)" />
-                  <Button v-if="v.status === 'draft'" icon="pi pi-trash" text rounded
-                          size="small" severity="danger" aria-label="Удалить черновик"
-                          v-tooltip.top="'Удалить черновик'"
-                          data-testid="version-delete" @click.stop="confirmDelete(g, v)" />
-                </span>
-              </template>
-            </Column>
-          </AppTable>
-
-          <!-- детали версии: пункты с описаниями по грейдам + демо для черновика -->
-          <div v-if="selected && selectedGroup === g.key" class="version-detail">
-            <h3 style="margin:12px 0 6px">
-              Пункты версии v{{ selected.version }} — {{ g.specialty }}
-              <Tag :value="statusLabel(selected.status)" :severity="statusSeverity(selected.status)" />
-            </h3>
-            <div class="items-list">
-              <div v-for="it in versionItems" :key="it.id" class="item-row">
-                <span class="item-name" v-tooltip.top="itemTip(it)">{{ it.name }}</span>
-                <span v-if="it.category" class="muted small">{{ it.category }}</span>
-              </div>
-            </div>
-
-            <template v-if="selected.status === 'draft'">
-              <h3 style="margin:16px 0 4px">Предпросмотр примера заполнения</h3>
-              <Message severity="warn" :sticky="true">
-                <b>демо-данные</b> — автозаполнение для оценки схемы, не сохраняются как оценки.
-                Схема ещё не опубликована.
-              </Message>
-              <div v-if="demo" class="demo-grid">
-                <RadarChart :axis="demo.axis" :self="demo.self" :manager="demo.manager"
-                            :norm="demo.norm" height="480px" />
-                <div class="demo-table">
-                  <div v-for="(name, i) in demo.axis" :key="name" class="demo-row">
-                    <span class="item-name" v-tooltip.top="demoTip(i)">{{ name }}</span>
-                    <span class="muted small">самооценка {{ demo.self[i] }} · рукля {{ demo.manager[i] }}</span>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </div>
+                  :data-testid="`schema-export-${r.type_code}-${r.specialty}`"
+                  @click="downloadActiveSchema(groupOf(r.group_key)!)" />
         </div>
       </template>
+      <Column header="Версия" style="width: 90px">
+        <template #body="{ data: v }"><b>v{{ v.version }}</b></template>
+      </Column>
+      <Column header="Статус" style="width: 120px">
+        <template #body="{ data: v }">
+          <Tag :value="statusLabel(v.status)" :severity="statusSeverity(v.status)"
+               data-testid="schema-status" />
+        </template>
+      </Column>
+      <Column header="Пунктов" style="width: 90px">
+        <template #body="{ data: v }">{{ v.items_count }}</template>
+      </Column>
+      <!-- ответственные версии — в порядке назначения; первый способный — действующий
+           в новых сессиях, остальные запасные, без права роли — с пометкой -->
+      <Column header="Ответственные за оценку">
+        <template #body="{ data: v }">
+          <div v-if="v.assessors?.length" class="resp-list">
+            <div v-for="(a, i) in v.assessors" :key="a.employee_id" class="resp"
+                 :data-testid="`schema-assessor-${v.id}-${a.employee_id}`">
+              <span>{{ (i as number) + 1 }}. {{ a.full_name }}</span>
+              <span v-if="!a.capable" class="resp-role bad">нет права разметки</span>
+              <span v-else-if="firstCapable(v) === a.employee_id" class="resp-role acting">действующий</span>
+              <span v-else class="resp-role">запасной</span>
+            </div>
+          </div>
+          <span v-else class="muted small" data-testid="schema-assessors-empty">не назначены</span>
+        </template>
+      </Column>
+      <Column header="Создана" style="width: 130px">
+        <template #body="{ data: v }">
+          <span class="small">{{ v.created_at ? new Date(v.created_at).toLocaleString('ru') : '—' }}</span>
+        </template>
+      </Column>
+      <Column header="Действия" style="width: 190px">
+        <template #body="{ data: v }">
+          <span class="acts">
+            <!-- реестр открыт у версии любого статуса: у активной — заменить
+                 «требует замены» и дозначать ответственных; архивная — на чтение -->
+            <Button icon="pi pi-users" text rounded size="small"
+                    aria-label="Ответственные"
+                    v-tooltip.top="'Ответственные за оценку: назначение, перенос, готовность версии'"
+                    data-testid="version-assessors" @click.stop="openAssessors(v)" />
+            <!-- активация — только из «готова» (новая версия проходит
+                 «Готова к активации» в диалоге ответственных); устаревшую и
+                 архивную возвращают повторной активацией. Чек-лист проверяется
+                 при каждой активации: неготовая версия — действие недоступно
+                 с причиной (regression: ready-версия застревала без кнопки) -->
+            <Button v-if="v.status === 'ready'" icon="pi pi-check-circle" text rounded
+                    size="small" severity="success" aria-label="Активировать"
+                    :disabled="!v.ready" v-tooltip.top="activateHint(v)"
+                    data-testid="version-activate" @click.stop="confirmActivate(v)" />
+            <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
+                    size="small" severity="secondary" aria-label="Вернуть активной"
+                    :disabled="!v.ready" v-tooltip.top="activateHint(v, true)"
+                    data-testid="version-reactivate" @click.stop="confirmActivate(v)" />
+            <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
+                    size="small" severity="secondary" aria-label="В архив"
+                    v-tooltip.top="'Перенести в архив (руками)'"
+                    data-testid="version-archive" @click.stop="confirmArchive(v)" />
+            <Button v-if="v.status === 'draft'" icon="pi pi-trash" text rounded
+                    size="small" severity="danger" aria-label="Удалить черновик"
+                    v-tooltip.top="'Удалить черновик'"
+                    data-testid="version-delete" @click.stop="confirmDelete(v)" />
+          </span>
+        </template>
+      </Column>
     </AppTable>
+
+    <!-- пункты версии — панель по выбору строки: категория, название, порядок и
+         описания по грейдам (только чтение); у черновика — демо-предпросмотр заполнения -->
+    <Drawer v-model:visible="panelVisible" position="right" modal
+            :style="{ width: '620px', maxWidth: '94vw' }" data-testid="version-panel">
+      <template v-if="panelVersion" #header>
+        <div class="panel-title">
+          <b>v{{ panelVersion.version }} · {{ panelVersion.specialty }}</b>
+          <Tag :value="panelVersion.type_code" :severity="typeSeverity(panelVersion.type_code)" />
+          <Tag :value="statusLabel(panelVersion.status)" :severity="statusSeverity(panelVersion.status)" />
+          <span class="muted small">пунктов: {{ panelVersion.items_count }}</span>
+        </div>
+      </template>
+      <p v-if="panelLoading" class="muted small" data-testid="version-panel-loading">
+        Пункты версии загружаются…</p>
+      <template v-else>
+        <div v-if="versionItems.length" class="items-list">
+          <details v-for="(it, i) in versionItems" :key="it.id" class="item-row">
+            <summary>
+              <span class="ord">{{ i + 1 }}.</span>
+              <span class="item-name">{{ it.name }}</span>
+              <span v-if="it.category" class="muted small">{{ it.category }}</span>
+            </summary>
+            <dl class="levels">
+              <template v-for="[grade, text] in levelDescriptions(it)" :key="grade">
+                <dt>{{ grade }}</dt>
+                <dd>{{ text }}</dd>
+              </template>
+            </dl>
+            <p v-if="!levelDescriptions(it).length" class="muted small">описания по грейдам не заданы</p>
+          </details>
+        </div>
+        <p v-else class="muted small" data-testid="version-panel-empty">В версии нет пунктов</p>
+
+        <template v-if="panelVersion?.status === 'draft'">
+          <h3 style="margin:16px 0 4px">Предпросмотр примера заполнения</h3>
+          <Message severity="warn" :sticky="true">
+            <b>демо-данные</b> — автозаполнение для оценки схемы, не сохраняются как оценки.
+            Схема ещё не опубликована.
+          </Message>
+          <div v-if="demo" class="demo-grid">
+            <RadarChart :axis="demo.axis" :self="demo.self" :manager="demo.manager"
+                        :norm="demo.norm" height="480px" />
+            <div class="demo-table">
+              <div v-for="(name, i) in demo.axis" :key="name" class="demo-row">
+                <span class="item-name" v-tooltip.top="demoTip(i)">{{ name }}</span>
+                <span class="muted small">самооценка {{ demo.self[i] }} · рукля {{ demo.manager[i] }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </Drawer>
 
     <!-- реестр типов: вкладки профиля и валидация импорта строятся по нему (change 2) -->
     <h3 style="margin:18px 0 6px">Типы компетенций</h3>
@@ -276,40 +292,71 @@
                         :message="importErrors?.message || ''"
                         :errors="importErrors?.errors || []" />
 
-    <!-- реестр ответственных за оценку + чек-лист готовности (change 4) -->
+    <!-- реестр ответственных версии: готовность одной строкой, кого затронет правка
+         (открытые сессии), назначение — только из способных (design реш. D13) -->
     <Dialog v-model:visible="assessorsVisible" modal
-            :header="`Ответственные · ${assessorsGroup?.specialty || ''} · v${assessorsVersion?.version ?? ''}`"
-            style="width: 720px" data-testid="assessors-dialog">
-      <div v-if="readiness" class="assessors-body">
+            :header="`Ответственные · ${assessorsVersion?.specialty || ''} · v${assessorsVersion?.version ?? ''}`"
+            style="width: 760px" data-testid="assessors-dialog">
+      <p v-if="readinessLoading" class="muted small" data-testid="registry-loading">
+        Готовность версии и реестр загружаются…</p>
+      <Message v-else-if="readinessError" severity="error" :closable="false" data-testid="registry-error">
+        Не удалось загрузить реестр версии — закройте окно и откройте снова.</Message>
+      <div v-else-if="readiness" class="assessors-body">
         <!-- архивная версия: бэк даёт 409 на assign/remove/copy — форму скрываем -->
         <div v-if="assessorsReadonly" class="muted small" data-testid="assessors-readonly-note">
           Архивная версия — ответственные доступны только для чтения
         </div>
-        <!-- чек-лист готовности -->
-        <div class="readiness-block" data-testid="readiness-checks">
-          <b>Чек-лист готовности к активации</b>
-          <div v-for="(ok, key) in readiness.checks" :key="key" class="check-row">
-            <i class="pi" :class="ok ? 'pi-check-circle ok' : 'pi-times-circle bad'" />
-            <span>{{ checkLabel(String(key)) }}</span>
+        <!-- готовность — одной строкой: незакрытые пункты названы, закрытые места не занимают -->
+        <Message :severity="readiness.ready ? 'success' : 'warn'" :closable="false"
+                 data-testid="readiness-checks">
+          <div v-if="readiness.ready" data-testid="readiness-line">
+            Чек-лист готовности к активации закрыт — версия готова.
+          </div>
+          <div v-else data-testid="readiness-line">
+            Чек-лист готовности к активации не закрыт:
+            <ul class="failed-list">
+              <li v-for="f in failedChecks" :key="f.check">{{ f.text }}</li>
+            </ul>
           </div>
           <div class="muted small">
             Задания оценки получает первый способный — действующий, остальные —
             запасные; без назначенных по типу версия не активируется, а сессии
             сотрудникам не запускаются.
           </div>
+        </Message>
+        <!-- кого затронет правка реестра: открытые сессии версии и их действующие -->
+        <div class="open-sessions" data-testid="registry-open-sessions">
+          <b>Открытых сессий по версии: {{ openSessions.length }}</b>
+          <div v-for="s in openSessions.slice(0, SHOWN_SESSIONS)" :key="s.session_id" class="open-session">
+            <router-link :to="`/staff/${s.employee_id}?session=${s.session_id}`" class="ulink">
+              {{ s.employee_name || '—' }}</router-link>
+            <span class="muted small">· действует: {{ s.acting_name || 'нет способного' }}</span>
+            <Tag v-if="s.at_risk" value="под угрозой срыва" severity="danger" />
+          </div>
+          <!-- до пяти строк; свыше — ссылкой в реестр сессий этой версии -->
+          <router-link v-if="openSessions.length > SHOWN_SESSIONS"
+                       :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
+                       class="ulink small" data-testid="registry-open-sessions-more">
+            и ещё {{ openSessions.length - SHOWN_SESSIONS }} — в реестре сессий</router-link>
+          <p v-if="!openSessions.length" class="muted small">
+            Открытых сессий по версии нет — правка коснётся только новых сессий.</p>
         </div>
-        <!-- назначение по типу (скрыто у архивной — только чтение) -->
+        <!-- назначение по типу: список — только способные (кандидаты готовности версии) -->
         <div v-if="!assessorsReadonly" class="assign-row">
           <Select v-model="assessorsType" :options="readiness.types" size="small"
                   data-testid="assessors-type" class="grow" />
-          <MultiSelect v-model="assessorsPick" :options="employeeOptions" size="small"
+          <MultiSelect v-model="assessorsPick" :options="candidateOptions" size="small"
                        option-label="label" option-value="value" filter
-                       placeholder="Добавить сотрудников" class="grow"
-                       data-testid="assessors-pick" />
+                       :placeholder="candidateOptions.length ? 'Добавить сотрудников' : 'Нет кандидатов'"
+                       class="grow" data-testid="assessors-pick" />
           <Button label="Назначить" size="small" :loading="assessorsBusy"
                   :disabled="!assessorsPick.length" data-testid="assessors-assign"
                   @click="assignPicked" />
         </div>
+        <p v-if="!assessorsReadonly && !candidateOptions.length" class="muted small"
+           data-testid="assessors-no-candidates">
+          По типу «{{ assessorsType }}» нет сотрудников с правом роли — назначьте роль в «Пользователи и роли».
+        </p>
         <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
              первый способный станет действующим в новых сессиях, остальные — запасные -->
         <AppTable :value="assessorRows" size="small">
@@ -374,6 +421,7 @@ import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import Drawer from 'primevue/drawer'
 import FileUpload from 'primevue/fileupload'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
@@ -381,7 +429,7 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import RadarChart from './RadarChart.vue'
-import { competenciesApi, competencyTypesApi, staffApi } from '../api/endpoints'
+import { competenciesApi, competencyTypesApi } from '../api/endpoints'
 import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
 import type { CompetencyTypeAllRow, RadarData, RegistryEffects, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
@@ -392,18 +440,6 @@ import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
-
-/** сотрудники для выбора оценщиков (лениво — при открытии реестра) */
-const employeeOptions = ref<{ label: string; value: number }[]>([])
-
-async function loadEmployeeOptions() {
-  if (employeeOptions.value.length) return
-  try {
-    const rows = await staffApi.listEmployees()
-    employeeOptions.value = rows.map((e: { id: number; full_name: string }) =>
-      ({ label: e.full_name, value: e.id }))
-  } catch { employeeOptions.value = [] }
-}
 
 const CHECK_LABELS: Record<string, string> = {
   items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
@@ -427,12 +463,6 @@ function checkLabel(key: string): string {
 
 const overview = ref<SchemasOverview | null>(null)
 const registryTypes = ref<CompetencyTypeAllRow[]>([])
-// при data-key PrimeVue ждёт объект-мапу { rowKey: rowData } (тип any[] в дататипах неточен)
-const expandedRows = ref<any>({})
-const selectedId = ref<number | null>(null)
-const selectedGroup = ref<string | null>(null)
-const versionItems = ref<MatrixItemRow[]>([])
-const demo = ref<RadarData | null>(null)
 const busy = ref(false)
 
 type MatrixItemRow = Awaited<ReturnType<typeof competenciesApi.matrixItems>>[number]
@@ -440,13 +470,20 @@ type MatrixItemRow = Awaited<ReturnType<typeof competenciesApi.matrixItems>>[num
 type GroupRow = SchemaGroup & { key: string }
 const groups = computed<GroupRow[]>(() =>
   (overview.value?.groups || []).map((g) => ({ ...g, key: `${g.type_code}|${g.specialty}` })))
-const selected = computed(() => {
-  for (const g of groups.value) {
-    const v = g.versions.find((x) => x.id === selectedId.value)
-    if (v) return v
-  }
-  return null
-})
+const groupOf = (key: string): GroupRow | undefined => groups.value.find((g) => g.key === key)
+const groupActive = (key: string): SchemaVersion | undefined =>
+  groupOf(key)?.versions.find((v) => v.status === 'active')
+
+/** строка общей таблицы — версия со своей группой: роль задаёт группу строк */
+type VersionRow = SchemaVersion & { group_key: string; specialty: string; type_code: string }
+const versionRows = computed<VersionRow[]>(() => groups.value.flatMap((g) =>
+  g.versions.map((v) => ({ ...v, group_key: g.key, specialty: g.specialty, type_code: g.type_code }))))
+/** первый способный по порядку назначения — действующий в новых сессиях */
+const firstCapable = (v: SchemaVersion): number | undefined =>
+  v.assessors?.find((a) => a.capable)?.employee_id
+function typeSeverity(code: string): 'warn' | 'info' | 'secondary' {
+  return code === 'hard' ? 'warn' : code === 'soft' ? 'info' : 'secondary'
+}
 
 onMounted(load)
 
@@ -461,10 +498,6 @@ async function load() {
   } catch { registryTypes.value = [] }
 }
 
-function activeVersion(g: SchemaGroup): SchemaVersion | undefined {
-  return g.versions.find((v) => v.status === 'active')
-}
-
 function statusLabel(status: string): string {
   return ({ draft: 'черновик', ready: 'готова', active: 'активная',
             deprecated: 'устаревшая', archived: 'архивная' } as Record<string, string>)[status] || status
@@ -474,31 +507,48 @@ function statusSeverity(status: string): 'warn' | 'success' | 'secondary' | 'inf
             deprecated: 'secondary', archived: 'secondary' } as const)[status as 'draft'] || 'secondary'
 }
 
-async function selectVersion(g: GroupRow, v: SchemaVersion) {
-  selectedGroup.value = g.key
-  selectedId.value = v.id
+// --- панель пунктов версии: открывается выбором строки таблицы; содержимое грузится
+//     запросом — на каждое открытие новое состояние, без данных прежней версии ---
+const panelVisible = ref(false)
+const panelVersion = ref<VersionRow | null>(null)
+const panelLoading = ref(false)
+const versionItems = ref<MatrixItemRow[]>([])
+const demo = ref<RadarData | null>(null)
+/** номер открытия: ответ прежнего открытия не должен попасть в новую панель */
+let panelReq = 0
+
+async function openPanel(v: VersionRow) {
+  const req = ++panelReq
+  panelVersion.value = v
+  panelVisible.value = true
+  versionItems.value = []
   demo.value = null
+  panelLoading.value = true
   try {
-    versionItems.value = await competenciesApi.matrixItems(v.id)
+    const items = await competenciesApi.matrixItems(v.id)
+    if (req === panelReq) versionItems.value = items
   } catch (e) {
-    versionItems.value = []
-    toast.add({ severity: 'error', summary: 'Не удалось загрузить пункты', detail: errMsg(e), life: 8000 })
+    if (req === panelReq) {
+      toast.add({ severity: 'error', summary: 'Не удалось загрузить пункты', detail: errMsg(e), life: 8000 })
+    }
+  } finally {
+    if (req === panelReq) panelLoading.value = false
   }
   if (v.status === 'draft') {
     try {
-      demo.value = await competenciesApi.schemaDemo(v.id)
+      const d = await competenciesApi.schemaDemo(v.id)
+      if (req === panelReq) demo.value = d
     } catch { /* демо недоступно — блок просто не покажется */ }
   }
 }
 
-function itemTip(it: Record<string, unknown>): string {
-  const desc = it.level_descriptions as Record<string, string> | undefined
-  if (!desc || !Object.keys(desc).length) return 'описания по грейдам не заданы'
-  return Object.entries(desc).map(([g, t]) => `${g}: ${t}`).join('\n')
+/** описания пункта по грейдам — «грейд: текст» (не заданы — пусто) */
+function levelDescriptions(it: Record<string, unknown>): [string, string][] {
+  return Object.entries((it.level_descriptions as Record<string, string> | undefined) || {})
 }
 function demoTip(i: number): string {
   const it = versionItems.value[i]
-  return it ? itemTip(it) : ''
+  return it ? levelDescriptions(it).map(([g, t]) => `${g}: ${t}`).join('\n') : ''
 }
 
 async function downloadTemplate() {
@@ -516,16 +566,25 @@ async function downloadTemplate() {
   } finally { busy.value = false }
 }
 
-// --- загрузка схемы: файл → предпросмотр с диффом → apply (с опциональным force) ---
+// --- загрузка схемы: выбор файла → предпросмотр с диффом → apply (с опциональным force) ---
 
-const file = ref<File | null>(null)
 const previewVisible = ref(false)
 const uploadPreview = ref<Awaited<ReturnType<typeof competenciesApi.previewSchemaImport>> | null>(null)
 /** явный override администратора: черновики и для неизменившихся пар */
 const forceUpload = ref(false)
 
-function onFileSelected(e: { files: File[] }) {
-  file.value = e.files?.[0] || null
+/** выбранный файл сразу уходит в предпросмотр — отдельной кнопки «Загрузить» нет */
+async function onFileSelected(e: { files: File[] }) {
+  const file = e.files?.[0]
+  if (!file) return
+  busy.value = true
+  try {
+    uploadPreview.value = await competenciesApi.previewSchemaImport(file)
+    forceUpload.value = false
+    previewVisible.value = true
+  } catch (e) {
+    showImportErrors(e, 'Ошибка разбора файла')
+  } finally { busy.value = false }
 }
 
 /** изменившиеся пары — для структурных деталей под таблицей */
@@ -543,18 +602,6 @@ function pairStatusSeverity(s: SchemaDiffPair['status']): 'info' | 'warn' | 'sec
 /** пункт диффа — «категория/имя» (категория может быть пустой) */
 function diffItem(i: { category: string; name: string }): string {
   return i.category ? `${i.category}/${i.name}` : i.name
-}
-
-async function uploadSchema() {
-  if (!file.value) return
-  busy.value = true
-  try {
-    uploadPreview.value = await competenciesApi.previewSchemaImport(file.value)
-    forceUpload.value = false
-    previewVisible.value = true
-  } catch (e) {
-    showImportErrors(e, 'Ошибка разбора файла')
-  } finally { busy.value = false }
 }
 
 /** Блокирующие ошибки импорта — персистентная модалка со списком + файл ошибок
@@ -582,7 +629,6 @@ async function applyUpload() {
     toast.add({ severity: 'success',
                 summary: 'Схемы загружены: созданы черновики. Активация — вручную в этом разделе.', life: 8000 })
     previewVisible.value = false
-    file.value = null
     await load()
   } catch (e) {
     showImportErrors(e, 'Не удалось применить')
@@ -593,7 +639,7 @@ async function applyUpload() {
  * в формате импорта — правь и загружай обратно; повторный импорт без правок
  * не поднимает версию. */
 async function downloadActiveSchema(g: GroupRow) {
-  const v = activeVersion(g)
+  const v = groupActive(g.key)
   if (!v) return
   busy.value = true
   try {
@@ -667,8 +713,8 @@ async function saveType() {
 
 // --- активация и удаление черновика (модалки подтверждений) ---
 
-async function confirmActivate(g: GroupRow, v: SchemaVersion) {
-  const active = activeVersion(g)
+async function confirmActivate(v: VersionRow) {
+  const active = groupActive(v.group_key)
   // незавершённые задания скоупа — до подтверждения (число — из чек-листа
   // готовности; ошибку уже показал endpoints): открытая сессия остаётся на
   // снапшоте прежней версии, по новой идут новые запуски
@@ -677,7 +723,7 @@ async function confirmActivate(g: GroupRow, v: SchemaVersion) {
     unfinished = (await competenciesApi.schemaReadiness(v.id)).unfinished_assignments
   } catch { return }
   const ok = await confirmDialog.ask({
-    header: `Активировать схему «${g.specialty}» (${g.type_code})?`,
+    header: `Активировать схему «${v.specialty}» (${v.type_code})?`,
     message:
       'Заполнение перейдёт на эту версию; прежняя активная уйдёт в устаревшие, история сохранится.\n\n'
       + `Активировать версию: v${v.version}\n`
@@ -693,7 +739,6 @@ async function confirmActivate(g: GroupRow, v: SchemaVersion) {
     await competenciesApi.activateSchema(v.id)
     trackAction('admin.competency-schemas', { action: 'activate', matrix_id: v.id })
     toast.add({ severity: 'success', summary: `Версия v${v.version} активна`, life: 4000 })
-    selectedId.value = null
     await load()
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Не удалось активировать', detail: errMsg(e), life: 8000 })
@@ -719,17 +764,17 @@ async function confirmArchive(v: SchemaVersion) {
 type Readiness = Awaited<ReturnType<typeof competenciesApi.schemaReadiness>>
 
 const assessorsVisible = ref(false)
-const assessorsVersion = ref<SchemaVersion | null>(null)
-const assessorsGroup = ref<GroupRow | null>(null)
+const assessorsVersion = ref<VersionRow | null>(null)
 const readiness = ref<Readiness | null>(null)
+const readinessLoading = ref(false)
+const readinessError = ref(false)
 const assessorsBusy = ref(false)
 const assessorsType = ref('')
 const assessorsPick = ref<number[]>([])
 /** архивная версия — реестр только на чтение (бэк даёт 409 на изменения) */
 const assessorsReadonly = computed(() => assessorsVersion.value?.status === 'archived')
 
-function openAssessors(g: GroupRow, v: SchemaVersion) {
-  assessorsGroup.value = g
+function openAssessors(v: VersionRow) {
   assessorsVersion.value = v
   assessorsVisible.value = true
   // в диалоге — только загруженное: чек-лист и тип прежней версии не показываются
@@ -737,8 +782,31 @@ function openAssessors(g: GroupRow, v: SchemaVersion) {
   assessorsType.value = ''
   registryNotice.value = null
   void loadReadiness(v.id)
-  void loadEmployeeOptions()
 }
+
+/** незакрытые пункты чек-листа — только они занимают место; по ответственным —
+ *  какие типы без них */
+const failedChecks = computed(() => {
+  const r = readiness.value
+  if (!r) return []
+  const out: { check: string; text: string }[] = []
+  for (const [key, ok] of Object.entries(r.checks)) {
+    if (ok) continue
+    const bare = key === 'assessors_assigned'
+      ? r.types.filter((t) => !(r.assessors[t] || []).length) : []
+    out.push({ check: key, text: checkLabel(key) + (bare.length ? ` — ${bare.join(', ')}` : '') })
+  }
+  return out
+})
+/** открытые сессии версии с их действующими — кого затронет правка реестра */
+const openSessions = computed(() => readiness.value?.open_sessions || [])
+/** строк сессий в окне; свыше — ссылкой в реестр сессий версии */
+const SHOWN_SESSIONS = 5
+/** кого можно назначить по выбранному типу: способные, не входящие в реестр —
+ *  список выбора не предлагает того, кого нельзя записать (capability-before-list) */
+const candidateOptions = computed(() =>
+  (readiness.value?.candidates?.[assessorsType.value] || [])
+    .map((c) => ({ label: c.full_name, value: c.employee_id })))
 
 /** строки списка типа — в порядке назначения (сортировка реестра — бэк, D8) */
 const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
@@ -751,12 +819,20 @@ const actingId = computed(() =>
   assessorRows.value.find((a) => !a.needs_replacement && !a.no_right)?.employee_id)
 
 async function loadReadiness(matrixId: number) {
-  const data = await competenciesApi.schemaReadiness(matrixId)
-  readiness.value = data
-  // тип оценщика — из загруженного чек-листа: другой версии там нет (пустой
-  // селектор и «Нет данных» при первом открытии после иной версии)
-  if (data.types.length && !data.types.includes(assessorsType.value)) {
-    assessorsType.value = data.types[0]
+  readinessLoading.value = true
+  readinessError.value = false
+  try {
+    const data = await competenciesApi.schemaReadiness(matrixId)
+    readiness.value = data
+    // тип оценщика — из загруженного чек-листа: другой версии там нет (пустой
+    // селектор и «Нет данных» при первом открытии после иной версии)
+    if (data.types.length && !data.types.includes(assessorsType.value)) {
+      assessorsType.value = data.types[0]
+    }
+  } catch {
+    readinessError.value = true
+  } finally {
+    readinessLoading.value = false
   }
 }
 
@@ -844,9 +920,11 @@ async function removeAssessorRow(a: { employee_id: number; name: string;
 }
 
 async function copyFromPrevious() {
-  if (!assessorsVersion.value || !assessorsGroup.value) return
-  const prev = assessorsGroup.value.versions
-    .filter((v) => v.id !== assessorsVersion.value?.id)
+  const v = assessorsVersion.value
+  const group = v && groupOf(v.group_key)
+  if (!v || !group) return
+  const prev = group.versions
+    .filter((x) => x.id !== v.id)
     .sort((a, b) => b.version - a.version)[0]
   if (!prev) {
     registryNotice.value = { severity: 'warn', text: 'Предыдущей версии нет' }
@@ -854,17 +932,15 @@ async function copyFromPrevious() {
   }
   assessorsBusy.value = true
   try {
-    const r = await competenciesApi.copyAssessors(assessorsVersion.value.id, prev.id)
+    const r = await competenciesApi.copyAssessors(v.id, prev.id)
     // окно остаётся открытым — перенесённый список виден на месте
     await refreshAssessors()
     // «0» — не успех: объясняем, почему ничего не перенесено
     if (r.copied > 0) {
-      // по перечитанному списку версии — сколько перенесённых не способны работать
-      const fired = Object.values(readiness.value?.assessors || {}).flat()
-        .filter((a) => a.needs_replacement).length
-      registryNotice.value = { severity: 'success',
+      // переносится только способный — сколько пропущено без права, сказано явно
+      registryNotice.value = { severity: r.skipped_no_right ? 'warn' : 'success',
         text: `Скопировано ответственных: ${r.copied}`
-          + (fired ? `. Требует замены (деактивированы): ${fired}` : '') }
+          + (r.skipped_no_right ? `. Пропущено без права оценки: ${r.skipped_no_right}` : '') }
       await load()
     } else if (r.already > 0) {
       registryNotice.value = { severity: 'info',
@@ -888,10 +964,10 @@ async function markReady() {
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
-async function confirmDelete(g: GroupRow, v: SchemaVersion) {
+async function confirmDelete(v: VersionRow) {
   const ok = await confirmDialog.ask({
-    header: `Удалить черновик схемы «${g.specialty}» (${g.type_code})?`,
-    message: `Роль: ${g.specialty} (${g.type_code})\nУдалить черновик: v${v.version} (${v.items_count} пунктов)\n\n`
+    header: `Удалить черновик схемы «${v.specialty}» (${v.type_code})?`,
+    message: `Роль: ${v.specialty} (${v.type_code})\nУдалить черновик: v${v.version} (${v.items_count} пунктов)\n\n`
       + 'Черновик можно перезалить повторным импортом; опубликованные версии затронуты не будут.',
     okLabel: 'Удалить черновик',
     danger: true,
@@ -901,7 +977,6 @@ async function confirmDelete(g: GroupRow, v: SchemaVersion) {
     await competenciesApi.deleteSchemaDraft(v.id)
     trackAction('admin.competency-schemas', { action: 'delete-draft', matrix_id: v.id })
     toast.add({ severity: 'success', summary: `Черновик v${v.version} удалён`, life: 4000 })
-    if (selectedId.value === v.id) selectedId.value = null
     await load()
   } catch (e) {
     toast.add({ severity: 'error', summary: 'Не удалось удалить', detail: errMsg(e), life: 8000 })
@@ -912,16 +987,33 @@ async function confirmDelete(g: GroupRow, v: SchemaVersion) {
 <style scoped>
 .schemas-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.versions-block { padding: 4px 8px 8px; }
-.versions-table { margin-bottom: 6px; }
+/* заголовок группы (роль) — полоса над строками версий этой роли */
+:deep(.p-datatable-row-group-header) { background: #f1f5f9 !important; }
+:deep(.p-datatable-row-group-header td) { padding: 10px 12px !important; }
+.group-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.group-head b { font-size: 1rem; }
 .acts { display: flex; gap: 8px; }
-.items-list { max-width: 720px; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; }
-.item-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
-.item-name { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.demo-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; margin-top: 8px; }
+.resp-list { display: flex; flex-direction: column; gap: 2px; }
+.resp { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.resp-role { font-size: 0.78rem; color: #64748b; }
+.resp-role.acting { color: #0f172a; font-weight: 600; }
+.resp-role.bad { color: #b45309; }
+.panel-title { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.items-list { border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 12px; }
+/* пункт — раскрытие описаний по грейдам (только чтение) */
+.item-row summary { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; cursor: pointer; list-style: none; }
+.item-row summary::-webkit-details-marker { display: none; }
+.item-row summary::after { content: '▾'; color: #94a3b8; margin-left: auto; }
+.item-row[open] summary::after { content: '▴'; }
+.item-name { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord { color: #64748b; }
+.levels { margin: 0 0 8px 22px; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px;
+  font-size: 0.85rem; }
+.levels dt { font-weight: 600; }
+.levels dd { margin: 0; color: #334155; }
+.demo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 8px; }
 .demo-table { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; align-self: start; }
 .demo-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
-.without-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .diff-counts { margin-left: 6px; }
 .diff-details { margin: 6px 0; font-size: 0.85rem; }
 .diff-details summary { cursor: pointer; color: #2563eb; }
@@ -930,18 +1022,15 @@ async function confirmDelete(g: GroupRow, v: SchemaVersion) {
 .type-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .type-form .switch-row { flex-direction: row; align-items: center; }
 .assessors-body { display: flex; flex-direction: column; gap: 12px; }
-.readiness-block { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px;
-  display: flex; flex-direction: column; gap: 4px; }
-.check-row { display: flex; gap: 8px; align-items: center; }
-.check-row .ok { color: #16a34a; }
-.check-row .bad { color: #dc2626; }
+.failed-list { margin: 4px 0 0 18px; padding: 0; }
+.open-sessions { display: flex; flex-direction: column; gap: 4px; }
+.open-session { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .assign-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .assign-row .grow { flex: 1; min-width: 180px; }
-.ord { color: #64748b; }
 .ord-role { font-size: 0.78rem; color: #64748b; }
 .ord-role.acting { color: #0f172a; font-weight: 600; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .small { font-size: 0.78rem; }
-:deep(.row-selected) { background: #eff6ff !important; }
-@media (max-width: 900px) { .demo-grid { grid-template-columns: 1fr; } }
 </style>
