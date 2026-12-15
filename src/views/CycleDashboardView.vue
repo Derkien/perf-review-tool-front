@@ -313,15 +313,23 @@ const appliedCount = computed(() => Object.keys(preflightDecisions.value).length
 async function openPreflight() {
   if (!cycleId.value) return
   const report = await reviewsApi.competencyPreflight(cycleId.value)
+  const prev = preflightDecisions.value
   preflightRows.value = report.rows
-  preflightDecisions.value = Object.fromEntries(
-    report.rows.map((r) => [r.employee_id, r.suggested]))
+  // решения — предложения отчёта; в до-джойне выбранное пользователем по строке
+  // переживает перечитку после применения другой (иначе выбор, сделанный пока отчёт
+  // обновлялся, молча сбрасывался и применялось предложение), пока он доступен строке
+  preflightDecisions.value = Object.fromEntries(report.rows.map((r) => {
+    const kept = prev[r.employee_id]
+    return [r.employee_id,
+      doJoinMode.value && kept && decisionOptions(r).some((o) => o.value === kept) ? kept : r.suggested]
+  }))
   preflightVisible.value = true
 }
 
 /** до-джойн: тот же отчёт, но решения применяются по одному в начатый цикл */
 async function openDoJoin() {
   doJoinMode.value = true
+  preflightDecisions.value = {}  // предложения отчёта, а не выбор из диалога старта
   await openPreflight()
 }
 
@@ -335,6 +343,8 @@ async function applyDoJoin(r: { employee_id: number }) {
     await reviewsApi.preflightApply(cycleId.value, r.employee_id, decision)
     toast.add({ severity: 'success',
                 summary: `Решение применено (${decision})`, life: 4000 })
+    // по применённой строке — новое предложение отчёта
+    delete preflightDecisions.value[r.employee_id]
     await openPreflight()  // отчёт обновился (сессия создана/участник включён)
   } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
@@ -382,9 +392,9 @@ function pct(L: string) {
 
 onMounted(async () => {
   await refreshCycles()
+  // выбор цикла запускает load() через watcher
   cycleId.value = (cycles.value.find((c) => isActiveCycle(c.stage))
     || cycles.value[0])?.id || null
-  await load()
 })
 
 watch(cycleId, load)
@@ -394,12 +404,18 @@ async function refreshCycles() {
   cycles.value.forEach((c) => { c.label = cycleLabel(c) })
 }
 
+/** побеждает последний запрос: при смене цикла загрузки накладываются, ответ прежнего
+ *  цикла не должен затирать данные нового (та же гонка, что в AssessmentSessionsTab) */
+let loadSeq = 0
+
 async function load() {
   if (!cycleId.value) return
+  const seq = ++loadSeq
   const [dash, tr] = await Promise.all([
     reviewsApi.dashboard(cycleId.value),
     reviewsApi.transitions(cycleId.value),
   ])
+  if (seq !== loadSeq) return
   data.value = dash
   transitions.value = tr.transitions
   actions.value = (dash as any).actions || []

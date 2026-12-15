@@ -178,6 +178,46 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 4, 'accept')
   })
 
+  it('до-джойн: выбор по чужой строке переживает перечитку после применения', async () => {
+    // (поймано e2e review-preflight под нагрузкой, 15.12: «Зачесть» отложенному выбрали,
+    // пока отчёт перечитывался после применения другой строки, — перечитка сбросила
+    // его на предложение «Не включать», и в API ушло оно)
+    setAuth('admin')  // «Закрыть хвост» — только админу
+    const report = reviewsApi.competencyPreflight as any
+    const cycles = reviewsApi.cycles as any
+    cycles.mockResolvedValue([{ id: 3, name: 'Тестовый цикл', stage: 'self-review' }])
+    const fresh = { ...preflight, rows: [preflight.rows[0], { ...preflight.rows[3], deferred: true }] }
+    report.mockResolvedValue(fresh)
+    try {
+      const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+      await settle()
+      await w.find('[data-testid="dojoin-btn"]').trigger('click')
+      await settle()
+      const dialog = () => w.find('[data-testid="preflight-dialog"]')
+      // перечитка после применения Дзюбы идёт медленно
+      let release!: (v: unknown) => void
+      report.mockImplementationOnce(() => new Promise((r) => { release = r }))
+      await dialog().findAll('[data-testid="preflight-decision-1"] button')
+        .find((b) => b.text().includes('Закрыть хвост'))!.trigger('click')
+      await w.find('[data-testid="preflight-apply-1"]').trigger('click')
+      await settle()
+      expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 1, 'force_close')
+      // пока отчёт обновляется, по другой строке выбрали «Зачесть»
+      await dialog().findAll('[data-testid="preflight-decision-4"] button')
+        .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+      release(fresh)
+      await settle()
+      await w.find('[data-testid="preflight-apply-4"]').trigger('click')
+      await settle()
+      expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 4, 'accept')
+      // по применённой строке — предложение отчёта, а не прежний «Закрыть хвост»
+      expect((w.vm as any).preflightDecisions[1]).toBe('notify')
+    } finally {
+      report.mockImplementation(async () => preflight)
+      cycles.mockImplementation(async () => [{ id: 3, name: 'Тестовый цикл', stage: 'preparation' }])
+    }
+  })
+
   it('хвосты подчинённых подсвечены карточкой (urgent — «завершить как можно скорее»)', async () => {
     setAuth('line-manager')
     const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
@@ -187,5 +227,35 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(tails.exists()).toBe(true)
     expect(tails.text()).toContain('Дзюба Владимир')
     expect(tails.text()).toContain('завершить как можно скорее')
+  })
+
+  it('поздний ответ прежнего цикла не подменяет данные нового (гонка при смене цикла)', async () => {
+    // демо-мир: первый активный цикл — в стадии decision; пользователь сразу переключается
+    // на подготовку — ответ по decision приходит позже и затирал кнопки и действия нового
+    // (поймано e2e review-preflight, 15.12: под «подготовкой» оставались «Закрыть цикл»
+    // и действие стадии decision, кнопки старта не было)
+    setAuth()
+    vi.mocked(reviewsApi.cycles).mockResolvedValueOnce([
+      { id: 6, name: 'Решения', stage: 'decision' },
+      { id: 1, name: 'Подготовка', stage: 'preparation' }] as any)
+    let releaseDash!: (v: unknown) => void
+    let releaseTr!: (v: unknown) => void
+    vi.mocked(reviewsApi.dashboard).mockImplementationOnce(
+      () => new Promise((r) => { releaseDash = r }) as any)
+    vi.mocked(reviewsApi.transitions).mockImplementationOnce(
+      () => new Promise((r) => { releaseTr = r }) as any)
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    ;(w.vm as any).cycleId = 1
+    await settle()
+    releaseDash({ ...dash, actions: [{ code: 'create-decisions', count: 3,
+                                       title: 'Нет решений по сотрудникам — согласовать', href: '/decisions' }] })
+    releaseTr({ stage: 'decision', stage_label: 'Решения', transitions: [
+      { name: 'finish', label: 'Закрыть цикл', allowed: true, reasons: [], to: 'closed' }] })
+    await settle()
+    expect(reviewsApi.dashboard).toHaveBeenCalledTimes(2)
+    expect(w.text()).toContain('Начать сбор ачивок')
+    expect(w.text()).not.toContain('Закрыть цикл')
+    expect(w.text()).not.toContain('Нет решений по сотрудникам')
   })
 })
