@@ -191,26 +191,33 @@
             </span>
           </div>
           <div class="mark-table">
-            <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
-              <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
-              <!-- маркер заполненности: сохранено в сессии или предзаполнение (v3) -->
-              <i class="pi mark-saved"
-                 :class="markSavedIds.has(row.item_id) ? 'pi-check-circle sc-ok' : 'pi-circle muted'"
-                 :data-testid="`mark-saved-${row.item_id}`"
-                 v-tooltip.top="markSavedIds.has(row.item_id)
-                   ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
-              <span class="mark-current-wrap" data-testid="mark-current-level"
-                    v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
-                <span class="current-bar" data-testid="current-bar">
-                  <i v-for="i in 10" :key="i" class="tick"
-                     :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
+            <!-- после смены вкладки типа здесь до ответа матрицы строки прежнего типа:
+                 под новой вкладкой они не показываются и не сохраняются -->
+            <p v-if="matrixType !== kind" class="muted small" data-testid="marks-loading">
+              Загрузка пунктов…
+            </p>
+            <template v-else>
+              <div v-for="row in matrixRows" :key="row.item_id" class="mark-row">
+                <span class="mark-name" v-tooltip.top="rowLevel(row)">{{ row.item }}</span>
+                <!-- маркер заполненности: сохранено в сессии или предзаполнение (v3) -->
+                <i class="pi mark-saved"
+                   :class="markSavedIds.has(row.item_id) ? 'pi-check-circle sc-ok' : 'pi-circle muted'"
+                   :data-testid="`mark-saved-${row.item_id}`"
+                   v-tooltip.top="markSavedIds.has(row.item_id)
+                     ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
+                <span class="mark-current-wrap" data-testid="mark-current-level"
+                      v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
+                  <span class="current-bar" data-testid="current-bar">
+                    <i v-for="i in 10" :key="i" class="tick"
+                       :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
+                  </span>
+                  <span class="muted small">{{ currentLevel(row) }}</span>
                 </span>
-                <span class="muted small">{{ currentLevel(row) }}</span>
-              </span>
-              <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
-                      option-label="label" option-value="value" filter placeholder="—"
-                      size="small" class="mark-select" />
-            </div>
+                <Select v-model="markDraft[row.item_id]" :options="gradeOptions"
+                        option-label="label" option-value="value" filter placeholder="—"
+                        size="small" class="mark-select" />
+              </div>
+            </template>
           </div>
           <!-- комментарий к этапу: обязательный к завершению стороны, до 500
                символов; отдельный на каждый тип от каждого оценивающего -->
@@ -227,7 +234,8 @@
             </span>
           </label>
           <div class="mark-actions">
-            <Button label="Сохранить черновик" size="small" :loading="busy" @click="saveMarks" />
+            <Button label="Сохранить черновик" size="small" :loading="busy"
+                    :disabled="matrixType !== kind" @click="saveMarks" />
             <Button label="Закрыть" size="small" text @click="markMode = false" />
           </div>
         </div>
@@ -1110,6 +1118,9 @@ const STATUS_LABELS: Record<string, string> = {
 }
 const radar = ref<RadarData | null>(null)
 const matrixRows = ref<MatrixRow[]>([])
+/** тип загруженных matrixRows: после смены вкладки строки прежнего типа в форме не
+ *  показываются и не сохраняются, пока не придёт матрица выбранного */
+const matrixType = ref('')
 /** история — сессии-пары (v2) */
 const sessions = ref<any[]>([])
 const markMode = ref(false)
@@ -1301,7 +1312,11 @@ async function load() {
   // вкладка сменилась, пока грузился радар: её загружает уже другой вызов load()
   if (type !== kind.value) return
   try {
-    matrixRows.value = await competenciesApi.matrix(props.employeeId, type)
+    const rows = await competenciesApi.matrix(props.employeeId, type)
+    // вкладка сменилась, пока шла матрица: строки прежнего типа не подменяют новую
+    if (type !== kind.value) return
+    matrixRows.value = rows
+    matrixType.value = type
     matrixRows.value.forEach((r) => {
       // предзаполнение: последняя разметка, при её отсутствии — уровень нормы
       // пункта (минимальный грейд, покрывающий норму; при отсутствии нормы в
@@ -1313,7 +1328,7 @@ async function load() {
         ? props.grade : ''
       markDraft.value[r.item_id] = last || normLevel || fallbackGrade
     })
-  } catch { matrixRows.value = [] }
+  } catch { matrixRows.value = []; matrixType.value = type }
   try {
     sessions.value = await competenciesApi.sessions(props.employeeId)
   } catch { sessions.value = [] }

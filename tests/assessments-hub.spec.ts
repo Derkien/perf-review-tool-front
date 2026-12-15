@@ -1325,6 +1325,48 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     const sel = w.find('.mark-select')
     expect(sel.text()).toContain('Старший 1')
   })
+
+  it('смена вкладки типа: строки прежнего типа не показываются и не сохраняются, пока не пришла матрица выбранного', async () => {
+    setAuth()
+    verdict = { self: false, soft: true, hard: true }
+    // матрица каждого типа — свои пункты (в e2e под нагрузкой под «Софтами» уходил
+    // повторный черновик hard-пунктов)
+    const matrix = competenciesApi.matrix as ReturnType<typeof vi.fn>
+    const rowsOf = (type: string) => [
+      { type_code: type, specialty: 'backend', item_id: type === 'hard' ? 1 : 2,
+        item: `Пункт ${type}`, category: '', descriptions: {}, self: null, manager: null },
+    ]
+    matrix.mockImplementation(async (_id: number, type: string) => rowsOf(type))
+    try {
+      const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades,
+                                                   grade: 'Старший 1' },
+                                         global: { stubs: { teleport: true } } })
+      await settle()
+      await w.find('[data-testid="open-mark-form-btn"]').trigger('click')
+      await settle()
+      expect(w.find('.mark-row').text()).toContain('Пункт hard')
+      const saveBtn = () => w.findAll('button').find((b) => b.text() === 'Сохранить черновик')!
+      expect(saveBtn().attributes('disabled')).toBeUndefined()
+      // матрица soft идёт медленно: в форме — загрузка, а не строки hard под вкладкой «Софты»
+      let release!: (rows: unknown[]) => void
+      matrix.mockImplementationOnce(() => new Promise((r) => { release = r }))
+      await w.findAll('button').find((b) => b.text() === 'Софты')!.trigger('click')
+      await settle()
+      expect(w.find('[data-testid="marks-loading"]').exists()).toBe(true)
+      expect(w.find('.mark-row').exists()).toBe(false)
+      expect(saveBtn().attributes('disabled')).toBeDefined()
+      release(rowsOf('soft'))
+      await settle()
+      expect(w.find('[data-testid="marks-loading"]').exists()).toBe(false)
+      expect(w.find('.mark-row').text()).toContain('Пункт soft')
+      expect(saveBtn().attributes('disabled')).toBeUndefined()
+    } finally {
+      matrix.mockImplementation(async () => [
+        { type_code: 'soft', specialty: 'backend', item_id: 1, item: 'Пункт A', category: '',
+          descriptions: {}, self: null, manager: null },
+      ])
+    }
+  })
 })
 
 describe('WorkflowSchema: значок заданий перехода (14.2)', () => {
