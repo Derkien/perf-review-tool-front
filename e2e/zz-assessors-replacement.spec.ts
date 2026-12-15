@@ -17,19 +17,18 @@ import { SchemasPage } from './pages/SchemasPage'
  * запасным и убрать помеченного → сторона сессии переведена, новому ушло задание
  * с целью сессии. Архивная версия — реестр только на чтение.
  *
- * Идёт последней (zz-): импорт деактивирует всех, кого нет в файле;
- * мир возвращается повторным импортом полной матрицы.
- *
- * shortcut: шаг 4 (убрать помеченного) рассчитан на мир полного прогона — там
- * у версии сессии (soft v2 после прежних спек) открытых сессий, кроме нашей, нет.
- * На свежем сиде сессия создаётся на soft v1 с открытыми сессиями сида: Ковалёв —
- * последний ответственный чужой сессии, бэк отвечает 409 (верно по правилу).
+ * Самодостаточен — проходит один на свежем стеке и в любой компании: роль замены и
+ * сессии стека готовит сам, а не прежние спеки. Идёт последней (zz-): импорт
+ * деактивирует всех, кого нет в файле, подготовка мира удаляет сессии сотрудников;
+ * кадры возвращаются повторным импортом полной матрицы, роль замены — из сида (finally).
  */
 const KOVALEV = 'kovalev_t_p@itgri.ru'
 // замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует
 // в оценке. Входит линейным руководителем: софты оценивает только роль line — назначенный
 // без права заданий не получает (единое правило исполнителя)
 const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }
+// роль Ванкова в демо-мире — возвращается в finally
+const VANKOV_SEED = { email: 'cto_v@itgri.ru', role: 'cto' }
 const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -68,8 +67,15 @@ test('деактивация ответственного: сессия под �
   const kovalev = await employeeId(request, KOVALEV)
   const vankov = await employeeId(request, VANKOV.email)
 
-  // мир спека: свежая открытая сессия Дзюбы; ответственный по soft её версии — Ковалёв
-  await resetFreshSessions(request, auth, dzuba)
+  // мир спека: сессии стека убраны, затем свежая открытая сессия Дзюбы; ответственный по
+  // soft её версии — Ковалёв. Чужие открытые сессии на активной soft (их создают соседи
+  // по стеку) держат Ковалёва последним ответственным — после замены убрать его было бы
+  // нельзя (409, верно по правилу); спек идёт последним, чужие сессии после него не нужны
+  const everyone = (await (await request.get('/api/v1/staff/employees?active=true', { headers: auth })).json()) as { id: number }[]
+  for (const e of everyone) await resetFreshSessions(request, auth, e.id)
+  // роль замены — до открытия диалога: список способных загружается при открытии,
+  // а dev-токен синхронизирует роль учётки первым же запросом
+  await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV) })
   const launched = await request.post('/api/v1/competencies/assessment-sessions', {
     headers: auth, data: { employee_id: dzuba, goal: 'regular', reason: 'e2e: замена ответственного' } })
   expect(launched.status(), `сессия: ${await launched.text()}`).toBe(201)
@@ -170,10 +176,7 @@ test('деактивация ответственного: сессия под �
     await expect(kovalevRow).toContainText('требует замены')
     await expect(registry.getByTestId('readiness-checks')).toContainText('Уволенных оценщиков нет')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/02-registry-needs-replacement.png' })
-    //    запрос с типом soft и id нового; диалог остаётся открытым. Роль учётки замены —
-    //    до назначения: состав исполнителей считается по ней, а dev-токен
-    //    синхронизирует роль первым же запросом
-    await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV) })
+    //    запрос с типом soft и id нового; диалог остаётся открытым
     await registry.getByTestId('assessors-pick').click()
     const assigning = page.waitForResponse((r) => r.request().method() === 'POST'
       && r.url().endsWith(registryPath))
@@ -269,7 +272,8 @@ test('деактивация ответственного: сессия под �
     await sessionsPage.searchQ('Дзюба')
     await expect(sessionsPage.table.getByTestId(`session-at-risk-${sessionId}`)).toHaveCount(0)
   } finally {
-    // мир обратно: полная матрица снова активирует Ковалёва
+    // мир обратно: полная матрица снова активирует Ковалёва, Ванков — снова CTO
     await importStaff(request, auth, 'staff-org-seed.xlsx')
+    await request.get('/api/v1/auth/me', { headers: await userAuth(request, VANKOV_SEED) })
   }
 })

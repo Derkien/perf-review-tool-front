@@ -1,9 +1,12 @@
 import { defineConfig } from '@playwright/test'
 
-// E2E против ИЗОЛИРОВАННОГО эфемерного стенда (compose.e2e.yaml: nginx :8081 → api :8001),
-// мир создаёт scripts/seed_demo.py, снос стека — scripts/e2e.sh (down -v). Живой стенд :8080
-// e2e не трогает: тесты не оставляют следов в его БД по построению.
-// Запуск: npm run test:e2e (обёртка scripts/e2e.sh). Vitest — компонентный уровень.
+// E2E против ИЗОЛИРОВАННЫХ эфемерных стеков (compose.e2e.yaml: nginx → api), мир создаёт
+// scripts/seed_demo.py, подъём и снос — scripts/e2e.sh. Адрес берётся из E2E_BASE_URL:
+// обёртка поднимает E2E_SHARDS стеков (по умолчанию 4) и на каждом гоняет свой
+// последовательный прогон. Живой стенд :8080 e2e не трогает: тесты не оставляют следов
+// в его БД по построению.
+// Запуск: npm run test:e2e (обёртка scripts/e2e.sh; отдельный спек — подстрокой имени).
+// Vitest — компонентный уровень.
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,

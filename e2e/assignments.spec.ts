@@ -341,6 +341,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // принудительное закрытие — действие строки задания: кнопка на каждую
     // незакрытую схему (пробелы в self soft/hard и пустой manager hard — закрываем все)
     const forceCloseBtns = () => assignments.forceCloseBtns('Дзюба')
+    // реестр грузится, а count() элемента не ждёт — под нагрузкой полного прогона получал 0
+    await expect(forceCloseBtns().first()).toBeVisible()
     let remaining = await forceCloseBtns().count()
     expect(remaining).toBeGreaterThan(0)
     while (remaining > 0) {

@@ -47,6 +47,10 @@ vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask: vi.fn(async () => 'причина') }),
 }))
 
+// адрес общий на файл: тесты ссылки ставят ?ids=… — перед каждым тестом он чистый,
+// иначе список «по ссылке» доставался соседям в зависимости от порядка
+beforeEach(() => { route.query = {} })
+
 // v-tooltip не регистрируем — глушим предупреждения о директивах/компонентах
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -78,12 +82,22 @@ function setManager() {
   return auth
 }
 
+/** администратор с полными правами на список и участников цикла */
+function setAdmin() {
+  setActivePinia(createPinia())
+  const auth = useAuth()
+  auth.me = {
+    id: 1, email: 'a@itgri.ru', full_name: 'A', role: 'admin', roles: ['admin'],
+    permissions: ['ROLE_R_STAFF', 'ROLE_U_CYCLE_PARTICIPANTS', 'ROLE_C_CYCLE_BROADCAST',
+                  'ROLE_C_PEER_ASSIGNMENT'],
+    has_subordinates: true,
+  } as any
+  return auth
+}
+
 describe('StaffListView: список по ссылке (?ids=…)', () => {
   const wait = () => new Promise((r) => setTimeout(r, 20))
-  beforeEach(() => {
-    vi.clearAllMocks()
-    route.query = {}
-  })
+  beforeEach(() => { vi.clearAllMocks() })
 
   it('по ссылке показаны только сотрудники из неё, с пометкой; без режима «моих»', async () => {
     setManager()
@@ -207,14 +221,7 @@ describe('MassActionBar (fixes8)', () => {
 describe('StaffListView (fixes8: вёрстка и поведение)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    setActivePinia(createPinia())
-    const auth = useAuth()
-    auth.me = {
-      id: 1, email: 'a@itgri.ru', full_name: 'A', role: 'admin', roles: ['admin'],
-      permissions: ['ROLE_R_STAFF', 'ROLE_U_CYCLE_PARTICIPANTS', 'ROLE_C_CYCLE_BROADCAST',
-                    'ROLE_C_PEER_ASSIGNMENT'],
-      has_subordinates: true,
-    } as any
+    setAdmin()
   })
 
   it('фильтры — лаконичная шапка над таблицей (поиск/специализация/грейд/мои/участие)', async () => {
@@ -274,6 +281,10 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
 
 
 describe('StaffListView: выбор по ключам AppTable (перевод срезов 17.11)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setAdmin()  // своя pinia: тест шёл первым в перемешанном порядке и брал чужую
+  })
   it('выбор переживает смену данных; select-all дорабатывает выбор, а не сбрасывает', async () => {
     const w = mountPage()
     const vm: any = w.vm

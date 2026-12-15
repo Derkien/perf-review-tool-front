@@ -85,6 +85,16 @@ test('карточка: «Продлить дедлайн» — новая да�
 
 test('реестр: департамент охватывает подчинённые группы; массовое продление всем по фильтру', async ({ page, request }) => {
   const auth = await adminAuth(request)
+  // мир теста — сам: открытая сессия в каждой из двух групп. Сидовые не годятся:
+  // соседи по стеку (bulk-launch, launch-linkage) чистят сессии своих сотрудников
+  for (const email of ['backendov_b_b@itgri.ru', DZIUBA_EMAIL]) {
+    const employee = await employeeId(request, email)
+    await resetFreshSessions(request, auth, employee)
+    const launched = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: employee, goal: 'regular', reason: 'e2e: продление по департаменту' },
+    })
+    expect(launched.status(), `сессия ${email}: ${await launched.text()}`).toBe(201)
+  }
   const units = (await (await request.get('/api/v1/staff/org-units', { headers: auth })).json()) as
     { id: number; parent_id: number | null; name: string }[]
   const dept = units.find((u) => u.parent_id === null)!

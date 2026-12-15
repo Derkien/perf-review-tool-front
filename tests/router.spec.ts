@@ -5,10 +5,12 @@ vi.mock('../src/api/endpoints', () => ({
   postActivity: vi.fn(async () => undefined),
 }))
 
-// перехват регистрации: регрессия бага «401 без редиректа» — хендлер обязан быть установлен
-const unauthorizedHandler = vi.hoisted(() => vi.fn())
+// перехват регистрации: регрессия бага «401 без редиректа» — хендлер обязан быть установлен.
+// Обычная переменная, не реализация мока: моки сбрасываются перед каждым тестом, а
+// регистрация происходит один раз — при импорте роутера
+const registered = vi.hoisted(() => ({ handler: null as (() => void) | null }))
 vi.mock('../src/api/client', () => ({
-  setUnauthorizedHandler: (fn: () => void) => { unauthorizedHandler.mockImplementation(fn) },
+  setUnauthorizedHandler: (fn: () => void) => { registered.handler = fn },
   client: { GET: vi.fn(), POST: vi.fn() },
 }))
 
@@ -18,6 +20,15 @@ import router, { homeForAuth } from '../src/router'
 
 const canAll = () => true
 const canNone = () => false
+
+/** Вход на путь. Роутер один на все тесты, а push на путь, где уже стоим, — дублирующая
+ *  навигация: guard на ней не запускается, тест проходил или падал от порядка соседей. */
+async function enter(path: string) {
+  if (router.currentRoute.value.path === path) {
+    await router.push(path === '/my-review' ? '/dashboard' : '/my-review')
+  }
+  await router.push(path)
+}
 
 describe('router guards (permissions)', () => {
   it('homeForAuth: с правом ROLE_R_DASHBOARD → /dashboard, без → /my-review', () => {
@@ -32,8 +43,7 @@ describe('router guards (permissions)', () => {
       id: 1, email: 'e@x.ru', full_name: 'E', role: 'employee', roles: ['employee'],
       permissions: ['ROLE_V_EMPLOYEE_SUBORDINATE'], has_subordinates: false,
     }
-    await router.push('/dashboard')
-    await router.isReady()
+    await enter('/dashboard')
     expect(router.currentRoute.value.path).toBe('/my-review')
   })
 
@@ -44,8 +54,7 @@ describe('router guards (permissions)', () => {
       id: 1, email: 'e@x.ru', full_name: 'E', role: 'employee', roles: ['employee'],
       permissions: [], has_subordinates: false,
     }
-    await router.push('/admin')
-    await router.isReady()
+    await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/my-review')
   })
 
@@ -56,8 +65,7 @@ describe('router guards (permissions)', () => {
       id: 2, email: 'a@x.ru', full_name: 'A', role: 'admin', roles: ['admin'],
       permissions: ['ROLE_U_SETTINGS', 'ROLE_R_DASHBOARD'], has_subordinates: true,
     }
-    await router.push('/admin')
-    await router.isReady()
+    await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/admin')
   })
 })
@@ -70,8 +78,7 @@ describe('router guards: массив пермишенов /admin (competency-ma
       id: 3, email: 'm@x.ru', full_name: 'M', role: 'admin', roles: ['admin'],
       permissions: ['ROLE_U_COMPETENCY_MATRIX', 'ROLE_R_DASHBOARD'], has_subordinates: false,
     }
-    await router.push('/admin')
-    await router.isReady()
+    await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/admin')
   })
 
@@ -82,9 +89,7 @@ describe('router guards: массив пермишенов /admin (competency-ma
       id: 4, email: 'l@x.ru', full_name: 'L', role: 'line-manager', roles: ['line-manager'],
       permissions: ['ROLE_R_DASHBOARD'], has_subordinates: true,
     }
-    await router.push('/my-review')  // уходим с /admin, иначе guard не сработает
-    await router.push('/admin')
-    await router.isReady()
+    await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/dashboard')
   })
 })
@@ -94,8 +99,7 @@ describe('router: прямая ссылка без авторизации — в
     setActivePinia(createPinia())
     const auth = useAuth()
     auth.me = null
-    await router.push('/admin/schemas-coverage')
-    await router.isReady()
+    await enter('/admin/schemas-coverage')
     expect(router.currentRoute.value.path).toBe('/login')
     expect(router.currentRoute.value.query.redirect).toBe('/admin/schemas-coverage')
     // «логин» прошёл: me с правами появился; LoginView делает replace(redirect) —
@@ -105,12 +109,10 @@ describe('router: прямая ссылка без авторизации — в
       permissions: ['ROLE_U_COMPETENCY_MATRIX', 'ROLE_R_DASHBOARD'], has_subordinates: false,
     }
     await router.push('/admin/schemas-coverage')  // replace(redirect) из LoginView
-    await router.isReady()
     expect(router.currentRoute.value.path).toBe('/admin/schemas-coverage')
 
     // а авторизованный заход на /login с redirect уводит сразу на исходный путь
     await router.push('/login?redirect=/admin/schemas')
-    await router.isReady()
     expect(router.currentRoute.value.path).toBe('/admin/schemas')
   })
 
@@ -122,14 +124,13 @@ describe('router: прямая ссылка без авторизации — в
       permissions: ['ROLE_R_DASHBOARD'], has_subordinates: false,
     }
     await router.push('/login?redirect=https://evil.example')
-    await router.isReady()
     expect(router.currentRoute.value.path).toBe('/dashboard')
   })
 })
 
 describe('router: 401 от API — редирект на /login', () => {
   it('хендлер протухания зарегистрирован и ведёт на /login (регрессия: не был зарегистрирован — только тосты)', async () => {
-    expect(unauthorizedHandler.getMockImplementation()).toBeTypeOf('function')
+    expect(registered.handler).toBeTypeOf('function')
 
     setActivePinia(createPinia())
     const auth = useAuth()
@@ -137,16 +138,13 @@ describe('router: 401 от API — редирект на /login', () => {
       id: 5, email: 't@x.ru', full_name: 'T', role: 'employee', roles: ['employee'],
       permissions: ['ROLE_R_DASHBOARD'], has_subordinates: false,
     }
-    await router.push('/dashboard')
-    await router.isReady()
+    await enter('/dashboard')
     expect(router.currentRoute.value.path).toBe('/dashboard')
 
-    unauthorizedHandler.mock.calls.length = 0
-    unauthorizedHandler()  // клиент дропнул сессию и позвал хендлер
-    // push асинхронен (lazy-компонент логина + guard) — даём навигации завершиться
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    await router.isReady()
-    expect(auth.me).toBeNull()          // стор сброшен — guard пустит на /login
-    expect(router.currentRoute.value.path).toBe('/login')
+    registered.handler!()  // клиент дропнул сессию и позвал хендлер
+    // переход асинхронен (lazy-компонент логина + guard) — ждём результат, а не паузу:
+    // под нагрузкой полного прогона первой загрузки экрана логина 50мс не хватало
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(auth.me).toBeNull()          // стор сброшен
   })
 })
