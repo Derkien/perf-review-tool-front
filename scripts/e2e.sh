@@ -1,22 +1,26 @@
 #!/bin/sh
 # Изолированный e2e-прогон (openspec: tests-isolation-parallel): E2E_SHARDS эфемерных
 # стеков (по умолчанию 4), у каждого своя БД и свой демо-мир (compose.e2e.yaml, порты
-# 8001+N / 8081+N). Спеки раскладываются по стекам по кругу по алфавиту; на каждом стеке —
-# свой последовательный прогон Playwright (workers: 1 в конфиге): у стека один клиент,
-# спеки одного стека видят только друг друга. E2E_SHARDS=1 — прежний режим: один стек :8081.
+# 8001+N / 8081+N). На каждом стеке — свой последовательный прогон Playwright (workers: 1
+# в конфиге): у стека один клиент, спеки одного стека видят только друг друга.
+# E2E_SHARDS=1 — прежний режим: один стек :8081.
+# Раскладка по стекам — по времени прошлого прогона (кэш node_modules/.cache/e2e-timing.tsv,
+# заполняет scripts/e2e-timing.js из JSON-отчётов Playwright): длинные вперёд, каждый — на
+# самый свободный стек. Спека без замера получает среднее время; без кэша веса равны — по
+# кругу по алфавиту. Внутри стека порядок алфавитный: спек, меняющий мир (zz-…), идёт
+# последним. Раскладка печатается в шапке прогона — компания соседей зависит от замеров.
 # Live-стенд :8080 не участвует — e2e не оставляет следов в его БД по построению.
 # Подъём/снос/пересборка стека — ../perf-review-tool-api/scripts/e2e_stack.sh
 # (общая логика с api/scripts/e2e_check.sh).
 # Аргументы: подстроки имён спеков (без «--», например `assignments`) и опции Playwright
 # (с «--», например `--headed`); без аргументов — все спеки.
-# shortcut: раскладка без весов — самый тяжёлый спек лимитирует ускорение; перейти на
-# баланс по времени, когда разброс веток превысит полминуты
 set -e
 cd "$(dirname "$0")/.."
 
 API_DIR=../perf-review-tool-api
 STACK=$API_DIR/scripts/e2e_stack.sh
 SHARDS=${E2E_SHARDS:-4}
+TIMING=node_modules/.cache/e2e-timing.tsv
 TMP=$(mktemp -d /tmp/e2e-run.XXXXXX)
 NL='
 '
@@ -44,6 +48,40 @@ total=$(printf '%s\n' "$SPECS" | wc -l | tr -d ' ')
 N=$SHARDS
 [ "$SHARDS" -le "$total" ] || N=$total
 
+# раскладка по стекам: N строк — спеки стека через пробел, внутри стека — по алфавиту
+assign() {
+  printf '%s\n' "$SPECS" | awk -v N="$N" -v cache="$TIMING" '
+    BEGIN {  # веса — время спеков в прошлом прогоне
+      while ((getline line < cache) > 0) {
+        split(line, a, "\t")
+        if (a[2] ~ /^[0-9]+$/ && a[2] > 0) { w[a[1]] = a[2]; sum += a[2]; cnt++ }
+      }
+    }
+    { names[n++] = $0 }
+    END {
+      avg = cnt ? sum / cnt : 0
+      for (i = 0; i < n; i++) { ord[i] = i; wts[i] = (names[i] in w) ? w[names[i]] : avg }
+      for (i = 1; i < n; i++) {  # от тяжёлого к лёгкому; при равном весе — по имени
+        cur = ord[i]
+        for (j = i - 1; j >= 0 && (wts[ord[j]] < wts[cur] || (wts[ord[j]] == wts[cur] && names[ord[j]] > names[cur])); j--)
+          ord[j + 1] = ord[j]
+        ord[j + 1] = cur
+      }
+      rot = 0
+      for (p = 0; p < n; p++) {  # каждый — на самый свободный стек; при равной загрузке — по кругу
+        i = ord[p]; best = rot % N
+        for (k = 0; k < N; k++) if (load[k] < load[best]) best = k
+        shardOf[names[i]] = best; load[best] += wts[i]; rot = best + 1
+      }
+      for (k = 0; k < N; k++) {
+        line = ""
+        for (i = 0; i < n; i++) if (shardOf[names[i]] == k) line = line (line ? " " : "") names[i]
+        print line
+      }
+    }'
+}
+PLAN=$(assign)
+
 bring_up() {  # $1 — номер стека: подъём + демо-сид в его пустую базу
   E2E_SHARD=$1 sh $STACK up \
     && $API_DIR/.venv/bin/python $API_DIR/scripts/seed_demo.py --base-url http://localhost:$((8001 + $1))
@@ -52,15 +90,20 @@ run_shard() {  # $1 — номер стека: свой последовател
   n=$1
   set --
   # аргументы собираются по строке (спеки стека, затем опции): пробелы внутри не рвутся
-  while IFS= read -r spec; do set -- "$@" "$spec"; done <<EOF
-$(printf '%s\n' "$SPECS" | awk -v n="$N" -v i="$n" 'NR % n == i % n')
+  while IFS= read -r spec; do [ -n "$spec" ] && set -- "$@" "$spec"; done <<EOF
+$(printf '%s\n' "$PLAN" | sed -n "$((n + 1))p" | tr ' ' '\n')
 EOF
+  # у каждого стека свой --output; у единственного — прежний test-results/.
+  # Список вживую и JSON-отчёт — источник времени спеков для раскладки следующего прогона.
+  # Опции запуска идут последними и перекрывают обёрточные (своя --reporter оставит
+  # время спеков не обновлённым)
+  [ "$N" -gt 1 ] && set -- "$@" "--output=test-results/shard-$n"
+  set -- "$@" --reporter=list,json
   while IFS= read -r opt; do [ -n "$opt" ] && set -- "$@" "$opt"; done <<EOF
 $OPTS
 EOF
-  # у каждого стека свой --output; у единственного — прежний test-results/
-  [ "$N" -gt 1 ] && set -- "$@" "--output=test-results/shard-$n"
-  { E2E_BASE_URL=http://localhost:$((8081 + n)) npx playwright test "$@"
+  { E2E_BASE_URL=http://localhost:$((8081 + n)) PLAYWRIGHT_JSON_OUTPUT_NAME="$TMP/shard-$n.json" \
+      npx playwright test "$@"
     echo $? > "$TMP/shard-$n.code"
   } 2>&1 | awk -v p="[стек $n] " '{ print p $0; fflush() }'
 }
@@ -75,7 +118,7 @@ while [ "$i" -lt "$N" ]; do
          && grep -q 'SEED OK' "$TMP/up-$i.log"; }; then
     echo "стек #$i не поднялся или не засеян:" >&2; cat "$TMP/up-$i.log" >&2; exit 1
   fi
-  echo "стек #$i: $(printf '%s\n' "$SPECS" | awk -v n="$N" -v i="$i" 'NR % n == i % n' | sed 's#e2e/##; s#\.spec\.ts##' | tr '\n' ' ')"
+  echo "стек #$i: $(printf '%s\n' "$PLAN" | sed -n "$((i + 1))p" | sed 's#e2e/##g; s#\.spec\.ts##g')"
   i=$((i + 1))
 done
 
@@ -84,6 +127,12 @@ started=$(date +%s)
 i=0
 while [ "$i" -lt "$N" ]; do run_shard "$i" & i=$((i + 1)); done
 wait
+
+# время спеков этого прогона — в кэш раскладки следующего
+mkdir -p "$(dirname "$TIMING")"
+node scripts/e2e-timing.js "$TIMING" "$TMP"/shard-*.json > "$TMP/timing.tsv" \
+  || echo "время спеков не сохранено — следующий прогон ляжет по прежнему кэшу" >&2
+[ -s "$TMP/timing.tsv" ] && mv "$TMP/timing.tsv" "$TIMING"
 
 echo "== итог =="
 failed=''
