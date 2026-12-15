@@ -289,10 +289,14 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     const labels = w.find('[data-testid="state-filter"]').findAll('button').map((b) => b.text())
     expect(labels).toEqual(['Требует действия · 4', 'Ожидают · 2', 'Завершено · 1'])
     const text = w.text()
-    for (const h of ['ФИО', 'Специализация', 'Грейд', 'Команда', 'Тип задания', 'Состояние',
+    for (const h of ['ФИО', 'Специализация · грейд · команда', 'Тип задания', 'Состояние',
                      'Что ждёт / почему', 'Действие']) {
       expect(text).toContain(h)
     }
+    // специализация, грейд и команда — одной строкой, пустые части не оставляют разделителей
+    const profile = w.findAll('[data-testid="assignments-table"] tbody td:nth-child(2)').map((c) => c.text())
+    expect(profile.some((t) => t.includes(' · '))).toBe(true)
+    for (const t of profile) expect(t).not.toMatch(/^ · | ·  · | · $/)
     // типы заданий словами (очередь утверждения в этом тесте пуста — её строка
     // «Утверждение сессии» проверяется отдельным тестом ниже)
     expect(text).toContain('Карточка селф-ревью')

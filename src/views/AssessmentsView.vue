@@ -40,14 +40,14 @@
         <Column header="ФИО">
           <template #body="{ data: r }">{{ r.name }}</template>
         </Column>
-        <Column header="Специализация">
-          <template #body="{ data: r }">{{ r.spec || '—' }}</template>
-        </Column>
-        <Column header="Грейд">
-          <template #body="{ data: r }"><span class="nowrap">{{ r.grade || '—' }}</span></template>
-        </Column>
-        <Column header="Команда">
-          <template #body="{ data: r }">{{ r.unit || '—' }}</template>
+        <Column header="Специализация · грейд · команда">
+          <template #body="{ data: r }">
+            <!-- части не рвутся внутри («Старший 1»), перенос — по разделителю -->
+            <span v-if="!profileParts(r).length">—</span>
+            <template v-for="(part, i) in profileParts(r)" :key="i">
+              <span v-if="i"> · </span><span class="nowrap">{{ part }}</span>
+            </template>
+          </template>
         </Column>
         <Column header="Тип задания">
           <template #body="{ data: r }">
@@ -404,6 +404,8 @@ const stateOptions = computed(() => (['action', 'waiting', 'done'] as StateFilte
   value, label: `${STATE_TITLES[value]} · ${countOf(value)}`,
 })))
 const stateRows = computed(() => commonRows.value.filter((r) => r.state === stateFilter.value))
+/** колонка «Специализация · грейд · команда»: заполненные части через разделитель */
+const profileParts = (r: HubRow): string[] => [r.spec, r.grade, r.unit].filter(Boolean)
 
 const typeOptions = computed(() => {
   const seen = new Map<string, string>()
