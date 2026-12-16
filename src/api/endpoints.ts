@@ -1506,13 +1506,17 @@ export const assignmentsApi = {
 }
 
 export type RegistryFilters = {
-  kind?: string; status?: string; assignee_id?: number; launch_id?: number
+  kind?: string; status?: string; assignee_id?: number; subject_id?: number
+  launch_id?: number; assignment_id?: number
   overdue?: boolean; q?: string; page?: number; page_size?: number
+  sort_by?: string; sort_order?: 'asc' | 'desc'
 }
 
 export const adminAssignmentsApi = {
   async list(filters: RegistryFilters = {}): Promise<{
     total: number; items: AssignmentDto[]; kind_titles: Record<string, string>
+    /** overdue — число строк для плашки «Просрочено» под остальными фильтрами */
+    counts: { overdue: number }
   }> {
     const { data, error } = await client.GET('/admin/assignments', {
       params: { query: filters as never },
@@ -1728,7 +1732,14 @@ export const adminSessionsApi = {
     if (error) raise(error, '/admin/competencies/session-workflow')
     return data as never
   },
-  async list(filters: SessionRegistryFilter & { page?: number; page_size?: number } = {}): Promise<{ items: AdminSessionRow[]; total: number }> {
+  /** counts — числа плашек быстрых фильтров под остальными условиями (без статуса
+   *  и без самих плашек); сортировка — sort_by из колонок: id, kind, assignee,
+   *  subject, status, due_date, launch, updated */
+  async list(filters: SessionRegistryFilter & { page?: number; page_size?: number;
+    sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<{
+    items: AdminSessionRow[]; total: number
+    counts: { overdue: number; needs_review: number; filled: number; on_approval: number }
+  }> {
     const { data, error } = await client.GET('/admin/competency-sessions', {
       params: { query: filters as never },
     })

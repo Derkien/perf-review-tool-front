@@ -2,23 +2,31 @@ import { expect, Locator, Page } from '@playwright/test'
 
 /**
  * Хаб «Оценки» (/#/assessments): ОДНА таблица — строки заданий, утверждения сессий
- * и «разбор» (change assessments-hub-single-table); состояние выбирает фильтр с
- * числами: «Требует действия · N» (по умолчанию) / «Ожидают · N» / «Завершено · N».
+ * и «разбор» (change assessments-hub-single-table); состояние выбирается плашками
+ * с числами (tables-unified-format): «Все оценки» / «Требует действия · N» (по
+ * умолчанию) / «Ожидают · N» / «Завершено · N». «Все оценки» снимает фильтр
+ * состояния — поиск и прочие фильтры тогда по всем заданиям.
  * У ожидающих — причина и следующий шаг, у активных — текстовое действие; гайд
  * «Как это работает»; счётчик в меню.
  */
-export type HubState = 'Требует действия' | 'Ожидают' | 'Завершено'
+export type HubState = 'Все оценки' | 'Требует действия' | 'Ожидают' | 'Завершено'
 
-const STATE_TESTID: Record<HubState, string> = {
-  'Требует действия': 'hub-action', 'Ожидают': 'hub-waiting', 'Завершено': 'hub-done',
+/** секция выбранного состояния */
+const SECTION_TESTID: Record<HubState, string> = {
+  'Все оценки': 'hub-all', 'Требует действия': 'hub-action', 'Ожидают': 'hub-waiting', 'Завершено': 'hub-done',
+}
+
+/** плашка состояния в строке фильтров таблицы */
+const CHIP_TESTID: Record<HubState, string> = {
+  'Все оценки': 'hub-state-all', 'Требует действия': 'hub-state-action',
+  'Ожидают': 'hub-state-waiting', 'Завершено': 'hub-state-done',
 }
 
 export class AssessmentsHubPage {
   readonly page: Page
   readonly menuBadge: Locator
   readonly table: Locator
-  readonly stateFilter: Locator
-  readonly stateCount: Locator
+  readonly stateChips: Locator
   readonly emptyQueue: Locator
   readonly emptyFilter: Locator
   readonly counterNote: Locator
@@ -28,8 +36,7 @@ export class AssessmentsHubPage {
     this.page = page
     this.menuBadge = page.locator('a[href="#/assessments"] .p-badge')
     this.table = page.getByTestId('assignments-table')
-    this.stateFilter = page.getByTestId('state-filter')
-    this.stateCount = page.getByTestId('state-count')
+    this.stateChips = page.locator('[data-testid^="hub-state-"]')
     // пустые состояния: в «Требует действия» — «ничего не ждёт», в остальных — «нет»
     this.emptyQueue = page.getByTestId('empty-queue')
     this.emptyFilter = page.getByTestId('empty-filter')
@@ -39,7 +46,7 @@ export class AssessmentsHubPage {
 
   async open() {
     await this.page.goto('/#/assessments')
-    await this.stateFilter.waitFor()
+    await this.stateChips.first().waitFor()
   }
 
   /** Легаси-роут /#/peer-review редиректит сюда — проверка переезда. */
@@ -47,22 +54,26 @@ export class AssessmentsHubPage {
     await this.page.goto('/#/peer-review')
   }
 
-  /** Состояние — фильтр с числом строк; кнопка называется «<состояние> · N». */
-  async selectState(state: HubState) {
-    await this.stateFilter.getByRole('button', { name: new RegExp(`^${state}`) }).click()
-    await expect(this.section).toHaveAttribute('data-testid', STATE_TESTID[state])
+  /** Плашка состояния: «<состояние> · N» (у «Все оценки» — число всех строк). */
+  chip(state: HubState): Locator {
+    return this.page.getByTestId(CHIP_TESTID[state])
   }
 
-  /** Секция выбранного состояния: hub-action / hub-waiting / hub-done
-   *  (только section: фильтры hub-q / hub-type… тоже начинаются с «hub-»). */
+  /** Состояние — плашкой; раздел переключается на выбранное. */
+  async selectState(state: HubState) {
+    await this.chip(state).click()
+    await expect(this.section).toHaveAttribute('data-testid', SECTION_TESTID[state])
+  }
+
+  /** Секция выбранного состояния (только section: фильтры hub-q / hub-type… тоже
+   *  начинаются с «hub-»). */
   get section(): Locator {
     return this.page.locator('section[data-testid^="hub-"]')
   }
 
-  /** Число в кнопке состояния: «Ожидают · 3» → 3. */
+  /** Число в плашке состояния: «Ожидают · 3» → 3. */
   async countOf(state: HubState): Promise<number> {
-    const label = await this.stateFilter.getByRole('button', { name: new RegExp(`^${state}`) })
-      .textContent()
+    const label = await this.chip(state).textContent()
     return Number(label!.match(/(\d+)\s*$/)?.[1])
   }
 

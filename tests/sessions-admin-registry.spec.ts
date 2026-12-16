@@ -12,7 +12,7 @@ import MultiSelect from 'primevue/multiselect'
 // реестр сессий, модалка аннулирования, просмотр отметок. Мокается только API-слой:
 // клики проверяются по уходящим запросам с точными аргументами.
 const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
-        adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS } = vi.hoisted(() => {
+        adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const confirmAsk = vi.fn(async (): Promise<string | null> => 'ok')
   // значения справочника session-annul-reason (сеет миграция бека)
@@ -68,9 +68,11 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     needs_replacement_types: [],
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
+  // числа плашек быстрых фильтров — сервер считает их под остальными фильтрами
+  const COUNTS = { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }
   const adminSessionsMock = {
     workflow: vi.fn(async () => WORKFLOW),
-    list: vi.fn(async () => ({ items: [sessionRow({})], total: 1 })),
+    list: vi.fn(async () => ({ items: [sessionRow({})], total: 1, counts: COUNTS })),
     marks: vi.fn(async () => ({
       session_id: 21, status: 'cancelled',
       items: [
@@ -126,7 +128,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     audit: vi.fn(async () => []),
   }
   return { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
-           adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS }
+           adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS }
 })
 // адрес — реактивный, как настоящий route: вкладка слушает ?launch_id (ссылка на
 // сессии запуска), а снятие фильтра убирает параметр через router.replace
@@ -145,7 +147,7 @@ vi.mock('../src/api/endpoints', () => ({
   assignmentsApi: assignmentsMock,
   adminApi: adminMock,
   adminAssignmentsApi: {
-    list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [] })),
+    list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [], counts: { overdue: 0 } })),
     cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn(),
   },
   reassessmentApi: {
@@ -202,6 +204,12 @@ function setAuth(role: string, perms: string[] = []) {
 
 function mountTab() {
   return mount(AssessmentSessionsTab, { global: { stubs: { teleport: true, RouterLink: true } } })
+}
+
+/** быстрые фильтры — плашки: клик по плашке = нажать или отжать */
+async function clickChip(w: ReturnType<typeof mount>, value: string) {
+  await w.find(`[data-testid="filter-${value}"]`).trigger('click')
+  await settle()
 }
 
 /** причина аннулирования — выбор из справочника (PrimeVue Select): как выбрал пользователь */
@@ -309,7 +317,7 @@ describe('реестр сессий (2.3)', () => {
 
   it('строка: статус-тег, просроченный дедлайн, «по норме», «закрыта принудительно», причина с комментарием', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValueOnce({ total: 3, items: [
+    adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 3, items: [
       sessionRow({ id: 21, overdue: true, defaults: 2 }),
       sessionRow({ id: 22, status: 'cancelled', forced: true, end_reason: 'tasks_cancelled',
                    end_comment: 'отменили все задания' }),
@@ -350,7 +358,7 @@ describe('реестр сессий (2.3)', () => {
   // «запуск → сессии → задания» читается и из реестра (assessment-launch-linkage)
   it('сессия знает свой запуск: ссылка в карточку запуска; задания сессии — по этапам из строки', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
+    adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 2, items: [
       sessionRow({ id: 21, launch_id: 7 }),
       sessionRow({ id: 22, launch_id: 9 }),
     ] })
@@ -376,24 +384,100 @@ describe('реестр сессий (2.3)', () => {
     expect(rows[1]!.text()).toContain('Оценка · hard')
     expect(rows[1]!.text()).toContain('Гриценко Ольга')
     expect(rows[1]!.text()).toContain('открыто')
+    // перекрёстные ссылки (заказчик 16.12): этап — ссылкой в реестр заданий на строку
+    // этого задания (?assignment_id=N), исполнитель — в карточку сотрудника
+    const stage = w.find('[data-testid="task-link-10"]')
+    expect(stage.text()).toBe('Самооценка')
+    expect(stage.attributes('to')).toBe('/admin/assignments?assignment_id=10')
+    expect(w.find('[data-testid="task-link-11"]').attributes('to'))
+      .toBe('/admin/assignments?assignment_id=11')
+    // этап без разметки (утверждение) — тоже задание со своей строкой в реестре
+    expect(w.find('[data-testid="task-link-12"]').attributes('to'))
+      .toBe('/admin/assignments?assignment_id=12')
+    expect(w.find('[data-testid="task-assignee"]').attributes('to')).toBe('/staff/5')
+    // переход по ссылке закрывает окно: реестр открывается поверх без диалога
+    await stage.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="session-tasks-dialog"]').exists()).toBe(false)
   })
 
-  // счётчик «Заполнено» карточки запуска — тот же фильтр реестра (change
-  // assessment-launch-linkage): включённый уходит параметром, выключенный — нет
-  it('фильтр «заполнено»: включённый — параметром filled, выключенный — поле не шлётся', async () => {
+  // быстрые фильтры — плашки с числом (tables-unified-format): нажатая уходит
+  // параметром, отжатая — поля нет; число плашки — из counts ответа сервера
+  it('быстрые фильтры — плашки с числами сервера: «заполнено» нажатая уходит параметром, отжатая — поля нет', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 4, counts: { ...COUNTS, filled: 3, overdue: 1 },
+      items: [sessionRow({})] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="filter-filled"]').text()).toBe('Заполнено · 3')
+    expect(w.find('[data-testid="filter-overdue"]').text()).toBe('Просрочено · 1')
+    expect(w.find('[data-testid="filter-filled"]').attributes('aria-pressed')).toBe('false')
+
+    await clickChip(w, 'filled')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filled: true }))
+    expect(w.find('[data-testid="filter-filled"]').attributes('aria-pressed')).toBe('true')
+    await clickChip(w, 'filled')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ filled: expect.anything() }))
+    expect(w.find('[data-testid="filter-filled"]').attributes('aria-pressed')).toBe('false')
+  })
+
+  // «на утверждении» — фильтр статуса одной плашкой: обычный выбор статусов её отжимает
+  it('плашка «на утверждении» — выбор статуса одной кнопкой; повторный клик и другой статус снимают', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 4, counts: { ...COUNTS, on_approval: 2 },
+      items: [sessionRow({})] })
+    const w = mountTab()
+    await settle()
+    expect(w.find('[data-testid="filter-on-approval"]').text()).toBe('На утверждении · 2')
+    await clickChip(w, 'on-approval')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'pending_approval' }))
+    // статус виден и в поле статуса; другое значение поля плашку отжимает
+    const ms = w.findAllComponents(MultiSelect)
+      .find((x) => x.attributes('data-testid') === 'filter-status')!
+    expect(ms.props('modelValue')).toEqual(['pending_approval'])
+    ms.vm.$emit('update:modelValue', ['open'])
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'open' }))
+    expect(w.find('[data-testid="filter-on-approval"]').attributes('aria-pressed')).toBe('false')
+    await clickChip(w, 'on-approval')
+    await clickChip(w, 'on-approval')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ status: expect.anything() }))
+  })
+
+  // сортировка — серверная: заголовок колонки шлёт sort_by/sort_order, без срока —
+  // всегда в конце решает бэк; третий клик возвращает порядок по умолчанию
+  it('сортировка: клик по заголовку «Сотрудник» — запрос с sort_by=employee; повторный — desc; третий — без сортировки', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mountTab()
     await settle()
-    const cb = w.findAllComponents(Checkbox)
-      .find((x) => x.attributes('data-testid') === 'filter-filled')!
-    cb.vm.$emit('update:modelValue', true)
+    const header = (title: string) =>
+      w.findAll('th').find((th) => th.text().trim().startsWith(title))!
+    expect(header('Сотрудник').classes().some((c) => c.includes('sortable'))).toBe(true)
+    // составные колонки не сортируются
+    expect(header('Пометки').classes().some((c) => c.includes('sortable'))).toBe(false)
+
+    await header('Сотрудник').trigger('click')
     await settle()
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ filled: true }))
-    cb.vm.$emit('update:modelValue', false)
+      expect.objectContaining({ sort_by: 'employee', sort_order: 'asc', page: 1 }))
+    await header('Сотрудник').trigger('click')
     await settle()
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ filled: expect.anything() }))
+      expect.objectContaining({ sort_by: 'employee', sort_order: 'desc' }))
+    await header('Сотрудник').trigger('click')
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ sort_by: expect.anything() }))
+    // сортировка со второй страницы возвращает на первую
+    adminSessionsMock.list.mockClear()
+    await header('Дедлайн').trigger('click')
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'deadline', page: 1 }))
   })
 
   // ссылка из диалога реестра версии: «Открытых сессий по версии: N» —
@@ -454,7 +538,7 @@ describe('реестр сессий (2.3)', () => {
       calls += 1
       if (calls === 1) return base()
       if (calls === 2) return new Promise((r) => { release = r }) as never // устаревший — медленный
-      return Promise.resolve({ items: [fresh], total: 1 })
+      return Promise.resolve({ items: [fresh], total: 1, counts: COUNTS })
     }) as Impl)
     const w = mountTab()
     await settle()
@@ -462,7 +546,7 @@ describe('реестр сессий (2.3)', () => {
       routeMock.query = { matrix_id: '31', status: 'open' }
       routeMock.path = '/admin/assessment-sessions'
       await settle()
-      release({ items: [row], total: 1 }) // устаревший ответ пришёл последним
+      release({ items: [row], total: 1, counts: COUNTS }) // устаревший ответ пришёл последним
       await settle()
       expect(w.text()).toContain('Тестов Тест')
       expect(w.text()).not.toContain(row.employee.full_name)
@@ -473,38 +557,37 @@ describe('реестр сессий (2.3)', () => {
     }
   })
 
-  // состав запуска: тот же реестр встроен в карточку запуска (assessment-launch-linkage)
-  it('embedded: запуск и предустановки — в запросе; вида-переключателя и строки запуска нет; фильтры эмитятся карточке', async () => {
+  // состав запуска: тот же реестр встроен в карточку запуска (assessment-launch-linkage);
+  // сужение состава — плашками и полями реестра, отдельных счётчиков-фильтров у
+  // карточки нет (tables-unified-format)
+  it('embedded: запуск — в запросе; вида-переключателя и строки запуска нет; сужение состава — плашками реестра', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, counts: { ...COUNTS, filled: 1 },
+      items: [sessionRow({}), sessionRow({ id: 22 })] })
     const w = mount(AssessmentSessionsTab, {
-      props: { embedded: true, launchId: 7, statusPreset: ['open'], filledPreset: true },
+      props: { embedded: true, launchId: 7 },
       global: { stubs: { teleport: true, RouterLink: true } } })
     await settle()
-    // запрос — состав одного запуска с предустановками карточки
-    expect(adminSessionsMock.list).toHaveBeenCalledWith(expect.objectContaining({
-      launch_id: 7, status: 'open', filled: true, page: 1, page_size: 50 }))
+    // запрос — состав одного запуска без сужения
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({
+      launch_id: 7, page: 1, page_size: 50 }))
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ status: expect.anything(), filled: expect.anything() }))
     // заголовок состава; вида «Сессии/Матрица переходов» нет; чипа запуска нет —
-    // запуск задан карточкой
+    // запуск задан карточкой; строка состава не повторяет ссылку на запуск
     expect(w.text()).toContain('Состав запуска')
     expect(w.find('[data-testid="sessions-view"]').exists()).toBe(false)
     expect(w.find('[data-testid="filter-launch-chip"]').exists()).toBe(false)
-    // строка состава не повторяет ссылку на запуск
     expect(w.find('[data-testid="session-launch-21"]').exists()).toBe(false)
 
-    // смена фильтра внутри состава возвращается карточке (v-model предустановок)
-    const ms = w.findAllComponents(MultiSelect)
-      .find((x) => x.attributes('data-testid') === 'filter-status')!
-    ms.vm.$emit('update:modelValue', ['pending_approval'])
-    await settle()
-    expect(w.findComponent(AssessmentSessionsTab).emitted('update:statusPreset'))
-      .toEqual([[['pending_approval']]])
-    const filledCb = w.findAllComponents(Checkbox)
-      .find((x) => x.attributes('data-testid') === 'filter-filled')!
-    filledCb.vm.$emit('update:modelValue', false)
-    await settle()
-    // смена одного фильтра возвращает карточке обе предустановки (те же поля запроса)
-    expect(w.findComponent(AssessmentSessionsTab).emitted('update:filledPreset')?.at(-1))
-      .toEqual([false])
+    // сужение состава — теми же плашками в строке фильтров таблицы
+    expect(w.find('[data-testid="filter-filled"]').text()).toBe('Заполнено · 1')
+    await clickChip(w, 'filled')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ launch_id: 7, filled: true }))
+    await clickChip(w, 'on-approval')
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ launch_id: 7, status: 'pending_approval' }))
   })
 
   it('ссылка ?launch_id=N: реестр открывается на сессиях запуска с чипом; чип снимает фильтр и убирает параметр из адреса', async () => {
@@ -541,13 +624,6 @@ describe('реестр сессий (2.3)', () => {
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 1, page_size: 50 }))
 
-    const pick = async (testid: string, value: unknown) => {
-      const c = w.findAllComponents(Checkbox)
-        .find((x) => x.attributes('data-testid') === testid)
-      if (c) { c.vm.$emit('update:modelValue', value); await settle(); return }
-      const sel = w.findAll('div').find((d) => d.attributes('data-testid') === testid)
-      throw new Error(`filter ${testid} not found: ${!!sel}`)
-    }
     // статусы — MultiSelect массивом, склеивается в a,b
     const ms = w.find('[data-testid="filter-status"]')
     expect(ms.exists()).toBe(true)
@@ -583,7 +659,7 @@ describe('реестр сессий (2.3)', () => {
       expect.objectContaining({ annul_reason: REASONS[0] }))
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ end_reason: 'deadline' }))
-    await pick('filter-overdue', true)
+    await clickChip(w, 'overdue')
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ overdue: true }))
     await w.find('[data-testid="filter-q"]').setValue('дзю')
@@ -608,7 +684,7 @@ describe('реестр сессий (2.3)', () => {
 
   it('действие «Ответственные…» — только открытой сессии; открывает общую модалку состава', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValueOnce({ total: 3, items: [
+    adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 3, items: [
       sessionRow({ id: 21, status: 'open' }),
       sessionRow({ id: 22, status: 'pending_approval' }),
       sessionRow({ id: 23, status: 'completed' }),
@@ -639,22 +715,18 @@ describe('реестр сессий (2.3)', () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mountTab()
     await settle()
-    const cb = w.findAllComponents(Checkbox)
-      .find((x) => x.attributes('data-testid') === 'filter-needs-review')!
-    cb.vm.$emit('update:modelValue', true)
-    await settle()
+    await clickChip(w, 'needs-review')
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ needs_review: true }))
-    // выключенный чекбокс поле не шлёт — фильтра нет, а не «needs_review=false»
-    cb.vm.$emit('update:modelValue', false)
-    await settle()
+    // отжатая плашка поле не шлёт — фильтра нет, а не «needs_review=false»
+    await clickChip(w, 'needs-review')
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ needs_review: expect.anything() }))
   })
 
   it('колонка «Пометки»: красная метка «требует разбора»; закрытому разбору — приглушённое «разобрано · кто»', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValueOnce({ total: 3, items: [
+    adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 3, items: [
       sessionRow({ id: 21, status: 'approved', needs_review: true,
                    defaults_at_close: 4, forced: true }),
       sessionRow({ id: 22, status: 'completed', defaults_at_close: 2,
@@ -673,7 +745,7 @@ describe('реестр сессий (2.3)', () => {
 
   it('колонка «Пометки»: «под угрозой срыва» — строке с неспособным действующим; без угрозы метки нет', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValueOnce({ total: 2, items: [
+    adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 2, items: [
       sessionRow({ id: 21, needs_replacement_types: ['soft'] }),
       sessionRow({ id: 22, needs_replacement_types: [] }),
     ] })
@@ -686,7 +758,7 @@ describe('реестр сессий (2.3)', () => {
   it('действие «Разобрано»: только нуждающейся строке, подтверждение с ценой и запрос {ids}; отказ — запрос не уходит', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     // mockResolvedValue (не Once): после действия реестр перечитывается — строка нужна и там
-    adminSessionsMock.list.mockResolvedValue({ total: 2, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 2, items: [
       sessionRow({ id: 21, status: 'completed', needs_review: true,
                    defaults_at_close: 3, forced: true }),
       sessionRow({ id: 22 }),
@@ -994,7 +1066,7 @@ describe('массовые действия реестра (2.3)', () => {
 
   it('«выбранные» и «все по фильтру»: точные тела {ids} / {filter}', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 5, items: [
       sessionRow({}), sessionRow({ id: 22 }),
     ] })
     const w = mountTab()
@@ -1040,7 +1112,7 @@ describe('разбор «Разобрано» и выгрузка реестра
 
   it('массовое «Разобрано»: K — только строки «требует разбора», тело {ids}; «все по фильтру» — при включённом фильтре', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 5, items: [
       sessionRow({ id: 21, status: 'completed', needs_review: true }),
       sessionRow({ id: 22, status: 'completed', needs_review: true }),
       sessionRow({ id: 23 }),
@@ -1066,10 +1138,7 @@ describe('разбор «Разобрано» и выгрузка реестра
     // (масс-бар показывается при наличии отметки: после действия выбор снят — отмечаем снова)
     table.vm.$emit('toggle-key', '22')
     await settle()
-    const cb = w.findAllComponents(Checkbox)
-      .find((x) => x.attributes('data-testid') === 'filter-needs-review')!
-    cb.vm.$emit('update:modelValue', true)
-    await settle()
+    await clickChip(w, 'needs-review')
     await w.find('[data-testid="bulk-reviewed-filtered"]').trigger('click')
     await settle()
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
@@ -1385,7 +1454,7 @@ describe('продление дедлайна в реестре (assessment-sess
 
   it('действие строки: активной сессии админу, открывает модалку с {ids}; неактивной — нет', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 3, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 3, items: [
       sessionRow({ id: 21 }),
       sessionRow({ id: 22, status: 'pending_approval' }),
       sessionRow({ id: 23, status: 'completed' }),
@@ -1415,7 +1484,7 @@ describe('продление дедлайна в реестре (assessment-sess
 
   it('колонка «Дедлайн»: пометка продления только у продлевавшихся строк', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 2, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 2, items: [
       sessionRow({ id: 21, deadline_changes: 2,
                    last_extension: { to: '2027-01-05', reason: 'отпуск оценивающих',
                                      at: '2026-12-10T12:00:00' } }),
@@ -1429,7 +1498,7 @@ describe('продление дедлайна в реестре (assessment-sess
 
   it('массовое «Продлить выбранные (K)»: K — только активные из отмеченных; тело {ids}; после успеха реестр перезагружен', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 5, items: [
       sessionRow({ id: 21 }),
       sessionRow({ id: 22, status: 'pending_approval' }),
       sessionRow({ id: 23, status: 'completed' }),
@@ -1462,7 +1531,7 @@ describe('продление дедлайна в реестре (assessment-sess
 
   it('«все по фильтру»: тело {filter}, без прежнего дедлайна', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.list.mockResolvedValue({ total: 5, items: [sessionRow({})] })
+    adminSessionsMock.list.mockResolvedValue({ counts: COUNTS, total: 5, items: [sessionRow({})] })
     const w = mountTab()
     await settle()
     // без отметки строки масс-панель скрыта

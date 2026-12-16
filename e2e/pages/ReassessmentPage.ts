@@ -51,6 +51,34 @@ export class ReassessmentPage extends AdminPage {
       .first()
   }
 
+  /** «Открыть» в колонке «Действия» строки — единственный путь в карточку из
+   *  списка: строка — не кнопка, клик по ней ничего не открывает (заказчик 16.12). */
+  async openLaunchFromList(launchId: number) {
+    await this.launchesTable.getByTestId(`launch-open-${launchId}`).click()
+    await this.card.waitFor()
+  }
+
+  /** Номера запусков в порядке строк списка. */
+  async launchIds(): Promise<number[]> {
+    const labels = await this.launchesTable.locator('tbody tr b').allTextContents()
+    return labels.map((t) => Number(t.replace(/\D+/g, ''))).filter((n) => n > 0)
+  }
+
+  /** Заголовок колонки списка. */
+  header(title: string): Locator {
+    return this.launchesTable.locator('th').filter({ hasText: title }).first()
+  }
+
+  /** Галочка строки запуска — есть только у активного. */
+  checkLaunch(launchId: number): Locator {
+    return this.launchesTable.getByTestId(`launches-table-check-${launchId}`)
+  }
+
+  /** Массовое действие списка: отмена выбранных активных запусков (панель внизу). */
+  bulkCancel(): Locator {
+    return this.page.getByTestId('bulk-cancel-launches')
+  }
+
   /** Переключить тип запусков («Переоценка компетенций» / «Оценка коллег»). */
   async selectKind(label: string) {
     await this.scope.getByTestId('launch-kind-filter').click()
@@ -100,8 +128,19 @@ export class ReassessmentPage extends AdminPage {
 
   // --- карточка запуска ---
 
-  counter(name: 'employees' | 'filled' | 'approval' | 'tasks'): Locator {
+  /** Сводка карточки — только цифры (счётчиков-фильтров над таблицей нет:
+   *  сужение состава — плашками в строке фильтров встроенного реестра). */
+  counter(name: 'employees' | 'tasks'): Locator {
     return this.card.getByTestId(`launch-count-${name}`)
+  }
+
+  summary(): Locator {
+    return this.card.getByTestId('launch-summary')
+  }
+
+  /** Плашка быстрого фильтра состава запуска: с числом, нажатая — aria-pressed. */
+  cardChip(name: 'overdue' | 'needs-review' | 'filled' | 'on-approval'): Locator {
+    return this.cardSessions.getByTestId(`filter-${name}`)
   }
 
   cardRowTasks(sessionId: number): Locator {

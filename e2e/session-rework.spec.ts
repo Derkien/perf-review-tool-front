@@ -100,7 +100,7 @@ test('возврат: задание исполнителю с коммента�
   await hub.selectState('Требует действия')
   const activeN = String(await hub.table.locator('tbody tr').count())
   expect(Number(activeN), 'возвращённое задание активно').toBeGreaterThanOrEqual(1)
-  await expect(hub.stateCount).toHaveText(activeN)
+  await expect(hub.chip('Требует действия')).toContainText(`· ${activeN}`)
   await expect(hub.menuBadge.first()).toHaveText(activeN)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/01-hub-returned.png', fullPage: true })
 

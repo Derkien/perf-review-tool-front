@@ -429,7 +429,9 @@
             </template>
           </Column>
           <!-- недоступное действие не показывается: последнего способного, чью оценку
-               ждут открытые сессии, убрать нельзя — вместо кнопки причина со ссылкой -->
+               ждут открытые сессии, убрать нельзя — вместо кнопки причина и следующий
+               шаг здесь же: сначала добавить ответственного, затем назначать замену.
+               Ссылки на сессии строка не несёт — с карточки ответственных не уводим -->
           <Column header="">
             <template #body="{ data: a }">
               <Button v-if="!assessorsReadonly && a.removable" icon="pi pi-ban" text rounded
@@ -437,9 +439,8 @@
                       :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
               <span v-else-if="!assessorsReadonly && !a.removable" class="muted small stuck"
                     data-testid="assessor-stuck">
-                убрать нельзя: оценку ждут {{ a.stuck_sessions }}
-                <router-link :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
-                             class="ulink" @click="assessorsVisible = false">— сначала назначьте замену</router-link>
+                убрать нельзя: {{ stuckText(a.stuck_sessions) }} — заменить не на кого:
+                сначала добавьте ответственного этим типом, затем назначайте замену
               </span>
             </template>
           </Column>
@@ -485,6 +486,7 @@ import type { ImportErrorRow } from './ImportErrorsDialog.vue'
 import type { CompetencyTypeAllRow, RadarData, RegistryEffects, SchemasOverview, SchemaDiffPair, SchemaGroup, SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { sessionsWord } from '../domain/plural'
 import { trackAction } from '../api/endpoints'
 import { useToast } from 'primevue/usetoast'
 
@@ -520,8 +522,13 @@ const busy = ref(false)
 type MatrixItemRow = Awaited<ReturnType<typeof competenciesApi.matrixItems>>[number]
 
 type GroupRow = SchemaGroup & { key: string }
-const groups = computed<GroupRow[]>(() =>
-  (overview.value?.groups || []).map((g) => ({ ...g, key: `${g.type_code}|${g.specialty}` })))
+/** в группе роли активная версия — первой (номер роли не играет), остальные — в
+ *  порядке сервера, по возрастанию номера (openspec: tables-unified-format) */
+const groups = computed<GroupRow[]>(() => (overview.value?.groups || []).map((g) => ({
+  ...g,
+  key: `${g.type_code}|${g.specialty}`,
+  versions: [...g.versions].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active')),
+})))
 const groupOf = (key: string): GroupRow | undefined => groups.value.find((g) => g.key === key)
 const groupActive = (key: string): SchemaVersion | undefined =>
   groupOf(key)?.versions.find((v) => v.status === 'active')
@@ -912,6 +919,10 @@ const candidateOptions = computed(() =>
 const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
 function orderOf(a: { employee_id: number }): number {
   return assessorRows.value.findIndex((x) => x.employee_id === a.employee_id) + 1
+}
+/** причина у того, кого убрать нельзя: сколько сессий ждут его оценку */
+function stuckText(n: number): string {
+  return n === 1 ? 'оценку ждёт 1 сессия' : `оценку ждут ${n} ${sessionsWord(n)}`
 }
 /** действующий в новых сессиях — первый способный (задания уходят ему; неспособный
  *  первый в запуске отфильтровывается) */

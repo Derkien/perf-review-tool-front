@@ -1,15 +1,34 @@
 import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
-/** Вкладка «Задания»: реестр всех заданий с фильтром статуса и отменой из строки. */
+/**
+ * Вкладка «Задания»: реестр всех заданий. Фильтры — по колонкам таблицы (тип,
+ * статус, исполнитель, объект, запуск списками, поиск), срок — плашкой «Просрочено · N»;
+ * сортировка — серверная по заголовкам; строка одного задания открывается ссылкой
+ * ?assignment_id=N (из заданий сессии) с чипом-снятием (tables-unified-format).
+ */
 export class AssignmentsPage extends AdminPage {
+  readonly scope: Locator
   readonly table: Locator
   readonly guide: Locator
+  readonly chip: Locator
+  readonly chipClear: Locator
+  readonly filterAssignee: Locator
+  readonly filterSubject: Locator
+  readonly filterLaunch: Locator
+  readonly filterOverdue: Locator
 
   constructor(page: Page) {
     super(page)
-    this.table = page.getByTestId('assignments-table')
+    this.scope = this.panel('Задания')
+    this.table = this.scope.getByTestId('assignments-table')
     this.guide = page.getByTestId('assignment-guide')
+    this.chip = this.scope.getByTestId('filter-assignment-chip')
+    this.chipClear = this.scope.getByTestId('filter-assignment-clear')
+    this.filterAssignee = this.scope.getByTestId('filter-assignee')
+    this.filterSubject = this.scope.getByTestId('filter-subject')
+    this.filterLaunch = this.scope.getByTestId('filter-launch')
+    this.filterOverdue = this.scope.getByTestId('filter-overdue')
   }
 
   async open() {
@@ -18,10 +37,27 @@ export class AssignmentsPage extends AdminPage {
     await this.table.waitFor()
   }
 
+  /** Реестр на строке одного задания — ссылкой из заданий сессии. */
+  async openAssignment(assignmentId: number) {
+    await this.gotoSection(`/admin/assignments?assignment_id=${assignmentId}`)
+    await this.chip.waitFor()
+  }
+
   /** Фильтр статуса скоупится на вкладку: filter-status есть и в «Логе рассылки». */
   async selectStatus(name: string) {
-    await this.panel('Задания').getByTestId('filter-status').click()
+    await this.scope.getByTestId('filter-status').click()
     await this.page.getByRole('option', { name }).click()
+  }
+
+  /** Фильтр списком (PrimeVue Select с поиском): исполнитель / объект / запуск. */
+  async pick(filter: Locator, label: string | RegExp) {
+    await filter.click()
+    await this.page.getByRole('option', { name: label }).click()
+  }
+
+  /** Заголовок колонки реестра (сортировка — кликом). */
+  header(title: string): Locator {
+    return this.table.locator('th').filter({ hasText: title }).first()
   }
 
   rowCancel(): Locator {

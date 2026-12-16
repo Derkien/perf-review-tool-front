@@ -10,34 +10,32 @@
       считает только задания. «Ожидают» — действий не требуют: у каждой строки названо, чего ждёт и кто сделает.
     </p>
 
-    <div class="filters">
-      <!-- состояние — фильтр одной таблицы, с числами; по умолчанию «Требует действия» -->
-      <SelectButton v-model="stateFilter" :options="stateOptions" option-label="label"
-                    option-value="value" :allow-empty="false" size="small"
-                    data-testid="state-filter" />
-      <label v-if="hasSubordinates" class="filter-toggle">
-        <Checkbox v-model="subordinatesOnly" binary input-id="f-sub" data-testid="subordinates-filter" />
-        по моим подчинённым
-      </label>
-      <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" data-testid="hub-q" />
-      <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
-              placeholder="Тип задания" show-clear size="small" class="grow" data-testid="hub-type" />
-      <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
-              option-value="value" placeholder="Сотрудник" show-clear size="small"
-              class="grow" data-testid="hub-employee" />
-      <Select v-model="fUnit" :options="unitOptions" placeholder="Подразделение"
-              show-clear size="small" class="grow" data-testid="hub-unit" />
-    </div>
-
     <!-- ОДНА ТАБЛИЦА: задания, утверждение сессий и разбор — строками; состояние
-         выбирает, какие строки показаны. У ожидающих — причина и следующий шаг -->
+         выбирает, какие строки показаны («Все» снимает фильтр состояния — поиск
+         и прочие фильтры тогда по всем оценкам). У ожидающих — причина и следующий шаг -->
     <section :data-testid="`hub-${stateFilter}`">
-      <h2>{{ STATE_TITLES[stateFilter] }}
-        <Badge v-if="stateRows.length" :value="stateRows.length" data-testid="state-count" />
-      </h2>
-
-      <AppTable :value="stateRows" row-key="key" data-testid="assignments-table">
-        <Column header="ФИО">
+      <AppTable :value="stateRows" row-key="key" data-testid="assignments-table" removable-sort>
+        <template #filters>
+          <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" class="f-field"
+                     data-testid="hub-q" />
+          <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
+                  placeholder="Тип задания" show-clear size="small" class="f-field" data-testid="hub-type" />
+          <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
+                  option-value="value" placeholder="Сотрудник" show-clear size="small"
+                  class="f-field" data-testid="hub-employee" />
+          <Select v-model="fUnit" :options="unitOptions" placeholder="Подразделение"
+                  show-clear size="small" class="f-field" data-testid="hub-unit" />
+          <label v-if="hasSubordinates" class="filter-toggle">
+            <Checkbox v-model="subordinatesOnly" binary input-id="f-sub" data-testid="subordinates-filter" />
+            по моим подчинённым
+          </label>
+        </template>
+        <template #quick>
+          <!-- состояние — быстрым фильтром с числами; по умолчанию «Требует действия» -->
+          <FilterChips v-model="stateModel" :multiple="false" testid="hub-state" aria-label="Состояние"
+                       :options="stateOptions" />
+        </template>
+        <Column header="ФИО" sortable sort-field="name">
           <template #body="{ data: r }">{{ r.name }}</template>
         </Column>
         <Column header="Специализация · грейд · команда">
@@ -49,7 +47,7 @@
             </template>
           </template>
         </Column>
-        <Column header="Тип задания">
+        <Column header="Тип задания" sortable sort-field="typeTitle">
           <template #body="{ data: r }">
             {{ r.typeTitle }}
             <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
@@ -60,9 +58,9 @@
             </div>
           </template>
         </Column>
-        <Column header="Состояние" style="width: 170px">
+        <Column header="Состояние" style="width: 170px" sortable sort-field="state">
           <template #body="{ data: r }">
-            <Tag :value="r.stateTag" :severity="r.stateSeverity"
+            <Tag :value="r.stateTag" :severity="r.stateSeverity" class="nowrap"
                  :data-testid="r.state === 'action' ? 'state-active' : `state-${r.state}`" />
             <span v-if="r.stateNote" class="muted small state-note">{{ r.stateNote }}</span>
             <!-- неполноценность сессии видна до утверждения и до разбора:
@@ -143,10 +141,10 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import FilterChips from '../components/FilterChips.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Badge from 'primevue/badge'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -363,11 +361,15 @@ function reviewRow(r: ReviewQueueRow): HubRow {
 }
 
 // ---- фильтры ----
-type StateFilter = 'action' | 'waiting' | 'done'
+/** all — фильтр состояния снят: таблица показывает все оценки под общими фильтрами,
+ *  требующие действия — первыми */
+type StateFilter = 'all' | 'action' | 'waiting' | 'done'
+const STATE_ORDER: HubState[] = ['action', 'waiting', 'done']
 const STATE_TITLES: Record<StateFilter, string> = {
-  action: 'Требует действия', waiting: 'Ожидают', done: 'Завершено',
+  all: 'Все оценки', action: 'Требует действия', waiting: 'Ожидают', done: 'Завершено',
 }
 const EMPTY_TEXT: Record<StateFilter, string> = {
+  all: 'Оценок с такими фильтрами нет',
   action: 'Ничего не ждёт: всё заполнено или переоценка ещё не запускалась',
   waiting: 'Ожидающих заданий нет',
   done: 'Завершённых заданий нет',
@@ -399,11 +401,22 @@ const commonRows = computed<HubRow[]>(() => {
   })
 })
 const countOf = (state: HubState) => commonRows.value.filter((r) => r.state === state).length
-/** варианты состояния — с числами строк в каждом */
-const stateOptions = computed(() => (['action', 'waiting', 'done'] as StateFilter[]).map((value) => ({
-  value, label: `${STATE_TITLES[value]} · ${countOf(value)}`,
-})))
-const stateRows = computed(() => commonRows.value.filter((r) => r.state === stateFilter.value))
+/** плашки состояния — с числом строк в каждом */
+const stateOptions = computed(() => [
+  { value: 'all', label: STATE_TITLES.all, count: commonRows.value.length },
+  ...STATE_ORDER.map((value) => ({ value, label: STATE_TITLES[value], count: countOf(value) })),
+])
+/** одна нажатая плашка; отжатая — «Все» */
+const stateModel = computed({
+  get: () => [stateFilter.value],
+  set: (values: string[]) => { stateFilter.value = (values[0] || 'all') as StateFilter },
+})
+const stateRows = computed<HubRow[]>(() => {
+  const rows = commonRows.value
+  if (stateFilter.value !== 'all') return rows.filter((r) => r.state === stateFilter.value)
+  const rank = (r: HubRow) => STATE_ORDER.indexOf(r.state)
+  return [...rows].sort((a, b) => rank(a) - rank(b))
+})
 /** колонка «Специализация · грейд · команда»: заполненные части через разделитель */
 const profileParts = (r: HubRow): string[] => [r.spec, r.grade, r.unit].filter(Boolean)
 
@@ -428,11 +441,12 @@ const unitOptions = computed(() => {
 })
 
 /** ссылка «← К моим заданиям» из блока сессии карточки (?employee=N): хаб
- *  открывается на заданиях этого сотрудника; параметр расходуется */
+ *  открывается на заданиях этого сотрудника во всех состояниях; параметр расходуется */
 watch(() => route.query.employee, (wanted) => {
   const id = Number(wanted)
   if (!(id > 0)) return
   fEmployee.value = id
+  stateFilter.value = 'all'
   void router.replace({ query: { ...route.query, employee: undefined } })
 }, { immediate: true })
 
@@ -503,8 +517,7 @@ async function approveFromHub(r: ApprovalQueueRow) {
 }
 
 const returnVisible = ref(false)
-const returnRow = ref<ApprovalQueueRow | null>(null)
-/** админу рядом со стороной — назначенные исполнители */
+const returnRow = ref<ApprovalQueueRow | null>(null)/** админу рядом со стороной — назначенные исполнители */
 const returnExecutors = computed<Record<string, string[]>>(() => {
   const out: Record<string, string[]> = {}
   if (!isAdmin.value) return out
@@ -585,12 +598,9 @@ onMounted(load)
 </script>
 
 <style scoped>
-h2 { margin: 12px 0 8px; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .counters-note { margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
-.filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-.filters .grow { min-width: 150px; }
 .filter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem;
   cursor: pointer; white-space: nowrap; }
 .state-note { margin-left: 6px; }

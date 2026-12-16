@@ -3,7 +3,7 @@ import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
-import type { ReassessmentSummary } from '../src/api/endpoints'
+import type { LaunchRow, ReassessmentSummary } from '../src/api/endpoints'
 
 // мок API-слоя контура заданий (vi.hoisted: фабрика vi.mock поднимается вверх файла)
 const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessionsMock } = vi.hoisted(() => {
@@ -24,18 +24,14 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
       created: { 'competency-self': 2, 'competency-manager-soft': 1, 'competency-manager-hard': 0 },
       no_assessor_details: {}, skipped: {},
     })),
-    launches: vi.fn(async () => [{
-      launch_id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
-      created_at: '2026-11-01T10:00:00', cancelled_at: null, session_count: 2,
-      counts: { done: 1, open: 2, cancelled: 0 },
-      unfinished: [{
-        assignment_id: 11, kind: 'competency-manager', matrix_kind: 'soft',
-        assignee: { id: 2, name: 'Рукль Р.Р.' }, subject: { id: 5, name: 'Иванов И.И.' },
-        grade: 'Старший 1', due_date: '2026-11-05', overdue: true,
-        progress: { matrices: [{ kind: 'soft', specialty: 'backend', version: 2,
-                                 matrix_id: 9, covered: 2, total: 5, complete: false }] },
-      }],
-    }]),
+    // список запусков — справочник фильтра «Запуск» реестра заданий (строка LaunchRow)
+    launches: vi.fn(async (): Promise<LaunchRow[]> => [
+      { id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
+        created_at: '2026-11-01T10:00:00', due_date: null, cancelled_at: null,
+        created_by: null, status: 'active',
+        counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 0,
+                  tasks_open: 2, tasks_done: 1, tasks_total: 3 } },
+    ]),
     cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
     forceClose: vi.fn(async () => ({ system_marks: 3, assessed_on: '2026-11-10',
                                      closed_assignments: [11], side_closed: false,
@@ -51,7 +47,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
   })
   const registryMock = {
     list: vi.fn(async () => ({
-      total: 2, kind_titles: { 'competency-self': 'Самооценка компетенций' },
+      total: 2, kind_titles: { 'competency-self': 'Самооценка компетенций' }, counts: { overdue: 0 },
       items: [
         registryRow({}),
         registryRow({ id: 22, kind: 'peer-review', kind_title: 'Оценка коллеги',
@@ -67,6 +63,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
   const sessionsMock = {
     list: vi.fn(async () => ({
       total: 2,
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 },
       items: [
         { id: 31, employee: { id: 5, full_name: 'Иванов И.И.' }, org_unit: null, goal: 'regular',
           status: 'open', deadline: '2026-11-30', overdue: false, deadline_changes: 0,
@@ -143,7 +140,11 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => routeMock }))
+// router.replace — снятие фильтра по заданию (?assignment_id=N) убирает параметр из адреса
+const routerReplace = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace }), useRoute: () => routeMock,
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки; здесь мокаем,
 // чтобы тесты «клик → уходящий запрос» не зависели от UI подтверждения
@@ -167,7 +168,7 @@ async function settle(ms = 20) {
 }
 
 /** PrimeVue Select: выбор = эмит update:modelValue + change (тест «клик → запрос») */
-async function pick(w: ReturnType<typeof mount>, testid: string, value: string) {
+async function pick(w: ReturnType<typeof mount>, testid: string, value: string | number) {
   const sel = w.findAllComponents(Select)
     .find((c) => c.attributes('data-testid') === testid)
   if (!sel) throw new Error(`Select ${testid} not found`)
@@ -253,7 +254,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('задание вне сессии: предупреждения об отмене сессии нет, сообщение без сессий', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 1, kind_titles: {},
+      total: 1, kind_titles: {}, counts: { overdue: 0 },
       items: [registryRow({ session_id: null })] } as never)
     const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -267,7 +268,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('force-close из строки: сообщение называет закрытую сторону, если система её зафиксировала', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 1, kind_titles: {},
+      total: 1, kind_titles: {}, counts: { overdue: 0 },
       items: [registryRow({ kind: 'competency-manager', kind_title: 'Оценка компетенций подчинённого',
                                  progress: { matrices: [{ type_code: 'soft', specialty: 'backend', version: 2,
                                                           matrix_id: 9, covered: 1, total: 4, complete: false }] } })] } as never)
@@ -303,7 +304,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('строка: «ждёт: причина» под статусом; запуск — ссылкой в карточку; роль пиры — под именем', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 2, kind_titles: {},
+      total: 2, kind_titles: {}, counts: { overdue: 0 },
       items: [
         registryRow({ blocked_reason: 'селф-ревью коллеги не отправлено', launch_id: 7 }),
         registryRow({ id: 22, kind: 'peer-review', kind_title: 'Оценка коллеги',
@@ -391,6 +392,140 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
       routeMock.query = {}
       routeMock.path = '/admin'
     }
+  })
+
+  // tables-unified-format: колонка с данными = фильтр по ней. Фильтры живут в блоке
+  // фильтров самой таблицы, вариантов выбора — справочники системы
+  it('фильтры по колонкам: исполнитель, объект, запуск — списками справочников, уходят точными id', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    // все поля фильтров — внутри блока фильтров таблицы, вне его — ни одного
+    for (const id of ['filter-kind', 'filter-status', 'filter-assignee', 'filter-subject',
+                      'filter-launch', 'filter-q']) {
+      expect(w.find('.app-table-filters').find(`[data-testid="${id}"]`).exists(), id).toBe(true)
+    }
+    const options = (testid: string) =>
+      (w.findAllComponents(Select).find((x) => x.attributes('data-testid') === testid)!
+        .props('options') as { label: string; value: number }[])
+    // сотрудники — по алфавиту; запуски — номер, тип и дата
+    expect(options('filter-assignee')).toEqual([
+      { label: 'Иванов И.И.', value: 5 }, { label: 'Сидоров С.С.', value: 6 }])
+    expect(options('filter-subject')).toEqual(options('filter-assignee'))
+    expect(options('filter-launch'))
+      .toEqual([{ label: '#7 · Переоценка компетенций · 01.11.2026', value: 7 }])
+
+    await pick(w, 'filter-assignee', 5)
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignee_id: 5, page: 1 }))
+    await pick(w, 'filter-subject', 6)
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignee_id: 5, subject_id: 6 }))
+    await pick(w, 'filter-launch', 7)
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignee_id: 5, subject_id: 6, launch_id: 7 }))
+    // счётчик — строки под фильтром всего (lazy-таблица грузит страницу)
+    expect(w.find('.app-table-count').text()).toBe('строк: 2')
+  })
+
+  it('в карточке запуска (embedded, peer): поля запуска нет, заголовки «кто кого оценивает»', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const w = mount(AdminAssignmentsTab, {
+      props: { embedded: true, launchId: 7, peer: true },
+      global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="filter-launch"]').exists()).toBe(false)
+    const placeholders = w.findAllComponents(Select)
+      .filter((x) => ['filter-assignee', 'filter-subject'].includes(String(x.attributes('data-testid'))))
+      .map((x) => x.props('placeholder'))
+    expect(placeholders).toEqual(['Кто оценивает', 'Кого оценивают'])
+    expect(w.find('[data-testid="filter-q"]').attributes('placeholder'))
+      .toBe('Поиск: исполнитель, объект')
+  })
+
+  it('плашка «Просрочено» — с числом сервера: нажатая уходит overdue=true, отжатая — поля нет', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
+      total: 2, kind_titles: {}, counts: { overdue: 1 },
+      items: [registryRow({}), registryRow({ id: 22 })] } as never)
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const chip = w.find('[data-testid="filter-overdue"]')
+    expect(chip.text()).toBe('Просрочено · 1')
+    await chip.trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ overdue: true }))
+    expect(chip.attributes('aria-pressed')).toBe('true')
+    await chip.trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ overdue: expect.anything() }))
+    expect(chip.attributes('aria-pressed')).toBe('false')
+  })
+
+  // ссылка из заданий сессии: реестр открывается на строке этого задания
+  it('deep link ?assignment_id=N: реестр на строке задания с чипом; снятие чипа убирает параметр и показывает все', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    routeMock.query = { assignment_id: '22' }
+    try {
+      const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ assignment_id: 22, page: 1 }))
+      expect(w.find('[data-testid="filter-assignment-chip"]').text()).toContain('задание #22')
+
+      // вкладки админки не перемонтируются: тот же адрес позже — снова на строке задания
+      routeMock.query = {}
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ assignment_id: expect.anything() }))
+      expect(w.find('[data-testid="filter-assignment-chip"]').exists()).toBe(false)
+      routeMock.query = { assignment_id: '22' }
+      await settle()
+      expect(w.find('[data-testid="filter-assignment-chip"]').text()).toContain('задание #22')
+
+      // снятие чипа — честным адресом (параметр убирается), реестр перечитывает слежение
+      await w.find('[data-testid="filter-assignment-clear"]').trigger('click')
+      expect(routerReplace).toHaveBeenCalledWith({ query: { assignment_id: undefined } })
+      routeMock.query = {}
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ assignment_id: expect.anything() }))
+      expect(w.find('[data-testid="filter-assignment-chip"]').exists()).toBe(false)
+    } finally {
+      routeMock.query = {}
+    }
+  })
+
+  it('сортировка — серверная по каждой колонке с данными; «Действия» не сортируется; неизвестного поля не бывает', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const header = (title: string) =>
+      w.findAll('th').find((th) => th.text().trim().startsWith(title))!
+    const sortable = (title: string) => header(title).classes().some((c) => c.includes('sortable'))
+    expect(['Тип', 'Исполнитель', 'Объект', 'Статус', 'Срок', 'Запуск', 'Обновлено'].map(sortable))
+      .toEqual([true, true, true, true, true, true, true])
+    expect(sortable('Действия')).toBe(false)
+
+    await header('Срок').trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'due_date', sort_order: 'asc', page: 1 }))
+    await header('Срок').trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'due_date', sort_order: 'desc' }))
+    await header('Исполнитель').trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'assignee', sort_order: 'asc' }))
+    // третий клик — сортировка снята, порядок по умолчанию
+    await header('Исполнитель').trigger('click')
+    await header('Исполнитель').trigger('click')
+    await settle()
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ sort_by: expect.anything() }))
   })
 })
 

@@ -18,6 +18,20 @@ test('change 4: черновик → ответственные → готова
   await expect(await row('черновик')).toContainText('v2')
   await expect(await row('активная')).toContainText('v1')
 
+  // в каждой группе роли активная версия — первой, независимо от номера версии
+  // (заказчик 16.12: «у бэкенд хардов она идёт второй»); остальные — по номеру
+  const groupHeaders = schemas.table.locator('tr.p-datatable-row-group-header')
+  for (let i = 0; i < await groupHeaders.count(); i += 1) {
+    const rows = await schemas.versionsOfRow(groupHeaders.nth(i))
+    const texts = await rows.allTextContents()
+    if (texts.some((t) => t.includes('активная'))) {
+      await expect(rows.first(), 'активная версия — первой в группе').toContainText('активная')
+    }
+    const numbers = texts.map((t) => Number((t.match(/v(\d+)/) || [])[1])).filter((n) => n > 0)
+    expect(numbers.slice(1), 'остальные версии — по возрастанию номера')
+      .toEqual([...numbers.slice(1)].sort((a, b) => a - b))
+  }
+
   // черновик без «Активировать»: новая версия проходит «Готова к активации» (ЖЦ change 4)
   await expect(await row('черновик')).toHaveCount(1)
   await expect((await row('черновик')).getByRole('button', { name: 'Активировать' })).toHaveCount(0)

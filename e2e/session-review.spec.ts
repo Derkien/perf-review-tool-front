@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import { adminAuth, employeeId, login, resetFreshSessions, USERS } from './helpers'
+import { adminAuth, allAssignments, employeeId, login, resetFreshSessions, USERS } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 
@@ -45,16 +45,12 @@ async function forcedSession(r: APIRequestContext): Promise<number> {
   })
   expect(launched.status(), `запуск сессии: ${await launched.text()}`).toBe(201)
   const sessionId = ((await launched.json()) as { id: number }).id
-  const reg = (await (await r.get('/api/v1/admin/assignments', {
-    headers: auth, params: { page_size: 500 } })).json()) as {
-    items: { session_id: number | null; kind: string
-             progress: { matrices: { matrix_id: number }[] } }[] }
   const kinds = new Map<string, number[]>()
-  for (const a of reg.items.filter((x) => x.session_id === sessionId)) {
+  for (const a of (await allAssignments(r, auth)).filter((x) => x.session_id === sessionId)) {
     const kind = a.kind === 'competency-self' ? 'self' : 'manager'
     // у стороны может быть несколько исполнителей (soft — двое): схему закрываем один раз
     const seen = new Set(kinds.get(kind) ?? [])
-    for (const m of a.progress.matrices) seen.add(m.matrix_id)
+    for (const m of a.progress?.matrices ?? []) seen.add(m.matrix_id)
     kinds.set(kind, [...seen])
   }
   for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {

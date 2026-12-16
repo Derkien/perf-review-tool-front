@@ -127,6 +127,16 @@ vi.mock('../src/api/endpoints', () => ({
     audit: vi.fn(async () => []),
   },
   trackAction: vi.fn(),
+  // соседние вкладки админки (реестры) монтируются вместе со всей страницей
+  adminAssignmentsApi: {
+    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 } })),
+  },
+  adminSessionsApi: {
+    list: vi.fn(async () => ({ items: [], total: 0,
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
+  },
+  reassessmentApi: { launches: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin', query: {} }) }))
@@ -336,10 +346,15 @@ describe('CompetencySchemasTab: все версии — в одной табли
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
     const table = w.find('[data-testid="schemas-table"]')
-    // четыре версии — четыре строки, без всякого раскрытия
+    // четыре версии — четыре строки, без всякого раскрытия; в группе роли активная
+    // версия — первой независимо от номера, остальные — по возрастанию номера
+    // (заказчик 16.12: «активная всегда сверху»; openspec tables-unified-format)
     const rows = versionRowsOf(w)
     expect(rows.map((r) => r.find('[data-testid="schema-status"]').text()))
-      .toEqual(['архивная', 'активная', 'черновик', 'готова'])
+      .toEqual(['активная', 'архивная', 'черновик', 'готова'])
+    expect(rows[0]!.text()).toContain('v2')
+    expect(rows.slice(1).map((r) => (r.text().match(/v(\d+)/) || [])[1]))
+      .toEqual(['1', '3', '4'])
     // заголовок группы: роль, активная версия, черновик заметен, выгрузка текущей схемы
     const head = table.find('[data-testid="schema-group-hard-backend"]')
     expect(head.text()).toContain('backend')

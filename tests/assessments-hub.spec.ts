@@ -271,23 +271,24 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     await settle()
     return w
   }
-  /** переключить состояние (SelectButton) по подписи с числом */
+  /** нажать плашку состояния по подписи (без числа) */
   const pickState = async (w: ReturnType<typeof mount>, label: string) => {
-    const btn = w.find('[data-testid="state-filter"]').findAll('button')
-      .find((b) => b.text().startsWith(label))!
-    await btn.trigger('click')
+    const chip = w.findAll('[data-testid^="hub-state-"]').find((b) => b.text().startsWith(label))!
+    await chip.trigger('click')
     await settle()
   }
 
-  it('одна таблица: состояние — фильтр с числами в подписях; теги и типы в строках', async () => {
+  it('одна таблица: состояние — плашки с числами («Все» снимает фильтр состояния); теги и типы в строках', async () => {
     setAuth()
     const w = await mountHub()
     expect(assignmentsApi.mine).toHaveBeenCalledTimes(1)
-    // раздел текущего состояния + счётчик строк
+    // раздел текущего состояния (по умолчанию — «Требует действия»)
     expect(w.find('[data-testid="hub-action"]').exists()).toBe(true)
-    expect(w.find('[data-testid="state-count"]').text()).toBe('4')
-    const labels = w.find('[data-testid="state-filter"]').findAll('button').map((b) => b.text())
-    expect(labels).toEqual(['Требует действия · 4', 'Ожидают · 2', 'Завершено · 1'])
+    const chips = w.findAll('[data-testid^="hub-state-"]')
+    expect(chips.map((b) => b.text()))
+      .toEqual(['Все оценки · 7', 'Требует действия · 4', 'Ожидают · 2', 'Завершено · 1'])
+    expect(w.find('[data-testid="hub-state-action"]').attributes('aria-pressed')).toBe('true')
+    expect(w.find('[data-testid="hub-state-all"]').attributes('aria-pressed')).toBe('false')
     const text = w.text()
     for (const h of ['ФИО', 'Специализация · грейд · команда', 'Тип задания', 'Состояние',
                      'Что ждёт / почему', 'Действие']) {
@@ -375,7 +376,7 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     setAuth([], 'line-manager')
     const w = await mountHub()
     // возвращённое — в «Требует действия» с комментарием утверждающего
-    expect(w.find('[data-testid="state-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="hub-state-action"]').text()).toBe('Требует действия · 1')
     const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
       .find((r) => r.text().includes('Сидоров'))!
     expect(row.find('[data-testid="state-active"]').exists()).toBe(true)
@@ -541,6 +542,70 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     routeQuery = {}
     await settle()
     expect(w.find('[data-testid="assignments-table"]').findAll('tbody tr')).toHaveLength(1)
+  })
+
+  // заказчик 16.12: по ссылке сотрудника открываются все его задания во всех
+  // состояниях — «ожидающие» не пропадают за фильтром «Требует действия»
+  it('deep link ?employee=N открывает состояние «Все оценки»: ожидающие задания сотрудника видны', async () => {
+    setAuth()
+    routeQuery = { employee: '7' }
+    try {
+      const w = await mountHub()
+      expect(w.find('[data-testid="hub-state-all"]').attributes('aria-pressed')).toBe('true')
+      expect(w.find('[data-testid="hub-all"]').exists()).toBe(true)
+      const rows = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.some((r) => r.find('[data-testid="state-waiting"]').exists())).toBe(true)
+    } finally { routeQuery = {} }
+  })
+
+  it('«Все оценки»: фильтр состояния снят — поиск и прочие фильтры по всем заданиям; требующие действия — первыми', async () => {
+    setAuth()
+    const w = await mountHub()
+    // по умолчанию завершённого задания в таблице нет
+    expect(w.find('[data-testid="assignments-table"]').text()).not.toContain('Смирнов')
+    await pickState(w, 'Все оценки')
+    expect(w.find('[data-testid="hub-all"]').exists()).toBe(true)
+    const rows = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(rows).toHaveLength(7)
+    const rank = ['state-active', 'state-waiting', 'state-done']
+    const states = rows.map((r) => r.find('[data-testid^="state-"]').attributes('data-testid') || '')
+    // порядок: требующие действия → ожидающие → завершённые
+    expect(states).toEqual([...states].sort((a, b) => rank.indexOf(a) - rank.indexOf(b)))
+    // поиск — по всему списку, не только по активному состоянию
+    await w.find('[data-testid="hub-q"]').setValue('смирнов')
+    await settle()
+    const found = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+    expect(found).toHaveLength(1)
+    expect(found[0]!.text()).toContain('Смирнов')
+    expect(found[0]!.find('[data-testid="state-done"]').exists()).toBe(true)
+    // повторный клик по нажатой плашке тоже оставляет «Все оценки»
+    await pickState(w, 'Все оценки')
+    expect(w.find('[data-testid="hub-all"]').exists()).toBe(true)
+    // пусто под фильтрами — свой текст для «Все оценки»
+    await w.find('[data-testid="hub-q"]').setValue('нет-такого-сотрудника')
+    await settle()
+    expect(w.find('[data-testid="empty-filter"]').text()).toBe('Оценок с такими фильтрами нет')
+  })
+
+  it('колонки с данными сортируются: ФИО, тип задания, состояние; составные — нет', async () => {
+    setAuth()
+    const w = await mountHub()
+    const header = (title: string) =>
+      w.findAll('th').find((th) => th.text().trim() === title)!
+    const sortable = (title: string) => header(title).classes().some((c) => c.includes('sortable'))
+    expect(['ФИО', 'Тип задания', 'Состояние'].map(sortable)).toEqual([true, true, true])
+    expect(['Специализация · грейд · команда', 'Что ждёт / почему', 'Действие'].map(sortable))
+      .toEqual([false, false, false])
+    const names = () => w.find('[data-testid="assignments-table"]').findAll('tbody td:first-child')
+      .map((c) => c.text())
+    await header('ФИО').trigger('click')
+    await settle()
+    const asc = names()
+    expect(asc).toEqual([...asc].sort((a, b) => a.localeCompare(b, 'ru')))
+    await header('ФИО').trigger('click')
+    await settle()
+    expect(names()).toEqual([...asc].reverse())
   })
 })
 

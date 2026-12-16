@@ -2,6 +2,7 @@ import { test, expect, APIRequestContext } from '@playwright/test'
 import { USERS, login, adminAuth, resetFreshSessions } from './helpers'
 import { ReassessmentPage } from './pages/ReassessmentPage'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
+import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { SessionTasksDialog } from './pages/SessionTasksDialog'
 
@@ -10,6 +11,10 @@ import { SessionTasksDialog } from './pages/SessionTasksDialog'
  * карточка запуска → состав (встроенный реестр сессий) → задания сессии →
  * карточка сотрудника → назад в запуск; запуск из карточки сотрудника — запуск
  * на одного; причина пропуска ведёт в карточку запуска; отмена из карточки.
+ * Единый формат таблиц (tables-unified-format, заказчик 16.12): строка списка —
+ * не кнопка, действие колонкой «Действия», массовая отмена выбранных запусков;
+ * задания сессии ведут в реестр заданий на строку задания; фильтры реестра — по
+ * колонкам, сортировка — заголовком.
  * Мир каждый тест готовит сам: свежие сессии сотрудника — hard-delete, затем запуск.
  * Сотрудников создаёт scripts/seed_demo.py.
  */
@@ -121,6 +126,121 @@ test('мастер → карточка запуска → состав → за
   // живёт в KeepAlive, обновляется по возврату — без перезагрузки страницы)
   await launches.card.getByTestId('launch-back').click()
   await expect(launches.launchRow(launchId)).toContainText('в работе')
+
+  // строка — не кнопка: клик по ней ничего не открывает; в карточку ведёт «Открыть»
+  // в колонке «Действия» (заказчик 16.12: все таблицы — действия колонкой)
+  await launches.launchRow(launchId).click()
+  await expect(page).toHaveURL(/\/admin\/reassessment$/)
+  await expect(launches.card).toHaveCount(0)
+  await launches.openLaunchFromList(launchId)
+
+  // сводка карточки — только цифры, счётчиков-фильтров над таблицей нет: сужение
+  // состава — плашками строки фильтров самого реестра (единый формат таблиц)
+  await expect(launches.summary()).toContainText('Сотрудников: 1')
+  await expect(launches.counter('tasks')).toContainText('Заданий открыто')
+  await expect(launches.card.getByTestId('launch-counters')).toHaveCount(0)
+  const narrowed = page.waitForResponse((res) => res.url().includes('/competency-sessions?')
+    && res.url().includes('filled=true'))
+  await launches.cardChip('filled').click()
+  await narrowed
+  await expect(launches.cardChip('filled')).toHaveAttribute('aria-pressed', 'true')
+  const widened = page.waitForResponse((res) => res.url().includes('/competency-sessions?')
+    && !res.url().includes('filled='))
+  await launches.cardChip('filled').click()
+  await widened
+  await expect(launches.cardChip('filled')).toHaveAttribute('aria-pressed', 'false')
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/04-launch-card-summary.png', fullPage: true })
+})
+
+test('список запусков: сортировка заголовком, массовая отмена выбранных активных', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const emp = await staffMember(request, auth, LINE_MANAGER.email)
+  await resetFreshSessions(request, auth, emp.id)
+  const launchId = await launchFor(request, auth, emp.id)
+
+  await login(page, USERS.admin)
+  const launches = new ReassessmentPage(page)
+  await launches.open()
+  await expect(launches.launchRow(launchId)).toContainText('в работе')
+
+  // сортировка — кликом по заголовку: номер запуска по возрастанию, затем по убыванию
+  const ids = await launches.launchIds()
+  if (ids.length > 1) {
+    await launches.header('Запуск').click()
+    expect(await launches.launchIds(), 'по номеру — по возрастанию')
+      .toEqual([...ids].sort((a, b) => a - b))
+    await launches.header('Запуск').click()
+    expect(await launches.launchIds(), 'по номеру — по убыванию')
+      .toEqual([...ids].sort((a, b) => b - a))
+  }
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/05-launches-list.png', fullPage: true })
+
+  // галочка — у активного запуска; «Отменить» на массовой панели: модалка называет
+  // запуск и объём до нажатия, ОК — отмена тем же правилом, что и в карточке
+  await launches.checkLaunch(launchId).click()
+  await expect(launches.bulkCancel()).toBeVisible()
+  await launches.bulkCancel().click()
+  await expect(launches.dialog()).toContainText(`Что: отмена открытых заданий — запуски #${launchId}`)
+  await expect(launches.dialog()).toContainText('сотрудников в запусках — 1')
+  await launches.confirmCancel()
+  await expect(launches.launchRow(launchId)).toContainText('отменён')
+  // выбор снят, панели нет; у отменённого запуска галочки нет
+  await expect(launches.bulkCancel()).toHaveCount(0)
+  await expect(launches.checkLaunch(launchId)).toHaveCount(0)
+  const reg = await launchSessions(request, auth, launchId)
+  expect(reg.items[0]!.status, 'сессия после массовой отмены').toBe('cancelled')
+})
+
+test('из заданий сессии — в реестр заданий на строку этого задания; фильтры реестра — по колонкам, сортировка — заголовком', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const emp = await staffMember(request, auth, LINE_MANAGER.email)
+  await resetFreshSessions(request, auth, emp.id)
+  const launchId = await launchFor(request, auth, emp.id)
+  const reg = await launchSessions(request, auth, launchId)
+  const sessionId = reg.items[0]!.id
+  const selfTask = (reg.items[0]!.tasks as { id: number; role: string }[]).find((t) => t.role === 'self')!
+  expect(selfTask, 'у сессии есть задание самооценки').toBeTruthy()
+
+  await login(page, USERS.admin)
+  const sessions = new AssessmentSessionsPage(page)
+  await sessions.open()
+  await sessions.rowTasks(sessionId).click()
+  const tasks = new SessionTasksDialog(page)
+  await tasks.dialog.waitFor()
+  // этап — ссылкой ровно на задание этой сессии (заказчик 16.12: перекрёстные ссылки)
+  expect(await tasks.stageTaskId('Самооценка'), 'ссылка этапа — на задание самооценки').toBe(selfTask.id)
+  await tasks.stageLink('Самооценка').click()
+  await tasks.dialog.waitFor({ state: 'hidden' })
+  await expect(page).toHaveURL(new RegExp(`/admin/assignments\\?assignment_id=${selfTask.id}`))
+  const assignments = new AssignmentsPage(page)
+  await expect(assignments.chip).toContainText(`задание #${selfTask.id}`)
+  await expect(assignments.table.locator('tbody tr')).toHaveCount(1)
+  await expect(assignments.table).toContainText('Самооценка компетенций')
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/06-assignment-row.png', fullPage: true })
+
+  // снятие чипа — честный адрес без параметра, реестр снова показывает все задания
+  await assignments.chipClear.click()
+  await expect(assignments.chip).toHaveCount(0)
+  await expect(page).not.toHaveURL(/assignment_id=/)
+  await expect(assignments.table.locator('tbody tr').first()).toBeVisible()
+
+  // фильтры по колонкам: исполнитель — списком сотрудников, уходит assignee_id
+  const byAssignee = page.waitForResponse((res) => res.url().includes('/admin/assignments?')
+    && res.url().includes(`assignee_id=${emp.id}`))
+  await assignments.pick(assignments.filterAssignee, emp.full_name)
+  await byAssignee
+  await expect(assignments.table.locator('tbody tr').first()).toContainText(emp.full_name)
+
+  // сортировка — серверная: заголовок «Срок» шлёт sort_by=due_date, обратный порядок — desc
+  const sorted = page.waitForResponse((res) => res.url().includes('/admin/assignments?')
+    && res.url().includes('sort_by=due_date') && res.url().includes('sort_order=asc'))
+  await assignments.header('Срок').click()
+  await sorted
+  const sortedDesc = page.waitForResponse((res) => res.url().includes('/admin/assignments?')
+    && res.url().includes('sort_by=due_date') && res.url().includes('sort_order=desc'))
+  await assignments.header('Срок').click()
+  await sortedDesc
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/07-assignments-filters.png', fullPage: true })
 })
 
 test('запуск из карточки сотрудника — запуск на одного; реестр ведёт в его карточку', async ({ page, request }) => {

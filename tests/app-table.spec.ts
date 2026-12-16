@@ -48,6 +48,41 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(w.find('.app-table-count').text()).toBe('строк: 7')
   })
 
+  // единый формат таблиц: фильтры — одним блоком над таблицей; быстрые фильтры
+  // (плашки с числом) — вторым рядом того же блока
+  it('фильтры — одним блоком: поля первым рядом, слот #quick — вторым; счётчик всегда, у lazy-таблицы — total', () => {
+    const both = mount(AppTable, {
+      props: { value: rows(2), total: 37, tableTestid: 't4b' },
+      slots: {
+        default: () => h(Column, { field: 'name', header: 'N' }),
+        filters: () => h('input', { placeholder: 'поиск' }),
+        quick: () => h('button', { class: 'fchip' }, 'Просрочено · 3'),
+      },
+    })
+    const block = both.find('.app-table-filters')
+    const lines = block.findAll('.app-table-row')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]!.find('input').exists()).toBe(true)
+    expect(lines[1]!.find('.fchip').text()).toBe('Просрочено · 3')
+    // счётчик — один, в последнем ряду: для lazy-таблицы это total, а не размер страницы
+    expect(block.findAll('.app-table-count')).toHaveLength(1)
+    expect(lines[1]!.find('.app-table-count').text()).toBe('строк: 37')
+    expect(lines[0]!.find('.app-table-count').exists()).toBe(false)
+
+    // только быстрые фильтры — блок есть, счётчик в их ряду
+    const quickOnly = mount(AppTable, {
+      props: { value: rows(3), tableTestid: 't4c' },
+      slots: { default: () => h(Column, { field: 'name', header: 'N' }),
+               quick: () => h('button', { class: 'fchip' }, 'Все · 3') },
+    })
+    expect(quickOnly.findAll('.app-table-row')).toHaveLength(1)
+    expect(quickOnly.find('.app-table-count').text()).toBe('строк: 3')
+    // без фильтров блока нет
+    const bare = mount(AppTable, { props: { value: rows(1), tableTestid: 't4d' },
+                                  slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })
+    expect(bare.find('.app-table-filters').exists()).toBe(false)
+  })
+
   it('выбор по ключам: чекбокс строки кликом, select-all с indeterminate', async () => {
     const selected = ref(new Set<string>(['2']))
     const toggle = (k: string) => {

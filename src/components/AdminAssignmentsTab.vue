@@ -6,37 +6,57 @@
             v-tooltip.top="'Перезагрузить реестр'" @click="load" />
   </div>
 
-  <div class="filter-bar">
-    <Select v-model="kind" :options="KIND_OPTIONS" option-label="label" option-value="value"
-            placeholder="Тип" size="small" show-clear class="filter-field" data-testid="filter-kind"
-            @change="reload" />
-    <Select v-model="status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-            placeholder="Статус" size="small" show-clear class="filter-field" data-testid="filter-status"
-            @change="reload" />
-    <span class="filter-field grow">
-      <i class="pi pi-search" />
-      <InputText v-model="q" placeholder="Исполнитель (ФИО)" size="small" class="w100"
-                 data-testid="filter-q" @input="debounced" />
-    </span>
-    <!-- в карточке запуска запуск задан карточкой — поля выбора запуска нет -->
-    <InputNumber v-if="!embedded" v-model="launchId" placeholder="Запуск #" size="small" class="filter-field"
-                 data-testid="filter-launch" input-id="filter-launch" @update:model-value="reload" />
-    <label class="mine-toggle">
-      <Checkbox v-model="overdueOnly" :binary="true" data-testid="filter-overdue" @update:model-value="reload" />
-      только просроченные
-    </label>
-  </div>
-
   <AppTable :value="items" size="small" stripedRows row-key="id" table-testid="assignments"
              :selected-keys="selectedKeys" :loading="loading"
              @toggle-key="toggleKey" @toggle-all="toggleAll"
-             lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
+             lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
              :first="(page - 1) * pageSize"
-             @page="onPage($event.page + 1)" data-testid="assignments-table">
-    <Column header="Тип">
+             @page="onPage($event.page + 1)" data-testid="assignments-table"
+             removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
+             @sort="sort.onSort">
+    <!-- фильтры — по колонкам таблицы (тип, статус, исполнитель, объект, запуск);
+         в карточке запуска запуск задан карточкой — поля выбора запуска нет -->
+    <template #filters>
+      <Select v-model="kind" :options="KIND_OPTIONS" option-label="label" option-value="value"
+              placeholder="Тип" size="small" show-clear class="f-field" data-testid="filter-kind"
+              @change="reload" />
+      <Select v-model="status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
+              placeholder="Статус" size="small" show-clear class="f-field" data-testid="filter-status"
+              @change="reload" />
+      <Select v-model="assigneeId" :options="employeeOptions" option-label="label" option-value="value"
+              filter show-clear size="small" class="f-field" data-testid="filter-assignee"
+              :placeholder="peer ? 'Кто оценивает' : 'Исполнитель'" @change="reload" />
+      <Select v-model="subjectId" :options="employeeOptions" option-label="label" option-value="value"
+              filter show-clear size="small" class="f-field" data-testid="filter-subject"
+              :placeholder="peer ? 'Кого оценивают' : 'Объект'" @change="reload" />
+      <Select v-if="!embedded" v-model="launchId" :options="launchOptions" option-label="label"
+              option-value="value" filter show-clear size="small" class="f-field"
+              placeholder="Запуск" data-testid="filter-launch" @change="reload" />
+      <span class="f-search">
+        <i class="pi pi-search" />
+        <InputText v-model="q" placeholder="Поиск: исполнитель, объект" size="small" class="w100"
+                   data-testid="filter-q" @input="debounced" />
+      </span>
+      <!-- реестр открыт на строке одного задания (ссылка из заданий сессии,
+           ?assignment_id=N): фильтр виден и снимается на месте -->
+      <span v-if="assignmentId" class="value-chip" data-testid="filter-assignment-chip">
+        задание #{{ assignmentId }}
+        <i class="pi pi-times" aria-label="Показать все задания" role="button"
+           data-testid="filter-assignment-clear" @click="clearAssignment" />
+      </span>
+    </template>
+    <!-- срок — быстрым фильтром: плашка с числом просроченных под остальными фильтрами -->
+    <template #quick>
+      <FilterChips :model-value="overdueOnly ? ['overdue'] : []" testid="filter"
+                   aria-label="Быстрые фильтры заданий"
+                   :options="[{ value: 'overdue', label: 'Просрочено', count: counts.overdue }]"
+                   @update:model-value="setOverdue($event.includes('overdue'))" />
+    </template>
+    <!-- сортировка — серверная по каждой колонке (кроме составной «Действия») -->
+    <Column header="Тип" sortable sort-field="kind">
       <template #body="{ data: a }">{{ a.kind_title }}</template>
     </Column>
-    <Column :header="peer ? 'Кто оценивает' : 'Исполнитель'">
+    <Column :header="peer ? 'Кто оценивает' : 'Исполнитель'" sortable sort-field="assignee">
       <template #body="{ data: a }">
         {{ a.assignee?.name || `#${a.assignee?.id}` }}
         <!-- роль оценивающего в запуске оценки коллег -->
@@ -45,14 +65,14 @@
         </div>
       </template>
     </Column>
-    <Column :header="peer ? 'Кого оценивают' : 'Объект'">
+    <Column :header="peer ? 'Кого оценивают' : 'Объект'" sortable sort-field="subject">
       <template #body="{ data: a }">
         <span v-if="a.subject?.id" class="ulink" role="link" data-testid="subject-link"
               @click="$router.push(`/staff/${a.subject.id}`)">{{ a.subject.name }}</span>
         <span v-else class="muted">—</span>
       </template>
     </Column>
-    <Column header="Статус" style="min-width: 250px">
+    <Column header="Статус" style="min-width: 250px" sortable sort-field="status">
       <template #body="{ data: a }">
         <Tag :value="STATUS_LABEL[a.status] || a.status"
              :severity="a.status === 'done' ? 'success' : a.status === 'cancelled' ? 'secondary' : 'info'" />
@@ -62,20 +82,20 @@
         </div>
       </template>
     </Column>
-    <Column header="Срок">
+    <Column header="Срок" sortable sort-field="due_date">
       <template #body="{ data: a }">
-        <span>{{ a.due_date || '—' }}</span>
+        <span class="wf-nowrap">{{ a.due_date || '—' }}</span>
         <Tag v-if="a.overdue" value="просрочено" severity="danger" style="margin-left: 6px" />
       </template>
     </Column>
-    <Column v-if="!embedded" header="Запуск">
+    <Column v-if="!embedded" header="Запуск" sortable sort-field="launch">
       <template #body="{ data: a }">
         <router-link v-if="a.launch_id" :to="`/admin/reassessment/${a.launch_id}`" class="ulink"
                      :data-testid="`assignment-launch-${a.id}`">#{{ a.launch_id }}</router-link>
         <span v-else class="muted">—</span>
       </template>
     </Column>
-    <Column header="Обновлено">
+    <Column header="Обновлено" sortable sort-field="updated">
       <template #body="{ data: a }">
         <span class="wf-nowrap">
           {{ a.done_at || a.created_at ? new Date(a.done_at || a.created_at!).toLocaleString('ru') : '' }}
@@ -108,14 +128,12 @@
 </template>
 
 <script setup lang="ts">
-// shortcut: сортировка DataTable — в пределах загруженной страницы (сервер отдаёт по id desc)
 import AppTable from './AppTable.vue'
+import FilterChips from './FilterChips.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
-import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
@@ -123,9 +141,11 @@ import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from './AssignmentGuide.vue'
 import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
-import { adminAssignmentsApi, reassessmentApi, type AssignmentDto,
+import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useServerSort } from '../composables/useServerSort'
+import { LAUNCH_KIND_LABELS } from '../domain/assessment'
 
 /** В карточке запуска таблица встроена составом запуска оценки коллег: запуск
  *  задаёт карточка, заголовки называют «кто кого оценивает» (change assessment-launch-linkage) */
@@ -154,9 +174,19 @@ const STATUS_LABEL: Record<string, string> = {
 
 const kind = ref<string | null>(null)
 const status = ref<string | null>(null)
+const assigneeId = ref<number | null>(null)
+const subjectId = ref<number | null>(null)
 const q = ref('')
 const launchId = ref<number | null>(null)
 const overdueOnly = ref(false)
+/** строка одного задания — реестр открывается на ней ссылкой из заданий сессии */
+const assignmentId = ref<number | null>(null)
+/** число для плашки «Просрочено»: сервер считает под остальными фильтрами */
+const counts = ref<{ overdue: number }>({ overdue: 0 })
+
+/** справочники фильтров: сотрудники (исполнитель и объект), запуски */
+const employeeOptions = ref<{ label: string; value: number }[]>([])
+const launchOptions = ref<{ label: string; value: number }[]>([])
 
 /** роль оценивающего в задании оценки коллег (context.assessor_role) */
 function assessorRole(a: AssignmentDto): string | null {
@@ -210,6 +240,20 @@ function reload() {
   load()
 }
 
+/** сортировка — серверная по колонкам; порядок по умолчанию — новые задания первыми */
+const sort = useServerSort(reload)
+
+function setOverdue(on: boolean) {
+  overdueOnly.value = on
+  reload()
+}
+
+/** снять фильтр по заданию — параметр убирается из адреса (адрес остаётся честным);
+ *  реестр перечитывает слежение за адресом */
+function clearAssignment() {
+  void router.replace({ query: { ...route.query, assignment_id: undefined } })
+}
+
 /** побеждает последний запрос: при смене фильтров и приходе по ссылке загрузки
  *  накладываются, ответ устаревшей не должен затирать свежую (гонка: реестр по
  *  ссылке запуска показывал все задания) */
@@ -220,12 +264,16 @@ async function load() {
   try {
     const res = await adminAssignmentsApi.list({
       kind: kind.value || undefined, status: status.value || undefined,
+      assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
       q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
+      assignment_id: assignmentId.value || undefined,
       overdue: overdueOnly.value || undefined, page: page.value, page_size: pageSize,
+      ...sort.query(),
     })
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
+    counts.value = res.counts
     const pageIds = new Set(res.items.map((i) => String(i.id)))
     selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
   } finally {
@@ -324,17 +372,21 @@ async function bulk(action: 'cancel' | 'remind') {
 }
 
 onMounted(() => {
-  // фильтр запуска: в карточке запуска — её запуск, иначе — по адресу (?launch_id=N,
-  // ссылка «Заданий открыто» карточки). Вкладки админки живут в DOM одновременно:
-  // компонент не перемонтируется — слушаем адрес и пропс; без изменений при
-  // первом проходе реестр грузит сам (presetLoaded это отличает)
+  // фильтры по адресу: запуск — в карточке запуска её запуск, иначе ?launch_id=N
+  // (ссылка «Заданий открыто» карточки); задание — ?assignment_id=N (ссылка из
+  // заданий сессии). Вкладки админки живут в DOM одновременно: компонент не
+  // перемонтируется — слушаем адрес и пропс; без изменений при первом проходе
+  // реестр грузит сам (presetLoaded это отличает)
   let presetLoaded = false
-  watch(() => [props.launchId, route.query.launch_id] as const, ([own, wanted]) => {
-    const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
-    if (next === launchId.value) return
-    launchId.value = next
-    presetLoaded = true
-    reload()
+  watch(() => [props.launchId, route.query.launch_id, Number(route.query.assignment_id)] as const,
+    ([own, wanted, wantedTask]) => {
+      const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
+      const nextTask = wantedTask > 0 ? wantedTask : null
+      if (next === launchId.value && nextTask === assignmentId.value) return
+      launchId.value = next
+      assignmentId.value = nextTask
+      presetLoaded = true
+      reload()
   }, { immediate: true })
   if (!presetLoaded) load().catch(() => undefined)
   // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
@@ -343,17 +395,25 @@ onMounted(() => {
   watch(() => route.path, (path) => {
     if (path === '/admin/assignments') load().catch(() => undefined)
   })
+  // справочники фильтров; запуски — только вне карточки запуска (там запуск задан)
+  void Promise.all([
+    staffApi.listEmployees(),
+    props.embedded ? Promise.resolve([]) : reassessmentApi.launches(),
+  ]).then(([employees, launches]) => {
+    employeeOptions.value = employees
+      .map((e) => ({ label: e.full_name, value: e.id }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'ru'))
+    launchOptions.value = launches.map((l) => ({
+      label: `#${l.id} · ${LAUNCH_KIND_LABELS[l.kind] || l.kind}`
+        + (l.created_at ? ` · ${new Date(l.created_at).toLocaleDateString('ru-RU')}` : ''),
+      value: l.id,
+    }))
+  }).catch(() => undefined) // ошибка показана глобально; без справочников фильтры выбора пусты, реестр работает
 })
 </script>
 
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.filter-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
-.filter-field { min-width: 150px; }
-.filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
-  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
-.mine-toggle { display: flex; gap: 6px; align-items: center; font-size: .85rem; white-space: nowrap; }
-.w100 { width: 100%; }
 .wf-nowrap { white-space: nowrap; }
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
 .ulink { color: #2563eb; cursor: pointer; }

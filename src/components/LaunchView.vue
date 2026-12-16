@@ -1,8 +1,9 @@
 <template>
   <!-- Карточка запуска (/admin/reassessment/:id): кто и когда запустил, дедлайн,
-       счётчики-ссылки, пропущенные при запуске, действия. Состав — встроенный
+       сводка, пропущенные при запуске, действия. Состав — встроенный
        реестр сессий этого запуска (переоценка) или таблица заданий (оценка коллег):
-       строковые и массовые действия приходят из них (change assessment-launch-linkage) -->
+       сужение состава и строковые/массовые действия — в самой таблице
+       (change assessment-launch-linkage, tables-unified-format) -->
   <div class="launch-card" data-testid="launch-card">
     <router-link to="/admin/reassessment" class="ulink back" data-testid="launch-back">← К запускам</router-link>
     <Message v-if="failed" severity="error" :closable="false" data-testid="launch-error">
@@ -27,27 +28,13 @@
         · Дедлайн: {{ launch.due_date || 'не задан' }}
       </p>
 
-      <!-- счётчики-ссылки: сужают состав запуска; открытые задания — в таблицу заданий -->
-      <div class="counters" data-testid="launch-counters">
-        <button type="button" class="counter" :class="{ on: !narrowed }"
-                data-testid="launch-count-employees" @click="resetNarrowing">
-          Сотрудников <b>{{ launch.counts.employees }}</b>
-        </button>
-        <template v-if="isReassessment">
-          <button type="button" class="counter" :class="{ on: filledPreset }"
-                  data-testid="launch-count-filled" @click="narrow(false, true)">
-            Заполнено <b>{{ launch.counts.sessions_filled }}</b>
-          </button>
-          <button type="button" class="counter" :class="{ on: onApprovalOnly }"
-                  data-testid="launch-count-approval" @click="narrow(true, false)">
-            На утверждении <b>{{ launch.counts.on_approval }}</b>
-          </button>
-        </template>
-        <router-link class="counter" :to="`/admin/assignments?launch_id=${launch.id}`"
-                     data-testid="launch-count-tasks">
-          Заданий открыто <b>{{ launch.counts.tasks_open }}</b> →
-        </router-link>
-      </div>
+      <!-- сводка запуска: только цифры; сужение состава — плашками в строке фильтров
+           таблицы ниже, открытые задания — ссылкой в реестр заданий этого запуска -->
+      <p class="muted small summary" data-testid="launch-summary">
+        Сотрудников: <b data-testid="launch-count-employees">{{ launch.counts.employees }}</b>
+        · <router-link class="ulink" :to="`/admin/assignments?launch_id=${launch.id}`"
+                       data-testid="launch-count-tasks">Заданий открыто: {{ launch.counts.tasks_open }} →</router-link>
+      </p>
 
       <section v-if="launch.skipped.length" class="skipped" data-testid="launch-skipped">
         <h3>Пропущены при запуске: {{ launch.skipped.length }}</h3>
@@ -58,8 +45,7 @@
         </ul>
       </section>
 
-      <AssessmentSessionsTab v-if="isReassessment" :key="revision" embedded :launch-id="launch.id"
-                             v-model:status-preset="statusPreset" v-model:filled-preset="filledPreset" />
+      <AssessmentSessionsTab v-if="isReassessment" :key="revision" embedded :launch-id="launch.id" />
       <AdminAssignmentsTab v-else :key="revision" embedded :launch-id="launch.id" peer />
     </template>
   </div>
@@ -92,21 +78,6 @@ const busy = ref(false)
 const revision = ref(0)
 
 const isReassessment = computed(() => launch.value?.kind === 'competency-reassessment')
-
-// --- сужение состава счётчиками: те же фильтры, что у встроенного реестра ---
-const statusPreset = ref<string[]>([])
-const filledPreset = ref(false)
-const narrowed = computed(() => statusPreset.value.length > 0 || filledPreset.value)
-const onApprovalOnly = computed(() =>
-  statusPreset.value.join(',') === 'pending_approval' && !filledPreset.value)
-function narrow(onApproval: boolean, filled: boolean) {
-  statusPreset.value = onApproval ? ['pending_approval'] : []
-  filledPreset.value = filled
-}
-function resetNarrowing() {
-  statusPreset.value = []
-  filledPreset.value = false
-}
 
 async function load() {
   failed.value = false
@@ -151,7 +122,6 @@ async function cancelLaunch() {
     await reassessmentApi.cancelLaunch(launch.value.id)
     toast.add({ severity: 'success', summary: 'Открытые задания запуска отменены', life: 4000 })
     revision.value += 1
-    resetNarrowing()
     await load()
   } catch { /* raise уже показал ошибку */ }
 }
@@ -161,11 +131,7 @@ async function cancelLaunch() {
 .launch-card { display: flex; flex-direction: column; }
 .back { align-self: flex-start; margin-bottom: 8px; }
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.counters { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
-.counter { display: inline-flex; gap: 6px; align-items: center; border: 1px solid #e2e8f0; border-radius: 999px;
-  background: #fff; padding: 4px 12px; font-size: .85rem; cursor: pointer; color: #1e293b; text-decoration: none; }
-.counter:hover { border-color: #94a3b8; }
-.counter.on { background: #eef2ff; border-color: #6366f1; color: #3730a3; }
+.summary { margin: 0 0 12px; }
 .skipped { border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
 .skipped h3 { margin: 0 0 6px; font-size: .95rem; }
 .skipped ul { margin: 0; padding-left: 18px; }

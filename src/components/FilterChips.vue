@@ -1,0 +1,47 @@
+<template>
+  <!-- Быстрые фильтры таблицы — плашки с числом (docs/standards/02-TABLES): нажатая
+       плашка — активный фильтр, повторный клик снимает; число — сколько строк отвечает
+       фильтру под остальными условиями (считает сервер) -->
+  <div class="filter-chips" role="group" :aria-label="ariaLabel">
+    <button v-for="o in options" :key="o.value" type="button" class="fchip"
+            :class="{ on: model.includes(o.value) }" :aria-pressed="model.includes(o.value)"
+            :data-testid="`${testid}-${o.value}`" @click="toggle(o.value)">
+      {{ o.label }}<b v-if="o.count != null"> · {{ o.count }}</b>
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * Быстрые фильтры таблицы: значения колонки, на которые таблицу сужают в один клик.
+ * multiple=false — одна нажатая плашка или ни одной; true — любые сочетания.
+ * Слот #quick у AppTable — их место (второй ряд строки фильтров).
+ */
+const props = withDefaults(defineProps<{
+  options: { value: string; label: string; count?: number | null }[]
+  multiple?: boolean
+  ariaLabel?: string
+  /** префикс data-testid плашек: `${testid}-${value}` */
+  testid?: string
+}>(), { multiple: true, ariaLabel: 'Быстрые фильтры', testid: 'fchip' })
+const model = defineModel<string[]>({ default: () => [] })
+
+function toggle(value: string) {
+  const on = model.value.includes(value)
+  if (!props.multiple) {
+    model.value = on ? [] : [value]
+    return
+  }
+  model.value = on ? model.value.filter((v) => v !== value) : [...model.value, value]
+}
+</script>
+
+<style scoped>
+.filter-chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fchip { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; cursor: pointer;
+  border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #1e293b;
+  padding: 4px 12px; font-size: .85rem; font-family: inherit; }
+.fchip:hover { border-color: #94a3b8; }
+.fchip.on { background: #eef2ff; border-color: #6366f1; color: #3730a3; }
+.fchip b { font-weight: 600; }
+</style>

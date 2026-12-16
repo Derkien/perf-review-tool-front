@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { adminAuth, employeeId, login, resetFreshSessions, sessions, USERS } from './helpers'
+import { adminAuth, allAssignments, employeeId, login, resetFreshSessions, sessions, USERS } from './helpers'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { StaffListPage } from './pages/StaffListPage'
@@ -33,10 +33,7 @@ async function freshSession(r: APIRequestContext): Promise<number> {
 }
 
 async function openTaskIds(r: APIRequestContext, sessionId: number): Promise<number[]> {
-  const reg = (await (await r.get('/api/v1/admin/assignments', {
-    headers: await adminAuth(r), params: { page_size: 500 } })).json()) as {
-      items: { id: number; session_id: number | null; status: string }[] }
-  return reg.items
+  return (await allAssignments(r, await adminAuth(r)))
     .filter((a) => a.session_id === sessionId && ['pending', 'notified'].includes(a.status))
     .map((a) => a.id)
 }
@@ -49,16 +46,12 @@ async function sessionStatus(r: APIRequestContext, sessionId: number): Promise<s
 async function pendingSession(r: APIRequestContext): Promise<number> {
   const sessionId = await freshSession(r)
   const auth = await adminAuth(r)
-  const reg = (await (await r.get('/api/v1/admin/assignments', {
-    headers: auth, params: { page_size: 500 } })).json()) as {
-    items: { session_id: number | null; kind: string
-             progress: { matrices: { matrix_id: number }[] } }[] }
   const kinds = new Map<string, number[]>()
-  for (const a of reg.items.filter((x) => x.session_id === sessionId)) {
+  for (const a of (await allAssignments(r, auth)).filter((x) => x.session_id === sessionId)) {
     const kind = a.kind === 'competency-self' ? 'self' : 'manager'
     // у стороны может быть несколько исполнителей (soft — двое): схему закрываем один раз
     const seen = new Set(kinds.get(kind) ?? [])
-    for (const m of a.progress.matrices) seen.add(m.matrix_id)
+    for (const m of a.progress?.matrices ?? []) seen.add(m.matrix_id)
     kinds.set(kind, [...seen])
   }
   for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {

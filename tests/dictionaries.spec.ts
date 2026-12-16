@@ -59,6 +59,16 @@ vi.mock('../src/api/endpoints', () => ({
   },
   reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
+  // соседние вкладки админки (реестры) монтируются вместе со всей страницей
+  adminAssignmentsApi: {
+    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 } })),
+  },
+  adminSessionsApi: {
+    list: vi.fn(async () => ({ items: [], total: 0,
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
+  },
+  reassessmentApi: { launches: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))

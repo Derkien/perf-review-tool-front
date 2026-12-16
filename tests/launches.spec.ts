@@ -73,7 +73,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
   }
   const registryMock = {
     list: vi.fn(async () => ({
-      total: 2, kind_titles: {},
+      total: 2, kind_titles: {}, counts: { overdue: 0 },
       items: [
         { id: 21, kind: 'competency-manager', kind_title: 'Оценка', status: 'pending',
           due_date: null, overdue: false, blocked_reason: null, session_id: null,
@@ -89,7 +89,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
     })),
     cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn(),
   }
-  const sessionsMock = { list: vi.fn(async () => ({ items: [], total: 0 })) }
+  const sessionsMock = { list: vi.fn(async () => ({ items: [], total: 0, counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) }
   return { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push, replace }
 })
 // адрес — реактивный: вкладки админки не перемонтируются
@@ -164,7 +164,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     routeMock.query = {}
   })
 
-  it('строки — сводка запуска; клик по строке — карточка; «Создать запуск» — мастер', async () => {
+  it('строки — сводка запуска; «Открыть» в колонке действий — карточка, клик по строке ничего не открывает; «Создать запуск» — мастер', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -184,14 +184,137 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     // оценка коллег сессий не создаёт — не «0 из 0», а прочерк
     expect(w.find('[data-testid="launch-filled-8"]').text()).toBe('—')
 
-    // клик по строке — карточка запуска (адрес честным путём, не query)
+    // строка — не кнопка: клик по ней никуда не ведёт (действия — колонкой)
+    push.mockClear()
     await w.find('[data-testid="launches-table"] tbody tr').trigger('click')
+    await settle()
+    expect(push).not.toHaveBeenCalled()
+    expect(text).not.toContain('Клик по строке')
+
+    // «Открыть» в колонке «Действия» — карточка запуска (адрес честным путём, не query)
+    await w.find('[data-testid="launch-open-7"]').trigger('click')
     await settle()
     expect(push).toHaveBeenCalledWith('/admin/reassessment/7')
 
     await w.find('[data-testid="btn-new-launch"]').trigger('click')
     await settle()
     expect(push).toHaveBeenCalledWith('/admin/reassessment/new')
+  })
+
+  // единый формат таблиц: колонка с данными сортируется; пустые — всегда в конце
+  it('сортировка — по каждой колонке: запуск по номеру в обе стороны, без дедлайна — всегда последним', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const order = () => w.findAll('tbody [data-testid^="launch-status-"]').map((t) =>
+      String(t.attributes('data-testid')).replace('launch-status-', ''))
+    const header = (title: string) =>
+      w.findAll('th').find((th) => th.text().trim().startsWith(title))!
+    expect(order()).toEqual(['7', '8'])
+    await header('Запуск').trigger('click')
+    await settle()
+    expect(order()).toEqual(['7', '8'])
+    await header('Запуск').trigger('click')
+    await settle()
+    expect(order()).toEqual(['8', '7'])
+    // без дедлайна — последний и при прямом, и при обратном порядке
+    await header('Дедлайн').trigger('click')
+    await settle()
+    expect(order()).toEqual(['7', '8'])
+    await header('Дедлайн').trigger('click')
+    await settle()
+    expect(order()).toEqual(['7', '8'])
+    // остальные колонки с данными — сортируемые; «Действия» — нет
+    for (const title of ['Тип', 'Статус', 'Сотрудников', 'Заполнено', 'Задания', 'Запустил']) {
+      expect(header(title).classes().some((c) => c.includes('sortable')),
+        `колонка «${title}» сортируется`).toBe(true)
+    }
+    expect(header('Действия').classes().some((c) => c.includes('sortable'))).toBe(false)
+  })
+
+  // массовое действие списка запусков — отмена выбранных активных (тот же эндпоинт,
+  // что кнопка карточки); подтвеждение называет запуски и объём до нажатия
+  it('массовая отмена: галочки — только у активных; подтверждение называет запуски и числа; ОК — cancelLaunch по каждому, список перечитан', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    reassessmentMock.launches.mockResolvedValueOnce([
+      { id: 7, kind: 'competency-reassessment', source: 'manual', cycle_id: null,
+        created_at: '2026-11-01T10:00:00', due_date: '2026-11-20', cancelled_at: null,
+        created_by: null, status: 'active',
+        counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 1,
+                  tasks_open: 2, tasks_done: 1, tasks_total: 3 } },
+      { id: 8, kind: 'peer-review', source: 'manual', cycle_id: null,
+        created_at: '2026-11-02T10:00:00', due_date: null, cancelled_at: null,
+        created_by: null, status: 'completed',
+        counts: { employees: 2, sessions: 0, sessions_filled: 0, on_approval: 0,
+                  tasks_open: 1, tasks_done: 2, tasks_total: 2 } },
+      { id: 9, kind: 'competency-reassessment', source: 'manual', cycle_id: null,
+        created_at: '2026-11-03T10:00:00', due_date: null, cancelled_at: null,
+        created_by: null, status: 'active',
+        counts: { employees: 5, sessions: 5, sessions_filled: 0, on_approval: 0,
+                  tasks_open: 4, tasks_done: 0, tasks_total: 4 } },
+    ])
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    // галочка — только у активного запуска; без выборки массовой панели нет
+    expect(w.find('[data-testid="launches-table-check-7"]').exists()).toBe(true)
+    expect(w.find('[data-testid="launches-table-check-8"]').exists()).toBe(false)
+    expect(w.find('[data-testid="launches-table-check-9"]').exists()).toBe(true)
+    expect(w.find('[data-testid="bulk-cancel-launches"]').exists()).toBe(false)
+
+    await w.find('[data-testid="launches-table-check-7"] input').trigger('change')
+    await settle()
+    await w.find('[data-testid="launches-table-check-9"] input').trigger('change')
+    await settle()
+    expect(w.find('.mass-count').text()).toBe('выбрано: 2')
+
+    // отказ в подтверждении — запросов нет
+    confirmAsk.mockResolvedValueOnce(null)
+    await w.find('[data-testid="bulk-cancel-launches"]').trigger('click')
+    await settle()
+    expect(reassessmentMock.cancelLaunch).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="bulk-cancel-launches"]').exists()).toBe(true)
+
+    // подтверждение называет запуски и объём; ОК — отмена по каждому запуску
+    reassessmentMock.launches.mockClear()
+    await w.find('[data-testid="bulk-cancel-launches"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenLastCalledWith(expect.objectContaining({
+      header: 'Отменить запуски?',
+      message: expect.stringContaining('запуски #7, #9\nСколько: 6 открытых заданий, '
+        + 'сотрудников в запусках — 8'),
+      okLabel: 'Отменить', danger: true }))
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(2)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(9)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'success',
+      summary: 'Запусков отменено: 2 из 2 · заданий отменено: 4' }))
+    // выбор снят, список перечитан — статусы свежие
+    expect(reassessmentMock.launches).toHaveBeenCalled()
+    expect(w.find('[data-testid="bulk-cancel-launches"]').exists()).toBe(false)
+  })
+
+  it('массовая отмена: сбой на втором запуске — ошибка показана, список перечитан, тост называет сделанную часть', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const base = await reassessmentMock.launches()
+    reassessmentMock.launches.mockResolvedValue([base[0]!,
+      { ...base[1]!, status: 'active' as const }])
+    reassessmentMock.cancelLaunch
+      .mockResolvedValueOnce({ ok: true, cancelled: 2 })
+      .mockRejectedValueOnce(new Error('boom'))
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="launches-table-check-7"] input').trigger('change')
+    await settle()
+    await w.find('[data-testid="launches-table-check-8"] input').trigger('change')
+    await settle()
+    reassessmentMock.launches.mockClear()
+    await w.find('[data-testid="bulk-cancel-launches"]').trigger('click')
+    await settle()
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(2)
+    expect(reassessmentMock.launches).toHaveBeenCalled()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Запусков отменено: 1 из 2 · заданий отменено: 2' }))
   })
 
   it('фильтры — параметрами запроса; поиск с дебаунсом; пустой текст называет тип', async () => {
@@ -274,34 +397,40 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
     expect(w.find('[data-testid="launch-title"]').exists()).toBe(false)
   })
 
-  it('состав переоценки — встроенный реестр с запуском; счётчики сужают теми же фильтрами', async () => {
+  it('состав переоценки — встроенный реестр с запуском; сводка без счётчиков-фильтров, сужение состава — плашками реестра', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    sessionsMock.list.mockResolvedValue({ items: [], total: 4,
+      counts: { overdue: 0, needs_review: 0, filled: 1, on_approval: 1 } })
     const w = await mountCard()
     // реестр сессий открыт на сессиях запуска
     expect(adminSessionsApi.list).toHaveBeenCalledWith(
       expect.objectContaining({ launch_id: 7, page: 1, page_size: 50 }))
     expect(w.text()).toContain('Состав запуска')
-    // счётчик «Заданий открыто» — ссылкой в реестр заданий с фильтром по запуску
+    // сводка: только цифры; «Заданий открыто» — ссылкой в реестр заданий с фильтром по запуску
+    expect(w.find('[data-testid="launch-count-employees"]').text()).toBe('3')
     expect(w.find('[data-testid="launch-count-tasks"]').attributes('to'))
       .toBe('/admin/assignments?launch_id=7')
+    expect(w.find('[data-testid="launch-count-tasks"]').text()).toContain('Заданий открыто: 2')
+    // счётчиков-фильтров над таблицей нет — сужение живёт в строке фильтров таблицы
+    expect(w.find('[data-testid="launch-counters"]').exists()).toBe(false)
+    expect(w.find('[data-testid="launch-count-filled"]').exists()).toBe(false)
+    expect(w.find('[data-testid="launch-count-approval"]').exists()).toBe(false)
 
-    // «Заполнено» — предустановка чекбокса реестра
-    await w.find('[data-testid="launch-count-filled"]').trigger('click')
+    // «Заполнено» — плашка с числом в строке фильтров реестра
+    expect(w.find('[data-testid="filter-filled"]').text()).toBe('Заполнено · 1')
+    await w.find('[data-testid="filter-filled"]').trigger('click')
     await settle()
     expect(adminSessionsApi.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ launch_id: 7, filled: true }))
-    // «На утверждении» — предустановка статуса
-    await w.find('[data-testid="launch-count-approval"]').trigger('click')
+    // «На утверждении» — та же строка фильтров
+    await w.find('[data-testid="filter-on-approval"]').trigger('click')
     await settle()
     expect(adminSessionsApi.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ launch_id: 7, status: 'pending_approval' }))
-    // «Сотрудников» — сужение снято
-    await w.find('[data-testid="launch-count-employees"]').trigger('click')
+      expect.objectContaining({ launch_id: 7, status: 'pending_approval', filled: true }))
+    await w.find('[data-testid="filter-filled"]').trigger('click')
     await settle()
     expect(adminSessionsApi.list).toHaveBeenLastCalledWith(expect.not.objectContaining({
       filled: expect.anything() }))
-    expect(adminSessionsApi.list).toHaveBeenLastCalledWith(expect.not.objectContaining({
-      status: expect.anything() }))
   })
 
   it('пропущенные при запуске — строкой с причиной и ссылкой туда, где она решается', async () => {
@@ -348,7 +477,7 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
   it('отмена: имена открытых заданий в модалке; OK шлёт cancelLaunch(id) и перечитывает', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 3, kind_titles: {},
+      total: 3, kind_titles: {}, counts: { overdue: 0 },
       items: [
         { id: 21, kind: '', kind_title: '', status: 'pending', due_date: null, overdue: false,
           blocked_reason: null, session_id: null,

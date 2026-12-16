@@ -447,9 +447,11 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(block.find('[data-testid="registry-open-sessions-link"]').exists()).toBe(false)
   })
 
-  it('«Убрать» — только у removable-оценщика; у stuck — причина со ссылкой на сессии версии', async () => {
+  it('«Убрать» — только у removable-оценщика; у stuck — причина и следующий шаг здесь же, без ссылки на сессии', async () => {
     // последнего способного, чью оценку ждут открытые сессии, убрать нельзя:
-    // недоступное действие не показывается — вместо кнопки причина
+    // недоступное действие не показывается — вместо кнопки причина. Ссылки на
+    // сессии строка не несёт: сначала добавить ответственного, затем назначать
+    // замену — не уводим с карточки ответственных (заказчик 16.12)
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
     readiness.mockImplementation(async () => ({ ...readyAll, open_sessions: [
@@ -470,8 +472,12 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       expect(rows).toHaveLength(2)
       expect(rows[0]!.find('button[aria-label="Убрать"]').exists()).toBe(false)
       const stuck = rows[0]!.find('[data-testid="assessor-stuck"]')
-      expect(stuck.text()).toContain('убрать нельзя: оценку ждут 2')
-      expect(stuck.find('[to]').attributes('to')).toBe('/admin/assessment-sessions?matrix_id=35&status=open')
+      expect(stuck.text()).toBe('убрать нельзя: оценку ждут 2 сессии — заменить не на кого: '
+        + 'сначала добавьте ответственного этим типом, затем назначайте замену')
+      // ссылки на сессии у строки нет; форма назначения — в этом же окне
+      expect(stuck.find('a').exists()).toBe(false)
+      expect(stuck.find('[to]').exists()).toBe(false)
+      expect(dialog(w).find('[data-testid="assessors-pick"]').exists()).toBe(true)
       // removable-строка — кнопка на месте, без причины
       expect(rows[1]!.find('button[aria-label="Убрать"]').exists()).toBe(true)
       expect(rows[1]!.find('[data-testid="assessor-stuck"]').exists()).toBe(false)

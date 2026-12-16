@@ -63,54 +63,57 @@
     <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
               :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
               @toggle-key="toggleKey" @toggle-all="toggleAll"
-              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
+              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
               :first="(page - 1) * pageSize"
-              @page="onPage($event.page + 1)">
+              @page="onPage($event.page + 1)"
+              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
+              @sort="sort.onSort">
       <template #filters>
         <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-                     placeholder="Статус" size="small" show-clear class="filter-field"
-                     data-testid="filter-status" @update:model-value="onPresetFilter" />
+                     placeholder="Статус" size="small" show-clear class="f-field"
+                     data-testid="filter-status" @update:model-value="reload" />
         <Select v-model="fOrgUnit" :options="orgUnits" option-label="name" option-value="id"
-                placeholder="Подразделение" size="small" show-clear class="filter-field"
+                placeholder="Подразделение" size="small" show-clear class="f-field"
                 data-testid="filter-org-unit" @update:model-value="reload" />
         <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
-                placeholder="Версия схемы" size="small" show-clear class="filter-field"
+                placeholder="Версия схемы" size="small" show-clear class="f-field"
                 data-testid="filter-matrix" @update:model-value="reload" />
         <!-- «Причина»: чем закончилась сессия — коды завершения и причины
              аннулирования из справочника (значение вида annul:<причина>) -->
         <Select v-model="fEndReason" :options="reasonGroups" option-group-label="label"
                 option-group-children="items" option-label="label" option-value="value"
-                placeholder="Причина" size="small" show-clear class="filter-field"
+                placeholder="Причина" size="small" show-clear class="f-field"
                 data-testid="filter-end-reason" @update:model-value="reload" />
-        <span class="filter-field grow">
+        <span class="f-search">
           <i class="pi pi-search" />
           <InputText v-model="fQ" placeholder="Поиск по сотруднику" size="small" class="w100"
                      data-testid="filter-q" @input="debounced" />
         </span>
-        <label class="mine-toggle">
-          <Checkbox v-model="fOverdue" binary data-testid="filter-overdue" @update:model-value="reload" />
-          просроченные
-        </label>
-        <label class="mine-toggle">
-          <Checkbox v-model="fNeedsReview" binary data-testid="filter-needs-review" @update:model-value="reload" />
-          требует разбора
-        </label>
-        <!-- заполненные сессии: счётчик «Заполнено» карточки запуска включает этот же фильтр -->
-        <label class="mine-toggle">
-          <Checkbox v-model="fFilled" binary data-testid="filter-filled" @update:model-value="onPresetFilter" />
-          заполнено
-        </label>
         <!-- реестр открыт на сессиях одного запуска (ссылка из списка запусков):
              фильтр виден и снимается на месте; в карточке запуска запуск задан самой карточкой -->
-        <span v-if="fLaunch && !embedded" class="launch-chip" data-testid="filter-launch-chip">
+        <span v-if="fLaunch && !embedded" class="value-chip" data-testid="filter-launch-chip">
           запуск #{{ fLaunch }}
           <i class="pi pi-times" aria-label="Снять фильтр по запуску" role="button"
              data-testid="filter-launch-clear" @click="clearLaunch" />
         </span>
       </template>
+      <!-- быстрые фильтры — плашки с числами (числа — под остальными фильтрами, без
+           статуса): три признака сочетаются, «на утверждении» — выбор статуса одной плашкой -->
+      <template #quick>
+        <FilterChips v-model="quickFlags" testid="filter" aria-label="Быстрые фильтры сессий"
+                     :options="[
+                       { value: 'overdue', label: 'Просрочено', count: counts.overdue },
+                       { value: 'needs-review', label: 'Требует разбора', count: counts.needs_review },
+                       { value: 'filled', label: 'Заполнено', count: counts.filled }]" />
+        <FilterChips :model-value="onApproval ? ['on-approval'] : []" :multiple="false" testid="filter"
+                     aria-label="На утверждении"
+                     :options="[{ value: 'on-approval', label: 'На утверждении', count: counts.on_approval }]"
+                     @update:model-value="setOnApproval($event.includes('on-approval'))" />
+      </template>
       <!-- колонки — под экран без горизонтальной прокрутки: цель у номера сессии,
-           подразделение — под сотрудником, причина — под статусом -->
-      <Column header="Сессия" style="width: 124px">
+           подразделение — под сотрудником, причина — под статусом. Сортировка — серверная
+           (сессия, сотрудник, статус, дедлайн); составные колонки не сортируются -->
+      <Column header="Сессия" style="width: 124px" sortable sort-field="id">
         <template #body="{ data: s }">
           <router-link :to="`/staff/${s.employee.id}?session=${s.id}`" class="ulink">#{{ s.id }}</router-link>
           <span class="muted small"> · {{ goalLabel(s.goal) }}</span>
@@ -118,26 +121,26 @@
                строка не повторяется) -->
           <div v-if="!embedded" class="small wf-nowrap">
             <router-link :to="`/admin/reassessment/${s.launch_id}`" class="ulink"
-                         :data-testid="`session-launch-${s.id}`">запуск #{{ s.launch_id }}</router-link>
+                         :data-testid="`session-launch-${s.id}`">запуск #{{ s.launch_id}}</router-link>
           </div>
         </template>
       </Column>
-      <Column header="Сотрудник" style="width: 180px">
+      <Column header="Сотрудник" style="width: 180px" sortable sort-field="employee">
         <template #body="{ data: s }">{{ s.employee.full_name }}
           <div class="muted small">{{ s.org_unit?.name || '—' }}</div>
         </template>
       </Column>
-      <Column header="Статус" style="width: 140px">
+      <Column header="Статус" style="width: 140px" sortable sort-field="status">
         <template #body="{ data: s }">
           <Tag :value="sessionStatusLabel(s.status)" :severity="sessionStatusSeverity(s.status)"
-               :data-testid="`session-status-${s.id}`" />
+               class="wf-nowrap" :data-testid="`session-status-${s.id}`" />
           <!-- аннулированная называет причину из справочника; комментарий — в подсказке -->
           <div v-if="s.end_reason" class="muted small" v-tooltip.top="s.end_comment || ''"
                :data-testid="`session-end-reason-${s.id}`">
             {{ endReasonLabel(s) }}</div>
         </template>
       </Column>
-      <Column header="Дедлайн" style="width: 100px">
+      <Column header="Дедлайн" style="width: 100px" sortable sort-field="deadline">
         <template #body="{ data: s }">
           <span class="wf-nowrap" :class="{ 'dl-overdue': s.overdue }">{{ s.deadline || '—' }}
             <i v-if="s.overdue" class="pi pi-exclamation-triangle" aria-label="просрочено"
@@ -272,10 +275,10 @@
 </template>
 
 <script setup lang="ts">
-// shortcut: сортировка DataTable — в пределах загруженной страницы (сервер отдаёт по id desc)
 import AppTable from './AppTable.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
+import FilterChips from './FilterChips.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
 import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
 import SessionTasksDialog from './SessionTasksDialog.vue'
@@ -283,7 +286,6 @@ import MassActionBar from './MassActionBar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Message from 'primevue/message'
 import InputText from 'primevue/inputtext'
@@ -295,6 +297,7 @@ import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type Admi
   type AnnulSelection, type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useServerSort } from '../composables/useServerSort'
 import { SESSION_STATUS_LABELS, sessionStatusLabel, sessionStatusSeverity } from '../domain/assessment'
 import { localIsoDate } from '../domain/date'
 import { timesWord } from '../domain/plural'
@@ -334,19 +337,8 @@ const isAdmin = computed(() => auth.me?.role === 'admin')
 const confirmDialog = useAppConfirm()
 const toast = useToast()
 
-/** В карточке запуска реестр встроен составом одного запуска: запуск задан
- *  карточкой, а счётчики карточки («Заполнено», «На утверждении») сужают состав
- *  теми же фильтрами реестра — предустановленными и двусторонними */
-const props = defineProps<{
-  embedded?: boolean
-  launchId?: number
-  statusPreset?: string[]
-  filledPreset?: boolean
-}>()
-const emit = defineEmits<{
-  (e: 'update:statusPreset', value: string[]): void
-  (e: 'update:filledPreset', value: boolean): void
-}>()
+/** В карточке запуска реестр встроен составом одного запуска: запуск задаёт карточка */
+const props = defineProps<{ embedded?: boolean; launchId?: number }>()
 
 const view = ref<'sessions' | 'matrix'>('sessions')
 
@@ -377,9 +369,14 @@ function onViewChange(v: 'sessions' | 'matrix') {
   if (v === 'matrix') void loadWorkflow()
 }
 
-// --- реестр: серверная пагинация, выбор по ключам ---
+// --- реестр: серверная пагинация и сортировка, выбор по ключам ---
 const items = ref<AdminSessionRow[]>([])
 const total = ref(0)
+/** числа быстрых фильтров — плашки с числами; сервер считает их под остальными
+ *  фильтрами, без статуса и без самих быстрых фильтров */
+const counts = ref<{ overdue: number; needs_review: number; filled: number; on_approval: number }>({
+  overdue: 0, needs_review: 0, filled: 0, on_approval: 0,
+})
 const page = ref(1)
 const pageSize = 50
 const loading = ref(false)
@@ -421,11 +418,25 @@ function clearLaunch() {
   void router.replace({ query: { ...route.query, launch_id: undefined } })
 }
 
-/** фильтры, продиктованные счётчиками карточки запуска: смена внутри реестра
- *  возвращается карточке, чтобы её счётчики показывали то же состояние */
-function onPresetFilter() {
-  emit('update:statusPreset', fStatus.value)
-  emit('update:filledPreset', fFilled.value)
+/** быстрые фильтры: три признака — любым сочетанием */
+const quickFlags = computed({
+  get: () => [
+    ...(fOverdue.value ? ['overdue'] : []),
+    ...(fNeedsReview.value ? ['needs-review'] : []),
+    ...(fFilled.value ? ['filled'] : []),
+  ],
+  set: (values: string[]) => {
+    fOverdue.value = values.includes('overdue')
+    fNeedsReview.value = values.includes('needs-review')
+    fFilled.value = values.includes('filled')
+    reload()
+  },
+})
+/** «на утверждении» — тот же фильтр статуса, нажатый одной плашкой */
+const onApproval = computed(() =>
+  fStatus.value.length === 1 && fStatus.value[0] === 'pending_approval')
+function setOnApproval(on: boolean) {
+  fStatus.value = on ? ['pending_approval'] : []
   reload()
 }
 
@@ -438,7 +449,7 @@ function currentFilter(): SessionRegistryFilter {
     matrix_id: fMatrix.value || undefined,
     q: fQ.value.trim() || undefined,
     overdue: fOverdue.value || undefined,
-    // выключенный чекбокс поле не шлёт — фильтра нет, а не «needs_review=false»
+    // ненажатая плашка поле не шлёт — фильтра нет, а не «needs_review=false»
     needs_review: fNeedsReview.value || undefined,
     filled: fFilled.value || undefined,
     end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
@@ -458,6 +469,9 @@ function reload() {
   load()
 }
 
+/** сортировка — серверная: колонка шлёт ключ, порядок по умолчанию — новый id первым */
+const sort = useServerSort(reload)
+
 /** побеждает последний запрос: при смене фильтров и приходе по ссылке загрузки
  *  накладываются, ответ устаревшей не должен затирать свежую (та же гонка, что
  *  в AdminAssignmentsTab) */
@@ -467,10 +481,12 @@ async function load() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await adminSessionsApi.list({ ...currentFilter(), page: page.value, page_size: pageSize })
+    const res = await adminSessionsApi.list({
+      ...currentFilter(), page: page.value, page_size: pageSize, ...sort.query() })
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
+    counts.value = res.counts
     // lazy-страница: ключи вне страницы неактуальны (семантика AdminAssignmentsTab)
     const pageIds = new Set(res.items.map((i) => String(i.id)))
     selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
@@ -491,27 +507,17 @@ const orgUnits = ref<{ id: number; name: string }[]>([])
 const matrixOptions = ref<{ label: string; value: number }[]>([])
 
 onMounted(async () => {
-  // фильтр запуска и предустановки карточки запуска. Вкладки админки живут в DOM
-  // одновременно: компонент не перемонтируется — слушаем адрес и пропсы, а не
-  // читаем их один раз при монтировании. Без изменений при первом проходе
-  // реестр грузит сам (presetLoaded это отличает)
+  // фильтр запуска. Вкладки админки живут в DOM одновременно: компонент не
+  // перемонтируется — слушаем адрес и пропс, а не читаем их один раз при
+  // монтировании. Без изменений при первом проходе реестр грузит сам
+  // (presetLoaded это отличает)
   let presetLoaded = false
   watch(
-    () => [props.launchId, route.query.launch_id, props.statusPreset?.join(','), props.filledPreset] as const,
-    ([own, wanted, status, filled]) => {
+    () => [props.launchId, route.query.launch_id] as const,
+    ([own, wanted]) => {
       const nextLaunch = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
-      // предустановки живут только в карточке запуска: там statusPreset передан
-      // всегда (v-model), а отсутствующий boolean-проп Vue приводит к false —
-      // детектор только по нему; вне карточки смена адреса не должна сбрасывать
-      // фильтры, выставленные расходуемыми ссылками (?matrix_id&status)
-      const fromCard = props.statusPreset !== undefined
-      const nextStatus = fromCard ? (status ? status.split(',') : []) : fStatus.value
-      const nextFilled = fromCard ? (filled ?? false) : fFilled.value
-      if (nextLaunch === fLaunch.value && nextFilled === fFilled.value
-          && nextStatus.join(',') === fStatus.value.join(',')) return
+      if (nextLaunch === fLaunch.value) return
       fLaunch.value = nextLaunch
-      fStatus.value = nextStatus
-      fFilled.value = nextFilled
       page.value = 1
       presetLoaded = true
       load().catch(() => undefined)
@@ -741,14 +747,6 @@ function openTasks(s: AdminSessionRow) {
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .head-acts { display: flex; align-items: center; gap: 4px; }
-.filter-field { min-width: 150px; }
-.filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
-  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
-.mine-toggle { display: flex; gap: 6px; align-items: center; font-size: .85rem; white-space: nowrap; }
-.launch-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
-.launch-chip .pi-times { cursor: pointer; font-size: .75rem; }
-.w100 { width: 100%; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .acts { display: flex; gap: 10px; }

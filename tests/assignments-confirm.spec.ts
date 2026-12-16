@@ -54,10 +54,10 @@ vi.mock('../src/api/endpoints', () => ({
     cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
     forceClose: vi.fn(),
   },
-  adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0 })) },
+  adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0, counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
   adminAssignmentsApi: {
     list: vi.fn(async () => ({
-      total: 2, kind_titles: {},
+      total: 2, kind_titles: {}, counts: { overdue: 0 },
       items: [
         { id: 21, kind: 'competency-self', kind_title: 'Самооценка', status: 'pending',
           due_date: null, overdue: false, blocked_reason: null, session_id: null,

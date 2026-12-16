@@ -114,12 +114,11 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`session-extended-${id}`)
   }
 
-  /** Фильтр «требует разбора»: переключается кликом по подписи — сам input
-   *  PrimeVue-чекбокса перекрыт рамкой (change assessment-session-review); текст
-   *  «требует разбора» есть и у меток строк — поэтому цель — сама подпись. */
+  /** Фильтр «требует разбора» — плашка быстрого фильтра: нажатая = aria-pressed
+   *  (текст «требует разбора» есть и у меток строк — цель по тестиду плашки). */
   async setNeedsReview(on: boolean) {
-    if ((await this.filterNeedsReview.isChecked()) !== on) {
-      await this.scope.locator('label.mine-toggle', { hasText: 'требует разбора' }).click()
+    if ((await this.filterNeedsReview.getAttribute('aria-pressed')) !== String(on)) {
+      await this.filterNeedsReview.click()
     }
     await this.page.waitForTimeout(600)
   }

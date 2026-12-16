@@ -45,9 +45,9 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
 vi.mock('../src/api/endpoints', () => ({
   staffApi: staffMock,
   reassessmentApi: reassessmentMock,
-  adminAssignmentsApi: { list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [] })),
+  adminAssignmentsApi: { list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [], counts: { overdue: 0 } })),
                          cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn() },
-  adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0 })) },
+  adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0, counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
   competenciesApi: { schemas: vi.fn(async () => ({ groups: [] })) },
   dictionariesApi: { items: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),

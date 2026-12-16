@@ -11,7 +11,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Activity */
+        /**
+         * List Activity
+         * @description Журнал активности.
+         *     shortcut: свой limit-контракт — на типовую обвязку списков (app/common/lists) не переведён.
+         */
         get: operations["list_activity_api_v1_admin_activity_get"];
         put?: never;
         /** Record Activity */
@@ -31,8 +35,11 @@ export interface paths {
         };
         /**
          * Assignments Registry
-         * @description Реестр всех заданий: фильтры тип/статус/исполнитель/запуск/просроченность,
-         *     поиск исполнителя по имени; человекочитаемые типы из реестра kinds.
+         * @description Реестр всех заданий: страница — типовой обвязкой (сортировка по колонкам);
+         *     фильтры — по каждой колонке: тип, статус, исполнитель, объект, запуск, задание,
+         *     просроченность; поиск — по исполнителю и объекту; человекочитаемые типы из
+         *     реестра kinds. counts.overdue — число для плашки «Просрочено» под остальными
+         *     фильтрами (openspec: tables-unified-format).
          */
         get: operations["assignments_registry_api_v1_admin_assignments_get"];
         put?: never;
@@ -107,7 +114,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Audit */
+        /**
+         * List Audit
+         * @description Журнал аудита.
+         *     shortcut: свой limit-контракт — на типовую обвязку списков (app/common/lists) не переведён.
+         */
         get: operations["list_audit_api_v1_admin_audit_get"];
         put?: never;
         post?: never;
@@ -247,12 +258,13 @@ export interface paths {
         };
         /**
          * Competency Sessions Registry
-         * @description Реестр всех сессий ассесмента: фильтры, пагинация; счётчики страницы —
-         *     одним групповым запросом, скрытые сессии не показываются. annul_reason —
-         *     точное значение справочника «Причины аннулирования сессии»; needs_review —
-         *     true только «требует разбора», false — все остальные; launch_id и filled —
-         *     состав запуска и «заполнено N» карточки запуска (assessment-launch-linkage),
-         *     в массовых действиях участвуют как обычный фильтр.
+         * @description Реестр всех сессий ассесмента: фильтры, страница типовой обвязкой (сортировка
+         *     по сессии, сотруднику, статусу, дедлайну) и числа быстрых фильтров (counts);
+         *     скрытые сессии не показываются. annul_reason — точное значение справочника
+         *     «Причины аннулирования сессии»; needs_review — true только «требует разбора»,
+         *     false — все остальные; launch_id и filled — состав запуска и «заполнено N»
+         *     карточки запуска (assessment-launch-linkage), в массовых действиях участвуют
+         *     как обычный фильтр.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -2284,6 +2296,7 @@ export interface paths {
         /**
          * My Notifications
          * @description Уведомления пользователя постранично (свежие сверху): items + счётчики.
+         *     shortcut: свой limit/offset-контракт — на типовую обвязку списков (app/common/lists) не переведён.
          */
         get: operations["my_notifications_api_v1_notifications_mine_get"];
         put?: never;
@@ -4016,11 +4029,15 @@ export interface operations {
                 kind?: string | null;
                 status?: string | null;
                 assignee_id?: number | null;
+                subject_id?: number | null;
                 launch_id?: number | null;
+                assignment_id?: number | null;
                 overdue?: boolean;
                 q?: string | null;
                 page?: number;
                 page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -4375,6 +4392,8 @@ export interface operations {
                 filled?: boolean | null;
                 page?: number;
                 page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -4903,6 +4922,8 @@ export interface operations {
                 status?: string | null;
                 page?: number;
                 page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;

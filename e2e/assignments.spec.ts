@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
-import { confirmSide as confirmSideWithComments, login, USERS, employeeId } from './helpers'
+import { allAssignments, confirmSide as confirmSideWithComments, login, USERS, employeeId } from './helpers'
 
 // change assessment-session-responsibles: задание оценки — только действующему;
 // по сид-реестру soft это Ковалёв, Логинов — запасный
@@ -98,18 +98,16 @@ async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
   }
   // и отменить его открытые задания прошлых прогонов (upsert не двигает created_at —
   // «задним числом не закрывается» оставил бы их открытыми навсегда); manager-задания
-  // висят на руководителе, реестр не фильтрует по subject — фильтруем на клиенте
-  const reg = await (await r.get('/api/v1/admin/assignments', {
-    headers: auth, params: { page_size: 500 },
-  })).json()
-  const ids = reg.items.filter((a: { status: string; assignee?: { id: number };
-                                     subject?: { id: number } }) =>
-    ['pending', 'notified'].includes(a.status) &&
-    (a.assignee?.id === employeeId || a.subject?.id === employeeId))
-    .map((a: { id: number }) => a.id)
+  // висят на руководителе — берём и как исполнителя, и как объект
+  const ids = [
+    ...(await allAssignments(r, auth, { assignee_id: employeeId })),
+    ...(await allAssignments(r, auth, { subject_id: employeeId })),
+  ].filter((a) => ['pending', 'notified'].includes(a.status)
+    && (a.assignee?.id === employeeId || a.subject?.id === employeeId))
+    .map((a) => a.id)
   if (ids.length) {
     await r.post('/api/v1/admin/assignments/bulk', {
-      headers: auth, data: { action: 'cancel', ids } })
+      headers: auth, data: { action: 'cancel', ids: [...new Set(ids)] } })
   }
 }
 
@@ -212,11 +210,17 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // счётчик бейджа и таблица из одних данных, каунт по «tbody tr» гонок не переживает
     await expect(hub.table.getByTestId('state-active').first()).toBeVisible()
     const activeN = String(await hub.table.getByTestId('state-active').count())
-    await expect(hub.stateCount).toHaveText(activeN)
-    await expect(hub.stateFilter.getByRole('button', { name: /^Требует действия/ }))
-      .toContainText(`· ${activeN}`)
+    await expect(hub.chip('Требует действия')).toContainText(`· ${activeN}`)
     await expect(hub.menuBadge.first()).toHaveText(activeN)
-    // число в кнопке «Ожидают» = строкам раздела (у Ковалёва ждущих нет — ждущее
+    // «Все оценки» — сумма состояний; фильтр состояния снимается: ожидающие строки
+    // ищутся и фильтруются вместе с остальными (заказчик 16.12)
+    await hub.selectState('Все оценки')
+    const allRows = await hub.table.locator('tbody tr').count()
+    expect(await hub.countOf('Все оценки'), 'число «Все оценки» = строкам раздела').toBe(allRows)
+    expect(allRows, 'все строки — не меньше активных').toBeGreaterThanOrEqual(Number(activeN))
+    await expect(hub.chip('Все оценки')).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01a-all-states.png', fullPage: true })
+    // число в плашке «Ожидают» = строкам раздела (у Ковалёва ждущих нет — ждущее
     // «оценка коллеги» висит у Логинова, раздел показывает пустое состояние)
     await hub.selectState('Ожидают')
     const waitingRows = await hub.table.getByTestId('state-waiting').count()
@@ -377,12 +381,9 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // перезапускаемость: открытые задания прошлых прогонов дают проверке списка
     // «уже открытое задание» у всех — запуск не создаст ничего и поток умрёт
     const auth = await adminLogin(request)
-    const reg = await (await request.get('/api/v1/admin/assignments', {
-      headers: auth, params: { page_size: 500 },
-    })).json()
-    const staleIds = reg.items.filter((a: { kind: string; status: string }) =>
+    const staleIds = (await allAssignments(request, auth)).filter((a) =>
       a.kind.startsWith('competency-') && ['pending', 'notified'].includes(a.status))
-      .map((a: { id: number }) => a.id)
+      .map((a) => a.id)
     if (staleIds.length) {
       await request.post('/api/v1/admin/assignments/bulk', {
         headers: auth, data: { action: 'cancel', ids: staleIds } })

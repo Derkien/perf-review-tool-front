@@ -1,16 +1,24 @@
 <template>
   <!-- Задания сессии — администратору (change assessment-launch-linkage): связь
        «запуск → сессии → задания» читается и по конкретной сессии — кто какое
-       задание получил и в каком оно состоянии. Данные — из строки реестра. -->
+       задание получил и в каком оно состоянии. Данные — из строки реестра.
+       Каждая строка ведёт дальше: этап — в реестр заданий на это задание,
+       исполнитель — в карточку сотрудника (tables-unified-format) -->
   <Dialog v-model:visible="visible" modal :header="header"
           :style="{ width: '640px', maxWidth: '94vw' }" data-testid="session-tasks-dialog">
     <p v-if="sessionId" class="muted small head" data-testid="session-tasks-caption">
       Сессия #{{ sessionId }} — задания по этапам: кому назначены и в каком состоянии.
+      Этап — ссылка на задание в реестре заданий.
     </p>
     <AppTable :value="tasks" size="small" :rows="50" table-testid="session-tasks"
               empty-text="Заданий нет">
       <Column header="Этап" style="width: 190px">
-        <template #body="{ data: t }">{{ taskStageLabel(t) }}</template>
+        <template #body="{ data: t }">
+          <router-link :to="`/admin/assignments?assignment_id=${t.id}`" class="ulink"
+                       :data-testid="`task-link-${t.id}`"
+                       v-tooltip.top="'Открыть задание в реестре заданий'"
+                       @click="visible = false">{{ taskStageLabel(t) }}</router-link>
+        </template>
       </Column>
       <Column header="Кому">
         <template #body="{ data: t }">

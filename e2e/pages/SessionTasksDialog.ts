@@ -22,6 +22,18 @@ export class SessionTasksDialog {
     return this.rows.filter({ hasText: label }).first()
   }
 
+  /** Ссылка этапа — в реестр заданий на строку этого задания (адрес с
+   *  ?assignment_id=N); переход закрывает окно. */
+  stageLink(label: string): Locator {
+    return this.stage(label).getByTestId(/^task-link-\d+$/)
+  }
+
+  /** Номер задания строки этапа (из тестида ссылки). */
+  async stageTaskId(label: string): Promise<number> {
+    const testid = await this.stageLink(label).getAttribute('data-testid')
+    return Number(testid!.replace('task-link-', ''))
+  }
+
   async close() {
     await this.dialog.locator('.p-dialog-close-button').click()
     await this.dialog.waitFor({ state: 'hidden' })

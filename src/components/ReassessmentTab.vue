@@ -1,48 +1,51 @@
 <template>
   <!-- Вкладка «Запуски»: список запусков — переоценка компетенций и оценка коллег.
-       Запуск — сущность: строка списка несёт сводку, клик открывает карточку
-       запуска, создание — мастером (change assessment-launch-linkage) -->
+       Запуск — сущность: строка списка несёт сводку, действие «Открыть» ведёт в
+       карточку запуска, создание — мастером; выбранные активные запуски
+       отменяются массово (change assessment-launch-linkage, tables-unified-format) -->
   <div class="head-row">
     <h2 style="margin:0">Запуски</h2>
     <Button icon="pi pi-plus" label="Создать запуск" data-testid="btn-new-launch"
             @click="router.push('/admin/reassessment/new')" />
   </div>
-  <p class="muted small head-note">
-    Клик по строке — карточка запуска: состав, прогресс по сотрудникам, действия.
-  </p>
   <AppTable :value="launches" row-key="id" size="small" table-testid="launches-table"
-            :loading="loading" :empty-text="emptyText" @row-click="openLaunch">
+            :loading="loading" :empty-text="emptyText" scrollable compact
+            :selected-keys="selectedKeys" :selectable="(row: object) => isActive(row as LaunchRow)"
+            @toggle-key="toggleKey" @toggle-all="toggleAll"
+            removable-sort>
     <template #filters>
       <Select v-model="f.kind" :options="KIND_OPTIONS" option-label="label" option-value="value"
-              size="small" class="filter-field" data-testid="launch-kind-filter"
+              size="small" class="f-field" data-testid="launch-kind-filter"
               @update:model-value="reload" />
       <Select v-model="f.status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-              placeholder="Статус" size="small" show-clear class="filter-field"
+              placeholder="Статус" size="small" show-clear class="f-field"
               data-testid="launch-status-filter" @update:model-value="reload" />
       <Select v-model="f.orgUnitId" :options="orgUnits" option-label="name" option-value="id"
-              placeholder="Подразделение" size="small" show-clear class="filter-field"
+              placeholder="Подразделение" size="small" show-clear class="f-field"
               data-testid="launch-unit-filter" @update:model-value="reload" />
       <!-- «Запустил» — списком пользователей; он читается по праву ROLE_R_USERS -->
       <Select v-if="auth.can('ROLE_R_USERS')" v-model="f.createdBy" :options="authors"
               option-label="label" option-value="value" placeholder="Запустил" size="small" show-clear
-              filter class="filter-field" data-testid="launch-author-filter"
+              filter class="f-field" data-testid="launch-author-filter"
               @update:model-value="reload" />
-      <span class="filter-field grow">
+      <span class="f-search">
         <i class="pi pi-search" />
         <InputText v-model="f.q" placeholder="Сотрудник (ФИО)" size="small" class="w100"
                    data-testid="launch-q" @input="debounced" />
       </span>
     </template>
-    <!-- ширины подобраны под 1440: строки без переносов, «Запустил» на экране.
-         Источник запуска — под типом: иначе строка даты с источником растягивает
-         первую колонку и ужимает последнюю -->
-    <Column header="Запуск" style="width: 150px">
+    <!-- минимум ширины колонок задаёт содержимое (десять колонок, панель на 1440 —
+         1134px): таблица компактная, уже — горизонтальная прокрутка. «Заполнено» —
+         сессии с подтверждёнными сторонами, та же цифра, что плашка состава и сводка
+         карточки. Источник запуска — под типом: иначе строка даты с источником
+         растягивает первую колонку. Сортировка — по каждой колонке с данными -->
+    <Column header="Запуск" style="width: 118px" sortable sort-field="id">
       <template #body="{ data: l }">
         <b>Запуск #{{ l.id }}</b>
         <div class="muted small wf-nowrap">{{ when(l.created_at) }}</div>
       </template>
     </Column>
-    <Column header="Тип" style="width: 215px">
+    <Column header="Тип" style="width: 196px" sortable sort-field="kind">
       <template #body="{ data: l }">
         <div class="wf-nowrap">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</div>
         <div class="muted small wf-nowrap">
@@ -50,16 +53,16 @@
         </div>
       </template>
     </Column>
-    <Column header="Статус" style="width: 110px">
+    <Column header="Статус" style="width: 96px" sortable sort-field="status">
       <template #body="{ data: l }">
         <Tag :value="LAUNCH_STATUS_LABELS[l.status]" :severity="LAUNCH_STATUS_SEVERITY[l.status]"
              class="wf-nowrap" :data-testid="`launch-status-${l.id}`" />
       </template>
     </Column>
-    <Column header="Сотрудников" style="width: 115px">
+    <Column header="Сотрудников" style="width: 142px" sortable sort-field="counts.employees">
       <template #body="{ data: l }">{{ l.counts.employees }}</template>
     </Column>
-    <Column header="Сессий заполнено" style="width: 105px">
+    <Column header="Заполнено" style="width: 110px" sortable sort-field="counts.sessions_filled">
       <template #body="{ data: l }">
         <!-- оценка коллег сессий не создаёт -->
         <span v-if="l.kind === 'competency-reassessment'"
@@ -67,7 +70,7 @@
         <span v-else class="muted" :data-testid="`launch-filled-${l.id}`">—</span>
       </template>
     </Column>
-    <Column header="Задания" style="width: 140px">
+    <Column header="Задания" style="width: 149px" sortable sort-field="counts.tasks_open">
       <template #body="{ data: l }">
         <!-- двумя строками: открытые и выполненные — в одну колонку не влезают -->
         <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
@@ -76,26 +79,47 @@
         </span>
       </template>
     </Column>
-    <Column header="Дедлайн" style="width: 100px">
+    <Column header="Дедлайн" style="width: 102px" sortable sort-field="due_date">
       <template #body="{ data: l }"><span class="wf-nowrap">{{ l.due_date || '—' }}</span></template>
     </Column>
-    <Column header="Запустил" style="min-width: 150px">
+    <Column header="Запустил" style="min-width: 116px" sortable sort-field="created_by.name">
       <template #body="{ data: l }">{{ l.created_by?.name || '—' }}</template>
     </Column>
+    <!-- действие — иконкой с подсказкой, как в остальных таблицах админки: ширины
+         колонок — под 1440, подпись на кнопке таблицу не влезает -->
+    <Column header="Действия" style="width: 52px">
+      <template #body="{ data: l }">
+        <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
+                v-tooltip.top="'Открыть карточку запуска'"
+                :data-testid="`launch-open-${l.id}`" @click="router.push(`/admin/reassessment/${l.id}`)" />
+      </template>
+    </Column>
   </AppTable>
+
+  <!-- массовое действие: отмена открытых заданий выбранных активных запусков — тем же
+       правилом, что и в карточке запуска -->
+  <MassActionBar :count="selectedKeys.size" :busy="busy" @clear="clearSelection">
+    <Button icon="pi pi-ban" label="Отменить" size="small" severity="danger" text
+            :loading="busy" data-testid="bulk-cancel-launches"
+            v-tooltip.top="'Отменить открытые задания выбранных запусков'"
+            @click="cancelSelected" />
+  </MassActionBar>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import MassActionBar from './MassActionBar.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
+import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, reassessmentApi, staffApi, type LaunchRow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
+import { useAppConfirm } from '../composables/useAppConfirm'
 import {
   LAUNCH_KIND_LABELS, LAUNCH_SOURCE_LABELS, LAUNCH_STATUS_LABELS, LAUNCH_STATUS_SEVERITY,
 } from '../domain/assessment'
@@ -103,6 +127,8 @@ import {
 const router = useRouter()
 const route = useRoute()
 const auth = useAuth()
+const toast = useToast()
+const confirmDialog = useAppConfirm()
 
 /** список открывается на переоценке; оценка коллег — тем же фильтром типа */
 const KIND_OPTIONS = [
@@ -122,6 +148,30 @@ const orgUnits = ref<{ id: number; name: string }[]>([])
 const authors = ref<{ label: string; value: number }[]>([])
 
 const emptyText = computed(() => `Запусков «${LAUNCH_KIND_LABELS[f.value.kind]}» с такими фильтрами нет`)
+
+// --- выбор и массовая отмена: отметить можно только активный запуск ---
+const selectedKeys = ref<Set<string>>(new Set())
+const busy = ref(false)
+const isActive = (l: LaunchRow) => l.status === 'active'
+const selectedLaunches = computed(() =>
+  launches.value.filter((l) => selectedKeys.value.has(String(l.id))))
+
+function toggleKey(key: string) {
+  const next = new Set(selectedKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  selectedKeys.value = next
+}
+function toggleAll(checked: boolean) {
+  const next = new Set(selectedKeys.value)
+  for (const l of launches.value.filter(isActive)) {
+    const key = String(l.id)
+    if (checked) next.add(key)
+    else next.delete(key)
+  }
+  selectedKeys.value = next
+}
+function clearSelection() { selectedKeys.value = new Set() }
 
 function sourceLabel(source: string): string {
   return LAUNCH_SOURCE_LABELS[source] || source
@@ -148,6 +198,7 @@ async function load() {
     })
     if (seq !== loadSeq) return
     launches.value = res
+    selectedKeys.value = new Set([...selectedKeys.value].filter((k) => res.some((l) => String(l.id) === k)))
   } finally {
     if (seq === loadSeq) loading.value = false
   }
@@ -163,8 +214,41 @@ function debounced() {
   debounce = setTimeout(reload, 300)
 }
 
-function openLaunch(e: { data: LaunchRow }) {
-  void router.push(`/admin/reassessment/${e.data.id}`)
+/** массовая отмена — правило отмены запуска, по одному запуску тем же эндпоинтом,
+ *  что и кнопка в карточке: открытые задания отменяются, сессии без открытых
+ *  заданий переходят в «отменена», выполненные задания и оценки сохраняются */
+async function cancelSelected() {
+  const rows = selectedLaunches.value
+  if (!rows.length) return
+  const tasksOpen = rows.reduce((s, r) => s + r.counts.tasks_open, 0)
+  const employees = rows.reduce((s, r) => s + r.counts.employees, 0)
+  const ok = await confirmDialog.ask({
+    header: 'Отменить запуски?',
+    message: `Что: отмена открытых заданий — запуски #${rows.map((r) => r.id).join(', #')}`
+      + `\nСколько: ${tasksOpen} открытых заданий, сотрудников в запусках — ${employees}`
+      + '\nСессии без открытых заданий перейдут в «отменена». Выполненные задания и оценки сохранятся.'
+      + '\nОтменить будет нельзя: возврата запуска в работу нет.',
+    okLabel: 'Отменить', danger: true,
+  })
+  if (ok === null) return
+  busy.value = true
+  let done = 0
+  let cancelled = 0
+  try {
+    for (const l of rows) {
+      cancelled += (await reassessmentApi.cancelLaunch(l.id)).cancelled
+      done += 1
+    }
+  } catch { /* raise уже показал ошибку; список ниже перечитывается — часть запусков могла отмениться */ }
+  finally {
+    busy.value = false
+    clearSelection()
+    await load()
+  }
+  if (done) {
+    toast.add({ severity: 'success', life: 4000,
+                summary: `Запусков отменено: ${done} из ${rows.length} · заданий отменено: ${cancelled}` })
+  }
 }
 
 // вкладки админки не перемонтируются, список — в KeepAlive: возврат из карточки
@@ -192,11 +276,6 @@ onMounted(async () => {
 
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.head-note { margin: 0 0 10px; }
-.filter-field { min-width: 150px; }
-.filter-field.grow { flex: 1; display: flex; align-items: center; gap: 6px;
-  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; }
-.w100 { width: 100%; }
 .wf-nowrap { white-space: nowrap; }
 .muted { color: #64748b; }
 .small { font-size: 0.82rem; }

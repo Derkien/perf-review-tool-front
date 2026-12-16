@@ -1,9 +1,16 @@
 <template>
-  <div class="app-table" :data-testid="tableTestid">
-    <!-- фильтры: единая строка над таблицей; счётчик N из M — всегда -->
-    <div v-if="$slots.filters" class="app-table-filters">
-      <slot name="filters" />
-      <span class="app-table-count muted small">строк: {{ value.length }}</span>
+  <div class="app-table" :class="{ 'app-table-compact': compact }" :data-testid="tableTestid">
+    <!-- фильтры — одним блоком над таблицей, и только здесь: поля первым рядом, быстрые
+         фильтры (плашки с числом, слот #quick) — вторым; счётчик строк — всегда -->
+    <div v-if="$slots.filters || $slots.quick" class="app-table-filters">
+      <div v-if="$slots.filters" class="app-table-row">
+        <slot name="filters" />
+        <span v-if="!$slots.quick" class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+      </div>
+      <div v-if="$slots.quick" class="app-table-row">
+        <slot name="quick" />
+        <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+      </div>
     </div>
 
     <DataTable ref="dt" v-bind="$attrs" :value="value"
@@ -54,9 +61,11 @@ import DataTable from 'primevue/datatable'
 /**
  * Единственный системный компонент таблиц (docs/standards/02-TABLES.md).
  * Внутри — готовый PrimeVue DataTable; обёртка фиксирует поведение системы:
- * авто-пагинация (>rows — показ, ≤rows — скрыта), выбор по ключам ( переживает
- * фильтр/страницу), строка фильтров со счётчиком, пустое состояние, loading.
- * Колонки передаются слотом; прочие пропсы DataTable — через v-bind="$attrs".
+ * авто-пагинация (>rows — показ, ≤rows — скрыта), выбор по ключам (переживает
+ * фильтр/страницу), блок фильтров со счётчиком (поля — слот #filters, быстрые
+ * фильтры плашками — слот #quick), пустое состояние, loading.
+ * Колонки передаются слотом; сортировка —sortable у колонок; прочие пропсы
+ * DataTable — через v-bind="$attrs".
  */
 const props = withDefaults(defineProps<{
   value: object[]
@@ -68,10 +77,16 @@ const props = withDefaults(defineProps<{
   selectedKeys?: Set<string> | null
   /** кому строка даёт галочку выбора; отсутствие пропа = все строки */
   selectable?: ((row: object) => boolean) | null
+  /** строк под фильтром всего (lazy-таблица грузит страницу); без — число строк в таблице */
+  total?: number | null
+  /** плотные ячейки — для широких таблиц (много колонок в ширине панели на 1440):
+   *  отступы ячеек меньше, данные и действия остаются на экране без прокрутки */
+  compact?: boolean
   tableTestid?: string
 }>(), {
   rowKey: 'id', rows: 20, loading: false,
-  emptyText: 'Нет данных', selectedKeys: null, selectable: null, tableTestid: 'app-table',
+  emptyText: 'Нет данных', selectedKeys: null, selectable: null, total: null, compact: false,
+  tableTestid: 'app-table',
 })
 
 defineEmits<{ (e: 'toggle-key', key: string): void; (e: 'toggle-all', checked: boolean): void }>()
@@ -95,9 +110,26 @@ const someChecked = computed(() =>
 </script>
 
 <style scoped>
-.app-table-filters { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.app-table-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+.app-table-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .app-table-count { margin-left: auto; white-space: nowrap; }
 .app-table-empty { padding: 18px 4px; text-align: left; }
 .muted { color: #64748b; }
 .small { font-size: 0.82rem; }
+/* компактная плотность: минимум ширины колонки задаёт содержимое — отступы ячейки
+   плотнее, чтобы все колонки (и «Действия») влезли в панель на 1440. Селектор с двумя
+   классами корня: перебивает правило PrimeVue для size="small" */
+.app-table.app-table-compact :deep(.p-datatable-thead > tr > th),
+.app-table.app-table-compact :deep(.p-datatable-tbody > tr > td) {
+  padding-left: .3rem; padding-right: .3rem; }
+/* поля фильтров — общий вид для всех таблиц (классы f-field / f-search / value-chip):
+   селекты одной ширины, поиск — рамка с лупой, значение из ссылки — плашка со снятием */
+.app-table-filters :deep(.f-field) { min-width: 150px; }
+.app-table-filters :deep(.f-search) { flex: 1; display: flex; align-items: center; gap: 6px;
+  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; min-width: 150px; }
+.app-table-filters :deep(.w100) { width: 100%; }
+.app-table-filters :deep(.value-chip) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+.app-table-filters :deep(.value-chip .pi-times) { cursor: pointer; font-size: .75rem; }
 </style>

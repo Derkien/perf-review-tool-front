@@ -108,6 +108,28 @@ export async function preselectedVersion(r: APIRequestContext, auth: { Authoriza
   return (inSession ?? (active.latest_mark_date ? active : (marked ?? active))).version
 }
 
+type RegistryAssignment = {
+  id: number; kind: string; status: string; session_id: number | null
+  assignee?: { id: number }; subject?: { id: number }
+  progress?: { matrices: { matrix_id: number }[] }
+}
+
+/** Все строки реестра заданий по фильтру — постранично: страница любого списка
+ *  ограничена (типовая обвязка списков, > 200 — 422), «вычитать всё одной
+ *  страницей» нельзя. Фильтры — те же параметры, что у вкладки «Задания». */
+export async function allAssignments(r: APIRequestContext, auth: { Authorization: string },
+                                     params: Record<string, string | number> = {}): Promise<RegistryAssignment[]> {
+  const items: RegistryAssignment[] = []
+  for (let page = 1; ; page += 1) {
+    const res = await r.get('/api/v1/admin/assignments', {
+      headers: auth, params: { ...params, page, page_size: 200 } })
+    if (res.status() !== 200) throw new Error(`реестр заданий (страница ${page}): HTTP ${res.status()}`)
+    const body = (await res.json()) as { items: RegistryAssignment[]; total: number }
+    items.push(...body.items)
+    if (body.items.length < 200 || items.length >= body.total) return items
+  }
+}
+
 /** Спек сам готовит себе мир: свежие сессии сотрудника (открытые и закрытые за
  *  последние 35 дн) — hard-delete админом. Более ранние спеки успевают поменять сид
  *  (сброс сессий заданий, новые версии схем, preflight-запуски). Старые остаются — история. */
@@ -121,12 +143,10 @@ export async function resetFreshSessions(r: APIRequestContext, auth: { Authoriza
     if (del.status() !== 200) throw new Error(`hard-delete сессии ${s.id} (${s.status}): HTTP ${del.status()}`)
   }
   // и отменить его открытые задания по ассесментам прошлых прогонов — иначе висят
-  // сиротами в хабе (сессии удалены)
-  const reg = (await (await r.get('/api/v1/admin/assignments', {
-    headers: auth, params: { page_size: 500 } })).json()) as {
-      items: { id: number; kind: string; status: string; subject?: { id: number } }[] }
-  const ids = reg.items.filter((a) => ['pending', 'notified'].includes(a.status) && a.subject?.id === employeeId
-    && (a.kind.startsWith('competency-') || a.kind === 'assessment-approval')).map((a) => a.id)
+  // сиротами в хабе (сессии удалены); реестр отфильтрован по объекту
+  const ids = (await allAssignments(r, auth, { subject_id: employeeId }))
+    .filter((a) => ['pending', 'notified'].includes(a.status)
+      && (a.kind.startsWith('competency-') || a.kind === 'assessment-approval')).map((a) => a.id)
   if (ids.length) {
     await r.post('/api/v1/admin/assignments/bulk', { headers: auth, data: { action: 'cancel', ids } })
   }

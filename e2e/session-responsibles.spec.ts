@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { adminAuth, employeeId, login, markAll, resetFreshSessions, sessions, userAuth } from './helpers'
+import { adminAuth, allAssignments, employeeId, login, markAll, resetFreshSessions, sessions, userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { ImportsPage } from './pages/ImportsPage'
@@ -83,10 +83,8 @@ async function notifications(r: APIRequestContext, who: { email: string; role: s
  *  /assignments/mine недоступен. */
 async function openManagerTasksAdmin(r: APIRequestContext, auth: { Authorization: string },
                                      assigneeId: number, subjectId: number) {
-  const reg = (await (await r.get('/api/v1/admin/assignments', {
-    headers: auth, params: { assignee_id: assigneeId, page_size: 500 } })).json()) as
-    { items: { kind: string; status: string; subject?: { id: number } }[] }
-  return reg.items.filter((a) => a.kind === 'competency-manager'
+  return (await allAssignments(r, auth, { assignee_id: assigneeId }))
+    .filter((a) => a.kind === 'competency-manager'
     && a.subject?.id === subjectId && ['pending', 'notified'].includes(a.status))
 }
 
