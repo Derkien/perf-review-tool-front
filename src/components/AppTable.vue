@@ -13,9 +13,13 @@
       </div>
     </div>
 
+    <!-- пагинатор: авто-правило «строк больше rows»; lazy-таблица (страницы грузит
+         сервер, total знает он) передаёт paginator явно — явное побеждает, иначе
+         полная страница оставалась без пагинатора -->
     <DataTable ref="dt" v-bind="$attrs" :value="value"
                :data-key="($attrs['data-key'] as string) || rowKey" :loading="loading"
-               :paginator="value.length > rows" :rows="rows"
+               :paginator="($attrs.paginator as boolean | undefined) ?? value.length > rows"
+               :rows="rows"
                :rows-per-page-options="[20, 50, 100]"
                paginator-template="FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink RowsPerPageDropdown"
                :current-page-report-template="'{first}–{last} из {totalRecords}'">
@@ -124,10 +128,11 @@ const someChecked = computed(() =>
 .app-table.app-table-compact :deep(.p-datatable-tbody > tr > td) {
   padding-left: .3rem; padding-right: .3rem; }
 /* поля фильтров — общий вид для всех таблиц (классы f-field / f-search / value-chip):
-   селекты одной ширины, поиск — рамка с лупой, значение из ссылки — плашка со снятием */
+   селекты одной ширины, поиск — рамка с лупой, значение из ссылки — плашка со снятием.
+   Поиску — минимум под подсказку: тесный ряд переносится, а не режет поле */
 .app-table-filters :deep(.f-field) { min-width: 150px; }
 .app-table-filters :deep(.f-search) { flex: 1; display: flex; align-items: center; gap: 6px;
-  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; min-width: 150px; }
+  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; min-width: 210px; }
 .app-table-filters :deep(.w100) { width: 100%; }
 .app-table-filters :deep(.value-chip) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }

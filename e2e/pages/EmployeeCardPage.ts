@@ -148,10 +148,11 @@ export class EmployeeCardPage {
     return this.historyTable.getByRole('row').filter({ hasText: text })
   }
 
-  /** Клик по строке сессии добавляет её на паутинку сравнения (галочка в строке). */
+  /** Сравнение — иконкой в «Действиях» (строка кнопкой не является): выбор — aria-pressed. */
   async compare(row: Locator) {
-    await row.first().click()
-    await row.first().locator('i.pi-check-circle').waitFor()
+    const btn = row.first().locator('[data-testid^="session-compare-"]')
+    await btn.click()
+    await expect(btn).toHaveAttribute('aria-pressed', 'true')
   }
 
   /** Клик по зоне подписи оси радара: подписи silent, фронт выбирает ось углом клика. */

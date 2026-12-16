@@ -44,6 +44,13 @@
         <i class="pi pi-times" aria-label="Показать все задания" role="button"
            data-testid="filter-assignment-clear" @click="clearAssignment" />
       </span>
+      <!-- задания сессий (?session_ids=1,2 — ссылка-«изучить» из диалога
+           аннулирования): фильтр виден и снимается на месте -->
+      <span v-if="sessionIds.length" class="value-chip" data-testid="filter-sessions-chip">
+        {{ sessionIds.length === 1 ? 'сессия' : 'сессии' }} #{{ sessionIds.join(', #') }}
+        <i class="pi pi-times" aria-label="Показать все задания" role="button"
+           data-testid="filter-sessions-clear" @click="clearSessions" />
+      </span>
     </template>
     <!-- срок — быстрым фильтром: плашка с числом просроченных под остальными фильтрами -->
     <template #quick>
@@ -181,6 +188,8 @@ const launchId = ref<number | null>(null)
 const overdueOnly = ref(false)
 /** строка одного задания — реестр открывается на ней ссылкой из заданий сессии */
 const assignmentId = ref<number | null>(null)
+/** задания сессий — ссылкой из диалога аннулирования (?session_ids=1,2) */
+const sessionIds = ref<number[]>([])
 /** число для плашки «Просрочено»: сервер считает под остальными фильтрами */
 const counts = ref<{ overdue: number }>({ overdue: 0 })
 
@@ -254,6 +263,18 @@ function clearAssignment() {
   void router.replace({ query: { ...route.query, assignment_id: undefined } })
 }
 
+/** снять фильтр по сессиям — тем же правилом, что и фильтр по заданию */
+function clearSessions() {
+  void router.replace({ query: { ...route.query, session_ids: undefined } })
+}
+
+/** «1,2,3» из адреса → [1, 2, 3]; пустой и некорректный параметр — без фильтра */
+function parseSessionIds(raw: unknown): number[] {
+  return typeof raw === 'string'
+    ? raw.split(',').map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
+    : []
+}
+
 /** побеждает последний запрос: при смене фильтров и приходе по ссылке загрузки
  *  накладываются, ответ устаревшей не должен затирать свежую (гонка: реестр по
  *  ссылке запуска показывал все задания) */
@@ -267,6 +288,7 @@ async function load() {
       assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
       q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
       assignment_id: assignmentId.value || undefined,
+      session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,
       overdue: overdueOnly.value || undefined, page: page.value, page_size: pageSize,
       ...sort.query(),
     })
@@ -374,17 +396,22 @@ async function bulk(action: 'cancel' | 'remind') {
 onMounted(() => {
   // фильтры по адресу: запуск — в карточке запуска её запуск, иначе ?launch_id=N
   // (ссылка «Заданий открыто» карточки); задание — ?assignment_id=N (ссылка из
-  // заданий сессии). Вкладки админки живут в DOM одновременно: компонент не
-  // перемонтируется — слушаем адрес и пропс; без изменений при первом проходе
-  // реестр грузит сам (presetLoaded это отличает)
+  // заданий сессии); сессии — ?session_ids=1,2 (ссылка из диалога аннулирования).
+  // Вкладки админки живут в DOM одновременно: компонент не перемонтируется —
+  // слушаем адрес и пропс; без изменений при первом проходе реестр грузит сам
+  // (presetLoaded это отличает)
   let presetLoaded = false
-  watch(() => [props.launchId, route.query.launch_id, Number(route.query.assignment_id)] as const,
-    ([own, wanted, wantedTask]) => {
+  watch(() => [props.launchId, route.query.launch_id, Number(route.query.assignment_id),
+               route.query.session_ids] as const,
+    ([own, wanted, wantedTask, wantedSessions]) => {
       const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
       const nextTask = wantedTask > 0 ? wantedTask : null
-      if (next === launchId.value && nextTask === assignmentId.value) return
+      const nextSessions = parseSessionIds(wantedSessions)
+      if (next === launchId.value && nextTask === assignmentId.value
+          && nextSessions.join(',') === sessionIds.value.join(',')) return
       launchId.value = next
       assignmentId.value = nextTask
+      sessionIds.value = nextSessions
       presetLoaded = true
       reload()
   }, { immediate: true })

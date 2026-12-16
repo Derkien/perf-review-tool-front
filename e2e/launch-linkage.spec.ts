@@ -180,7 +180,8 @@ test('список запусков: сортировка заголовком, 
   await launches.checkLaunch(launchId).click()
   await expect(launches.bulkCancel()).toBeVisible()
   await launches.bulkCancel().click()
-  await expect(launches.dialog()).toContainText(`Что: отмена открытых заданий — запуски #${launchId}`)
+  await expect(launches.dialog()).toContainText(`Что: запуск #${launchId}`)
+  await expect(launches.dialog()).toContainText('открытые задания отменяются')
   await expect(launches.dialog()).toContainText('сотрудников в запусках — 1')
   await launches.confirmCancel()
   await expect(launches.launchRow(launchId)).toContainText('отменён')
@@ -306,7 +307,10 @@ test('отмена запуска из карточки: модалка назы
   await launches.openLaunch(launchId)
   await expect(launches.card.getByTestId('launch-status')).toHaveText('в работе')
   await launches.openCancel()
-  await expect(launches.dialog()).toContainText('Что: отмена')
+  // действие названо результатом; модалка объясняет каскад и называет объём
+  await expect(launches.dialog()).toContainText(`Отменить запуск #${launchId}?`)
+  await expect(launches.dialog()).toContainText(`Что: запуск #${launchId}`)
+  await expect(launches.dialog()).toContainText('Вернуть запуск в работу нельзя')
   await expect(launches.dialog()).toContainText(emp.full_name)
   await launches.confirmCancel()
   await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
@@ -315,4 +319,26 @@ test('отмена запуска из карточки: модалка назы
   // сессия без открытых заданий перешла в «отменена»
   const reg = await launchSessions(request, auth, launchId)
   expect(reg.items[0]!.status, 'статус сессии после отмены запуска').toBe('cancelled')
+})
+
+test('отмена запуска строкой списка: иконка с подсказкой, то же окно и тот же каскад, что из карточки', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const emp = await staffMember(request, auth, LINE_MANAGER.email)
+  await resetFreshSessions(request, auth, emp.id)
+  const launchId = await launchFor(request, auth, emp.id)
+
+  await login(page, USERS.admin)
+  const launches = new ReassessmentPage(page)
+  await launches.open()
+  // действие — только у запуска в работе; слово действия — в доступном имени
+  await expect(launches.rowCancel(launchId)).toHaveAttribute('aria-label', 'Отменить запуск')
+  await launches.openRowCancel(launchId)
+  await expect(launches.dialog()).toContainText(`Отменить запуск #${launchId}?`)
+  await expect(launches.dialog()).toContainText('открытые задания отменяются')
+  await launches.confirmCancel()
+  await expect(launches.launchRow(launchId)).toContainText('отменён')
+  // у отменённого запуска действия в строке нет
+  await expect(launches.rowCancel(launchId)).toHaveCount(0)
+  const reg = await launchSessions(request, auth, launchId)
+  expect(reg.items[0]!.status, 'статус сессии после отмены строкой').toBe('cancelled')
 })

@@ -18,9 +18,14 @@
           <Tag :value="LAUNCH_STATUS_LABELS[launch.status] || launch.status"
                :severity="LAUNCH_STATUS_SEVERITY[launch.status] || 'secondary'" data-testid="launch-status" />
         </h2>
-        <!-- отмена — только пока есть что отменять; отменённый и завершённый запуски действий не имеют -->
-        <Button v-if="launch.status === 'active'" icon="pi pi-ban" label="Отменить открытые задания"
-                severity="danger" text :loading="busy" data-testid="launch-cancel" @click="cancelLaunch" />
+        <!-- действие над запуском названо результатом, а не механизмом: отмена запуска —
+             каскад (открытые задания → сессии без открытых заданий → статус запуска);
+             только пока запуск в работе — у завершённого и отменённого действий нет.
+             Точечно сотрудника убирают строкой состава («Аннулировать») -->
+        <Button v-if="launch.status === 'active'" icon="pi pi-ban" label="Отменить запуск" size="small"
+                severity="danger" outlined :loading="busy" data-testid="launch-cancel"
+                v-tooltip.top="'Отменить запуск — открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
+                @click="cancelLaunch" />
       </div>
       <p class="muted small" data-testid="launch-meta">
         Запустил: {{ launch.created_by?.name || 'не записан' }} · {{ when(launch.created_at) }}
@@ -96,14 +101,16 @@ function when(iso: string | null): string {
     : '—'
 }
 
-/** отмена запуска — существующее правило: открытые задания отменяются, сессии без
- *  открытых заданий переходят в «отменена», выполненные сохраняются */
+/** отмена запуска — каскад по правилу машины состояний: открытые задания запуска
+ *  отменяются, сессии без открытых заданий переходят в «отменена», запуск получает
+ *  статус «отменён»; выполненные задания и оценки сохраняются */
 async function cancelLaunch() {
   if (!launch.value) return
+  const current = launch.value
   busy.value = true
   let names: string[] = []
   try {
-    const res = await adminAssignmentsApi.list({ launch_id: launch.value.id, page_size: 200 })
+    const res = await adminAssignmentsApi.list({ launch_id: current.id, page_size: 200 })
     names = [...new Set(res.items
       .filter((a) => ['pending', 'notified'].includes(a.status))
       .map((a) => a.subject?.name || a.assignee?.name || '').filter(Boolean))] as string[]
@@ -111,16 +118,20 @@ async function cancelLaunch() {
     busy.value = false
   }
   const ok = await confirmDialog.ask({
-    header: 'Отменить открытые задания?',
-    message: `Что: отмена ${launch.value.counts.tasks_open} открытых заданий запуска #${launch.value.id}`
-      + `\nКого: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` и ещё ${names.length - 5}` : ''}`
-      + '\nСессии без открытых заданий перейдут в «отменена». Выполненные задания и оценки сохранятся.',
-    okLabel: 'Отменить', danger: true,
+    header: `Отменить запуск #${current.id}?`,
+    message: `Что: запуск #${current.id} — ${LAUNCH_KIND_LABELS[current.kind] || current.kind}`
+      + `, сотрудников: ${current.counts.employees}`
+      + `\nОткрытые задания (${current.counts.tasks_open}) отменяются; сессии без открытых заданий`
+      + ' переходят в «отменена» — их оценки не учитываются'
+      + `\nКого затронет: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` и ещё ${names.length - 5}` : ''}`
+      + '\nВыполненные задания и оценки сохранятся. Запуск получит статус «отменён».'
+      + '\nВернуть запуск в работу нельзя.',
+    okLabel: 'Отменить запуск', danger: true,
   })
   if (ok === null) return
   try {
-    await reassessmentApi.cancelLaunch(launch.value.id)
-    toast.add({ severity: 'success', summary: 'Открытые задания запуска отменены', life: 4000 })
+    await reassessmentApi.cancelLaunch(current.id)
+    toast.add({ severity: 'success', summary: `Запуск #${current.id} отменён`, life: 4000 })
     revision.value += 1
     await load()
   } catch { /* raise уже показал ошибку */ }

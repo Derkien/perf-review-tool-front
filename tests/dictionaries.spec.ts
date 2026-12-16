@@ -54,8 +54,8 @@ vi.mock('../src/api/endpoints', () => ({
       workflow_gates: {}, delegation: {},
     })),
     permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
-    activity: vi.fn(async () => []),
-    audit: vi.fn(async () => []),
+    activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
+    audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
@@ -72,7 +72,7 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin', query: {} }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 config.global.config.warnHandler = () => undefined
@@ -328,12 +328,12 @@ describe('DictionariesTab: значения и словарные операци
     expect(dictionariesApi.export).toHaveBeenCalledWith('grade')
   })
 
-  it('импорт диффа: файл → предпросмотр с новыми значениями → apply того же файла', async () => {
+  it('импорт диффа: выбор файла сразу открывает предпросмотр → apply того же файла', async () => {
     const w = mount(DictionariesTab, { global: { stubs: { teleport: true } } })
     await settle()
     const vm: any = w.vm
-    vm.file = new File(['x'], 'dictionaries.xlsx')
-    await vm.previewImport()
+    // FileControls отдаёт файл сразу — отдельной кнопки «Импортировать» больше нет
+    await vm.onFileSelected(new File(['x'], 'dictionaries.xlsx'))
     await settle()
     expect(dictionariesApi.importPreview).toHaveBeenCalled()
     expect(vm.diffVisible).toBe(true)

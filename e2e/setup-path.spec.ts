@@ -122,6 +122,12 @@ async function run(page: Page) {
     await expect(sessions).toHaveCount(filtered.total)
     for (const s of await sessions.all()) await expect(s).toContainText(/в работе|на утверждении/)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/04-registry-open-sessions.png' })
+  } else {
+    // открытых сессий у версии нет (зависит от того, какие спеки бежали раньше на
+    // этом стеке) — ссылки нет и окно само не закрывается: шаг 4 за модальным окном
+    // недоступен, закрываем сами
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
   }
 
   // шаг 4 → список запусков (ссылка всегда: запуск возможен и при незакрытых

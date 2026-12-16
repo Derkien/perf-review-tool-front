@@ -20,61 +20,61 @@
           <code>{{ selected.slug }}</code><span v-if="selected.description"> — {{ selected.description }}</span>
         </p>
       </div>
-      <!-- порядок един в обоих режимах: [выгрузка] [файл] [импорт] [создание] —
-           создающее действие всегда крайнее правое (консистентность, приёмка 17.11) -->
-      <div class="toolbar-actions">
-        <template v-if="!selected">
-          <Button icon="pi pi-download" text rounded size="small" severity="secondary" aria-label="Выгрузить справочники"
-                  v-tooltip.top="'Выгрузить все справочники одним файлом'"
-                  :loading="busy" data-testid="dict-export-btn" @click="downloadExport()" />
-        </template>
-        <template v-else>
-          <Button icon="pi pi-download" text rounded size="small" severity="secondary" aria-label="Выгрузить справочник"
-                  v-tooltip.top="'Выгрузить один справочник — источник диффа'"
-                  :loading="busy" data-testid="dict-export-one-btn" @click="downloadExport(selected ? selected.slug : undefined)" />
-        </template>
-        <FileUpload mode="basic" custom-upload choose-label="Выбрать файл справочников"
-                    :accept="'.xlsx'" @select="onFileSelected" />
-        <Button icon="pi pi-upload" text rounded size="small" aria-label="Импортировать справочники"
-                v-tooltip.top="'Загрузить файл справочников — апсерт'"
-                :disabled="!file" :loading="busy" data-testid="dict-import-btn" @click="previewImport" />
-        <Button v-if="!selected" icon="pi pi-plus" text rounded size="small" severity="secondary"
+      <!-- порядок един в обоих режимах: [выгрузка] [файл] [создание] — создающее
+           действие всегда крайнее правое (консистентность, приёмка 17.11); выбор файла
+           сразу открывает дифф-предпросмотр — отдельной кнопки импорта нет -->
+      <FileControls v-if="!selected"
+                    template="Выгрузить справочники" template-icon="export"
+                    template-tip="Выгрузить все справочники одним файлом"
+                    template-testid="dict-export-btn"
+                    upload-label="Загрузить справочники…" :accept="'.xlsx'"
+                    upload-testid="dict-upload" :loading="busy"
+                    @template="downloadExport()" @select="onFileSelected">
+        <Button icon="pi pi-plus" text rounded size="small" severity="secondary"
                 aria-label="Новый справочник" v-tooltip.top="'Создать справочник'"
                 data-testid="dict-create-btn" @click="openDictCreate" />
-        <Button v-else icon="pi pi-plus" text rounded size="small" aria-label="Добавить значение"
-                v-tooltip.top="'Добавить значение в справочник'"
+      </FileControls>
+      <FileControls v-else
+                    template="Выгрузить справочник" template-icon="export"
+                    template-tip="Выгрузить один справочник — источник диффа"
+                    template-testid="dict-export-one-btn"
+                    upload-label="Загрузить справочники…" :accept="'.xlsx'"
+                    upload-testid="dict-upload" :loading="busy"
+                    @template="downloadExport(selected ? selected.slug : undefined)"
+                    @select="onFileSelected">
+        <Button icon="pi pi-plus" text rounded size="small"
+                aria-label="Добавить значение" v-tooltip.top="'Добавить значение в справочник'"
                 data-testid="dict-item-create-btn" @click="openCreate" />
-      </div>
+      </FileControls>
     </div>
 
-    <!-- поиск: по справочникам (название/слаг) + глобально по значениям всех справочников;
-         внутри справочника — по значениям этого справочника -->
-    <div class="dict-search">
-      <IconField icon-position="left">
-        <InputIcon class="pi pi-search" />
-        <InputText v-model="search" size="small" data-testid="dict-search-input"
-                   :placeholder="selected ? 'Поиск значений (значение / слаг / тайтл)' : 'Поиск по справочникам и всем значениям (название / слаг)'" />
-      </IconField>
-      <span v-if="globalMatches.length && !selected" class="muted small">
-        Найдено значений во всех справочниках: {{ globalMatches.length }}
-      </span>
-    </div>
-
-    <!-- список справочников -->
+    <!-- список справочников; поиск — в блоке фильтров таблицы, глобально —
+         по значениям всех справочников -->
     <template v-if="!selected">
       <AppTable :value="filteredDictionaries" size="small" data-testid="dict-list-table"
-                 :row-click="true" style="max-width: 860px" @row-click="openDict">
-        <Column field="slug" header="Слаг">
+                style="max-width: 860px">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="search" size="small" class="w100" data-testid="dict-search-input"
+                       placeholder="Поиск по справочникам и всем значениям (название / слаг)" />
+          </span>
+          <span v-if="globalMatches.length" class="muted small">
+            Найдено значений во всех справочниках: {{ globalMatches.length }}
+          </span>
+        </template>
+        <Column field="slug" header="Слаг" sortable sort-field="slug">
           <template #body="{ data: d }"><code>{{ d.slug }}</code></template>
         </Column>
-        <Column field="title" header="Название" />
-        <Column field="items_count" header="Значений" />
-        <Column header="">
+        <!-- «в коде» — влита в название: безымянных колонок нет -->
+        <Column field="title" header="Название" sortable sort-field="title">
           <template #body="{ data: d }">
+            {{ d.title }}
             <Tag v-if="d.code_managed" severity="secondary" value="в коде"
                  v-tooltip.top="'Слаг справочника и слаги значений используются системой — изменение недоступно'" />
           </template>
         </Column>
+        <Column field="items_count" header="Значений" sortable />
         <Column header="Действия">
           <template #body="{ data: d }">
             <Button icon="pi pi-list" text rounded size="small" aria-label="Значения"
@@ -91,14 +91,14 @@
       <template v-if="search.trim() && globalMatches.length">
         <h4 style="margin:16px 0 4px">Значения всех справочников</h4>
         <AppTable :value="globalMatches" size="small" data-testid="dict-global-results"
-                   style="max-width: 860px">
-          <Column field="value" header="Значение">
+                  style="max-width: 860px">
+          <Column field="value" header="Значение" sortable sort-field="value">
             <template #body="{ data: it }"><b>{{ it.value }}</b></template>
           </Column>
-          <Column field="slug" header="Слаг">
+          <Column field="slug" header="Слаг" sortable sort-field="slug">
             <template #body="{ data: it }"><code>{{ it.slug }}</code></template>
           </Column>
-          <Column field="dictTitle" header="Справочник" />
+          <Column field="dictTitle" header="Справочник" sortable />
           <Column header="Действия">
             <template #body="{ data: it }">
               <Button icon="pi pi-arrow-up-left" text rounded size="small"
@@ -119,17 +119,24 @@
     <!-- значения выбранного справочника -->
     <template v-else>
       <AppTable :value="filteredItems" size="small" data-testid="dict-items-table" style="max-width: 960px">
-        <Column field="slug" header="Слаг">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="search" size="small" class="w100" data-testid="dict-search-input"
+                       placeholder="Поиск значений (значение / слаг / тайтл)" />
+          </span>
+        </template>
+        <Column field="slug" header="Слаг" sortable sort-field="slug">
           <template #body="{ data: it }"><code>{{ it.slug }}</code></template>
         </Column>
-        <Column field="value" header="Значение">
+        <Column field="value" header="Значение" sortable sort-field="value">
           <template #body="{ data: it }"><b>{{ it.value }}</b></template>
         </Column>
-        <Column v-if="selected.has_categories" field="category" header="Категория">
+        <Column v-if="selected.has_categories" field="category" header="Категория" sortable>
           <template #body="{ data: it }">{{ it.category || '—' }}</template>
         </Column>
-        <Column field="title" header="Тайтл" />
-        <Column field="order_no" header="Порядок">
+        <Column field="title" header="Тайтл" sortable />
+        <Column field="order_no" header="Порядок" sortable>
           <template #body="{ data: it }">
             <span v-if="isGrades" v-tooltip.top="' порядок = вес грейда (расчёты калибровки и норм)'">
               {{ it.order_no }}
@@ -278,13 +285,11 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import FileControls from './FileControls.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
-import FileUpload from 'primevue/fileupload'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
@@ -430,8 +435,10 @@ async function downloadExport(slug?: string) {
   }
 }
 
-function onFileSelected(ev: { files: File[] }) {
-  file.value = ev.files?.[0] || null
+/** выбор файла сразу открывает дифф-предпросмотр (дизайн-схема §4) */
+function onFileSelected(f: File) {
+  file.value = f
+  void previewImport()
 }
 
 /** Блокирующие ошибки импорта справочников — персистентная модалка (приёмка 12.11):
@@ -614,7 +621,6 @@ async function saveItem() {
 .muted { color: #64748b; }
 .small { font-size: 0.82rem; }
 .warn-text { color: #b45309; }
-.dict-search { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 .dict-code-tag { margin-left: 6px; }
 .diff-sheet { margin-bottom: 10px; }
 .type-form { display: flex; flex-direction: column; gap: 10px; }

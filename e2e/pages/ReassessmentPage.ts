@@ -79,6 +79,16 @@ export class ReassessmentPage extends AdminPage {
     return this.page.getByTestId('bulk-cancel-launches')
   }
 
+  /** Действие строки: «Отменить запуск» — только у запуска в работе. */
+  rowCancel(launchId: number): Locator {
+    return this.launchesTable.getByTestId(`launch-cancel-${launchId}`)
+  }
+
+  async openRowCancel(launchId: number) {
+    await this.rowCancel(launchId).click()
+    await this.dialog().waitFor()
+  }
+
   /** Переключить тип запусков («Переоценка компетенций» / «Оценка коллег»). */
   async selectKind(label: string) {
     await this.scope.getByTestId('launch-kind-filter').click()
@@ -161,7 +171,8 @@ export class ReassessmentPage extends AdminPage {
     await this.dialog().waitFor()
   }
 
+  /** Подтверждение «Отменить запуск» — то же имя действия, что у кнопок карточки и строки. */
   async confirmCancel() {
-    await this.dialog().getByRole('button', { name: 'Отменить', exact: true }).click()
+    await this.dialog().getByRole('button', { name: 'Отменить запуск', exact: true }).click()
   }
 }

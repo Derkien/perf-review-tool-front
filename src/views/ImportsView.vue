@@ -4,9 +4,15 @@
     <Card>
       <template #content>
         <div class="upload-row">
-          <Select v-model="type" :options="types" option-label="label" option-value="value" placeholder="Тип импорта" />
-          <FileUpload mode="basic" custom-upload :choose-label="'Выбрать файл'" @select="onSelect" />
-          <Button icon="pi pi-eye" label="Предпросмотр" :disabled="!file || !type" :loading="busy" @click="preview" />
+          <Select v-model="type" :options="types" option-label="label" option-value="value"
+                  placeholder="Тип импорта" size="small" />
+          <!-- файл удерживается: до предпросмотра нужны тип и месяц (дизайн-схема §4),
+               поэтому явная кнопка «Предпросмотр» остаётся -->
+          <FileControls :key="uploadKey" upload-label="Выбрать файл…" :accept="'.xlsx'"
+                        :hold="true" upload-testid="import-upload"
+                        @select="onSelect" @clear="file = null" />
+          <Button icon="pi pi-eye" label="Предпросмотр" size="small" :disabled="!file || !type"
+                  :loading="busy" @click="preview" />
           <InputText v-if="type === 'traffic' || type === 'efficiency'" v-model="month"
                      placeholder="YYYY-MM (если не в имени файла)" size="small" />
           <div v-if="type === 'staff'" class="deactivate">
@@ -16,12 +22,12 @@
           </div>
         </div>
         <div v-if="previewData" class="preview">
-          <h2>{{ previewData.rows_total }} строк распознано, конфликтов: {{ previewData.conflicts.length }}</h2>
+          <h2>{{ previewData.rows_total }} строк распознано, конфликтов: {{ previewData.conflicts.length }} · в предпросмотре {{ previewData.preview.length }}</h2>
           <div v-for="(c, i) in previewData.conflicts.slice(0, 10)" :key="i" class="muted">! {{ c.error }}</div>
           <Tag v-if="type === 'staff' && absent.length" class="absent" data-testid="to-deactivate"
                :value="(deactivateMissing ? 'Будут деактивированы: ' : 'Нет в файле (останутся активными): ') + absentNames"
                :severity="deactivateMissing ? 'warn' : 'secondary'" />
-          <AppTable :value="previewData.preview.slice(0, 10)" size="small">
+          <AppTable :value="previewData.preview" size="small">
             <Column v-for="f of previewFields" :key="f" :field="f" :header="f" />
           </AppTable>
           <Button label="Применить" severity="success" :loading="busy" @click="apply"
@@ -30,32 +36,40 @@
       </template>
     </Card>
     <h2 style="margin-top:18px">История импортов</h2>
-    <AppTable :value="batches" size="small">
-      <Column field="id" header="#" />
-      <Column field="type" header="Тип" />
-      <Column field="filename" header="Файл" />
-      <Column field="status" header="Статус">
+    <AppTable :value="filteredBatches" size="small">
+      <template #filters>
+        <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
+                placeholder="Тип" size="small" show-clear class="f-field"
+                data-testid="imports-history-type-filter" />
+        <Select v-model="fStatus" :options="statusOptions" option-label="label" option-value="value"
+                placeholder="Статус" size="small" show-clear class="f-field"
+                data-testid="imports-history-status-filter" />
+      </template>
+      <Column field="id" header="#" sortable />
+      <Column field="type" header="Тип" sortable />
+      <Column field="filename" header="Файл" sortable />
+      <Column field="status" header="Статус" sortable>
         <template #body="{ data: b }">
           <Tag :value="b.status" :severity="b.status === 'applied' ? 'success' : 'info'" />
         </template>
       </Column>
-      <Column header="Строк">
+      <Column header="Строк" sortable sort-field="rows_ok">
         <template #body="{ data: b }">{{ b.rows_ok }}/{{ b.rows_total }}</template>
       </Column>
-      <Column field="summary" header="Итог" style="max-width: 400px" />
+      <Column field="summary" header="Итог" style="max-width: 400px" sortable />
     </AppTable>
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import FileControls from '../components/FileControls.vue'
 import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
-import FileUpload from 'primevue/fileupload'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
 import { importsApi } from '../api/endpoints'
@@ -81,6 +95,16 @@ const deactivateMissing = ref(false)
 const previewData = ref<any>(null)
 const batches = ref<any[]>([])
 const busy = ref(false)
+/** перемонтировать FileControls после применения: чип прежнего файла не висит */
+const uploadKey = ref(0)
+/** фильтры истории — в блоке фильтров таблицы, клиентские */
+const fType = ref<string | null>(null)
+const fStatus = ref<string | null>(null)
+const typeOptions = types.map((t) => ({ value: t.value, label: t.label }))
+const statusOptions = computed(() =>
+  [...new Set(batches.value.map((b: any) => b.status))].map((s: string) => ({ value: s, label: s })))
+const filteredBatches = computed(() => batches.value.filter((b: any) =>
+  (!fType.value || b.type === fType.value) && (!fStatus.value || b.status === fStatus.value)))
 const previewFields = computed(() =>
   Object.keys(previewData.value?.preview?.[0] || {}).slice(0, 8))
 /** кого деактивирует флаг — называет предпросмотр (тип «Кадровая матрица») */
@@ -94,7 +118,7 @@ const absentNames = computed(() => {
 onMounted(load)
 async function load() { batches.value = await importsApi.list() }
 
-function onSelect(ev: any) { file.value = ev.files[0] }
+function onSelect(f: File) { file.value = f }
 
 async function preview() {
   if (!file.value || !type.value) return
@@ -129,6 +153,7 @@ async function apply() {
     toast.add({ severity: 'success', summary: 'Применено', detail: String(r.summary || ''), life: 8000 })
     previewData.value = null
     file.value = null
+    uploadKey.value += 1
     await load()
   } catch (e) { toast.add({ severity: 'error', summary: 'Ошибка применения', detail: errMsg(e), life: 10000 }) }
   finally { busy.value = false }

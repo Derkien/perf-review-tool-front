@@ -72,7 +72,7 @@ test('матрица переходов: аннулирование — одно
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-workflow-matrix.png` })
 })
 
-test('аннулирование активной сессии из реестра: причина из справочника, «аннулирована» в реестре и в карточке', async ({ page, request }) => {
+test('аннулирование активной сессии из реестра: причина из справочника, ссылки-«изучить» в соседней вкладке, «аннулирована» в реестре и в карточке', async ({ page, request }) => {
   const sessionId = await freshSession(request)
   // модалка выше 720px: скриншоты — на высоте, где она видна целиком
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -87,11 +87,29 @@ test('аннулирование активной сессии из реестр
 
   await sessionsPage.rowAnnul(sessionId).click()
   await sessionsPage.openAnnulDialog()
-  // числа и состав до нажатия; кнопка недоступна без причины из справочника
-  await expect(sessionsPage.annulImpact).toContainText('1')
-  await expect(sessionsPage.annulWho).toContainText('Дзюба')
+  // одна сессия названа в заголовке — номер, сотрудник, дата; состава «кого» в теле нет;
+  // кнопка недоступна без причины из справочника
+  await expect(sessionsPage.dialog).toContainText(`Аннулировать сессию #${sessionId} — Дзюба`)
+  await expect(sessionsPage.dialog).toContainText(/, от \d{2}\.\d{2}\.\d{4}/)
+  await expect(sessionsPage.annulImpact).toHaveCount(0)
   await expect(sessionsPage.annulResultsNote).toHaveCount(0)
   await expect(sessionsPage.annulConfirm).toBeDisabled()
+
+  // ссылки-«изучить» до решения — в соседней вкладке, окно остаётся открытым
+  await expect(sessionsPage.annulVersionLink).toHaveAttribute('target', '_blank')
+  await expect(sessionsPage.annulVersionLink).toHaveAttribute('href', /\/admin\/schemas$/)
+  await expect(sessionsPage.annulNotifiedLink).toHaveAttribute('href', /\/staff\?ids=/)
+  await expect(sessionsPage.annulMarksLink).toHaveAttribute('href', new RegExp(`/staff/\\d+\\?session=${sessionId}$`))
+  await expect(sessionsPage.annulTasksLink).toBeVisible()
+  const [tasksTab] = await Promise.all([
+    page.waitForEvent('popup'),
+    sessionsPage.annulTasksLink.click(),
+  ])
+  // в соседней вкладке — реестр заданий этой сессии с чипом-снятием
+  await expect(tasksTab.getByTestId('filter-sessions-chip')).toContainText(`сессия #${sessionId}`)
+  await tasksTab.close()
+  await expect(sessionsPage.dialog).toBeVisible()
+
   // комментарий сам по себе кнопку не включает
   await sessionsPage.annulComment.fill(COMMENT)
   await expect(sessionsPage.annulConfirm).toBeDisabled()

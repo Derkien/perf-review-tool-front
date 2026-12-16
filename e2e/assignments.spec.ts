@@ -427,9 +427,9 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-row.png' })
     await launches.openLaunch(launchId)
     await launches.openCancel()
-    await expect(launches.dialog()).toContainText('открытых заданий запуска')
+    await expect(launches.dialog()).toContainText('Открытые задания')
     await launches.confirmCancel()
-    await expect(page.getByText('Открытые задания запуска отменены')).toBeVisible()
+    await expect(page.getByText(`Запуск #${launchId} отменён`)).toBeVisible()
     await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
 
     // лог рассылки: строки со статусами; фильтр по каналу сужает таблицу

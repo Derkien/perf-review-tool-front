@@ -177,6 +177,15 @@ export type AuditRow = {
   action: string; before: Record<string, unknown> | null
   after: Record<string, unknown> | null
 }
+/** facets — варианты фильтра с числом строк («значение · N» в подписи селекта) */
+export type ActivityPage = {
+  items: ActivityRow[]; total: number
+  facets: { section: Record<string, number>; type: Record<string, number> }
+}
+export type AuditPage = {
+  items: AuditRow[]; total: number
+  facets: { entity: Record<string, number>; action: Record<string, number> }
+}
 
 /** Ответ API с ошибкой → журнал + ApiError (единая точка: кнопка «Журнал ошибок»
  *  в топбаре всегда наполнена, тост уже показывают view). */
@@ -1192,19 +1201,23 @@ export const adminApi = {
     if (error) raise(error, '/admin/permissions')
     return data as PermissionsCatalog
   },
-  async activity(limit?: number, userEmail?: string): Promise<ActivityRow[]> {
+  async activity(params: { user_email?: string; section?: string; type?: string; q?: string;
+                           page?: number; page_size?: number
+                           sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<ActivityPage> {
     const { data, error } = await client.GET('/admin/activity', {
-      params: { query: { limit, user_email: userEmail } as never },
+      params: { query: params as never },
     })
     if (error) raise(error, '/admin/activity')
-    return data as ActivityRow[]
+    return data as ActivityPage
   },
-  async audit(limit?: number, entity?: string): Promise<AuditRow[]> {
+  async audit(params: { entity?: string; action?: string; q?: string;
+                        page?: number; page_size?: number
+                        sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<AuditPage> {
     const { data, error } = await client.GET('/admin/audit', {
-      params: { query: { limit, entity } as never },
+      params: { query: params as never },
     })
     if (error) raise(error, '/admin/audit')
-    return data as AuditRow[]
+    return data as AuditPage
   },
 }
 
@@ -1212,14 +1225,12 @@ export type NotificationsPage = {
   items: Record<string, unknown>[]
   total: number
   unread_total: number
-  limit: number
-  offset: number
 }
 
 export const notificationsApi = {
-  async mine(limit = 30, offset = 0): Promise<NotificationsPage> {
+  async mine(page = 1, pageSize = 30): Promise<NotificationsPage> {
     const { data, error } = await client.GET('/notifications/mine', {
-      params: { query: { limit, offset } as never },
+      params: { query: { page, page_size: pageSize } as never },
     })
     if (error) raise(error, '/notifications/mine')
     return data as NotificationsPage
@@ -1508,6 +1519,8 @@ export const assignmentsApi = {
 export type RegistryFilters = {
   kind?: string; status?: string; assignee_id?: number; subject_id?: number
   launch_id?: number; assignment_id?: number
+  /** задания сессий через запятую — ссылка-«изучить» из диалога аннулирования */
+  session_ids?: string
   overdue?: boolean; q?: string; page?: number; page_size?: number
   sort_by?: string; sort_order?: 'asc' | 'desc'
 }
@@ -1631,6 +1644,9 @@ export type AdminSessionRow = {
   /** системных оценок при закрытии и отметка разбора (change assessment-session-review) */
   defaults_at_close: number; needs_review: boolean
   reviewed_at: string | null; reviewed_by: string | null
+  /** результат разбора и комментарий (change assessment-review-correction) */
+  review_resolution: 'confirmed' | 'corrected' | null
+  review_comment: string | null
   /** сколько раз продлевали дедлайн и последняя смена (change assessment-session-deadline-extension) */
   deadline_changes: number
   last_extension: { to: string; reason: string; at: string } | null
@@ -1686,6 +1702,13 @@ export type AnnulPreview = {
   employees: number
   /** id всех затронутых сотрудников — ссылка «показать всех» на «Сотрудников» */
   employee_ids: number[]
+  /** затронутые сессии — одна называется в заголовке диалога (номер, сотрудник, дата) */
+  sessions: { id: number; employee_id: number; status: string; employee_name: string | null;
+    created_at: string | null }[]
+  /** открытые задания затронутых сессий — ссылкой в реестр заданий, с числом */
+  open_tasks: number
+  /** кто получит уведомление: сотрудники сессий и их действующие ответственные */
+  notified_employee_ids: number[]
 }
 export type AnnulResult = {
   annulled: number[]; skipped: { id: number; reason: string }[]
@@ -1770,9 +1793,11 @@ export const adminSessionsApi = {
     if (error) raise(error, '/admin/competency-sessions/annul')
     return data as never
   },
-  /** «Разобрано» (change assessment-session-review): помечает сессии с признаками,
-   *  кто и когда закрыл разбор; неподходящие — в skipped с причиной. */
-  async reviewed(selection: AnnulSelection): Promise<ReviewResult> {
+  /** «Разобрать сессию» (change assessment-session-review): помечает сессии с признаками,
+   *  кто и когда закрыл разбор; resolution — результат разбора (по умолчанию
+   *  подтверждено), comment — комментарий до 500 символов; неподходящие — в skipped. */
+  async reviewed(selection: AnnulSelection & { resolution?: 'confirmed' | 'corrected';
+    comment?: string }): Promise<ReviewResult> {
     const { data, error } = await client.POST('/admin/competency-sessions/reviewed', {
       body: selection as never,
     })
@@ -1832,7 +1857,8 @@ export const adminSessionsApi = {
 }
 
 export const deliveryApi = {
-  async outbox(params: { channel?: string; status?: string; page?: number } = {}): Promise<{
+  async outbox(params: { channel?: string; status?: string; page?: number; page_size?: number;
+                         sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<{
     total: number
     items: {
       id: number; channel: string; event: string; recipient: string; subject: string

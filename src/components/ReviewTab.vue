@@ -63,19 +63,19 @@
         <template #content>
           <AppTable v-if="result.achievements_table?.length"
                      :value="result.achievements_table" size="small">
-            <Column header="Достижение">
+            <Column header="Достижение" sortable sort-field="text">
               <template #body="{ data: a }"><span class="ach-text">{{ a.text }}</span></template>
             </Column>
-            <Column header="Своя" style="width: 64px">
+            <Column header="Своя" style="width: 64px" sortable sort-field="self_rating">
               <template #body="{ data: a }"><b>{{ a.self_rating || '—' }}</b></template>
             </Column>
-            <Column header="Пиры" style="width: 96px">
+            <Column header="Пиры" style="width: 96px" sortable sort-field="peer_avg">
               <template #body="{ data: a }">
                 <b v-if="a.peer_avg">{{ a.peer_letter }} ({{ a.peer_avg }})</b>
                 <span v-else class="muted">—</span>
               </template>
             </Column>
-            <Column header="Рукль" style="width: 96px">
+            <Column header="Рукль" style="width: 96px" sortable sort-field="manager_avg">
               <template #body="{ data: a }">
                 <b v-if="a.manager_avg">{{ a.manager_letter }} ({{ a.manager_avg }})</b>
                 <span v-else class="muted">—</span>

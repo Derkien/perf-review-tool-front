@@ -12,7 +12,8 @@ const routeState = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
-  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+  // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании)
+  useRouter: () => ({ push: pushMock, replace: replaceMock, resolve: vi.fn(() => ({ href: '#' })) }),
 }))
 vi.mock('../src/api/endpoints', () => ({
   adminApi: {
@@ -22,8 +23,8 @@ vi.mock('../src/api/endpoints', () => ({
       workflow_gates: {}, delegation: {}, competency_reassessment: {},
     })),
     permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
-    activity: vi.fn(async () => []),
-    audit: vi.fn(async () => []),
+    activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
+    audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
@@ -60,6 +61,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import AdminView from '../src/views/AdminView.vue'
+import Select from 'primevue/select'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) {
@@ -109,5 +111,132 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     await settle()
     expect(w.findAll('[role="tab"]').map((t) => t.text())).not.toContain('Справочники')
     expect(replaceMock).toHaveBeenCalledWith('/admin/users')
+  })
+})
+
+describe('AdminView: меню-группы, «Пользователи и роли», lazy-журналы (03-UI-DESIGN §7, tables-unified-format)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.params = {}
+  })
+
+  it('меню — пять групп с подписями, разделы в группах; клик ведёт на /admin/<section>', async () => {
+    setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
+             'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.findAll('.admin-group-title').map((t) => t.text()))
+      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Контроль'])
+    await w.find('[data-testid="admin-tab-dictionaries"]').trigger('click')
+    await settle()
+    expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
+  })
+
+  it('группа без доступных разделов скрыта; активный раздел подсвечен', async () => {
+    setAuth(['ROLE_U_SETTINGS'])  // нет матриц и права лога доставки, но «Контроль» жив по активности
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    const titles = w.findAll('.admin-group-title').map((t) => t.text())
+    expect(titles).not.toContain('Компетенции')
+    expect(titles).toContain('Контроль')
+    expect(w.find('[data-testid="admin-tab-users"]').attributes('aria-selected')).toBe('true')
+    expect(w.find('[data-testid="admin-tab-rights"]').attributes('aria-selected')).toBe('false')
+  })
+
+  it('«Пользователи и роли»: фильтры в блоке фильтров таблицы, поиск сужает список', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.users).mockResolvedValueOnce([
+      { id: 1, email: 'a@x.ru', full_name: 'Иванов И.', role: 'admin', is_active: true,
+        has_logged_in: true, employee_id: null, position: 'Разработчик', team: 'Платформа' },
+      { id: 2, email: 'b@x.ru', full_name: 'Петров П.', role: 'employee', is_active: true,
+        has_logged_in: false, employee_id: null, position: 'Аналитик', team: 'Данные' },
+    ] as never)
+    setAuth(['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    // фильтры — внутри блока фильтров своей таблицы; отдельного блока над таблицей нет
+    const filters = w.find('.app-table-filters')
+    for (const id of ['filter-user-role', 'filter-user-team', 'filter-user-q']) {
+      expect(filters.find(`[data-testid="${id}"]`).exists(), id).toBe(true)
+    }
+    // роли — подписями; поиск — по ФИО/email/должности
+    const roleSelect = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'filter-user-role')!
+    expect(roleSelect.props('options'))
+      .toEqual(expect.arrayContaining([{ label: 'админ', value: 'admin' }]))
+    expect(w.findAll('[data-testid="users"] tbody tr').length).toBe(2)
+    await w.find('[data-testid="filter-user-q"]').setValue('Петров')
+    expect(w.findAll('[data-testid="users"] tbody tr').length).toBe(1)
+    expect(w.find('[data-testid="users"]').text()).toContain('Петров П.')
+  })
+
+  it('активность: lazy-страница page_size 50, фильтры из facets «значение · N», детали — «ключ: значение»', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.activity).mockResolvedValueOnce({
+      items: [{ id: 1, at: '2026-12-16T10:00:00', user: 'Иванов И.', type: 'action',
+                section: 'assignments', detail: { задание: 5 }, user_agent: '', ip: '' }],
+      total: 120, facets: { section: { assignments: 80, users: 40 }, type: { action: 100 } },
+    } as never)
+    setAuth(['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(adminApi.activity).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }))
+    const options = (testid: string) =>
+      (w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)!
+        .props('options') as { label: string; value: string }[])
+    expect(options('filter-act-section'))
+      .toEqual([{ label: 'assignments · 80', value: 'assignments' }, { label: 'users · 40', value: 'users' }])
+    expect(options('filter-act-type')).toEqual([{ label: 'action · 100', value: 'action' }])
+    // счётчик — строки под фильтром всего (total), не размер страницы
+    expect(w.find('[data-testid="activity"]').find('.app-table-count').text()).toBe('строк: 120')
+    // детали — человекочитаемо, не JSON-строкой
+    const row = w.find('[data-testid="activity"] tbody tr')
+    expect(row.text()).toContain('задание: 5')
+    expect(row.text()).not.toContain('{"задание":5}')
+  })
+
+  it('журналы: сортировка — серверная по колонкам с ключами контракта', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    const header = (testid: string, title: string) =>
+      w.findAll(`[data-testid="${testid}"] th`).find((th) => th.text().trim().startsWith(title))!
+    await header('activity', 'Время').trigger('click')
+    await settle()
+    expect(adminApi.activity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'at', sort_order: 'asc' }))
+    await header('activity', 'Тип').trigger('click')
+    await settle()
+    expect(adminApi.activity).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'type', sort_order: 'asc' }))
+    await header('audit', 'Сущность').trigger('click')
+    await settle()
+    expect(adminApi.audit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'entity', sort_order: 'asc' }))
+    // детали/устройство без серверного ключа — не sortable
+    expect(header('activity', 'Детали').classes().some((c) => c.includes('sortable'))).toBe(false)
+  })
+
+  it('аудит: lazy-страница и фильтры сущность/действие из facets; колонки Сущность и Действие раздельно', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.audit).mockResolvedValueOnce({
+      items: [{ id: 2, at: '2026-12-16T11:00:00', user: 'Петров П.', entity: 'cycle',
+                entity_id: '3', action: 'update', before: { a: 1 }, after: { a: 2 } }],
+      total: 30, facets: { entity: { cycle: 12 }, action: { update: 20, create: 10 } },
+    } as never)
+    setAuth(['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(adminApi.audit).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }))
+    const options = (testid: string) =>
+      (w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)!
+        .props('options') as { label: string; value: string }[])
+    expect(options('filter-aud-entity')).toEqual([{ label: 'cycle · 12', value: 'cycle' }])
+    expect(options('filter-aud-action'))
+      .toEqual([{ label: 'update · 20', value: 'update' }, { label: 'create · 10', value: 'create' }])
+    const text = w.find('[data-testid="audit"]').text()
+    expect(text).toContain('cycle#3')
+    expect(text).toContain('update')
   })
 })

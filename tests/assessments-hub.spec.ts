@@ -106,6 +106,8 @@ vi.mock('../src/api/endpoints', () => ({
   },
   reviewsApi: {
     submitPeerReview: vi.fn(async () => ({ ok: true })),
+    // варианты уровней для диалога разбора (change assessment-review-correction)
+    publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Основной 2'] })),
     workflowSchema: vi.fn(async () => ({
       places: [{ name: 'preparation', label: 'Подготовка', description: '' }],
       transitions: [
@@ -212,8 +214,11 @@ vi.mock('../src/api/endpoints', () => ({
   },
   staffApi: { card: vi.fn(async () => ({ full_name: 'Иванов И.И.', grade: 'Старший 1' })),
     listEmployees: vi.fn(async () => []) },
-  // модалка ответственных сессии (change assessment-session-responsibles)
+  // модалка ответственных сессии (change assessment-session-responsibles);
+  // marks/reviewed — диалог разбора (change assessment-review-correction)
   adminSessionsApi: {
+    marks: vi.fn(async () => ({ session_id: 41, status: 'approved', items: [] })),
+    reviewed: vi.fn(async () => ({ reviewed: [41], skipped: [] })),
     responsibles: vi.fn(async () => ({ sides: [
       { type_code: 'soft', status: 'draft',
         responsibles: [
@@ -229,7 +234,7 @@ const routerReplace = vi.fn(async () => undefined)
 /** query маршрута — переключается тестами deep link (по умолчанию пустой) */
 let routeQuery: Record<string, string> = {}
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, replace: routerReplace }),
+  useRouter: () => ({ push, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
   useRoute: () => ({ path: '/assessments', params: { id: '5' }, get query() { return routeQuery } }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
@@ -291,7 +296,7 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     expect(w.find('[data-testid="hub-state-all"]').attributes('aria-pressed')).toBe('false')
     const text = w.text()
     for (const h of ['ФИО', 'Специализация · грейд · команда', 'Тип задания', 'Состояние',
-                     'Что ждёт / почему', 'Действие']) {
+                     'Что ждёт / почему', 'Действия']) {
       expect(text).toContain(h)
     }
     // специализация, грейд и команда — одной строкой, пустые части не оставляют разделителей
@@ -341,15 +346,16 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     expect(done[0]!.find('[data-testid="waiting-reason"]').exists()).toBe(false)
   })
 
-  it('действие — текстом и каждому своё; deep link ведёт сразу к разметке нужного типа', async () => {
+  it('действие — иконкой с подсказкой и каждому своё; deep link ведёт сразу к разметке нужного типа', async () => {
     setAuth()
     const w = await mountHub()
     // самооценка с прогрессом — «Продолжить», селф-ревью и оценка — свои глаголы
     const self = w.find('[data-testid="act-self"]')
-    expect(self.text()).toBe('Продолжить самооценку')
-    expect(w.find('[data-testid="act-self-review"]').text()).toBe('Заполнить селф-ревью')
-    expect(w.find('[data-testid="act-manager"]').text()).toBe('Заполнить оценку')
-    expect(w.find('[data-testid="act-peer"]').text()).toBe('Оценить коллегу')
+    expect(self.attributes('aria-label')).toBe('Продолжить самооценку')
+    expect(self.find('.pi-user').exists()).toBe(true)
+    expect(w.find('[data-testid="act-self-review"]').attributes('aria-label')).toBe('Заполнить селф-ревью')
+    expect(w.find('[data-testid="act-manager"]').attributes('aria-label')).toBe('Заполнить оценку')
+    expect(w.find('[data-testid="act-peer"]').attributes('aria-label')).toBe('Оценить коллегу')
 
     await w.find('[data-testid="act-manager"]').trigger('click')
     await settle()
@@ -457,8 +463,8 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     expect(competenciesApi.approveSession).toHaveBeenCalledWith(31)
   })
 
-  it('«Требует разбора»: строка в «Требует действия» со ссылкой на карточку, без правки оценок', async () => {
-    setAuth()
+  it('«Требует разбора»: строка в «Требует действия»; действие открывает диалог разбора, а не карточку', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'], 'admin')
     // очередь утверждения без строки: ищем строку разбора однозначно
     ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
     ;(competenciesApi.reviewQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([reviewRow])
@@ -467,7 +473,7 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     await settle()
     const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
       .find((r) => r.text().includes('Дзюба Владимир'))!
-    // тип и состояние своими словами; разбирает администратор, правки оценок в хабе нет
+    // тип и состояние своими словами
     expect(row.text()).toContain('Разбор сессии')
     expect(row.find('[data-testid="state-active"]').text()).toBe('требует разбора')
     expect(row.text()).toContain('сессия #41 · цель: плановый')
@@ -477,12 +483,37 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     expect(row.text()).toContain('по норме грейда: 5')
     expect(row.text()).toContain('закрыта принудительно')
     expect(row.find('[data-testid="approval-marks-41"]').exists()).toBe(false)
+    // разбор закрывается из хаба, ссылка на карточку сохранилась
     expect(row.find('[data-testid="waiting-reason"]').text())
-      .toContain('разбор закрывается в реестре сессий')
+      .toContain('Разбор закрывается здесь действием «Разобрать сессию»')
+    expect(row.find('[data-testid="waiting-session-link"]').exists()).toBe(true)
     const link = row.find('[data-testid="act-review"]')
-    expect(link.text()).toBe('Открыть карточку')
-    expect(link.attributes('href')).toBe('/staff/12?session=41')
-    expect(row.findAll('button').length).toBe(0)
+    expect(link.attributes('aria-label')).toBe('Разобрать сессию')
+    await link.trigger('click')
+    await settle()
+    // открыт диалог разбора этой сессии; навигации в карточку нет
+    const dialog = w.find('[data-testid="session-review-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('Разбор сессии #41 — Дзюба Владимир')
+    expect(adminSessionsApi.marks).toHaveBeenCalledWith(41)
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('«Требует разбора» у утверждающего (не администратора): ссылка в карточку, действия разбора нет', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'], 'line-manager')
+    ;(competenciesApi.approvalQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([])
+    ;(competenciesApi.reviewQueue as ReturnType<typeof vi.fn>).mockResolvedValueOnce([reviewRow])
+    const w = mount(AssessmentsView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
+    await settle()
+    const row = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .find((r) => r.text().includes('Дзюба Владимир'))!
+    expect(row.text()).toContain('Оценки проверяет и правит администратор')
+    expect(row.find('[data-testid="act-review"]').exists()).toBe(false)
+    await row.find('[data-testid="act-review-link"]').trigger('click')
+    await settle()
+    expect(push).toHaveBeenCalledWith('/staff/12?session=41')
+    expect(w.find('[data-testid="session-review-dialog"]').exists()).toBe(false)
   })
 
   it('peer-форма: валидация полноты — клик по отправке без оценок не шлёт запрос', async () => {
@@ -595,7 +626,7 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
       w.findAll('th').find((th) => th.text().trim() === title)!
     const sortable = (title: string) => header(title).classes().some((c) => c.includes('sortable'))
     expect(['ФИО', 'Тип задания', 'Состояние'].map(sortable)).toEqual([true, true, true])
-    expect(['Специализация · грейд · команда', 'Что ждёт / почему', 'Действие'].map(sortable))
+    expect(['Специализация · грейд · команда', 'Что ждёт / почему', 'Действия'].map(sortable))
       .toEqual([false, false, false])
     const names = () => w.find('[data-testid="assignments-table"]').findAll('tbody td:first-child')
       .map((c) => c.text())
@@ -1167,7 +1198,8 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     setAuth(['ROLE_D_COMPETENCY_SESSION'])
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
-    const icon = w.find('.pi-trash.act')
+    // действие — Button-иконкой в «Действиях» (строка кнопкой не является)
+    const icon = w.find('[data-testid="session-delete"]')
     await icon.trigger('click')
     await settle()
     // useAppConfirm в спеке замокан (возвращает 'soft') — уходит soft-удаление по id

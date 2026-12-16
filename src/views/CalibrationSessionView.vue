@@ -25,22 +25,22 @@
     <Card v-if="analytics" style="margin-bottom: 14px">
       <template #title>Аналитика голосований</template>
       <template #content>
-        <AppTable :value="analytics.by_voter" size="small">
-          <Column field="voter" header="Голосующий" />
-          <Column field="voter_group" header="Направление" />
-          <Column field="votes" header="Голосов" />
-          <Column field="flips" header="Смен после вскрытия">
+        <AppTable :value="analytics.by_voter" size="small" table-testid="calibration-analytics">
+          <Column field="voter" header="Голосующий" sortable />
+          <Column field="voter_group" header="Направление" sortable />
+          <Column field="votes" header="Голосов" sortable />
+          <Column field="flips" header="Смен после вскрытия" sortable>
             <template #body="{ data: v }">
               <Tag :value="String(v.flips)" :severity="v.flips > 0 ? 'warn' : 'success'" />
             </template>
           </Column>
-          <Column field="own_avg" header="Средняя «своим»">
+          <Column field="own_avg" header="Средняя «своим»" sortable>
             <template #body="{ data: v }">{{ v.own_avg ?? '—' }}</template>
           </Column>
-          <Column field="others_avg" header="Средняя «чужим»">
+          <Column field="others_avg" header="Средняя «чужим»" sortable>
             <template #body="{ data: v }">{{ v.others_avg ?? '—' }}</template>
           </Column>
-          <Column field="bias" header="Перекос">
+          <Column field="bias" header="Перекос" sortable>
             <template #body="{ data: v }">
               <Tag v-if="v.bias != null" :value="(v.bias > 0 ? '+' : '') + v.bias"
                    :severity="Math.abs(v.bias) >= 0.8 ? 'danger' : Math.abs(v.bias) >= 0.4 ? 'warn' : 'success'"
@@ -183,6 +183,8 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
+import AppTable from '../components/AppTable.vue'
+import Column from 'primevue/column'
 import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
 import RadarChart from '../components/RadarChart.vue'
 import SparkLine from '../components/SparkLine.vue'

@@ -6,14 +6,12 @@ export class DictionariesPage extends AdminPage {
   readonly listTable: Locator
   readonly searchInput: Locator
   readonly itemsTable: Locator
-  readonly importBtn: Locator
 
   constructor(page: Page) {
     super(page)
     this.listTable = page.getByTestId('dict-list-table')
     this.searchInput = page.getByTestId('dict-search-input')
     this.itemsTable = page.getByTestId('dict-items-table')
-    this.importBtn = page.getByTestId('dict-import-btn')
   }
 
   async open() {
@@ -45,10 +43,9 @@ export class DictionariesPage extends AdminPage {
     return download
   }
 
-  /** Выбрать файл импорта и открыть дифф-предпросмотр (панель скоупится на вкладку). */
+  /** Выбрать файл импорта — дифф-предпросмотр открывается сам (панель скоупится на вкладку). */
   async importFile(file: string) {
     await this.panel('Справочники').locator('input[type="file"]').setInputFiles(file)
-    await this.importBtn.click()
     await this.dialog().waitFor()
   }
 

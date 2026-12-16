@@ -229,6 +229,24 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(tails.text()).toContain('завершить как можно скорее')
   })
 
+  it('«Прогресс по отделам» и preflight — sortable по колонкам с данными (02-TABLES)', async () => {
+    setAuth()
+    vi.mocked(reviewsApi.dashboard).mockResolvedValueOnce({
+      ...dash,
+      by_department: { Backend: { total: 3, self_done: 2, peer_answers: 4, peer_total: 6 } },
+    } as typeof dash)
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.findAll('[data-testid="cycle-depts"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
+      .toEqual(['Отдел', 'Чел.', 'Селф', 'Ответы', 'Задания'])
+    const btn = w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!
+    await btn.trigger('click')
+    await settle()
+    // «Находки» — составная, «Решение» — действия: без сортировки
+    expect(w.findAll('[data-testid="preflight"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
+      .toEqual(['Участник'])
+  })
+
   it('поздний ответ прежнего цикла не подменяет данные нового (гонка при смене цикла)', async () => {
     // демо-мир: первый активный цикл — в стадии decision; пользователь сразу переключается
     // на подготовку — ответ по decision приходит позже и затирал кнопки и действия нового

@@ -356,29 +356,24 @@
       </div>
     </Dialog>
 
-    <!-- история разметок: сессии-пары (v2) -->
+    <!-- история разметок: сессии-пары (v2); сравнение — действием в «Действиях»,
+         строка кнопкой не является (02-TABLES) -->
     <h2 style="display:inline-block">История ассесментов</h2>
     <p class="muted" style="margin-top:0">
-      Клик по строке — добавить/убрать сессию на паутинку (до двух сравнений).
+      Иконка в «Действиях» — добавить/убрать сессию на паутинку (до двух сравнений).
     </p>
     <div v-if="compareKeys.length === 2" style="margin-bottom: 8px">
       <Button label="Сравнение пар (xlsx)" icon="pi pi-download" size="small" outlined
               data-testid="compare-xlsx-btn" @click="downloadCompare" />
     </div>
     <AppTable :value="sessions" size="small" class="history-table"
-               :row-class="sessionRowClass" @row-click="toggleCompare($event.data)">
-      <Column header="">
-        <template #body="{ data: s }">
-          <i class="pi" :style="{ color: seriesColor(s), cursor: 'pointer' }"
-             :class="compareKeys.includes(sessionKey(s)) ? 'pi-check-circle' : 'pi-circle'" />
-        </template>
-      </Column>
-      <Column header="Сессия">
+              table-testid="sessions-history" :row-class="sessionRowClass">
+      <Column header="Сессия" sortable sort-field="id">
         <template #body="{ data: s }">
           <b>#{{ s.id }}</b> · {{ goalLabel(s.goal) }}
         </template>
       </Column>
-      <Column header="Статус">
+      <Column header="Статус" sortable sort-field="status">
         <template #body="{ data: s }">
           <Tag :value="sessionStatusLabel(s.status)"
                :severity="s.status === 'approved' ? 'success'
@@ -393,26 +388,36 @@
                 :data-testid="`history-annul-reason-${s.id}`">{{ s.annul_reason }}</span>
         </template>
       </Column>
-      <Column header="Версии">
+      <Column header="Версии" sortable sort-field="matrix_ids">
         <template #body="{ data: s }">
           <Tag v-for="v in sessionVersions(s)" :key="v" :value="v" severity="secondary" />
         </template>
       </Column>
-      <Column field="deadline" header="Дедлайн" />
+      <Column field="deadline" header="Дедлайн" sortable />
       <Column header="Действия">
         <template #body="{ data: s }">
           <span class="acts">
+            <!-- сравнение — иконкой с состоянием aria-pressed; цвет — серия на паутинке -->
+            <Button icon="pi pi-objects-column" text rounded size="small"
+                    :aria-label="compareKeys.includes(sessionKey(s)) ? 'Убрать из сравнения' : 'Сравнить в радаре'"
+                    :aria-pressed="compareKeys.includes(sessionKey(s))"
+                    v-tooltip.top="compareKeys.includes(sessionKey(s))
+                      ? 'Убрать сессию с паутинки' : 'Добавить сессию на паутинку'"
+                    :style="{ color: seriesColor(s) }"
+                    :data-testid="`session-compare-${s.id}`" @click="toggleCompare(s)" />
             <!-- результата без отметок не бывает: выгрузка пустой сессии — ошибка -->
-            <i v-if="s.self_marks || s.manager_marks" class="pi pi-download act"
-               data-testid="session-xlsx"
-               v-tooltip.top="'Результат сессии (xlsx)'"
-               @click.stop="downloadSession(s)" />
-            <i class="pi pi-eye act" data-testid="session-view"
-               v-tooltip.top="'Матрица соответствий (нормы, зачёты)'"
-               @click.stop="openSessionView(s)" />
-            <i v-if="perms.edit_marks || canHardDelete" class="pi pi-trash act danger"
-               v-tooltip.top="canHardDelete ? 'Удалить (soft/hard)' : 'Удалить (soft)'"
-               @click.stop="deleteSessionRow(s)" />
+            <Button v-if="s.self_marks || s.manager_marks" icon="pi pi-download" text rounded size="small"
+                    aria-label="Выгрузить результат" data-testid="session-xlsx"
+                    v-tooltip.top="'Результат сессии xlsx'"
+                    @click="downloadSession(s)" />
+            <Button icon="pi pi-eye" text rounded size="small" aria-label="Просмотр"
+                    data-testid="session-view"
+                    v-tooltip.top="'Матрица соответствий: нормы и зачёты'"
+                    @click="openSessionView(s)" />
+            <Button v-if="perms.edit_marks || canHardDelete" icon="pi pi-trash" text rounded size="small"
+                    severity="danger" aria-label="Удалить" data-testid="session-delete"
+                    v-tooltip.top="canHardDelete ? 'Удалить: скрыть или стереть навсегда' : 'Скрыть сессию'"
+                    @click="deleteSessionRow(s)" />
           </span>
         </template>
       </Column>

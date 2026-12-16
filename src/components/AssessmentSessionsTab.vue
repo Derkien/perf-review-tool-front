@@ -170,12 +170,12 @@
         <template #body="{ data: s }">
           <Tag v-if="s.needs_review" value="требует разбора" severity="danger"
                :data-testid="`session-needs-review-${s.id}`"
-               v-tooltip.top="'Системные оценки или принудительно закрытая сторона — администратор разбирает и закрывает действием «Разобрано»'" />
+               v-tooltip.top="'Системные оценки или принудительно закрытая сторона — администратор проверяет и правит оценки, затем закрывает разбор действием «Разобрать сессию»'" />
           <!-- разбор закрыт: признак был, но сессия уже вне «требует разбора» —
-               кто закрыл, дата в подсказке -->
+               результат и кто закрыл, дата и комментарий в подсказке -->
           <span v-else-if="isReviewed(s)" class="muted small wf-nowrap"
                 :data-testid="`session-reviewed-${s.id}`"
-                v-tooltip.top="reviewedAtTip(s)">разобрано · {{ s.reviewed_by }}</span>
+                v-tooltip.top="reviewedAtTip(s)">{{ reviewResolutionLabel(s) }} · {{ s.reviewed_by }}</span>
           <!-- действующий ответственный не может оценивать тип: в теге без имён,
                этапы и выход — в подсказке (change assessment-session-responsibles) -->
           <Tag v-if="s.needs_replacement_types?.length" value="под угрозой срыва" severity="warn"
@@ -216,8 +216,9 @@
                v-tooltip.top="'Продлить дедлайн с причиной'"
                @click="openExtend({ ids: [s.id] }, s.deadline)" />
             <i v-if="s.needs_review" class="pi pi-check-circle act"
-               :data-testid="`row-reviewed-${s.id}`" aria-label="Разобрано"
-               v-tooltip.top="reviewedTip(s)" @click="askReviewedIds([s.id])" />
+               :data-testid="`row-review-${s.id}`" aria-label="Разобрать сессию"
+               v-tooltip.top="'Разобрать сессию: проверить и поправить оценки, закрыть разбор'"
+               @click="openReview(s)" />
           </span>
         </template>
       </Column>
@@ -253,7 +254,7 @@
               :label="`Разобрано (${reviewSelection.length})…`" size="small" text :loading="busy"
               data-testid="bulk-reviewed"
               v-tooltip.top="'Закрыть разбор отмеченных сессий «требует разбора»'"
-              @click="askReviewedIds(reviewSelection.map((s) => s.id), true)" />
+              @click="askReviewedIds(reviewSelection.map((s) => s.id))" />
       <Button v-if="fNeedsReview && total > reviewSelection.length" icon="pi pi-check-circle"
               :label="`Разобрано: все по фильтру (${total})…`" size="small" text :loading="busy"
               data-testid="bulk-reviewed-filtered"
@@ -267,6 +268,10 @@
   <ExtendDeadlineDialog v-model:visible="extendVisible" :selection="extendSelection"
                         :current-deadline="extendCurrentDeadline" @extended="onExtended" />
   <SessionMarksDialog v-model:visible="marksVisible" :session-id="marksSessionId" />
+  <SessionReviewDialog v-if="reviewTarget" v-model:visible="reviewVisible"
+                       :session-id="reviewTarget.id" :employee-id="reviewTarget.employeeId"
+                       :employee-name="reviewTarget.employeeName" :subtitle="reviewTarget.subtitle"
+                       @reviewed="load" />
   <SessionTasksDialog v-model:visible="tasksVisible" :session-id="tasksSessionId"
                       :employee-name="tasksEmployeeName" :tasks="tasksRows" />
   <SessionResponsiblesDialog v-model:visible="respVisible" :session-id="respSessionId"
@@ -280,6 +285,7 @@ import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import FilterChips from './FilterChips.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
+import SessionReviewDialog from './SessionReviewDialog.vue'
 import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
 import SessionTasksDialog from './SessionTasksDialog.vue'
 import MassActionBar from './MassActionBar.vue'
@@ -616,18 +622,19 @@ function onExtended() {
 
 // --- «требует разбора» (change assessment-session-review) ---
 /** сессия с признаками (принудительное закрытие или системные оценки при закрытии),
- *  у которой разбор уже закрыт — пометка «разобрано» вместо красной метки */
+ *  у которой разбор уже закрыт — пометка с результатом вместо красной метки */
 function isReviewed(s: AdminSessionRow): boolean {
   return !s.needs_review && ['completed', 'approved', 'expired'].includes(s.status)
     && (s.forced || s.defaults_at_close > 0)
 }
-function reviewedAtTip(s: AdminSessionRow): string {
-  return s.reviewed_at ? `Разобрано: ${new Date(s.reviewed_at).toLocaleString('ru-RU')}` : 'Разобрано'
+/** результат разбора словами: подтверждено/скорректировано · кто */
+function reviewResolutionLabel(s: AdminSessionRow): string {
+  return s.review_resolution === 'corrected' ? 'скорректировано' : 'подтверждено'
 }
-/** подсказка действия: число системных оценок и признак принудительного закрытия */
-function reviewedTip(s: AdminSessionRow): string {
-  return `Закрыть разбор — оценок по норме грейда: ${s.defaults_at_close}`
-    + (s.forced ? ' · сторона закрыта принудительно' : '')
+function reviewedAtTip(s: AdminSessionRow): string {
+  const when = s.reviewed_at
+    ? `Разобрано: ${new Date(s.reviewed_at).toLocaleString('ru-RU')}` : 'Разобрано'
+  return s.review_comment ? `${when}\n${s.review_comment}` : when
 }
 /** «под угрозой срыва»: этапы без способного действующего и выход из угрозы */
 function atRiskTip(s: AdminSessionRow): string {
@@ -639,8 +646,23 @@ function atRiskTip(s: AdminSessionRow): string {
 const reviewSelection = computed(() =>
   items.value.filter((s) => selectedKeys.value.has(String(s.id)) && s.needs_review))
 
-const REVIEW_TAIL = '\nОценки не меняются. Сессия уйдёт из «требует разбора» у утверждающего '
-  + 'и администратора. Отменить будет нельзя — новые системные оценки откроют разбор снова.'
+/** разбор одной сессии — диалог с правкой оценок и результатом разбора
+ *  (change assessment-review-correction); масса — мгновенное «подтверждено» */
+const reviewVisible = ref(false)
+const reviewTarget = ref<{ id: number; employeeId: number; employeeName: string
+  subtitle: string } | null>(null)
+function openReview(s: AdminSessionRow) {
+  reviewTarget.value = {
+    id: s.id, employeeId: s.employee.id, employeeName: s.employee.full_name,
+    subtitle: `${sessionStatusLabel(s.status)} · ${matricesText(s)}`,
+  }
+  reviewVisible.value = true
+}
+
+const REVIEW_TAIL = '\nРазбор закрывается как подтверждённый — системные оценки верны; '
+  + 'чтобы исправить оценки, разберите сессию по одной — действием строки. '
+  + 'Сессия уйдёт из «требует разбора» у утверждающего и администратора. '
+  + 'Отменить будет нельзя — новые системные оценки откроют разбор снова.'
 
 /** подтверждение «Разобрано» с ценой до нажатия; отказ — запрос не уходит */
 async function askReviewed(selection: AnnulSelection, message: string): Promise<boolean> {
@@ -661,17 +683,13 @@ async function askReviewed(selection: AnnulSelection, message: string): Promise<
   return true
 }
 
-/** одна сессия (действие строки) или отмеченные строки (массовое): у массы —
- *  «Сессий: K» и до пяти ФИО, свыше — «и ещё X» */
-async function askReviewedIds(ids: number[], mass = false) {
+/** отмеченные строки (массовое): «Сессий: K» и до пяти ФИО, свыше — «и ещё X»;
+ *  одиночная сессия разбирается диалогом «Разобрать сессию», не массовым действием */
+async function askReviewedIds(ids: number[]) {
   const rows = items.value.filter((s) => ids.includes(s.id))
   const names = rows.map((s) => s.employee.full_name)
-  const message = !mass && names.length === 1
-    ? `Кого: ${names[0]}\nСессия #${ids[0]} · цель «${goalLabel(rows[0]!.goal)}»\n\n`
-      + `Оценок по норме грейда: ${rows[0]!.defaults_at_close}`
-      + (rows[0]!.forced ? ' · сторона закрыта принудительно' : '') + '.'
-    : `Сессий: ${ids.length} — ${names.slice(0, 5).join(', ')}`
-      + (names.length > 5 ? ` и ещё ${names.length - 5}` : '')
+  const message = `Сессий: ${ids.length} — ${names.slice(0, 5).join(', ')}`
+    + (names.length > 5 ? ` и ещё ${names.length - 5}` : '')
   await askReviewed({ ids }, message)
 }
 

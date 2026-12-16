@@ -15,15 +15,15 @@
       <template #content>
         <AppTable v-if="salaryHistory.length" :value="salaryHistory" size="small">
           <Column field="date" header="Дата" sortable />
-          <Column field="salary" header="Оклад">
+          <Column field="salary" header="Оклад" sortable>
             <template #body="{ data: h }">{{ h.salary.toLocaleString('ru') }} ₽</template>
           </Column>
-          <Column header="Премия">
+          <Column header="Премия" sortable sort-field="premium_pct">
             <template #body="{ data: h }">{{ Math.round(h.premium_pct * 100) }}%</template>
           </Column>
-          <Column field="grade" header="Грейд" />
-          <Column field="reason" header="Основание" />
-          <Column field="source" header="Источник" />
+          <Column field="grade" header="Грейд" sortable />
+          <Column field="reason" header="Основание" sortable />
+          <Column field="source" header="Источник" sortable />
         </AppTable>
         <p v-else class="muted">истории пока нет</p>
       </template>

@@ -15,8 +15,8 @@
             ({{ effTrend.from }} → {{ effTrend.to }}, {{ effTrend.delta > 0 ? '+' : '' }}{{ effTrend.delta }})
           </div>
           <AppTable :value="[...effRows].reverse()" size="small" style="max-width: 360px">
-            <Column field="month" header="Месяц" />
-            <Column field="value" header="Result" />
+            <Column field="month" header="Месяц" sortable />
+            <Column field="value" header="Результат" sortable />
           </AppTable>
           <p v-if="!effRows.length" class="muted">нет данных</p>
         </template>
@@ -25,7 +25,7 @@
         <template #title>Аналитика параметров</template>
         <template #content>
           <AppTable :value="effParams" size="small">
-            <Column header="Параметр">
+            <Column header="Параметр" sortable sort-field="code">
               <template #body="{ data: p }">{{ paramLabel(p.code) }}</template>
             </Column>
             <Column header="Динамика">
@@ -59,8 +59,8 @@
         <template #title>Светофор</template>
         <template #content>
           <AppTable :value="[...trafficRows].reverse()" size="small" style="max-width: 320px">
-            <Column field="month" header="Дата" />
-            <Column header="Значение">
+            <Column field="month" header="Дата" sortable />
+            <Column header="Значение" sortable sort-field="value">
               <template #body="{ data: t }">
                 <span class="traffic-dot" :class="trafficClass(t)" />
                 {{ trafficLabel(t) }}

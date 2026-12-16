@@ -31,15 +31,16 @@ vi.mock('../src/api/endpoints', () => ({
 }))
 // запрос роутера — состояние адреса (реактивный, как настоящий route): тесты
 // списка по ссылке (?ids=…) меняют его перед монтированием
-const { route, routerReplace } = await vi.hoisted(async () => {
+const { route, routerReplace, routerPush } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     route: reactive({ path: '/staff', query: {} as Record<string, string> }),
     routerReplace: vi.fn(async () => undefined),
+    routerPush: vi.fn(async () => undefined),
   }
 })
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
   useRoute: () => route,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
@@ -160,6 +161,17 @@ describe('StaffRowActions (fixes8)', () => {
     expect(w.find('.pi-ban').exists()).toBe(true) // не исключён → «исключить»
   })
 
+  it('иконки с aria-label и testid; закрытые стадии — тултипом без скобок', () => {
+    const w = mount(StaffRowActions, { props: rowProps({ stageLabel: 'сбор ачивок' }) })
+    for (const testid of ['staff-act-profile', 'staff-act-peers', 'staff-act-notify',
+                          'staff-act-send', 'staff-act-cycle']) {
+      const btn = w.find(`[data-testid="${testid}"]`)
+      expect(btn.exists(), testid).toBe(true)
+      expect(btn.attributes('aria-label'), testid).toBeTruthy()
+    }
+    expect(w.find('[data-testid="staff-act-send"]').attributes('aria-label')).toBe('Отправить задания')
+  })
+
   it('иконка меняется на «вернуть» для исключённого', async () => {
     const w = mount(StaffRowActions, { props: rowProps({ excluded: false }) })
     expect(w.find('.pi-ban').exists()).toBe(true)
@@ -224,16 +236,37 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     setAdmin()
   })
 
-  it('фильтры — лаконичная шапка над таблицей (поиск/специализация/грейд/мои/участие)', async () => {
+  it('фильтры — в блоке фильтров своей таблицы, не в отдельной шапке (02-TABLES)', async () => {
     const w = mountPage()
     await new Promise((r) => setTimeout(r, 20))
-    const bar = w.find('.filter-bar')
+    const bar = w.find('.app-table-filters')
     expect(bar.exists()).toBe(true)
+    // блок фильтров живёт внутри таблицы «Сотрудники», не отдельной панелью над ней
+    expect(w.find('[data-testid="staff"] .app-table-filters').exists()).toBe(true)
+    expect(w.find('.filter-bar').exists()).toBe(false)
     expect(bar.find('input[placeholder="Поиск по ФИО / email"]').exists()).toBe(true)
     expect(w.text()).toContain('мои')
     expect(w.text()).toContain('В цикле')
     // масс-панель не рендерится без выбора — фильтры не пляшут
     expect(w.find('.mass-bar').exists()).toBe(false)
+  })
+
+  it('колонки с данными sortable: ФИО, Специализация, Грейд, Команда, Рукль', async () => {
+    const w = mountPage()
+    await new Promise((r) => setTimeout(r, 20))
+    const sortable = w.findAll('[data-testid="staff"] th[data-p-sortable-column="true"]')
+      .map((c) => c.text().trim())
+    expect(sortable).toEqual(['ФИО', 'Специализация', 'Грейд', 'Команда', 'Рукль'])
+  })
+
+  it('переход в профиль — иконкой из «Действий», не кликом по строке', async () => {
+    const w = mountPage()
+    await new Promise((r) => setTimeout(r, 20))
+    // строка — не кнопка: навигации по row-click нет
+    expect(w.find('[data-testid="staff"] tbody tr').attributes('style') || '')
+      .not.toContain('cursor')
+    await w.find('[data-testid="staff-act-profile"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/staff/1')
   })
 
   it('плавающая панель появляется только при выборе сотрудников', async () => {
@@ -478,6 +511,11 @@ describe('StaffListView: анкеты ассесментов (перенесен
       expect(text).toContain(expected)
     }
     expect(table.text().match(/Подтверждена/g)?.length).toBe(2)  // hard Дзюбы + самооценка Бэкендова
+    // все колонки с данными sortable, включая динамические «Оценка · тип»
+    expect(table.findAll('th[data-p-sortable-column="true"]').map((c) => c.text().trim())).toEqual([
+      'ФИО', 'Специализация', 'Грейд', 'Команда', 'Ассесмент', 'Самооценка',
+      'Оценка · hard', 'Оценка · soft',
+    ])
     ;(w.vm as any).anketaState = 'approval'  // состояние: только «на утверждении»
     await nextTick()
     expect(table.text()).toContain('Бэкендов Борис')

@@ -130,8 +130,8 @@ vi.mock('../src/api/endpoints', () => ({
     })),
     putSettings: vi.fn(async () => ({})),
     permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
-    activity: vi.fn(async () => []),
-    audit: vi.fn(async () => []),
+    activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
+    audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0, open_assignments: 0 })) },
   reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
@@ -143,7 +143,9 @@ vi.mock('../src/api/endpoints', () => ({
 // router.replace — снятие фильтра по заданию (?assignment_id=N) убирает параметр из адреса
 const routerReplace = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: routerReplace }), useRoute: () => routeMock,
+  // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании)
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
+  useRoute: () => routeMock,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки; здесь мокаем,
@@ -201,14 +203,38 @@ describe('OutboxLogTab: лог рассылки (9.3)', () => {
     expect(text).toContain('i@x.ru')
   })
 
-  it('фильтр статуса уходит параметром запроса', async () => {
+  it('фильтр статуса уходит параметром запроса; страница — page_size 50', async () => {
     const { deliveryApi } = await import('../src/api/endpoints')
     setAuth(['ROLE_R_DELIVERY_LOG'])
     const w = mount(OutboxLogTab, { global: { stubs: { teleport: true } } })
     await settle()
-    await pick(w, 'filter-status', 'failed')
     expect(deliveryApi.outbox).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'failed' }))
+      expect.objectContaining({ page: 1, page_size: 50 }))
+    await pick(w, 'filter-status', 'failed')
+    expect(deliveryApi.outbox).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'failed', page: 1, page_size: 50 }))
+    // счётчик — строки под фильтром всего, отдельного «всего: N» нет
+    expect(w.find('.app-table-count').text()).toBe('строк: 2')
+    expect(w.text()).not.toContain('всего:')
+  })
+
+  it('сортировка — серверная по колонкам журнала', async () => {
+    const { deliveryApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_R_DELIVERY_LOG'])
+    const w = mount(OutboxLogTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const header = (title: string) =>
+      w.findAll('th').find((th) => th.text().trim().startsWith(title))!
+    await header('Канал').trigger('click')
+    await settle()
+    expect(deliveryApi.outbox).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'channel', sort_order: 'asc' }))
+    await header('Статус').trigger('click')
+    await settle()
+    expect(deliveryApi.outbox).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort_by: 'status', sort_order: 'asc' }))
+    // «Ошибка» без серверного ключа — не sortable
+    expect(header('Ошибка').classes().some((c) => c.includes('sortable'))).toBe(false)
   })
 })
 
@@ -492,6 +518,44 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
       expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ assignment_id: expect.anything() }))
       expect(w.find('[data-testid="filter-assignment-chip"]').exists()).toBe(false)
+    } finally {
+      routeMock.query = {}
+    }
+  })
+
+  // ссылка-«изучить» из диалога аннулирования: открытые задания сессий — в реестре
+  it('deep link ?session_ids=1,2: задания этих сессий с чипом; снятие чипа убирает параметр', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    routeMock.query = { session_ids: '21,22' }
+    try {
+      const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ session_ids: '21,22', page: 1 }))
+      expect(w.find('[data-testid="filter-sessions-chip"]').text()).toContain('сессии #21, #22')
+
+      // одна сессия — «сессия»; мусор в параметре не становится фильтром
+      routeMock.query = { session_ids: '21' }
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ session_ids: '21' }))
+      expect(w.find('[data-testid="filter-sessions-chip"]').text()).toContain('сессия #21')
+      routeMock.query = { session_ids: 'x,0' }
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ session_ids: expect.anything() }))
+      expect(w.find('[data-testid="filter-sessions-chip"]').exists()).toBe(false)
+
+      // снятие чипа — честным адресом (параметр убирается), реестр перечитывает слежение
+      routeMock.query = { session_ids: '21,22' }
+      await settle()
+      await w.find('[data-testid="filter-sessions-clear"]').trigger('click')
+      expect(routerReplace).toHaveBeenCalledWith({ query: { session_ids: undefined } })
+      routeMock.query = {}
+      await settle()
+      expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ session_ids: expect.anything() }))
+      expect(w.find('[data-testid="filter-sessions-chip"]').exists()).toBe(false)
     } finally {
       routeMock.query = {}
     }

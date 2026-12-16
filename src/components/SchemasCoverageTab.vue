@@ -37,43 +37,43 @@
       <template #filters>
         <Select v-model="statusFilter" :options="statusOptions" option-label="label"
                 option-value="value" placeholder="все статусы" show-clear size="small"
-                data-testid="coverage-status-filter" />
+                class="f-field" data-testid="coverage-status-filter" />
         <MultiSelect v-model="typeFilter" :options="typeOptions" placeholder="все типы"
                      show-clear :max-selected-labels="2" size="small"
-                     data-testid="coverage-type-filter" class="coverage-type-ms" />
-        <IconField icon-position="left">
-          <InputIcon class="pi pi-search" />
+                     data-testid="coverage-type-filter" class="f-field coverage-type-ms" />
+        <span class="f-search">
+          <i class="pi pi-search" />
           <InputText v-model="search" size="small" placeholder="поиск по роли"
-                     data-testid="coverage-search" />
-        </IconField>
+                     class="w100" data-testid="coverage-search" />
+        </span>
         <Button v-if="hasFilters" label="Сбросить фильтры" icon="pi pi-filter-slash"
                 size="small" text severity="secondary" data-testid="coverage-reset-filters"
                 @click="statusFilter = null; typeFilter = []; search = ''" />
       </template>
-      <Column header="Тип">
+      <Column header="Тип" sortable sort-field="type_code">
         <template #body="{ data: r }">
           <Tag :value="r.type_code"
                :severity="r.type_code === 'hard' ? 'warn' : r.type_code === 'soft' ? 'info' : 'secondary'" />
         </template>
       </Column>
-      <Column field="specialty" header="Роль" />
-      <Column header="Статус">
+      <Column field="specialty" header="Роль" sortable />
+      <Column header="Статус" sortable sort-field="status">
         <template #body="{ data: r }">
           <Tag :value="statusLabel(r.status)" :severity="statusSeverity(r.status)"
                :data-testid="`coverage-status-${r.type_code}-${r.specialty}`" />
         </template>
       </Column>
-      <Column header="Активная">
+      <Column header="Активная" sortable sort-field="active_version">
         <template #body="{ data: r }">
           <template v-if="r.active_version">v{{ r.active_version }}</template>
           <span v-else class="muted small">—</span>
         </template>
       </Column>
-      <Column field="versions_count" header="Версий" />
-      <Column header="Пунктов">
+      <Column field="versions_count" header="Версий" sortable />
+      <Column header="Пунктов" sortable sort-field="items_count">
         <template #body="{ data: r }">{{ r.items_count || '—' }}</template>
       </Column>
-      <Column header="Обновлена">
+      <Column header="Обновлена" sortable sort-field="updated_at">
         <template #body="{ data: r }">{{ formatDate(r.updated_at) }}</template>
       </Column>
       <Column header="Действия">
@@ -102,8 +102,6 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
-import IconField from 'primevue/iconfield'
-import InputIcon from 'primevue/inputicon'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'

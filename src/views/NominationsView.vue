@@ -7,33 +7,59 @@
             v-tooltip.top="'Выгрузить номинации в Excel'" @click="exportXlsx" />
       <span class="muted">Список к подаче до 4 сентября</span>
     </div>
-    <AppTable :value="nominations" size="small" stripedRows>
-      <Column field="employee" header="Сотрудник" />
-      <Column field="grade" header="Грейд" />
-      <Column field="salary" header="Оклад">
+    <AppTable :value="filtered" size="small" stripedRows table-testid="nominations"
+              data-testid="nominations-table">
+      <!-- статус — быстрый фильтр плашками; число считает клиент по загруженным строкам -->
+      <template #quick>
+        <FilterChips v-model="statusFilter" testid="nomination-fchip"
+                     aria-label="Быстрые фильтры номинаций" :options="statusChips" />
+      </template>
+      <Column field="employee" header="Сотрудник" sortable />
+      <Column field="grade" header="Грейд" sortable />
+      <Column field="salary" header="Оклад" sortable>
         <template #body="{ data: n }">{{ (n.salary || 0).toLocaleString('ru') }}</template>
       </Column>
+      <!-- составная — без сортировки -->
       <Column header="Предложение">
         <template #body="{ data: n }">
           {{ n.proposed_pct ? n.proposed_pct + '%' : (n.proposed_salary || 0).toLocaleString('ru') + ' ₽' }}
           <Tag v-if="n.target_grade" :value="n.target_grade" severity="info" style="margin-left:6px" />
         </template>
       </Column>
+      <!-- свободный текст — без сортировки (02-TABLES) -->
       <Column field="rationale" header="Обоснование" style="max-width: 320px">
         <template #body="{ data: n }"><span class="small">{{ n.rationale }}</span></template>
       </Column>
-      <Column field="nominator" header="Номинатор" />
-      <Column header="⚠">
+      <Column field="nominator" header="Номинатор" sortable />
+      <Column sortable sort-field="warnings_count">
+        <template #header>
+          <span v-tooltip.top="'Предупреждения проверки номинации'">Риск</span>
+        </template>
         <template #body="{ data: n }">
           <i v-for="(w, i) in n.warnings" :key="i" class="pi pi-exclamation-triangle"
              style="color:#f59e0b; margin-right:4px" v-tooltip.top="w as string" />
         </template>
       </Column>
-      <Column field="status" header="Статус">
+      <Column field="status" header="Статус" sortable sort-field="status">
         <template #body="{ data: n }">
-          <Tag v-if="canDecide" :value="statusLabel(n)" :severity="sev(n.status)"
-               style="cursor:pointer" @click="decide(n)" />
-          <Tag v-else :value="statusLabel(n)" :severity="sev(n.status)" />
+          <Tag :value="statusLabel(n)" :severity="sev(n.status)" />
+        </template>
+      </Column>
+      <Column v-if="canDecide" header="Действия" style="width: 124px">
+        <template #body="{ data: n }">
+          <Button v-if="n.status !== 'approved'" icon="pi pi-check" text rounded size="small"
+                  severity="success" aria-label="Одобрить"
+                  v-tooltip.top="'Одобрить номинацию'"
+                  :data-testid="`nomination-approve-${n.id}`" @click="decide(n, 'approved')" />
+          <Button v-if="n.status !== 'rejected'" icon="pi pi-times" text rounded size="small"
+                  severity="danger" aria-label="Отклонить"
+                  v-tooltip.top="'Отклонить номинацию'"
+                  :data-testid="`nomination-reject-${n.id}`" @click="decide(n, 'rejected')" />
+          <!-- «Отложена» остаётся достижимой: прежде её ставил скрытый цикл по тегу статуса -->
+          <Button v-if="n.status !== 'deferred'" icon="pi pi-clock" text rounded size="small"
+                  severity="warn" aria-label="Отложить"
+                  v-tooltip.top="'Отложить решение по номинации'"
+                  :data-testid="`nomination-defer-${n.id}`" @click="decide(n, 'deferred')" />
         </template>
       </Column>
     </AppTable>
@@ -54,6 +80,7 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import FilterChips from '../components/FilterChips.vue'
 import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -62,14 +89,14 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
-import { decisionsApi, reviewsApi, staffApi } from '../api/endpoints'
+import { decisionsApi, reviewsApi, staffApi, type Nomination } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
 const toast = useToast()
-const nominations = ref<any[]>([])
+const nominations = ref<Nomination[]>([])
 const employees = ref<any[]>([])
 const dialog = ref(false)
 const busy = ref(false)
@@ -89,6 +116,17 @@ function sev(s: string) {
   return { approved: 'success', rejected: 'danger', deferred: 'warn', submitted: 'info' }[s] || 'info'
 }
 
+// --- фильтры таблицы: статус — плашками с числом по загруженным строкам ---
+const statusFilter = ref<string[]>([])
+const statusChips = computed(() =>
+  Object.entries(statusLabels).map(([value, label]) => ({
+    value, label, count: nominations.value.filter((n) => n.status === value).length,
+  })))
+const filtered = computed(() =>
+  !statusFilter.value.length
+    ? nominations.value
+    : nominations.value.filter((n) => statusFilter.value.includes(n.status)))
+
 onMounted(async () => {
   grades.value = (await reviewsApi.publicSettings()).grades || []
   nominations.value = await decisionsApi.listNominations()
@@ -106,10 +144,9 @@ async function submit() {
   finally { busy.value = false }
 }
 
-async function decide(n: any) {
-  const transitions: Record<string, string> = { submitted: 'approved', approved: 'rejected', rejected: 'deferred', deferred: 'approved' }
-  const next = transitions[String(n.status)]
-  await decisionsApi.patchNomination(n.id, { status: next, decision_comment: '' })
+// решение по номинации — из колонки «Действия»; тег статуса только показывает состояние
+async function decide(n: Nomination, status: 'approved' | 'rejected' | 'deferred') {
+  await decisionsApi.patchNomination(n.id, { status, decision_comment: '' })
   nominations.value = await decisionsApi.listNominations()
 }
 

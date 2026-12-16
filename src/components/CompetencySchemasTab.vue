@@ -11,12 +11,12 @@
       <!-- два действия: взять пустой шаблон → заполнить → загрузить; выбор файла
            сразу открывает предпросмотр загрузки (design реш. D13) -->
       <div class="toolbar-actions">
-        <Button icon="pi pi-download" label="Шаблон схемы" size="small" severity="secondary"
-                v-tooltip.top="'Скачать пустой шаблон схемы — заполните и загрузите обратно'"
-                :loading="busy" data-testid="schema-template" @click="downloadTemplate" />
-        <FileUpload mode="basic" custom-upload choose-icon="pi pi-upload"
-                    choose-label="Загрузить схему…" :accept="'.xlsx'" data-testid="schema-upload"
-                    @select="onFileSelected" />
+        <FileControls template="Шаблон схемы" template-icon="download"
+                      template-tip="Скачать пустой шаблон схемы — заполните и загрузите обратно"
+                      :loading="busy" template-testid="schema-template"
+                      upload-label="Загрузить схему…" :accept="'.xlsx'"
+                      upload-testid="schema-upload"
+                      @template="downloadTemplate" @select="onFileSelected" />
       </div>
     </div>
 
@@ -218,10 +218,10 @@
               @click="openTypeCreate" />
     </div>
     <AppTable :value="registryTypes" size="small" data-testid="types-table" style="max-width: 720px">
-      <Column field="code" header="Код" />
-      <Column field="title" header="Название" />
-      <Column field="order_no" header="Порядок" />
-      <Column header="Статус">
+      <Column field="code" header="Код" sortable />
+      <Column field="title" header="Название" sortable />
+      <Column field="order_no" header="Порядок" sortable />
+      <Column header="Статус" sortable sort-field="is_active">
         <template #body="{ data: t }">
           <Tag :value="t.is_active ? 'активен' : 'деактивирован'"
                :severity="t.is_active ? 'success' : 'secondary'" data-testid="type-status" />
@@ -229,7 +229,7 @@
       </Column>
       <Column header="Действия">
         <template #body="{ data: t }">
-          <Button icon="pi pi-pencil" text rounded size="small"
+          <Button icon="pi pi-pencil" text rounded size="small" aria-label="Править тип"
                   v-tooltip.top="'Править тип'"
                   :data-testid="`type-edit-${t.code}`" @click="openTypeEdit(t)" />
         </template>
@@ -432,7 +432,7 @@
                ждут открытые сессии, убрать нельзя — вместо кнопки причина и следующий
                шаг здесь же: сначала добавить ответственного, затем назначать замену.
                Ссылки на сессии строка не несёт — с карточки ответственных не уводим -->
-          <Column header="">
+          <Column header="Действия">
             <template #body="{ data: a }">
               <Button v-if="!assessorsReadonly && a.removable" icon="pi pi-ban" text rounded
                       size="small" severity="danger" aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
@@ -466,6 +466,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import FileControls from './FileControls.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -473,7 +474,6 @@ import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Drawer from 'primevue/drawer'
-import FileUpload from 'primevue/fileupload'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
@@ -682,9 +682,7 @@ const uploadPreview = ref<Awaited<ReturnType<typeof competenciesApi.previewSchem
 const forceUpload = ref(false)
 
 /** выбранный файл сразу уходит в предпросмотр — отдельной кнопки «Загрузить» нет */
-async function onFileSelected(e: { files: File[] }) {
-  const file = e.files?.[0]
-  if (!file) return
+async function onFileSelected(file: File) {
   busy.value = true
   try {
     uploadPreview.value = await competenciesApi.previewSchemaImport(file)

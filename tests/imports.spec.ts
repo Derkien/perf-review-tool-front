@@ -31,7 +31,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import ImportsView from '../src/views/ImportsView.vue'
 import Checkbox from 'primevue/checkbox'
-import FileUpload from 'primevue/fileupload'
+import FileControls from '../src/components/FileControls.vue'
 import Select from 'primevue/select'
 
 const FILE = new File(['x'], 'staffing.xlsx')
@@ -48,7 +48,7 @@ function button(w: ReturnType<typeof mount>, label: string) {
 async function importScreen() {
   const w = mount(ImportsView)
   w.findComponent(Select).vm.$emit('update:modelValue', 'staff')
-  w.findComponent(FileUpload).vm.$emit('select', { files: [FILE] })
+  w.findComponent(FileControls).vm.$emit('select', FILE)
   await settle()
   return w
 }
@@ -68,7 +68,7 @@ describe('Импорт данных — деактивация отсутств�
     await settle()
     expect(w.find('[data-testid="deactivate-missing"]').exists()).toBe(true)
 
-    w.findComponent(FileUpload).vm.$emit('select', { files: [FILE] })
+    w.findComponent(FileControls).vm.$emit('select', FILE)
     await settle()
     await button(w, 'Предпросмотр').trigger('click')
     await settle()

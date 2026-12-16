@@ -232,6 +232,38 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     expect(header('Действия').classes().some((c) => c.includes('sortable'))).toBe(false)
   })
 
+  // действие строки: «Отменить запуск» — иконкой с подсказкой, только у запуска в работе;
+  // тот же каскад и эндпоинт, что масса и кнопка карточки
+  it('отмена запуска строкой: иконка только у активного; подтверждение называет запуск и каскад; ОК — cancelLaunch', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const row = (id: number, status: string) => ({
+      id, kind: 'competency-reassessment', source: 'manual', cycle_id: null,
+      created_at: null, due_date: null, cancelled_at: null, created_by: null, status,
+      counts: { employees: 3, sessions: 2, sessions_filled: 0, on_approval: 0,
+                tasks_open: 2, tasks_done: 1, tasks_total: 3 },
+    })
+    reassessmentMock.launches.mockResolvedValueOnce([row(7, 'active'), row(8, 'completed')] as never)
+    const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const cancel = w.find('[data-testid="launch-cancel-7"]')
+    expect(cancel.exists()).toBe(true)
+    expect(cancel.attributes('aria-label')).toBe('Отменить запуск')
+    expect(w.find('[data-testid="launch-cancel-8"]').exists()).toBe(false)
+
+    await cancel.trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenLastCalledWith(expect.objectContaining({
+      header: 'Отменить запуск #7?',
+      message: expect.stringContaining('Что: запуск #7 — открытые задания отменяются, '
+        + 'сессии без открытых заданий переходят в «отменена»\nСколько: 2 открытых задания, '
+        + 'сотрудников в запусках — 3'),
+      okLabel: 'Отменить запуск', danger: true }))
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(1)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7)
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: expect.stringContaining('Запусков отменено: 1 из 1') }))
+  })
+
   // массовое действие списка запусков — отмена выбранных активных (тот же эндпоинт,
   // что кнопка карточки); подтвеждение называет запуски и объём до нажатия
   it('массовая отмена: галочки — только у активных; подтверждение называет запуски и числа; ОК — cancelLaunch по каждому, список перечитан', async () => {
@@ -280,9 +312,10 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     await settle()
     expect(confirmAsk).toHaveBeenLastCalledWith(expect.objectContaining({
       header: 'Отменить запуски?',
-      message: expect.stringContaining('запуски #7, #9\nСколько: 6 открытых заданий, '
+      message: expect.stringContaining('Что: запуски #7, #9 — открытые задания отменяются, '
+        + 'сессии без открытых заданий переходят в «отменена»\nСколько: 6 открытых заданий, '
         + 'сотрудников в запусках — 8'),
-      okLabel: 'Отменить', danger: true }))
+      okLabel: 'Отменить запуск', danger: true }))
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(2)
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7)
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(9)
@@ -503,16 +536,16 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
     // имена открытых заданий — запросом по запуску; выполненные в «Кого» не попадают
     expect(adminAssignmentsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Отменить открытые задания?',
-      message: expect.stringContaining('Что: отмена 2 открытых заданий запуска #7') }))
+      header: 'Отменить запуск #7?',
+      message: expect.stringContaining('Открытые задания (2) отменяются; сессии без открытых заданий') }))
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Кого: Тестов Тест, Сидорова Сидор') }))
+      message: expect.stringContaining('Кого затронет: Тестов Тест, Сидорова Сидор') }))
 
     expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
     // после отмены карточка перечитана
     expect(vi.mocked(reassessmentMock.launchCard).mock.calls.length).toBeGreaterThan(cardCalls)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
-      summary: 'Открытые задания запуска отменены' }))
+      summary: 'Запуск #7 отменён' }))
   })
 
   it('отмена: отказ в модалке — cancelLaunch не уходит', async () => {

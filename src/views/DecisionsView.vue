@@ -2,7 +2,6 @@
   <div class="page">
     <h1>Решения и бюджет</h1>
     <div class="head">
-      <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id" placeholder="Цикл" />
       <Button icon="pi pi-file-excel" text rounded severity="secondary" aria-label="Экспорт XLSX"
             v-tooltip.top="'Выгрузить решения цикла в Excel'" :disabled="!cycleId" @click="exportXlsx" />
       <Button label="Создать решение по…" text :disabled="!cycleId" @click="createDialog = true" />
@@ -21,13 +20,20 @@
         </div>
       </template>
     </Card>
-    <AppTable :value="decisions" size="small" scrollable edit-mode="cell" stripedRows>
-      <Column field="employee" header="Сотрудник" />
-      <Column field="grade" header="Грейд" />
-      <Column field="salary" header="Оклад">
+    <AppTable :value="decisions" size="small" scrollable edit-mode="cell" stripedRows
+              table-testid="decisions" data-testid="decisions-table">
+      <!-- селектор цикла — фильтр этой таблицы; перечитка — watcher по cycleId -->
+      <template #filters>
+        <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id"
+                placeholder="Цикл" size="small" class="f-field"
+                data-testid="decisions-cycle-filter" />
+      </template>
+      <Column field="employee" header="Сотрудник" sortable />
+      <Column field="grade" header="Грейд" sortable />
+      <Column field="salary" header="Оклад" sortable>
         <template #body="{ data: d }">{{ fmt(d.salary) }}</template>
       </Column>
-      <Column field="final_rating" header="Оценка">
+      <Column field="final_rating" header="Оценка" sortable>
         <template #editor="{ data: d }">
           <InputText v-model="d.final_rating" @change="patch(d)" />
         </template>
@@ -35,29 +41,32 @@
           <b :style="{ color: letterColor(d.final_rating) }">{{ d.final_rating }}</b>
         </template>
       </Column>
-      <Column field="decision" header="Решение">
+      <Column field="decision" header="Решение" sortable>
         <template #editor="{ data: d }">
           <Select v-model="d.decision" :options="decisionKinds" @change="patch(d)" />
         </template>
         <template #body="{ data: d }">{{ decisionLabels[d.decision] || d.decision }}</template>
       </Column>
-      <Column field="target_grade" header="Целевой грейд">
+      <Column field="target_grade" header="Целевой грейд" sortable>
         <template #editor="{ data: d }">
           <Select v-model="d.target_grade" :options="grades" @change="patch(d)" />
         </template>
       </Column>
-      <Column field="target_salary" header="Целевая ЗП">
+      <Column field="target_salary" header="Целевая ЗП" sortable>
         <template #editor="{ data: d }">
           <InputText v-model.number="d.target_salary" @change="patch(d)" />
         </template>
         <template #body="{ data: d }">{{ d.target_salary ? fmt(d.target_salary) : '' }}</template>
       </Column>
-      <Column field="raise_pct" header="Рейз %">
+      <Column field="raise_pct" header="Рейз %" sortable>
         <template #editor="{ data: d }">
           <InputText v-model.number="d.raise_pct" @change="patch(d)" />
         </template>
       </Column>
-      <Column header="⚠">
+      <Column sortable sort-field="warnings_count">
+        <template #header>
+          <span v-tooltip.top="'Предупреждения проверки решения'">Риск</span>
+        </template>
         <template #body="{ data: d }">
           <i v-for="(w, i) in d.warnings" :key="i" class="pi pi-exclamation-triangle"
              style="color:#f59e0b; margin-right:4px" v-tooltip.top="w" />
@@ -126,7 +135,9 @@ onMounted(async () => {
 watch(cycleId, load)
 async function load() {
   if (!cycleId.value) return
-  decisions.value = await decisionsApi.list(cycleId.value)
+  // warnings_count — поле для сортировки колонки «Риск» (число находок)
+  decisions.value = (await decisionsApi.list(cycleId.value))
+    .map((d: any) => ({ ...d, warnings_count: d.warnings?.length || 0 }))
   budget.value = await decisionsApi.budget(cycleId.value)
 }
 

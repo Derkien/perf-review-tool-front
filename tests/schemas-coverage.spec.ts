@@ -74,6 +74,17 @@ describe('SchemasCoverageTab: таблица покрытия и масс-дей
     expect(vm.filtered.map((r: any) => r.specialty)).toEqual(['qa'])
   })
 
+  it('колонки с данными sortable; поиск — рамкой с лупой в блоке фильтров таблицы', async () => {
+    const w = mount(SchemasCoverageTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.findAll('[data-testid="coverage"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
+      .toEqual(['Тип', 'Роль', 'Статус', 'Активная', 'Версий', 'Пунктов', 'Обновлена'])
+    // поиск — общий вид f-search внутри #filters своей таблицы
+    const search = w.find('[data-testid="coverage"] .app-table-filters .f-search')
+    expect(search.exists()).toBe(true)
+    expect(search.find('[data-testid="coverage-search"]').exists()).toBe(true)
+  })
+
   it('масс-выгрузка: выбор → клик → уходящий запрос с парами выборки', async () => {
     const w = mount(SchemasCoverageTab, { global: { stubs: { teleport: true } } })
     await settle()

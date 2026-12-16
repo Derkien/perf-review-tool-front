@@ -10,7 +10,8 @@
     <p v-if="loading" class="state muted" data-testid="annul-preview-loading">Загрузка состава…</p>
 
     <div v-else-if="preview" class="annul-body">
-      <section>
+      <!-- состав — числами и именами, когда сессий несколько; одна уже названа в заголовке -->
+      <section v-if="!single">
         <p class="eyebrow">Кого затронет</p>
         <div class="impact" data-testid="annul-impact">
           <div class="impact-tile">
@@ -39,19 +40,33 @@
         </p>
       </section>
 
+      <!-- последствия — словами; числа, которые стоит изучить до решения, — ссылками
+           в соседней вкладке (диалог не закрывается) -->
       <section>
         <p class="eyebrow">Что будет</p>
         <ul class="effects">
           <li v-if="preview.active.count"><i class="pi pi-ban" />
-            <span>работа над сессией прекращается, открытые задания отменяются;</span></li>
+            <span>работа над сессией прекращается,
+              <a v-if="preview.open_tasks" :href="tasksLink" target="_blank" rel="noopener"
+                 class="study" data-testid="annul-tasks-link">открытые задания ({{ preview.open_tasks }}) <i class="pi pi-external-link" /></a>
+              <template v-else>открытых заданий нет</template>
+              <template v-if="preview.open_tasks"> отменяются</template>;</span></li>
           <li><i class="pi pi-eye-slash" />
             <span>оценки не учитываются — в радаре сотрудника и в «Покрытии схем» этой
               сессии не будет;</span></li>
           <li v-if="preview.results.count" data-testid="annul-results-note"><i class="pi pi-history" />
             <span>сейчас оценки засчитаны — после аннулирования
               <b>{{ employeesTo(preview.results.employees) }}</b> понадобится переоценка;</span></li>
-          <li><i class="pi pi-bell" /><span>участники получат уведомление с причиной;</span></li>
-          <li><i class="pi pi-eye" /><span>сами оценки сохранятся — их можно посмотреть.</span></li>
+          <li><i class="pi pi-bell" />
+            <span><a v-if="notifiedCount" :href="notifiedLink" target="_blank" rel="noopener"
+                    class="study" data-testid="annul-notified-link">участники ({{ notifiedCount }}) <i class="pi pi-external-link" /></a>
+              <template v-else>участники</template> получат уведомление с причиной;</span></li>
+          <!-- одна сессия: оценки, которые перестанут учитываться, — посмотреть в карточке -->
+          <li><i class="pi pi-eye" />
+            <span>сами оценки сохранятся —
+              <a v-if="marksLink" :href="marksLink" target="_blank" rel="noopener"
+                 class="study" data-testid="annul-marks-link">их можно посмотреть <i class="pi pi-external-link" /></a>
+              <template v-else>их можно посмотреть</template>.</span></li>
         </ul>
       </section>
 
@@ -72,12 +87,17 @@
                     data-testid="annul-comment" aria-label="Комментарий к аннулированию"
                     placeholder="Например: запущена не тому сотруднику — ему запускаем отдельно" />
         </label>
-        <label class="chk">
-          <Checkbox v-model="relaunch" binary data-testid="annul-relaunch" />
-          <span>Перезапустить по активной версии</span>
+        <!-- ссылка на активную версию — вне label: клик по ней не переключает галочку -->
+        <div class="chk">
+          <label for="annul-relaunch" class="chk-label">
+            <Checkbox v-model="relaunch" binary input-id="annul-relaunch" data-testid="annul-relaunch" />
+            <span>Перезапустить по активной версии</span>
+          </label>
+          <a :href="versionLink" target="_blank" rel="noopener" class="who-link"
+             data-testid="annul-version-link">какая версия активна <i class="pi pi-external-link" /></a>
           <i class="pi pi-info-circle muted" data-testid="annul-relaunch-hint"
              v-tooltip.top="'Сразу запустить сотрудникам новые сессии по активной версии с прежней целью и утверждающим; отказ запуска не отменит аннулирование'" />
-        </label>
+        </div>
       </section>
     </div>
 
@@ -127,7 +147,39 @@ const relaunch = ref(false)
 
 const total = computed(() =>
   preview.value ? preview.value.active.count + preview.value.results.count : 0)
-const header = computed(() => total.value === 1 ? 'Аннулировать сессию' : 'Аннулировать сессии')
+/** состояния сессии, которые аннулирование затрагивает (уже отменённая и уже
+ *  аннулированная пропускаются) */
+const AFFECTED = ['open', 'pending_approval', 'completed', 'approved', 'expired']
+/** одна затронутая сессия — диалог называет её в заголовке: номер, сотрудник и дата
+ *  создания (диалог может провисеть долго — сессия не должна забываться) */
+const single = computed(() => {
+  const p = preview.value
+  if (!p || total.value !== 1) return null
+  return p.sessions.find((s) => AFFECTED.includes(s.status)) ?? null
+})
+const header = computed(() => {
+  const s = single.value
+  if (!s) return `Аннулировать сессии${preview.value ? ` (${total.value})` : ''}`
+  const created = s.created_at ? new Date(s.created_at).toLocaleDateString('ru-RU') : ''
+  return `Аннулировать сессию #${s.id}${s.employee_name ? ` — ${s.employee_name}` : ''}`
+    + `${created ? `, от ${created}` : ''}`
+})
+/** ссылки-«изучить» до решения — в соседней вкладке, диалог не закрывают
+ *  (openspec: annul-dialog-context): задания этих сессий — в реестре заданий,
+ *  кто получит уведомление, — в «Сотрудниках», активная версия — на странице матриц */
+const affectedIds = computed(() => (preview.value?.sessions ?? [])
+  .filter((s) => AFFECTED.includes(s.status)).map((s) => s.id))
+const tasksLink = computed(() => router.resolve({
+  path: '/admin/assignments', query: { session_ids: affectedIds.value.join(',') } }).href)
+const notifiedCount = computed(() => preview.value?.notified_employee_ids.length ?? 0)
+const notifiedLink = computed(() => router.resolve({
+  path: '/staff', query: { ids: (preview.value?.notified_employee_ids ?? []).join(',') } }).href)
+const versionLink = computed(() => router.resolve({ path: '/admin/schemas' }).href)
+/** оценки одной сессии — в карточке сотрудника, блок этой сессии */
+const marksLink = computed(() => {
+  const s = single.value
+  return s ? router.resolve({ path: `/staff/${s.employee_id}`, query: { session: String(s.id) } }).href : ''
+})
 /** имена бэк отдаёт до пяти на группу; остальные — числом и ссылкой на полный список */
 const moreEmployees = computed(() => preview.value
   ? Math.max(0, preview.value.employees - preview.value.active.names.length
@@ -218,6 +270,8 @@ async function submit() {
   line-height: 1.5; }
 .who-more { margin: 2px 0 0; font-size: 0.85rem; color: #475569; }
 .who-link { color: #2563eb; margin-left: 6px; }
+.who-link i, .study i { font-size: .7rem; vertical-align: super; margin-left: 2px; }
+.study { color: #2563eb; }
 .effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
   gap: 6px; font-size: 0.875rem; color: #1e293b; }
 .effects li { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
@@ -230,7 +284,9 @@ async function submit() {
 .field-label .muted { font-weight: 400; }
 .counter { margin-left: auto; }
 .req { color: #dc2626; }
-.chk { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
+.chk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; }
+.chk-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.chk .who-link { margin-left: 0; }
 .w100 { width: 100%; }
 .state { margin: 0; font-size: 0.85rem; }
 .state-error { color: #b45309; }

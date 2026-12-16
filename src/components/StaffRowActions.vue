@@ -1,19 +1,23 @@
 <template>
   <div class="row-actions">
-    <Button icon="pi pi-user" size="small" text outlined rounded
-            v-tooltip.top="'Профиль сотрудника'" @click.stop="$emit('profile')" />
-    <Button icon="pi pi-users" size="small" text outlined rounded severity="success"
-            v-tooltip.top="'Пиры сотрудника'" @click.stop="$emit('peers')" />
-    <Button v-if="canBroadcast" icon="pi pi-megaphone" size="small" text outlined rounded
-            severity="info" v-tooltip.top="'Уведомить'" @click.stop="$emit('notify')" />
-    <Button v-if="canSend && sendWindow" icon="pi pi-send" size="small" text outlined rounded
-            severity="warn" v-tooltip.top="sendTooltip" @click.stop="$emit('send')" />
+    <Button icon="pi pi-user" size="small" text rounded aria-label="Профиль сотрудника"
+            v-tooltip.top="'Профиль сотрудника'" data-testid="staff-act-profile"
+            @click.stop="$emit('profile')" />
+    <Button icon="pi pi-users" size="small" text rounded severity="success"
+            aria-label="Пиры сотрудника" v-tooltip.top="'Пиры сотрудника'"
+            data-testid="staff-act-peers" @click.stop="$emit('peers')" />
+    <Button v-if="canBroadcast" icon="pi pi-megaphone" size="small" text rounded
+            severity="info" aria-label="Уведомить" v-tooltip.top="'Уведомить'"
+            data-testid="staff-act-notify" @click.stop="$emit('notify')" />
+    <Button v-if="canSend && sendWindow" icon="pi pi-send" size="small" text rounded
+            severity="warn" aria-label="Отправить задания" v-tooltip.top="sendTooltip"
+            data-testid="staff-act-send" @click.stop="$emit('send')" />
     <!-- исключить/вернуть: иконка меняется по актуальному состоянию в цикле -->
     <Button v-if="canToggleCycle" :icon="excluded ? 'pi pi-user-plus' : 'pi pi-ban'"
-            size="small" text outlined rounded
-            :severity="excluded ? 'success' : 'danger'"
+            size="small" text rounded :severity="excluded ? 'success' : 'danger'"
+            :aria-label="excluded ? 'Вернуть в цикл' : 'Исключить из цикла'"
             v-tooltip.top="excluded ? 'Вернуть в цикл' : 'Исключить из цикла'"
-            @click.stop="$emit('toggle-cycle')" />
+            data-testid="staff-act-cycle" @click.stop="$emit('toggle-cycle')" />
   </div>
 </template>
 
@@ -33,9 +37,10 @@ const props = defineProps<{
 defineEmits<{ (e: 'profile'): void; (e: 'peers'): void; (e: 'notify'): void
   (e: 'send'): void; (e: 'toggle-cycle'): void }>()
 
+// без скобок: тултип — vue-выражение, скобки ломают его парсер
 const sendTooltip = computed(() =>
   props.sendWindow ? 'Отправить задания на оценку этому сотруднику'
-    : `Окно стадий закрыто (${props.stageLabel || '—'})`)
+    : `Окно стадий закрыто — ${props.stageLabel || '—'}`)
 </script>
 
 <style scoped>

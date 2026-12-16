@@ -36,6 +36,24 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(w.find('.p-paginator').exists()).toBe(false)
   })
 
+  // lazy-таблицы (реестр заданий, сессий, журналы): страницы грузит сервер, total знает
+  // он — явный paginator побеждает авто-правило «строк больше rows», иначе полная
+  // страница (50 из 120) оставалась без пагинатора
+  it('lazy-таблица: явный paginator побеждает авто-правило — полная страница не теряет пагинатор', () => {
+    const col = () => h(Column, { field: 'name', header: 'N' })
+    const full = mount(AppTable, {
+      attrs: { lazy: true, rows: 50, paginator: true, totalRecords: 120, first: 0 },
+      props: { value: rows(50), tableTestid: 't-lazy' }, slots: { default: col },
+    })
+    expect(full.find('.p-paginator').exists()).toBe(true)
+    // явный false — тоже побеждает (авто-правило на 21 строке включило бы пагинатор)
+    const off = mount(AppTable, {
+      attrs: { paginator: false }, props: { value: rows(21), tableTestid: 't-lazy-off' },
+      slots: { default: col },
+    })
+    expect(off.find('.p-paginator').exists()).toBe(false)
+  })
+
   it('строка фильтров — слот + счётчик строк', () => {
     const w = mount(AppTable, {
       props: { value: rows(7), tableTestid: 't4' },

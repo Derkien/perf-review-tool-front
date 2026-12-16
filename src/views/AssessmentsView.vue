@@ -84,22 +84,35 @@
                          data-testid="waiting-session-link">к сессии сотрудника →</router-link>
           </template>
         </Column>
-        <Column header="Действие" style="width: 190px">
+        <!-- действия — иконками с подсказкой (дизайн-схема §2): слово действия — в подсказке и aria-label -->
+        <Column header="Действия" style="width: 110px">
           <template #body="{ data: r }">
             <span class="acts">
-              <!-- действие словами и прямо на исполнение -->
-              <Button v-if="r.actionTitle" :label="r.actionTitle" size="small" severity="primary" outlined
+              <!-- действие прямо на исполнение -->
+              <Button v-if="r.actionTitle" :icon="ACTION_ICONS[r.action as keyof typeof ACTION_ICONS]" text rounded size="small"
+                      severity="primary" :aria-label="r.actionTitle" v-tooltip.top="r.actionTitle"
                       :data-testid="`act-${r.action}`" @click="act(r)" />
               <template v-if="r.action === 'approve'">
-                <Button label="Утвердить" size="small" severity="success"
+                <Button icon="pi pi-check" text rounded size="small" severity="success"
                         :aria-label="`Утвердить сессию #${r.approval!.session_id}`"
+                        v-tooltip.top="`Утвердить сессию #${r.approval!.session_id}`"
                         data-testid="act-approve" @click="approveFromHub(r.approval!)" />
-                <Button label="Вернуть на доработку" size="small" severity="warn" outlined
+                <Button icon="pi pi-undo" text rounded size="small" severity="warn"
                         :aria-label="`Вернуть на доработку сессию #${r.approval!.session_id}`"
+                        v-tooltip.top="`Вернуть на доработку сессию #${r.approval!.session_id}`"
                         data-testid="act-return" @click="openReturn(r.approval!)" />
               </template>
-              <router-link v-if="r.action === 'review'" :to="r.sessionLink" class="ulink"
-                           data-testid="act-review">Открыть карточку</router-link>
+              <!-- разбор — действие администратора: проверяет и правит оценки, закрывает.
+                   Утверждающему строка даёт ссылку в карточку сотрудника (оценки правит
+                   только администратор — действия, ведущего в отказ, не показываем) -->
+              <Button v-if="r.action === 'review' && isAdmin" icon="pi pi-check-circle" text rounded size="small"
+                      severity="primary" aria-label="Разобрать сессию"
+                      v-tooltip.top="'Разобрать сессию: проверить и поправить оценки, закрыть разбор'"
+                      data-testid="act-review" @click="openReview(r)" />
+              <Button v-else-if="r.action === 'review' && r.sessionLink" icon="pi pi-eye" text rounded size="small"
+                      severity="primary" aria-label="Открыть карточку сотрудника"
+                      v-tooltip.top="'Открыть карточку сотрудника'" data-testid="act-review-link"
+                      @click="router.push(r.sessionLink)" />
             </span>
           </template>
         </Column>
@@ -115,6 +128,12 @@
     <SessionReturnDialog v-model:visible="returnVisible" :session-id="returnRow?.session_id || 0"
                          :sides="returnRow?.sides || []" :executors="returnExecutors"
                          :employee-name="returnRow?.employee.name" @done="load" />
+
+    <!-- разбор сессии из очереди разбора: правка оценок и закрытие разбора -->
+    <SessionReviewDialog v-if="reviewTarget" v-model:visible="reviewVisible"
+                         :session-id="reviewTarget.sessionId" :employee-id="reviewTarget.employeeId"
+                         :employee-name="reviewTarget.employeeName" :subtitle="reviewTarget.subtitle"
+                         @reviewed="load" />
 
     <!-- форма оценки коллеги -->
     <Dialog v-model:visible="peerVisible" modal :header="peerCurrent?.subject?.name || 'Оценка коллеги'"
@@ -148,6 +167,7 @@
 import AppTable from '../components/AppTable.vue'
 import FilterChips from '../components/FilterChips.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
+import SessionReviewDialog from '../components/SessionReviewDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -269,6 +289,8 @@ type HubRow = {
   actionTitle: string | null
   task?: AssignmentDto
   approval?: ApprovalQueueRow
+  /** id сессии к разбору — строкам очереди разбора (диалог «Разобрать сессию») */
+  reviewSessionId?: number
 }
 
 /** текст действия словами: ведёт прямо на исполнение */
@@ -285,6 +307,11 @@ function actionTitle(action: HubRow['action'], a?: AssignmentDto): string | null
   if (action === 'self-review') return 'Заполнить селф-ревью'
   if (action === 'peer') return 'Оценить коллегу'
   return null
+}
+/** иконки действий строки — словарь дизайн-схемы (03-UI-DESIGN §2); слово действия — в подсказке */
+const ACTION_ICONS: Record<NonNullable<HubRow['action']>, string> = {
+  self: 'pi pi-user', manager: 'pi pi-pencil', 'self-review': 'pi pi-file-edit',
+  peer: 'pi pi-users', approve: 'pi pi-check', review: 'pi pi-eye',
 }
 
 function sessionLinkOf(employeeId: number | null, sessionId: number | null | undefined): string | null {
@@ -359,9 +386,13 @@ function reviewRow(r: ReviewQueueRow): HubRow {
     typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · ${sessionStatusLabel(r.status)}`,
     returnComment: null,
     stateTag: 'требует разбора', stateSeverity: 'warn', stateNote: '', marks,
-    waiting: `разбор не закрыт: ${marks}. Оценки правит администратор; разбор закрывается в реестре сессий действием «Разобрано»`,
+    // администратору — где закрыть; утверждающему — кто закрывает
+    waiting: `разбор не закрыт: ${marks.join(', ')}. ` + (isAdmin.value
+      ? 'Разбор закрывается здесь действием «Разобрать сессию»: администратор проверяет и правит оценки'
+      : 'Оценки проверяет и правит администратор, он же закрывает разбор'),
     sessionLink: sessionLinkOf(r.employee.id, r.session_id),
     action: 'review', actionTitle: null,
+    reviewSessionId: r.session_id,
   }
 }
 
@@ -534,6 +565,19 @@ const returnExecutors = computed<Record<string, string[]>>(() => {
 function openReturn(r: ApprovalQueueRow) {
   returnRow.value = r
   returnVisible.value = true
+}
+
+/** разбор сессии из очереди разбора: тот же диалог, что в реестре админки
+ *  (change assessment-review-correction); после закрытия разбора — перечитать */
+const reviewVisible = ref(false)
+const reviewTarget = ref<{ sessionId: number; employeeId: number; employeeName: string
+  subtitle: string } | null>(null)
+function openReview(r: HubRow) {
+  reviewTarget.value = {
+    sessionId: r.reviewSessionId || 0, employeeId: r.employeeId || 0,
+    employeeName: r.name, subtitle: r.marks.join(' · '),
+  }
+  reviewVisible.value = true
 }
 
 // ---- форма оценки коллеги ----

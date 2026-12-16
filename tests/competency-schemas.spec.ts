@@ -123,8 +123,8 @@ vi.mock('../src/api/endpoints', () => ({
       raise_rules: {}, leader_assessment: {}, workflow_gates: {}, delegation: {},
     })),
     permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
-    activity: vi.fn(async () => []),
-    audit: vi.fn(async () => []),
+    activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
+    audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   trackAction: vi.fn(),
   // соседние вкладки админки (реестры) монтируются вместе со всей страницей
@@ -139,7 +139,7 @@ vi.mock('../src/api/endpoints', () => ({
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/admin', query: {} }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 // confirm-композабл НЕ мокаем: подтверждения проверяются через реальную модалку
 
@@ -213,7 +213,7 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     await settle()
     const vm: any = w.vm
     // выбор файла сразу уходит в предпросмотр — отдельной кнопки «Загрузить» нет
-    await vm.onFileSelected({ files: [new File(['x'], 'schema.xlsx')] })
+    await vm.onFileSelected(new File(['x'], 'schema.xlsx'))
     await settle()
     expect(competenciesApi.previewSchemaImport).toHaveBeenCalled()
     // статусы пар из API: изменилось/новая/без изменений; счётчики диффа видны без раскрытия
@@ -263,7 +263,7 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
     const vm: any = w.vm
-    await vm.onFileSelected({ files: [new File(['x'], 'schema.xlsx')] })
+    await vm.onFileSelected(new File(['x'], 'schema.xlsx'))
     await settle()
     expect(vm.importErrorsVisible).toBe(true)
     expect(w.text()).toContain('файл не принят целиком')
@@ -750,15 +750,17 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     }
   })
 
-  it('сравнение: клик по строке добавляет сессию на паутинку, ≤2 (6.3 v2)', async () => {
+  it('сравнение: иконка в «Действиях» добавляет сессию на паутинку, ≤2 (6.3 v2)', async () => {
     const w = mountTab()
     await settle()
     const vm: any = w.vm
-    await vm.toggleCompare(vm.sessions[0])
-    await vm.toggleCompare(vm.sessions[1])
+    // строка кнопкой не является: сравнение — иконкой с aria-pressed
+    await w.find('[data-testid="session-compare-31"]').trigger('click')
+    await w.find('[data-testid="session-compare-21"]').trigger('click')
     expect(vm.compareKeys).toEqual(['31', '21'])
+    expect(w.find('[data-testid="session-compare-31"]').attributes('aria-pressed')).toBe('true')
     // третья — не добавляется (max 2)
-    await vm.toggleCompare(vm.sessions[2])
+    await w.find('[data-testid="session-compare-22"]').trigger('click')
     expect(vm.compareKeys).toEqual(['31', '21'])
     // радар перезапрошен с id пар
     const last = (competenciesApi.radar as ReturnType<typeof vi.fn>).mock.calls.at(-1)

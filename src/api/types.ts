@@ -13,8 +13,8 @@ export interface paths {
         };
         /**
          * List Activity
-         * @description Журнал активности.
-         *     shortcut: свой limit-контракт — на типовую обвязку списков (app/common/lists) не переведён.
+         * @description Журнал активности: типовая обвязка списков — страница, сортировка, фильтры по
+         *     колонкам; варианты раздела и типа — с числом строк (списки выбора фильтров).
          */
         get: operations["list_activity_api_v1_admin_activity_get"];
         put?: never;
@@ -37,9 +37,9 @@ export interface paths {
          * Assignments Registry
          * @description Реестр всех заданий: страница — типовой обвязкой (сортировка по колонкам);
          *     фильтры — по каждой колонке: тип, статус, исполнитель, объект, запуск, задание,
-         *     просроченность; поиск — по исполнителю и объекту; человекочитаемые типы из
-         *     реестра kinds. counts.overdue — число для плашки «Просрочено» под остальными
-         *     фильтрами (openspec: tables-unified-format).
+         *     просроченность, задания выбранных сессий (session_ids — через запятую); поиск — по
+         *     исполнителю и объекту; человекочитаемые типы из реестра kinds. counts.overdue — число
+         *     для плашки «Просрочено» под остальными фильтрами (openspec: tables-unified-format).
          */
         get: operations["assignments_registry_api_v1_admin_assignments_get"];
         put?: never;
@@ -116,8 +116,8 @@ export interface paths {
         };
         /**
          * List Audit
-         * @description Журнал аудита.
-         *     shortcut: свой limit-контракт — на типовую обвязку списков (app/common/lists) не переведён.
+         * @description Журнал аудита: типовая обвязка списков — страница, сортировка, фильтры по
+         *     колонкам; варианты сущности и действия — с числом строк (списки выбора фильтров).
          */
         get: operations["list_audit_api_v1_admin_audit_get"];
         put?: never;
@@ -396,10 +396,12 @@ export interface paths {
         put?: never;
         /**
          * Review Sessions
-         * @description «Разобрано» (change assessment-session-review): выбранные или по фильтру
-         *     реестра; помечает сессии с результатом и признаками (принудительное закрытие
-         *     или системные оценки) — кто и когда закрыл разбор; неподходящие — в skipped
-         *     с причиной; только администратор.
+         * @description «Разобрать сессию» (change assessment-review-correction): выбранные или по
+         *     фильтру реестра; помечает сессии с результатом и признаками (принудительное
+         *     закрытие или системные оценки) — кто и когда закрыл разбор, с результатом
+         *     разбора (confirmed|corrected; для corrected комментарий обязателен) и
+         *     комментарием до 500 символов; неподходящие — в skipped с причиной; только
+         *     администратор. Валидация результата и комментария — в сервисе, одна на всех.
          */
         post: operations["review_sessions_api_v1_admin_competency_sessions_reviewed_post"];
         delete?: never;
@@ -2295,8 +2297,8 @@ export interface paths {
         };
         /**
          * My Notifications
-         * @description Уведомления пользователя постранично (свежие сверху): items + счётчики.
-         *     shortcut: свой limit/offset-контракт — на типовую обвязку списков (app/common/lists) не переведён.
+         * @description Уведомления пользователя постранично (свежие сверху): типовая обвязка списков
+         *     (app/common/lists) — items + total, плюс счётчик непрочитанных.
          */
         get: operations["my_notifications_api_v1_notifications_mine_get"];
         put?: never;
@@ -3737,11 +3739,23 @@ export interface components {
             /** Type Code */
             type_code?: string | null;
         };
-        /** ReviewedIn */
+        /**
+         * ReviewedIn
+         * @description Тело «Разобрать сессию»: выборка + результат разбора (по умолчанию —
+         *     системные оценки подтверждены) и комментарий разбора, до 500 символов.
+         */
         ReviewedIn: {
+            /** Comment */
+            comment?: string | null;
             filter?: components["schemas"]["SessionFilterIn"] | null;
             /** Ids */
             ids?: number[] | null;
+            /**
+             * Resolution
+             * @default confirmed
+             * @enum {string}
+             */
+            resolution: "confirmed" | "corrected";
         };
         /** RevoteIn */
         RevoteIn: {
@@ -3961,8 +3975,14 @@ export interface operations {
     list_activity_api_v1_admin_activity_get: {
         parameters: {
             query?: {
-                limit?: number;
                 user_email?: string | null;
+                section?: string | null;
+                type?: string | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -4034,6 +4054,7 @@ export interface operations {
                 assignment_id?: number | null;
                 overdue?: boolean;
                 q?: string | null;
+                session_ids?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -4163,8 +4184,13 @@ export interface operations {
     list_audit_api_v1_admin_audit_get: {
         parameters: {
             query?: {
-                limit?: number;
                 entity?: string | null;
+                action?: string | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;
@@ -7844,8 +7870,10 @@ export interface operations {
     my_notifications_api_v1_notifications_mine_get: {
         parameters: {
             query?: {
-                limit?: number;
-                offset?: number;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
             };
             header?: never;
             path?: never;

@@ -12,36 +12,6 @@
                     data-testid="staff-view" @update:model-value="onViewChange" />
     </div>
 
-    <!-- фильтры: лаконичная шапка над таблицей, всё в одной линии -->
-    <div class="filter-bar">
-      <span class="filter-field grow">
-        <i class="pi pi-search" />
-        <InputText v-model="q" placeholder="Поиск по ФИО / email" size="small"
-                   class="w100" @input="debounced" />
-      </span>
-      <Select v-model="group" :options="groups" placeholder="Специализация" size="small"
-                showClear class="filter-field" @change="load" />
-      <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
-                showClear class="filter-field" @change="load" />
-      <template v-if="view === 'anketas'">
-        <Select v-model="team" :options="teamOptions" placeholder="Команда" size="small"
-                showClear class="filter-field" />
-        <Select v-model="anketaState" :options="anketaStateOptions" option-label="label"
-                option-value="value" size="small" class="filter-field" data-testid="anketa-state" />
-      </template>
-      <label v-if="auth.me?.has_subordinates && view === 'staff'" class="mine-toggle">
-        <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
-      </label>
-      <label v-if="canLaunchAssessment && view === 'staff'" class="mine-toggle"
-             v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет сессии в работе или на утверждении и истёк мин-период'">
-        <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
-                  @update:model-value="load" /> можно запустить
-      </label>
-      <SelectButton v-if="cycleId && view === 'staff'" v-model="participantFilter" :options="pfOptions"
-                    option-label="label" option-value="value" size="small"
-                    @change="applyParticipantFilter" />
-    </div>
-
     <!-- список по ссылке из модалки (?ids=…): видно, что он неполный, и как снять -->
     <p v-if="linkIds.size" class="link-note" data-testid="staff-link-note">
       Список ограничен по ссылкой — показано {{ rows.length }} из {{ linkIds.size }}
@@ -52,13 +22,36 @@
     <AppTable v-if="view === 'staff'" :value="rows" size="small" row-key="id" table-testid="staff"
                :selected-keys="selectedKeys" scrollable stripedRows
                @toggle-key="toggleKey" @toggle-all="toggleAll">
+      <!-- фильтры — в блоке фильтров своей таблицы, и только там (docs/standards/02-TABLES) -->
+      <template #filters>
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="q" placeholder="Поиск по ФИО / email" size="small"
+                     class="w100" data-testid="staff-q" @input="debounced" />
+        </span>
+        <Select v-model="group" :options="groups" placeholder="Специализация" size="small"
+                show-clear class="f-field" data-testid="staff-group-filter" @change="load" />
+        <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
+                show-clear class="f-field" data-testid="staff-grade-filter" @change="load" />
+        <label v-if="auth.me?.has_subordinates" class="mine-toggle">
+          <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
+        </label>
+        <label v-if="canLaunchAssessment" class="mine-toggle"
+               v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет сессии в работе или на утверждении и истёк мин-период'">
+          <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
+                    @update:model-value="load" /> можно запустить
+        </label>
+        <SelectButton v-if="cycleId" v-model="participantFilter" :options="pfOptions"
+                      option-label="label" option-value="value" size="small"
+                      data-testid="participant-filter" @change="applyParticipantFilter" />
+      </template>
       <Column field="full_name" header="ФИО" sortable>
         <template #body="{ data: e }">
           <!-- fixes9: ФИО — текст без ссылки; переход в профиль только иконкой в «Действиях» -->
           <span>{{ e.full_name }}</span>
         </template>
       </Column>
-      <Column field="functional_group" header="Специализация">
+      <Column field="functional_group" header="Специализация" sortable>
         <template #body="{ data: e }">
           <Tag v-if="e.functional_group" :value="groupLabel(e.functional_group)"
                severity="secondary" />
@@ -66,8 +59,8 @@
         </template>
       </Column>
       <Column field="grade" header="Грейд" sortable />
-      <Column field="org_unit" header="Команда" />
-      <Column field="manager" header="Рукль" />
+      <Column field="org_unit" header="Команда" sortable />
+      <Column field="manager" header="Рукль" sortable />
       <Column header="Действия" style="width: 190px">
         <template #body="{ data: e }">
           <StaffRowActions :excluded="excludedIds.has(e.id)"
@@ -86,35 +79,52 @@
     <!-- анкеты ассесментов: по сессии — полнота и подтверждение сторон по типам -->
     <AppTable v-else :value="anketaRows" size="small" row-key="session_id" stripedRows
               table-testid="questionnaires" data-testid="questionnaires-table">
-      <Column header="ФИО">
+      <template #filters>
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="q" placeholder="Поиск по ФИО / email" size="small"
+                     class="w100" data-testid="staff-q" @input="debounced" />
+        </span>
+        <Select v-model="group" :options="groups" placeholder="Специализация" size="small"
+                show-clear class="f-field" data-testid="staff-group-filter" @change="load" />
+        <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
+                show-clear class="f-field" data-testid="staff-grade-filter" @change="load" />
+        <Select v-model="team" :options="teamOptions" placeholder="Команда" size="small"
+                show-clear class="f-field" data-testid="anketa-team-filter" />
+        <Select v-model="anketaState" :options="anketaStateOptions" option-label="label"
+                option-value="value" size="small" class="f-field" data-testid="anketa-state" />
+      </template>
+      <!-- сортировка по вложенным полям сотрудника и числу закрытых пунктов стороны -->
+      <Column header="ФИО" sortable sort-field="employee.name">
         <template #body="{ data: r }">{{ r.employee.name }}</template>
       </Column>
-      <Column header="Специализация">
+      <Column header="Специализация" sortable sort-field="employee.functional_group">
         <template #body="{ data: r }">
           <Tag v-if="r.employee.functional_group" :value="groupLabel(r.employee.functional_group)"
                severity="secondary" />
           <span v-else class="muted">—</span>
         </template>
       </Column>
-      <Column header="Грейд">
+      <Column header="Грейд" sortable sort-field="employee.grade">
         <template #body="{ data: r }">{{ r.employee.grade || '—' }}</template>
       </Column>
-      <Column header="Команда">
+      <Column header="Команда" sortable sort-field="employee.org_unit">
         <template #body="{ data: r }">{{ r.employee.org_unit || '—' }}</template>
       </Column>
-      <Column header="Ассесмент">
+      <Column header="Ассесмент" sortable sort-field="session_id">
         <template #body="{ data: r }">
           <b>#{{ r.session_id }}</b> · {{ goalLabel(r.goal) }} · до {{ r.deadline }}
           <Tag :value="r.status === 'pending_approval' ? 'на утверждении' : 'в работе'"
                :severity="r.status === 'pending_approval' ? 'warn' : 'info'" class="tag-gap" />
         </template>
       </Column>
-      <Column header="Самооценка">
+      <Column header="Самооценка" sortable sort-field="self_covered">
         <template #body="{ data: r }">
           <AnketaSideCell :side="r.sides.find((x: any) => x.role === 'self')" />
         </template>
       </Column>
-      <Column v-for="t in anketaTypes" :key="t" :header="`Оценка · ${t}`">
+      <Column v-for="t in anketaTypes" :key="t" :header="`Оценка · ${t}`"
+              sortable :sort-field="`covered_${t}`">
         <template #body="{ data: r }">
           <AnketaSideCell :side="r.sides.find((x: any) => x.role === 'manager' && x.type_code === t)" />
         </template>
@@ -382,8 +392,16 @@ const anketaRows = computed(() => {
     if (anketaState.value === 'todo' && r.status !== 'open') return false
     if (anketaState.value === 'approval' && r.status !== 'pending_approval') return false
     return true
-  })
+  // поля для сортировки сторон («N из M» — по закрытым пунктам; нет стороны — вперёд)
+  }).map((r) => ({
+    ...r,
+    self_covered: sideCovered(r.sides.find((x) => x.role === 'self')),
+    ...Object.fromEntries(r.sides
+      .filter((x) => x.role === 'manager' && x.type_code)
+      .map((x) => [`covered_${x.type_code}`, sideCovered(x)])),
+  }))
 })
+function sideCovered(sd?: SideState): number { return sd ? sd.covered : -1 }
 /** сторона анкеты: «Подтверждена» либо «N из M» (ноль — подсвечен) и «возвращена» */
 const AnketaSideCell: FunctionalComponent<{ side?: SideState }> = (props) => {
   const sd = props.side
@@ -546,17 +564,6 @@ async function sendNotify() {
 
 <style scoped>
 .head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
-/* фильтры — лаконичная шапка над таблицей */
-.filter-bar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
-  padding: 8px 12px; margin-bottom: 12px;
-}
-.filter-field { min-width: 150px; }
-.filter-field.grow {
-  flex: 1; min-width: 220px; display: flex; align-items: center; gap: 8px;
-}
-.filter-field.grow .pi { color: #94a3b8; }
 /* пометка «список по ссылке» — как фильтр-шапка, но без рамки: одна строка */
 .link-note { display: flex; align-items: center; gap: 6px; margin: -4px 0 10px;
   font-size: 0.85rem; color: #475569; }

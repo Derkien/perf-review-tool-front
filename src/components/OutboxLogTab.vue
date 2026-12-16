@@ -1,38 +1,41 @@
 <template>
   <div class="head-row">
     <h2 style="margin:0">Лог рассылки</h2>
-    <Button label="Обновить" size="small" text @click="load" />
+    <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
+            v-tooltip.top="'Перечитать журнал рассылки'" @click="load" />
   </div>
   <p class="muted small">
     Все доставки уведомлений (in-app и email): канал, событие, адресат, статус, попытки, ошибка.
   </p>
-  <div class="filters">
-    <Select v-model="channel" :options="CHANNELS" placeholder="Канал" show-clear
-            data-testid="filter-channel" @change="load" />
-    <Select v-model="status" :options="STATUSES" placeholder="Статус" show-clear
-            data-testid="filter-status" @change="load" />
-    <span class="muted small">всего: {{ total }}</span>
-  </div>
-  <AppTable :value="items" size="small" :loading="loading"
-             data-testid="outbox-table">
-    <Column header="Время">
+  <AppTable :value="items" size="small" :loading="loading" table-testid="outbox-table"
+             lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
+             :first="(page - 1) * PAGE_SIZE" @page="onPage($event.page + 1)"
+             removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
+             @sort="sort.onSort">
+    <template #filters>
+      <Select v-model="channel" :options="CHANNELS" placeholder="Канал" show-clear size="small"
+              class="f-field" data-testid="filter-channel" @change="reload" />
+      <Select v-model="status" :options="STATUSES" placeholder="Статус" show-clear size="small"
+              class="f-field" data-testid="filter-status" @change="reload" />
+    </template>
+    <Column field="at" header="Время" sortable>
       <template #body="{ data: m }">{{ m.created_at ? new Date(m.created_at).toLocaleString('ru') : '' }}</template>
     </Column>
-    <Column header="Канал">
+    <Column field="channel" header="Канал" sortable>
       <template #body="{ data: m }">
         <Tag :value="m.channel"
              :severity="m.channel === 'email' || m.channel === 'mattermost' ? 'warn' : 'info'" />
       </template>
     </Column>
-    <Column field="event" header="Событие" />
-    <Column field="recipient" header="Адресат" />
-    <Column header="Статус">
+    <Column field="event" header="Событие" sortable />
+    <Column field="recipient" header="Адресат" sortable />
+    <Column field="status" header="Статус" sortable>
       <template #body="{ data: m }">
         <Tag :value="m.status" :severity="STATUS_SEVERITY[m.status] || 'secondary'"
              v-tooltip.top="m.last_error || undefined" />
       </template>
     </Column>
-    <Column field="attempts" header="Попытки" />
+    <Column field="attempts" header="Попытки" sortable />
     <Column header="Ошибка">
       <template #body="{ data: m }">
         <span class="small muted">{{ m.last_error || '—' }}</span>
@@ -49,6 +52,7 @@ import Column from 'primevue/column'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { deliveryApi } from '../api/endpoints'
+import { useServerSort } from '../composables/useServerSort'
 
 const CHANNELS = ['inapp', 'log', 'email', 'mattermost']
 const STATUSES = ['sent', 'pending', 'failed', 'skipped']
@@ -56,17 +60,34 @@ const STATUS_SEVERITY: Record<string, string> = {
   sent: 'success', pending: 'info', failed: 'danger', skipped: 'warn',
 }
 
+const PAGE_SIZE = 50
 const channel = ref<string | null>(null)
 const status = ref<string | null>(null)
 const items = ref<Awaited<ReturnType<typeof deliveryApi.outbox>>['items']>([])
 const total = ref(0)
+const page = ref(1)
 const loading = ref(false)
+
+/** сортировка — серверная по колонкам журнала; третий клик снимает */
+const sort = useServerSort(load)
+
+function reload() {
+  page.value = 1
+  load()
+}
+
+function onPage(p: number) {
+  page.value = p
+  load()
+}
 
 async function load() {
   loading.value = true
   try {
     const res = await deliveryApi.outbox({ channel: channel.value || undefined,
-                                            status: status.value || undefined })
+                                            status: status.value || undefined,
+                                            page: page.value, page_size: PAGE_SIZE,
+                                            ...sort.query() })
     items.value = res.items
     total.value = res.total
   } finally {
@@ -79,5 +100,4 @@ onMounted(() => { load().catch(() => undefined) })
 
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.filters { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 </style>

@@ -8,7 +8,8 @@ import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
  * Сессии «требуют разбора» (change assessment-session-review): принудительное
  * закрытие ставит системные оценки — утверждающий видит это до утверждения и
  * подтверждает осознанно; администратор находит такие сессии одним фильтром,
- * выгружает по фильтру и закрывает разбор действием «Разобрано».
+ * выгружает по фильтру и закрывает разбор диалогом «Разобрать сессию» — с правкой
+ * оценок и результатом разбора (change assessment-review-correction).
  * Мир — сид scripts/seed_demo.py: Дзюба (dziuba_v_s@itgri.ru), утверждающий — Самородский.
  */
 
@@ -18,7 +19,8 @@ const HEAD = { email: 'samorodskiy_i_v@itgri.ru', role: 'functional-manager' } /
 
 /** строка реестра — только поля, которые проверяют сценарии */
 type RegistryRow = { id: number; status: string; forced: boolean; defaults_at_close: number
-                     needs_review: boolean; reviewed_at: string | null }
+                     needs_review: boolean; reviewed_at: string | null
+                     review_resolution: string | null }
 
 let DZIUBA = 0
 
@@ -91,13 +93,17 @@ test('утверждающий: неполноценная сессия видн
   const review = hub.reviewRow(`#${sessionId}`)
   await expect(review).toBeVisible()
   await expect(review).toContainText('Дзюба Владимир')
-  await expect(review.getByTestId('act-review')).toHaveAttribute(
-    'href', expect.stringContaining(`/staff/${DZIUBA}`))
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-hub-review-block.png` })
+  // разбор — действие администратора: утверждающему строка даёт ссылку в карточку
+  // сотрудника, а не действие, ведущее в отказ
+  await expect(review.getByTestId('act-review')).toHaveCount(0)
+  await expect(review.getByTestId('act-review-link'))
+    .toHaveAttribute('aria-label', 'Открыть карточку сотрудника')
+  await expect(review).toContainText('Оценки проверяет и правит администратор')
   expect((await registryRow(request, sessionId)).status).toBe('approved')
 })
 
-test('администратор: фильтр «требует разбора» находит, выгрузка по фильтру, «Разобрано» закрывает разбор', async ({ page, request }) => {
+test('администратор: фильтр «требует разбора» находит, выгрузка по фильтру, разбор закрывается с правкой оценки', async ({ page, request }) => {
   // сессия утверждена (админ утверждает через API) — результат применён, разбор не закрыт
   const sessionId = await forcedSession(request)
   const approved = await request.post(`/api/v1/competencies/assessment-sessions/${sessionId}/approve`, {
@@ -119,24 +125,47 @@ test('администратор: фильтр «требует разбора»
   expect(download.suggestedFilename()).toMatch(/^assessment-sessions-\d{4}-\d{2}-\d{2}\.xlsx$/)
   expect((await readFile((await download.path())!)).byteLength).toBeGreaterThan(1000)
 
-  // разбор закрывается с подтверждением; сессия уходит из фильтра
-  await sessionsPage.rowReviewed(sessionId).click()
-  const confirm = page.getByRole('dialog').filter({ hasText: 'Отметить «Разобрано»?' })
-  await expect(confirm).toContainText('Дзюба Владимир')
-  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-reviewed-confirm.png` })
-  await confirm.getByRole('button', { name: 'Разобрано', exact: true }).click()
-  await expect(page.getByText('Разобрано: 1 · пропущено: 0')).toBeVisible()
+  // разбор: действие строки открывает диалог с отметками (системная самооценка —
+  // «по норме грейда»), правим самооценку, закрываем разбор как «скорректировано»
+  const auth = await adminAuth(request)
+  const grade = ((await (await request.get(`/api/v1/staff/employees/${DZIUBA}`,
+    { headers: auth })).json()) as { grade: string }).grade
+  const { grades } = await (await request.get('/api/v1/admin/settings/public',
+    { headers: auth })).json() as { grades: string[] }
+  const other = grades[(grades.indexOf(grade) + 1) % grades.length]
+  await sessionsPage.rowReview(sessionId).click()
+  await sessionsPage.openReviewDialog()
+  const reviewDialog = sessionsPage.reviewDialog
+  await expect(reviewDialog).toContainText(`Разбор сессии #${sessionId} — Дзюба Владимир`)
+  await expect(reviewDialog.locator('[data-testid^="review-sys-self-"]').first()).toBeVisible()
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-review-dialog.png` })
+  // правка первой самооценки: системный тег уходит только у этой строки
+  const firstRow = reviewDialog.locator('tbody tr').first()
+  await sessionsPage.pickReviewMark('self', 0, other)
+  await expect(firstRow.locator('[data-testid^="review-sys-self-"]')).toHaveCount(0)
+  await expect(firstRow.locator('[data-testid^="review-self-"]')).toContainText(other)
+  await expect(reviewDialog.getByTestId('review-corrected-count'))
+    .toContainText('Исправлено отметок: 1')
+  // правка в диалоге — результат разбора по умолчанию «скорректировано», комментарий обязателен
+  await expect(sessionsPage.reviewClose).toBeDisabled()
+  await sessionsPage.reviewComment.fill('норма грейда не подтверждена — самооценка поправлена')
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/06-review-corrected.png` })
+  await sessionsPage.reviewClose.click()
+  await expect(page.getByText('Разбор закрыт: скорректировано')).toBeVisible()
+  await expect(reviewDialog).toBeHidden()
+  // сессия уходит из фильтра «требует разбора»
   await expect(sessionsPage.row(`#${sessionId}`)).toHaveCount(0)
   await expect(sessionsPage.table.getByText('строк: 0')).toBeVisible()
 
-  // без фильтра — та же сессия с пометкой «разобрано», без красной метки
+  // без фильтра — та же сессия с пометкой «скорректировано · кто», без красной метки
   await sessionsPage.setNeedsReview(false)
   await expect(sessionsPage.needsReviewTag(sessionId)).toHaveCount(0)
-  await expect(sessionsPage.reviewedNote(sessionId)).toContainText('разобрано')
-  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/06-registry-reviewed.png` })
+  await expect(sessionsPage.reviewedNote(sessionId)).toContainText('скорректировано')
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/07-registry-corrected.png` })
   const after = await registryRow(request, sessionId)
   expect(after.needs_review).toBe(false)
   expect(after.reviewed_at).toBeTruthy()
+  expect(after.review_resolution).toBe('corrected')
 
   // у утвердившего этой сессии строки разбора больше нет. Смена роли —
   // через перезагрузку: init-скрипт логина срабатывает только при загрузке

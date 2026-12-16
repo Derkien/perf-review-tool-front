@@ -105,12 +105,13 @@
       <Card>
         <template #title>Прогресс по отделам</template>
         <template #content>
-          <AppTable :value="deptRows" size="small" scrollable scroll-height="260px">
-            <Column field="dept" header="Отдел" />
-            <Column field="total" header="Чел." />
-            <Column field="self_done" header="Селф" />
-            <Column field="peer_answers" header="Ответы" />
-            <Column field="peer_total" header="Задания" />
+          <AppTable :value="deptRows" size="small" scrollable scroll-height="260px"
+                    table-testid="cycle-depts">
+            <Column field="dept" header="Отдел" sortable />
+            <Column field="total" header="Чел." sortable />
+            <Column field="self_done" header="Селф" sortable />
+            <Column field="peer_answers" header="Ответы" sortable />
+            <Column field="peer_total" header="Задания" sortable />
           </AppTable>
         </template>
       </Card>
@@ -139,8 +140,10 @@
         до-джойном возвращается решением «Зачесть» или «Запустить»);
         «Оповестить» — уведомление о хвосте.
       </p>
-      <AppTable :value="preflightRows" size="small" data-testid="preflight-table">
-        <Column header="Участник">
+      <AppTable :value="preflightRows" size="small" data-testid="preflight-table"
+                table-testid="preflight">
+        <!-- «Находки» и «Решение» — составная/действия, без сортировки -->
+        <Column header="Участник" sortable sort-field="name">
           <template #body="{ data: r }">
             <b>{{ r.name }}</b>
             <span v-if="r.grade" class="muted small"> · {{ r.grade }}</span>

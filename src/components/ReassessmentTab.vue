@@ -45,7 +45,7 @@
         <div class="muted small wf-nowrap">{{ when(l.created_at) }}</div>
       </template>
     </Column>
-    <Column header="Тип" style="width: 196px" sortable sort-field="kind">
+    <Column header="Тип" style="width: 184px" sortable sort-field="kind">
       <template #body="{ data: l }">
         <div class="wf-nowrap">{{ LAUNCH_KIND_LABELS[l.kind] || l.kind }}</div>
         <div class="muted small wf-nowrap">
@@ -59,10 +59,10 @@
              class="wf-nowrap" :data-testid="`launch-status-${l.id}`" />
       </template>
     </Column>
-    <Column header="Сотрудников" style="width: 142px" sortable sort-field="counts.employees">
+    <Column header="Сотрудников" style="width: 136px" sortable sort-field="counts.employees">
       <template #body="{ data: l }">{{ l.counts.employees }}</template>
     </Column>
-    <Column header="Заполнено" style="width: 110px" sortable sort-field="counts.sessions_filled">
+    <Column header="Заполнено" style="width: 106px" sortable sort-field="counts.sessions_filled">
       <template #body="{ data: l }">
         <!-- оценка коллег сессий не создаёт -->
         <span v-if="l.kind === 'competency-reassessment'"
@@ -70,7 +70,7 @@
         <span v-else class="muted" :data-testid="`launch-filled-${l.id}`">—</span>
       </template>
     </Column>
-    <Column header="Задания" style="width: 149px" sortable sort-field="counts.tasks_open">
+    <Column header="Задания" style="width: 141px" sortable sort-field="counts.tasks_open">
       <template #body="{ data: l }">
         <!-- двумя строками: открытые и выполненные — в одну колонку не влезают -->
         <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
@@ -79,31 +79,37 @@
         </span>
       </template>
     </Column>
-    <Column header="Дедлайн" style="width: 102px" sortable sort-field="due_date">
+    <Column header="Дедлайн" style="width: 98px" sortable sort-field="due_date">
       <template #body="{ data: l }"><span class="wf-nowrap">{{ l.due_date || '—' }}</span></template>
     </Column>
-    <Column header="Запустил" style="min-width: 116px" sortable sort-field="created_by.name">
+    <Column header="Запустил" style="min-width: 110px" sortable sort-field="created_by.name">
       <template #body="{ data: l }">{{ l.created_by?.name || '—' }}</template>
     </Column>
     <!-- действие — иконкой с подсказкой, как в остальных таблицах админки: ширины
          колонок — под 1440, подпись на кнопке таблицу не влезает; колонка закреплена
-         справа: на панели уже 1440 таблица прокручивается, действие — на экране -->
-    <Column header="Действия" style="width: 52px" frozen align-frozen="right">
+         справа: на панели уже 1440 таблица прокручивается, действие — на экране.
+         Отмена запуска — строкой (у запуска в работе) и массой: каскад по правилу
+         машины состояний, тот же эндпоинт, что кнопка карточки -->
+    <Column header="Действия" style="width: 88px" frozen align-frozen="right">
       <template #body="{ data: l }">
         <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
                 v-tooltip.top="'Открыть карточку запуска'"
                 :data-testid="`launch-open-${l.id}`" @click="router.push(`/admin/reassessment/${l.id}`)" />
+        <Button v-if="isActive(l)" icon="pi pi-ban" text rounded size="small" severity="danger"
+                aria-label="Отменить запуск"
+                v-tooltip.top="`Отменить запуск #${l.id}: открытые задания отменяются, сессии без открытых заданий — отменена`"
+                :data-testid="`launch-cancel-${l.id}`" @click="cancelLaunches([l])" />
       </template>
     </Column>
   </AppTable>
 
-  <!-- массовое действие: отмена открытых заданий выбранных активных запусков — тем же
-       правилом, что и в карточке запуска -->
+  <!-- массовое действие: отмена выбранных активных запусков — каскад по правилу машины
+       состояний, тем же эндпоинтом, что кнопка карточки и действие строки -->
   <MassActionBar :count="selectedKeys.size" :busy="busy" @clear="clearSelection">
     <Button icon="pi pi-ban" label="Отменить" size="small" severity="danger" text
             :loading="busy" data-testid="bulk-cancel-launches"
-            v-tooltip.top="'Отменить открытые задания выбранных запусков'"
-            @click="cancelSelected" />
+            v-tooltip.top="'Отменить запуски: открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
+            @click="cancelLaunches(selectedLaunches)" />
   </MassActionBar>
 </template>
 
@@ -121,6 +127,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { adminApi, reassessmentApi, staffApi, type LaunchRow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { plural } from '../domain/plural'
 import {
   LAUNCH_KIND_LABELS, LAUNCH_SOURCE_LABELS, LAUNCH_STATUS_LABELS, LAUNCH_STATUS_SEVERITY,
 } from '../domain/assessment'
@@ -215,21 +222,22 @@ function debounced() {
   debounce = setTimeout(reload, 300)
 }
 
-/** массовая отмена — правило отмены запуска, по одному запуску тем же эндпоинтом,
- *  что и кнопка в карточке: открытые задания отменяются, сессии без открытых
- *  заданий переходят в «отменена», выполненные задания и оценки сохраняются */
-async function cancelSelected() {
-  const rows = selectedLaunches.value
+/** отмена запусков — каскад по правилу машины состояний, по одному запуску тем же
+ *  эндпоинтом, что кнопка карточки: открытые задания отменяются, сессии без открытых
+ *  заданий переходят в «отменена», запуск получает статус «отменён»; выполненные
+ *  задания и оценки сохраняются, возврата в работу нет */
+async function cancelLaunches(rows: LaunchRow[]) {
   if (!rows.length) return
   const tasksOpen = rows.reduce((s, r) => s + r.counts.tasks_open, 0)
   const employees = rows.reduce((s, r) => s + r.counts.employees, 0)
   const ok = await confirmDialog.ask({
-    header: 'Отменить запуски?',
-    message: `Что: отмена открытых заданий — запуски #${rows.map((r) => r.id).join(', #')}`
-      + `\nСколько: ${tasksOpen} открытых заданий, сотрудников в запусках — ${employees}`
-      + '\nСессии без открытых заданий перейдут в «отменена». Выполненные задания и оценки сохранятся.'
-      + '\nОтменить будет нельзя: возврата запуска в работу нет.',
-    okLabel: 'Отменить', danger: true,
+    header: rows.length === 1 ? `Отменить запуск #${rows[0]?.id}?` : 'Отменить запуски?',
+    message: `Что: ${rows.length === 1 ? `запуск #${rows[0]?.id}` : `запуски #${rows.map((r) => r.id).join(', #')}`}`
+      + ' — открытые задания отменяются, сессии без открытых заданий переходят в «отменена»'
+      + `\nСколько: ${tasksOpen} ${plural(tasksOpen, 'открытое задание', 'открытых задания', 'открытых заданий')}, сотрудников в запусках — ${employees}`
+      + '\nВыполненные задания и оценки сохранятся. Запуски получат статус «отменён».'
+      + '\nВернуть запуски в работу нельзя.',
+    okLabel: 'Отменить запуск', danger: true,
   })
   if (ok === null) return
   busy.value = true

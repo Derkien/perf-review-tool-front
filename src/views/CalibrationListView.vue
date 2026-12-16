@@ -1,29 +1,46 @@
 <template>
   <div class="page">
-    <h1>Калибровочные сессии</h1>
-    <div v-if="auth.can('ROLE_C_CALIBRATION')" class="head">
-      <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id" placeholder="Цикл" />
-      <Select v-model="group" :options="groups" placeholder="Функц. группа" />
-      <Select v-model="hostId" :options="users" option-label="full_name" option-value="id" placeholder="Ведущий" filter />
-      <Button label="Создать сессию" :loading="busy" @click="create" />
-      <Button icon="pi pi-sparkles" text rounded severity="secondary" aria-label="AI-пакет"
-            v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId" @click="exportAi" />
-      <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов" @select="importAi" />
+    <!-- форма создания сессии — отдельно от блока фильтров таблицы -->
+    <div class="head-row">
+      <h1 style="margin:0">Калибровочные сессии</h1>
+      <div class="head-actions">
+        <Select v-model="group" :options="groups" placeholder="Функц. группа" size="small" />
+        <Select v-model="hostId" :options="users" option-label="full_name" option-value="id"
+                placeholder="Ведущий" size="small" filter />
+        <Button label="Создать сессию" :loading="busy" @click="create" />
+        <Button icon="pi pi-sparkles" text rounded severity="secondary" aria-label="AI-пакет"
+              v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId" @click="exportAi" />
+        <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов" @select="importAi" />
+      </div>
     </div>
-    <AppTable :value="sessions" size="small" style="margin-top: 12px"
-               @row-click="(e: any) => $router.push(`/calibration/${e.data.id}`)"
-               style-cursor="cursor:pointer">
-      <Column field="title" header="Сессия" />
-      <Column field="group" header="Группа" />
-      <Column field="status" header="Статус">
+    <!-- строка — не кнопка: открытие сессии иконкой в «Действиях» (02-TABLES) -->
+    <AppTable :value="sessions" size="small" row-key="id" table-testid="calibration"
+              data-testid="calibration-table" striped-rows>
+      <template #filters>
+        <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id"
+                placeholder="Цикл" size="small" show-clear class="f-field"
+                data-testid="calibration-cycle-filter" @change="loadSessions" />
+      </template>
+      <Column field="title" header="Сессия" sortable />
+      <Column field="group" header="Группа" sortable />
+      <Column field="status" header="Статус" sortable>
         <template #body="{ data: s }">
           <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[s.status] || s.status" />
         </template>
       </Column>
-      <Column header="Прогресс">
+      <!-- «N / M» — по числу финализированных пунктов -->
+      <Column header="Прогресс" sortable sort-field="items_final">
         <template #body="{ data: s }">{{ s.items_final }} / {{ s.items_total }}</template>
       </Column>
-      <Column field="host" header="Ведущий" />
+      <Column field="host" header="Ведущий" sortable />
+      <Column header="Действия" style="width: 52px" frozen align-frozen="right">
+        <template #body="{ data: s }">
+          <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
+                  v-tooltip.top="'Открыть карточку сессии'"
+                  :data-testid="`calibration-open-${s.id}`"
+                  @click="router.push(`/calibration/${s.id}`)" />
+        </template>
+      </Column>
     </AppTable>
   </div>
 </template>
@@ -31,6 +48,7 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
@@ -43,6 +61,7 @@ import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
 const toast = useToast()
+const router = useRouter()
 const sessions = ref<any[]>([])
 const cycles = ref<any[]>([])
 const users = ref<any[]>([])
@@ -108,5 +127,6 @@ function downloadBlob(blob: Blob, name: string) {
 </script>
 
 <style scoped>
-.head { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.head-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 </style>

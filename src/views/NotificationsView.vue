@@ -68,7 +68,7 @@ function shortDate(iso: string): string {
 onMounted(load)
 
 async function load() {
-  const page = await notificationsApi.mine(PAGE, 0)
+  const page = await notificationsApi.mine(1, PAGE)
   items.value = page.items
   total.value = page.total
 }
@@ -76,7 +76,7 @@ async function load() {
 async function loadMore() {
   loading.value = true
   try {
-    const page = await notificationsApi.mine(PAGE, items.value.length)
+    const page = await notificationsApi.mine(Math.floor(items.value.length / PAGE) + 1, PAGE)
     items.value = [...items.value, ...page.items]
     total.value = page.total
   } finally { loading.value = false }

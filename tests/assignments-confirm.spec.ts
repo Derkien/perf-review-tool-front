@@ -170,7 +170,7 @@ describe('модалки подтверждения контура запуск�
     expect(reassessmentApi.launch).toHaveBeenCalled()
   })
 
-  it('отмена запуска из карточки: «Что/Кого» в модалке; отмена ничего не отправляет, ОК шлёт cancelLaunch', async () => {
+  it('отмена запуска из карточки: «Что/Кого» в модалке с каскадом; отмена ничего не отправляет, ОК шлёт cancelLaunch', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(CardWithDialog, { global: { stubs: { teleport: true } } })
     await settle()
@@ -178,17 +178,21 @@ describe('модалки подтверждения контура запуск�
     await settle()
     await nextTick()
 
+    // действие названо результатом; модалка объясняет каскад и называет затронутых
     const text = w.find('.p-dialog').text()
-    expect(text).toContain('Что: отмена 2 открытых заданий запуска #7')
-    expect(text).toContain('Кого: Иванов И.И., Сидоров С.С.')
+    expect(text).toContain('Отменить запуск #7?')
+    expect(text).toContain('Что: запуск #7')
+    expect(text).toContain('Открытые задания (')
+    expect(text).toContain('отменяются; сессии без открытых заданий переходят в «отменена»')
+    expect(text).toContain('Кого затронет: Иванов И.И., Сидоров С.С.')
 
     await clickModalButton(w, 'Отмена')
     expect(reassessmentApi.cancelLaunch).not.toHaveBeenCalled()
 
-    // повторный клик — подтверждение «Отменить» отправляет cancelLaunch с id запуска
+    // повторный клик — подтверждение «Отменить запуск» отправляет cancelLaunch с id запуска
     await w.find('[data-testid="launch-cancel"]').trigger('click')
     await settle()
-    await clickModalButton(w, 'Отменить')
+    await clickModalButton(w, 'Отменить запуск')
     expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
   })
 

@@ -27,6 +27,11 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly annulWhoLink: Locator
   readonly annulResultsNote: Locator
   readonly annulImpact: Locator
+  /** ссылки-«изучить» окна аннулирования — в соседней вкладке (change annul-dialog-context) */
+  readonly annulTasksLink: Locator
+  readonly annulNotifiedLink: Locator
+  readonly annulMarksLink: Locator
+  readonly annulVersionLink: Locator
   readonly filterNeedsReview: Locator
   /** фильтр «заполнено» — все стороны подтверждены (change assessment-launch-linkage) */
   readonly filterFilled: Locator
@@ -36,6 +41,10 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly filterOrgUnit: Locator
   readonly bulkExtend: Locator
   readonly bulkExtendFiltered: Locator
+  /** модалка разбора сессии (change assessment-review-correction) */
+  readonly reviewDialog: Locator
+  readonly reviewComment: Locator
+  readonly reviewClose: Locator
 
   constructor(page: Page) {
     super(page)
@@ -59,6 +68,10 @@ export class AssessmentSessionsPage extends AdminPage {
     this.annulWhoLink = page.getByTestId('annul-who-link')
     this.annulResultsNote = page.getByTestId('annul-results-note')
     this.annulImpact = page.getByTestId('annul-impact')
+    this.annulTasksLink = page.getByTestId('annul-tasks-link')
+    this.annulNotifiedLink = page.getByTestId('annul-notified-link')
+    this.annulMarksLink = page.getByTestId('annul-marks-link')
+    this.annulVersionLink = page.getByTestId('annul-version-link')
     this.filterNeedsReview = this.scope.getByTestId('filter-needs-review')
     this.filterFilled = this.scope.getByTestId('filter-filled')
     this.exportBtn = this.scope.getByTestId('sessions-export')
@@ -66,6 +79,9 @@ export class AssessmentSessionsPage extends AdminPage {
     this.bulkReviewedFiltered = this.scope.getByTestId('bulk-reviewed-filtered')
     this.bulkExtend = this.scope.getByTestId('bulk-extend')
     this.bulkExtendFiltered = this.scope.getByTestId('bulk-extend-filtered')
+    this.reviewDialog = page.getByTestId('session-review-dialog')
+    this.reviewComment = this.reviewDialog.getByTestId('review-comment')
+    this.reviewClose = this.reviewDialog.getByTestId('review-close')
   }
 
   /** Фильтр «Подразделение» (PrimeVue Select): охватывает подчинённые группы.
@@ -131,8 +147,25 @@ export class AssessmentSessionsPage extends AdminPage {
     return this.table.getByTestId(`session-reviewed-${id}`)
   }
 
-  rowReviewed(id: number): Locator {
-    return this.table.getByTestId(`row-reviewed-${id}`)
+  /** действие строки «Разобрать сессию» — диалог разбора
+   *  (change assessment-review-correction) */
+  rowReview(id: number): Locator {
+    return this.table.getByTestId(`row-review-${id}`)
+  }
+
+  /** Модалка разбора сессии: отметки загружены. */
+  async openReviewDialog() {
+    await this.reviewDialog.waitFor()
+    await this.reviewDialog.getByTestId('review-loading').waitFor({ state: 'detached' })
+  }
+
+  /** Оценка в колонке модалки разбора (PrimeVue Select): self/manager строки по
+   *  порядку; testid ячейки — review-<col>-<item_id>, нужен префиксный поиск. */
+  async pickReviewMark(col: 'self' | 'manager', itemIndex: number, value: string) {
+    await this.reviewDialog.locator(`[data-testid^="review-${col}-"]`)
+      .nth(itemIndex).click()
+    await this.page.getByRole('option', { name: value }).click()
+    await this.page.waitForTimeout(400)
   }
 
   async open() {
