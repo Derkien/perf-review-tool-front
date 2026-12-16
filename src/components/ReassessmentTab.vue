@@ -86,8 +86,9 @@
       <template #body="{ data: l }">{{ l.created_by?.name || '—' }}</template>
     </Column>
     <!-- действие — иконкой с подсказкой, как в остальных таблицах админки: ширины
-         колонок — под 1440, подпись на кнопке таблицу не влезает -->
-    <Column header="Действия" style="width: 52px">
+         колонок — под 1440, подпись на кнопке таблицу не влезает; колонка закреплена
+         справа: на панели уже 1440 таблица прокручивается, действие — на экране -->
+    <Column header="Действия" style="width: 52px" frozen align-frozen="right">
       <template #body="{ data: l }">
         <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
                 v-tooltip.top="'Открыть карточку запуска'"
