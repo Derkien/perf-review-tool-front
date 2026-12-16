@@ -210,12 +210,18 @@ export class SchemasPage extends AdminPage {
     await this.assessorsDialog.waitFor({ state: 'hidden' })
   }
 
-  /** Убрать ответственного из реестра — модалка с ФИО, подтверждение. */
+  /** Убрать ответственного из реестра — модалка с ФИО, подтверждение. Ответ удаления
+   *  ждём вместе с подтверждением: окно закрывается раньше ответа сервера, а сценарий
+   *  сразу читает сессию без автожидания (флейм полного прогона 16.12 на другой
+   *  раскладке стека). */
   async removeAssessor(name: string) {
     await this.assessorRow(name).getByRole('button', { name: 'Убрать' }).click()
     const confirm = this.page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
     await confirm.waitFor()
+    const removing = this.page.waitForResponse(
+      (r) => r.request().method() === 'DELETE' && r.url().includes('/assessors/'))
     await confirm.getByRole('button', { name: 'Убрать' }).click()
+    await removing
     await confirm.waitFor({ state: 'hidden' })
   }
 
