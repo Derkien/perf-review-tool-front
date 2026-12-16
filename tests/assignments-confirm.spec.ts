@@ -156,9 +156,10 @@ describe('модалки подтверждения контура запуск�
     const modal = w.find('.p-dialog')
     expect(modal.exists()).toBe(true)
     const text = modal.text()
-    // объект действия: сколько получит сессии и сколько пропущено, до нажатия
+    // объект действия: сколько получит сессии и сколько исключено оператором, до нажатия
+    // (незапускаемые в черновик не входят — чистый черновик)
     expect(text).toContain('Кого: 2 сотрудников получат сессии')
-    expect(text).toContain('пропущено: 1')
+    expect(text).toContain('исключено оператором: 0')
     expect(text).toContain('Дедлайн: без срока')
     expect(text).toContain('Запустить')
 

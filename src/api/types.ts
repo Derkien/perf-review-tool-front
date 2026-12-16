@@ -161,7 +161,8 @@ export interface paths {
         /**
          * Create Launch Draft
          * @description Сохранить черновик запуска (та же строка AssignmentLaunch со started_at
-         *     IS NULL): форма мастера сохраняется целиком, сотрудники не проверяются.
+         *     IS NULL): форма мастера сохраняется целиком; состав проверяется —
+         *     незапускаемый в employee_ids — 422 (D19).
          */
         post: operations["create_launch_draft_api_v1_admin_competency_reassessment_draft_post"];
         delete?: never;
@@ -180,7 +181,8 @@ export interface paths {
         get?: never;
         /**
          * Update Launch Draft
-         * @description Пересохранить черновик (только автор; запущенный — 409).
+         * @description Пересохранить черновик (общий — правит любой с правом запуска,
+         *     D21; запущенный — 409, состав — как в POST, 422 при незапускаемых).
          *
          *     Без записи в аудит: автосохранение уходит после каждого изменения черновика
          *     и заливало бы журнал; событиями остаются создание, удаление и запуск.
@@ -189,7 +191,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Launch Draft
-         * @description Удалить черновик (только автор; запущенный — 409).
+         * @description Удалить черновик (общий — любой с правом запуска, D21; запущенный — 409).
          */
         delete: operations["delete_launch_draft_api_v1_admin_competency_reassessment_draft__draft_id__delete"];
         options?: never;
@@ -3385,11 +3387,18 @@ export interface components {
              */
             responsibles: components["schemas"]["ResponsiblePick"][];
             selection: components["schemas"]["DraftSelectionIn"];
+            /**
+             * Skipped Ids
+             * @default []
+             */
+            skipped_ids: number[];
         };
         /**
          * DraftSelectionIn
-         * @description Сохраняемая форма черновика — та же выборка, что у запуска; сотрудники
-         *     здесь НЕ проверяются (черновик можно оставить недозаполненным).
+         * @description Сохраняемая форма черновика — та же выборка, что у запуска. Состав
+         *     проверяется (D19): каждый id в employee_ids должен быть запускаем сейчас,
+         *     иначе сохранение — 422 с перечнем «ФИО — причина»; прочие держит
+         *     skipped_ids черновика.
          */
         DraftSelectionIn: {
             /** Due Date */

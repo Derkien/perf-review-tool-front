@@ -1,12 +1,14 @@
 <template>
   <!-- Добавление сотрудников в черновик запуска (заказчик 16.12: точечный поиск
-       по ФИО не масштабируется на сложную оргструктуру — ищем по дереву
-       подразделений с поддеревом, группе и должности; добавленная строка сразу
-       уходит в черновик и исчезает из модалки) -->
+       по ФИО не масштабируется на сложную оргструктуру — ищем по дереву подразделений
+       с поддеревом, группе и должности; добавленная строка сразу уходит в черновик
+       и исчезает из модалки). Кандидаты — только те, кого система запустит: сотрудник
+       в активной переоценке в списке не предлагается, окно говорит, кого не показало -->
   <Dialog header="Добавить сотрудников в черновик" modal :visible="visible"
           :style="{ width: 'min(960px, 94vw)' }" data-testid="add-dialog" @update:visible="close">
+    <DraftSkippedList v-if="skipped.length" :rows="skipped" label="Не показаны" inline />
     <AppTable :value="candidates" row-key="id" size="small" table-testid="add-dialog-rows"
-              :empty-text="emptyText" scrollable>
+              :empty-text="emptyText" :loading="loading" scrollable>
       <template #filters>
         <TreeSelect v-model="unitSelection" v-model:expanded-keys="expandedKeys" :options="unitTree"
                     selection-mode="single"
@@ -53,6 +55,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import DraftSkippedList from './DraftSkippedList.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -60,17 +63,21 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import TreeSelect from 'primevue/treeselect'
 import { computed, ref, watch } from 'vue'
-import type { Employee } from '../api/endpoints'
+import type { Employee, LaunchPreviewRow } from '../api/endpoints'
 
 type OrgUnit = { id: number; parent_id: number | null; name: string; kind: string; path: string }
 
 const props = defineProps<{
   visible: boolean
-  /** активные сотрудники — источник кандидатов */
+  /** активные сотрудники, которых система запустит, — источник кандидатов */
   employees: Employee[]
   orgUnits: OrgUnit[]
-  /** состав черновика: кандидаты — все активные вне его */
+  /** состав черновика: кандидаты — все вне него */
   draftIds: number[]
+  /** кого из вне черновика система не запустит — окно называет число и причины */
+  skipped: LaunchPreviewRow[]
+  /** кандидаты считаются на сервере при открытии окна */
+  loading: boolean
   busy?: boolean
 }>()
 const emit = defineEmits<{ add: [employeeId: number]; 'update:visible': [v: boolean] }>()

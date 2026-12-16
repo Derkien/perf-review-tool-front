@@ -28,7 +28,7 @@ const DZIUBA_EMAIL = 'dziuba_v_s@itgri.ru'
 // сотрудник с двумя способными soft-оценщиками (Ковалёв, Логинов) — сценарий
 // черновика выбирает действующего не по умолчанию
 const DRAFT_SUBJECT_EMAIL = 'backendov_b_b@itgri.ru'
-// у Ковалёва минимальный период — добавление в черновик даёт строку с блоком
+// у Ковалёва минимальный период — окно добавления его не предлагает (чистый черновик)
 const KOVALEV_NAME = 'Ковалёв Тимур'
 
 /** ФИО и id сотрудника по email (id в e2e-мире вычисляются, не хардкодятся). */
@@ -286,7 +286,7 @@ test('запуск из карточки сотрудника — запуск �
   await expect(launches.counter('employees')).toContainText('1')
 })
 
-test('причина пропуска называет сессию, галочки нет, ссылка ведёт в карточку её запуска', async ({ page, request }) => {
+test('сотрудник с открытой сессией подсвечен в «Не включены», ссылка ведёт в карточку её запуска', async ({ page, request }) => {
   const auth = await adminAuth(request)
   const emp = await staffMember(request, auth, LINE_MANAGER.email)
   await resetFreshSessions(request, auth, emp.id)
@@ -299,17 +299,22 @@ test('причина пропуска называет сессию, галоч�
   await launches.selectGroup('backend')
   await launches.search(surnameOf(emp.full_name))
   await launches.show()
-  const row = launches.wizardRow(emp.full_name)
-  await expect(row).toContainText('Открыта сессия')
-  // заблокированный системой не включается: «Исключить» у него нет — только «Убрать»
-  await expect(row.getByRole('button', { name: 'Исключить', exact: true })).toHaveCount(0)
+  // чистый черновик (заказчик 16.12: «нельзя включать сотрудников, которые находятся в
+  // стадии активного»): сотрудник не в таблице, а подсвечен в «Не включены»
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('0')
   await expect(page.getByTestId('btn-launch')).toBeDisabled()
+  await expect(page.getByTestId('wizard-rows')).not.toContainText(emp.full_name)
+  await expect(page.getByTestId('draft-skipped')).toContainText('открытая сессия ассесмента — 1')
+  // окно «кто и почему»: причина называет сессию
+  await page.getByTestId('draft-skipped-open').click()
+  const skipped = page.getByTestId('draft-skipped-dialog')
+  await expect(skipped).toContainText(emp.full_name)
+  await expect(skipped).toContainText('Открыта сессия')
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/03-wizard-blocked-row.png' })
 
   // ссылка причины — в соседней вкладке: мастер с черновиком остаётся на месте
   // (заказчик 16.12: из черновика ссылками не уводим)
-  const blockLink = row.getByRole('link')
+  const blockLink = skipped.getByRole('link', { name: /к запуску #/ })
   await expect(blockLink).toHaveAttribute('target', '_blank')
   const [popup] = await Promise.all([page.waitForEvent('popup'), blockLink.click()])
   await expect(popup).toHaveURL(new RegExp(`/admin/reassessment/${launchId}$`))
@@ -393,16 +398,22 @@ test('черновик: исключить, добавить, выбрать о�
   await wizard.draftAction(subject.full_name, 'Вернуть').click()
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
 
-  // добавить точечно вне фильтров шага 1 — модалкой по оргструктуре/ФИО:
-  // Ковалёв упирается в минимальный период — строка с причиной, без «Исключить»
+  // окно добавления предлагает только тех, кого система запустит (заказчик 16.12:
+  // «нельзя включать сотрудников, которые находятся в стадии активного»): Ковалёв
+  // упирается в минимальный период — в списке его нет, окно называет его среди
+  // не показанных; добавление точки вне фильтров шага 1 — первым кандидатом
   await wizard.openAddDialog()
-  await wizard.addEmployee(KOVALEV_NAME)
-  const added = wizard.wizardRow(KOVALEV_NAME)
-  await expect(added).toContainText('минимальный период')
+  await expect(wizard.addDialog).toContainText('Ковалёв Тимур')
+  await expect(wizard.addDialogRow(KOVALEV_NAME)).toHaveCount(0)
+  const candidate = wizard.addDialog.getByRole('row').nth(1)
+  const candidateName = (await candidate.getByRole('cell').first().innerText())
+    .split('\n')[0]!.trim()
+  await candidate.getByRole('button', { name: 'Добавить', exact: true }).click()
+  const added = wizard.wizardRow(candidateName)
+  await expect(added).toContainText('запустится')
   // окно остаётся открытым (можно добавить ещё) — закрываем «Готово»
   await wizard.closeAddDialog()
-  await expect(wizard.draftAction(KOVALEV_NAME, 'Исключить')).toHaveCount(0)
-  await wizard.draftAction(KOVALEV_NAME, 'Убрать').click()
+  await wizard.draftAction(candidateName, 'Убрать').click()
   await expect(added).toHaveCount(0)
 
   // действующий soft — выбирается на месте, не тот, кого назначит система по умолчанию

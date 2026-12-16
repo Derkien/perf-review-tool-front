@@ -4,11 +4,14 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Select from 'primevue/select'
 import TreeSelect from 'primevue/treeselect'
-import type { Employee } from '../src/api/endpoints'
+import type { Employee, LaunchPreviewRow } from '../src/api/endpoints'
 
 // Модалка «Добавить сотрудников в черновик» (заказчик 16.12: точечный поиск по
 // ФИО не масштабируется на сложную оргструктуру — ищем по дереву подразделений
 // с поддеревом, группе и должности; добавленная строка сразу уходит в черновик).
+// Кандидатов считает мастер (предпросмотр при открытии окна): модалка получает только
+// запускаемых и список тех, кого не показало, — с причиной (заказчик 16.12: сотрудник в
+// активной переоценке в списке не предлагается).
 // Мокается только API-слой (в модалке запросов нет — данные приходят из мастера).
 vi.mock('../src/api/endpoints', () => ({}))
 
@@ -32,10 +35,11 @@ const EMPS = [
     position: 'Мобильный разработчик', grade: 'Средний', functional_group: 'android' },
 ] as unknown as Employee[]
 
-function mountDialog(props: Partial<{ draftIds: number[]; visible: boolean }> = {}) {
+function mountDialog(props: Partial<{ draftIds: number[]; visible: boolean; employees: Employee[];
+                                       skipped: LaunchPreviewRow[]; loading: boolean }> = {}) {
   return mount(DraftAddEmployeeDialog, {
     props: { visible: true, employees: EMPS, orgUnits: UNITS,
-             draftIds: [], ...props },
+             draftIds: [], skipped: [], loading: false, ...props },
     global: { stubs: { teleport: true } },
   })
 }
@@ -113,7 +117,7 @@ describe('DraftAddEmployeeDialog: добавление сотрудников в
       { id: 104, full_name: 'Мобильный Михаил', org_unit: 'Платформа', org_unit_id: 5,
         position: 'Разработчик', grade: 'Средний', functional_group: 'android' }] as unknown as Employee[]
     const w = mount(DraftAddEmployeeDialog, {
-      props: { visible: true, employees: emps, orgUnits: units, draftIds: [] },
+      props: { visible: true, employees: emps, orgUnits: units, draftIds: [], skipped: [], loading: false },
       global: { stubs: { teleport: true } },
     })
     await settle()
@@ -165,6 +169,50 @@ describe('DraftAddEmployeeDialog: добавление сотрудников в
     await w.find('[data-testid="add-dialog-done"]').trigger('click')
     await settle()
     expect(w.emitted('update:visible')).toEqual([[false]])
+    w.unmount()
+  })
+
+  it('не показанные — подсвечены с числом, причиной и именами (без второй модалки)', async () => {
+    const notShown: LaunchPreviewRow = {
+      employee_id: 107, name: 'Активов Акт Активович', org_unit: 'Android', grade: 'Средний',
+      create: false,
+      block: { code: 'open_session', text: 'Открыта сессия #31', available_from: null,
+               session_id: 31, launch_id: 6, missing_types: null },
+      parts: [],
+    }
+    const w = mountDialog({ skipped: [notShown] })
+    await settle()
+    const dialog = w.find('[data-testid="add-dialog"]')
+    expect(dialog.text()).toContain('Не показаны')
+    expect(w.find('[data-testid="add-dialog"] [data-testid="draft-skipped-count"]').text()).toBe('1')
+    expect(dialog.text()).toContain('открытая сессия ассесмента — 1')
+    // имя — прямо в подсветке; второй модалки внутри окна нет
+    expect(w.find('[data-testid="add-dialog"] [data-testid="draft-skipped-names"]').text())
+      .toBe(': Активов Акт Активович')
+    expect(w.find('[data-testid="draft-skipped-open"]').exists()).toBe(false)
+    expect(w.find('[data-testid="draft-skipped-dialog"]').exists()).toBe(false)
+    // в таблице кандидатов сотрудника нет
+    expect(w.find('[data-testid="add-dialog-rows"]').text()).not.toContain('Активов Акт Активович')
+    w.unmount()
+
+    // длинный список — первые восемь имён и число остальных
+    const many = Array.from({ length: 10 }, (_, i) =>
+      ({ ...notShown, employee_id: 200 + i, name: 'Сотрудник ' + (i + 1) }))
+    const w2 = mountDialog({ skipped: many })
+    await settle()
+    const names = w2.find('[data-testid="add-dialog"] [data-testid="draft-skipped-names"]').text()
+    expect(names).toContain('Сотрудник 8 и ещё 2')
+    expect(names).not.toContain('Сотрудник 9')
+    w2.unmount()
+  })
+
+  it('пока кандидаты считаются — лоадер, а не «никого нет»', async () => {
+    const w = mountDialog({ employees: [], loading: true })
+    await settle()
+    expect(w.find('.app-table-empty').exists()).toBe(false)
+    await w.setProps({ loading: false })
+    await settle()
+    expect(w.find('.app-table-empty').text()).toContain('Сотрудников с такими фильтрами нет')
     w.unmount()
   })
 

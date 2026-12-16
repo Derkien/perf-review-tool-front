@@ -62,7 +62,11 @@
                data-testid="draft-save-state">{{ saveLabel }}</div>
         </div>
       </div>
-      <p v-if="!rows.length" class="muted" data-testid="wizard-empty">
+      <!-- не включённые системой (заказчик 16.12: чистый черновик) — подсвечены над
+           таблицей: кто и почему, с путём административного решения -->
+      <DraftSkippedList v-if="skipped.length" :rows="skipped" :busy="busy" :recalc="!hasMinPeriod"
+                        :no-assessor-details="preview?.no_assessor_details || {}" @recalc="recalc" />
+      <p v-if="!rows.length && !skipped.length" class="muted" data-testid="wizard-empty">
         По заданным фильтрам сотрудников нет. Вернитесь и измените выборку.
       </p>
       <AppTable v-else :value="rows" row-key="employee_id" size="small" table-testid="wizard-rows"
@@ -71,7 +75,7 @@
           <!-- добавление сотрудников — модалкой с фильтрами по оргструктуре; действие
                подписано: голый «+» в ряду фильтров непонятен и на 1280 переносился один -->
           <Button icon="pi pi-plus" label="Добавить сотрудников" outlined size="small"
-                  severity="secondary" data-testid="draft-add" @click="addDialogVisible = true" />
+                  severity="secondary" data-testid="draft-add" @click="openAddDialog" />
           <span class="muted small draft-hint">Исключайте, возвращайте, убирайте строки
             и меняйте ответственных — запустятся строки «запустится».</span>
         </template>
@@ -101,28 +105,18 @@
             <span v-if="!r.parts.length" class="muted">—</span>
           </template>
         </Column>
-        <Column header="Состояние" style="min-width: 220px">
+        <Column header="Состояние" style="min-width: 160px">
           <template #body="{ data: r }">
-            <!-- пропущен системой: причина с датой и ссылкой на место решения -->
-            <template v-if="r.block">
-              <LaunchBlockInfo :block="r.block" />
-              <!-- назначенные без права — поимённо, как в отказе одиночного запуска -->
-              <div v-if="r.block.code === 'no_executors' && noAssessorDetail(r)" class="muted small"
-                   data-testid="wizard-no-assessor">
-                назначенные не могут оценивать: {{ noAssessorDetail(r) }}
-              </div>
-            </template>
-            <template v-else-if="isExcluded(r)">
-              <span class="pill pill-skip">исключён оператором</span>
-            </template>
-            <span v-else-if="!r.create" class="muted small">пропущен (причины — по этапам)</span>
+            <!-- в таблице только те, кого система запустит (чистый черновик): состояние
+                 одно — запустится либо исключён оператором -->
+            <span v-if="isExcluded(r)" class="pill pill-skip">исключён оператором</span>
             <span v-else class="state-ok" :data-testid="`draft-state-${r.employee_id}`">запустится</span>
           </template>
         </Column>
         <!-- действия иконками с подсказкой (заказчик 16.12); колонка закреплена справа -->
         <Column header="Действия" style="width: 122px" frozen align-frozen="right">
           <template #body="{ data: r }">
-            <Button v-if="canExclude(r)" icon="pi pi-minus-circle" text rounded size="small"
+            <Button v-if="!isExcluded(r)" icon="pi pi-minus-circle" text rounded size="small"
                     severity="warning" aria-label="Исключить"
                     v-tooltip.top="'Исключить из запуска'"
                     :data-testid="`draft-exclude-${r.employee_id}`" @click="exclude(r)" />
@@ -136,15 +130,17 @@
         </Column>
       </AppTable>
 
-      <!-- незавершённые прежние запуски по этому скоупу — предупреждение со ссылками
-           в соседней вкладке (из черновика не уводят, заказчик 16.12) -->
+      <!-- незавершённые прежние запуски по этому скоупу — предупреждение (запуск не
+           блокирует) с именами сотрудников черновика, у которых там незавершённая
+           работа; ссылки — в соседней вкладке, из черновика не уводят (заказчик 16.12) -->
       <Message v-if="preview?.previous_unfinished?.length" severity="warn" data-testid="previous-unfinished"
                style="margin-top: 10px">
         Незавершённые прежние запуски по этому скоупу (не блокируют):
-        <a v-for="p in preview.previous_unfinished" :key="p.launch_id"
-           :href="launchHref(p.launch_id)" target="_blank" rel="noopener" class="ulink">
-          запуск #{{ p.launch_id }} — открытых: {{ p.open_count }}
-        </a>
+        <span v-for="p in preview.previous_unfinished" :key="p.launch_id" class="unfinished">
+          <a :href="launchHref(p.launch_id)" target="_blank" rel="noopener" class="ulink">
+            запуск #{{ p.launch_id }} — открытых: {{ p.open_count }}</a>
+          <span v-if="namesOf(p).length" class="unfinished-names">· {{ namesOf(p).join(', ') }}</span>
+        </span>
       </Message>
 
       <!-- минимальный период обходит только администратор — причиной исключения;
@@ -164,9 +160,11 @@
       </div>
     </section>
 
-    <!-- добавление сотрудников: по оргструктуре, группе, должности, ФИО -->
-    <DraftAddEmployeeDialog v-model:visible="addDialogVisible" :employees="employees"
+    <!-- добавление сотрудников: по оргструктуре, группе, должности, ФИО; кандидаты —
+         только те, кого система запустит (заказчик 16.12) -->
+    <DraftAddEmployeeDialog v-model:visible="addDialogVisible" :employees="addEmployees"
                             :org-units="orgUnits" :draft-ids="draftIds" :busy="busy"
+                            :skipped="addSkipped" :loading="addLoading"
                             @add="addEmployee" />
   </div>
 </template>
@@ -174,7 +172,7 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import DraftAddEmployeeDialog from './DraftAddEmployeeDialog.vue'
-import LaunchBlockInfo from './LaunchBlockInfo.vue'
+import DraftSkippedList from './DraftSkippedList.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DatePicker from 'primevue/datepicker'
@@ -186,6 +184,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { reassessmentApi, staffApi, type Employee, type LaunchDraftBody,
          type LaunchPreviewRow } from '../api/endpoints'
+import { VERDICT_LABELS, isLaunchable } from '../domain/launchDraft'
 import { localDate, localIsoDate } from '../domain/date'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
@@ -212,10 +211,6 @@ const orgOptions = computed(() => orgUnits.value.map((u) => ({ label: u.name, va
 const employees = ref<Employee[]>([])
 
 const preview = ref<Awaited<ReturnType<typeof reassessmentApi.preview>> | null>(null)
-/** полный состав черновика: пересчёт, добавление и запуск идут по нему —
- *  фильтры шага 1 после «Показать» больше не участвуют (иначе вернули бы
- *  убранные строки) */
-const draftIds = ref<number[]>([])
 /** исключённые оператором строки черновика */
 const excluded = ref<Set<string>>(new Set())
 /** выбранные действующие: сотрудник × тип → ответственный; не выбранный тип
@@ -226,6 +221,13 @@ const choices = ref<Record<string, Record<string, number>>>({})
 //     «черновик должен иметь возможность сохраняться») ---
 const draftId = ref<number | null>(null)
 const addDialogVisible = ref(false)
+/** окно добавления: кандидаты — только те, кого система запустит; список считается
+ *  предпросмотром при каждом открытии (запускаемость меняется: сессии закрываются,
+ *  ответственные назначаются) */
+const addLoading = ref(false)
+const addLaunchable = ref(new Set<number>())
+const addSkipped = ref<LaunchPreviewRow[]>([])
+const addEmployees = computed(() => employees.value.filter((e) => addLaunchable.value.has(e.id)))
 const saveState = ref<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle')
 const savedAt = ref<Date | null>(null)
 
@@ -240,29 +242,30 @@ const saveLabel = computed(() => {
 
 const launchHref = (id: number) => router.resolve(`/admin/reassessment/${id}`).href
 
-/** подписи причин этапа — те же, что называла прежняя форма предпросмотра */
-const VERDICT_LABELS: Record<string, string> = {
-  'свежая оценка': 'свежая оценка',
-  'уже открытое задание': 'уже открытое задание',
-  'нет активной схемы': 'нет активной схемы скоупа',
-  'оценщик не назначен': 'нет назначенного ответственного по типу',
+/** чистый черновик (заказчик 16.12): таблица — только те, кого система запустит;
+ *  прочие строки предпросмотра — «Не включены» (DraftSkippedList) */
+const allRows = computed<LaunchPreviewRow[]>(() => preview.value?.rows || [])
+const rows = computed<LaunchPreviewRow[]>(() => allRows.value.filter(isLaunchable))
+const skipped = computed<LaunchPreviewRow[]>(() => allRows.value.filter((r) => !isLaunchable(r)))
+/** состав черновика двумя списками — так он и хранится на сервере: строки таблицы
+ *  (сервер проверяет, что каждого запустит) и не включённые (для показа причин и
+ *  пересчёта); пересчёт, добавление и запуск идут по ним, фильтры шага 1 после
+ *  «Показать» не участвуют (иначе вернули бы убранные строки) */
+const draftIds = computed(() => rows.value.map((r) => r.employee_id))
+const skippedIds = computed(() => skipped.value.map((r) => r.employee_id))
+const isExcluded = (r: LaunchPreviewRow) => excluded.value.has(String(r.employee_id))
+const launchableCount = computed(() => rows.value.filter((r) => !isExcluded(r)).length)
+const hasMinPeriod = computed(() => skipped.value.some((r) => r.block?.code === 'min_period'))
+
+/** сотрудник с незавершённой работой в прежнем запуске — по имени строки черновика */
+type Unfinished = NonNullable<Awaited<ReturnType<typeof reassessmentApi.preview>>['previous_unfinished']>[number]
+function namesOf(p: Unfinished): string[] {
+  return p.employee_ids.map((id) => allRows.value.find((r) => r.employee_id === id)?.name || '')
 }
+/** подписи причин этапа — те же, что называла прежняя форма предпросмотра */
 function verdictLabel(verdict: string): string {
   return VERDICT_LABELS[verdict] || verdict
 }
-/** расшифровка причины «нет ответственного»: кто из назначенных по каким типам
- *  оценить не может — тот же список, что называет отказ одиночного запуска */
-function noAssessorDetail(r: LaunchPreviewRow): string {
-  return (preview.value?.no_assessor_details || {})[r.name] || ''
-}
-
-const rows = computed<LaunchPreviewRow[]>(() => preview.value?.rows || [])
-const isExcluded = (r: LaunchPreviewRow) => excluded.value.has(String(r.employee_id))
-/** исключить из запуска может только строка, которую система запустила бы;
- *  заблокированная системой и так не идёт — у неё только «Убрать» */
-const canExclude = (r: LaunchPreviewRow) => !r.block && r.create && !isExcluded(r)
-const launchableCount = computed(() => rows.value.filter(canExclude).length)
-const hasMinPeriod = computed(() => rows.value.some((r) => r.block?.code === 'min_period'))
 
 /** действующий по умолчанию — кого назначит система (первый способный реестра) */
 function responsibleOf(r: LaunchPreviewRow, p: LaunchPreviewRow['parts'][number]): number | null {
@@ -329,6 +332,7 @@ function draftBody(): LaunchDraftBody {
       due_date: dueDate.value ? localIsoDate(dueDate.value) : null,
       reason: bypassReason.value.trim() || null,
     },
+    skipped_ids: [...skippedIds.value],
     excluded: [...excluded.value].map(Number).sort((a, b) => a - b),
     responsibles: Object.entries(choices.value).flatMap(([eid, byType]) =>
       Object.entries(byType).map(([typeCode, rid]) =>
@@ -410,22 +414,37 @@ async function show() {
   choices.value = {}
   await runPreview(step1Selection())
   if (preview.value) {
-    draftIds.value = rows.value.map((r) => r.employee_id)
     step.value = 2
     scheduleSave()
   }
 }
 
-/** добавление из модалки: превью по одному сотруднику, строка — в черновик */
+/** окно добавления: перед показом — кого из активных вне черновика система запустит
+ *  (запускаемость меняется: сессии закрываются, ответственные назначаются) */
+async function openAddDialog() {
+  addDialogVisible.value = true
+  addLoading.value = true
+  const outside = employees.value.map((e) => e.id)
+    .filter((id) => !allRows.value.some((r) => r.employee_id === id))
+  try {
+    const res = await reassessmentApi.preview(draftSelection(outside))
+    addLaunchable.value = new Set((res.rows || []).filter(isLaunchable).map((r) => r.employee_id))
+    addSkipped.value = (res.rows || []).filter((r) => !isLaunchable(r))
+  } catch { /* raise уже показал ошибку */ } finally {
+    addLoading.value = false
+  }
+}
+
+/** добавление из модалки: превью по одному сотруднику, строка — в черновик. Окно
+ *  предлагает только запускаемых; ставшего незапускаемым между списком и кликом
+ *  строка покажет «Не включены», а не молча исчезнет */
 async function addEmployee(id: number) {
-  if (!id || draftIds.value.includes(id)) return
+  if (!id || allRows.value.some((r) => r.employee_id === id)) return
   busy.value = true
   try {
     const res = await reassessmentApi.preview(draftSelection([id]))
-    draftIds.value = [...draftIds.value, id]
     preview.value = preview.value
-      ? { ...(preview.value as NonNullable<typeof preview.value>),
-          rows: [...rows.value, ...(res.rows || [])] }
+      ? { ...preview.value, rows: [...allRows.value, ...(res.rows || [])] }
       : res
     scheduleSave()
   } catch { /* raise уже показал ошибку */ } finally {
@@ -435,9 +454,8 @@ async function addEmployee(id: number) {
 
 /** «Убрать» — из черновика вовсе; план строки независим, пересчёт не нужен */
 function removeRow(r: LaunchPreviewRow) {
-  draftIds.value = draftIds.value.filter((x) => x !== r.employee_id)
   preview.value = preview.value
-    ? { ...preview.value, rows: rows.value.filter((x) => x.employee_id !== r.employee_id) }
+    ? { ...preview.value, rows: allRows.value.filter((x) => x.employee_id !== r.employee_id) }
     : null
   scheduleSave()
 }
@@ -452,29 +470,26 @@ function include(r: LaunchPreviewRow) {
   scheduleSave()
 }
 
-/** «Пересчитать»: полный пересчёт по текущему составу черновика (причина
- *  административного обхода периода уходит на сервер) */
+/** «Пересчитать»: полный пересчёт по обоим спискам черновика — строкам и не
+ *  включённым (ставший запускаемым вернётся в таблицу); причина административного
+ *  обхода периода уходит на сервер */
 function recalc() {
-  return runPreview(draftSelection(draftIds.value))
+  return runPreview(draftSelection([...draftIds.value, ...skippedIds.value]))
 }
 
 /** тело запуска: включённые строки — каждая с выбранным действующим по каждому
- *  типу (выбор — в params запуска и аудит); заблокированные системой строки тоже
- *  уходят — сервер пересчитает план и сохранит их пропуск в сводке запуска
- *  (карточка: «пропущенные при запуске»); «Исключить» и «Убрать» — убирают;
- *  существующий черновик конвертируется (draft_id — тот же launch_id) */
+ *  типу (выбор — в params запуска и аудит); исключённые оператором и не включённые
+ *  системой не уходят; существующий черновик конвертируется (draft_id — тот же
+ *  launch_id) */
 function launchBody() {
-  const included = new Set(rows.value.filter(canExclude).map((r) => String(r.employee_id)))
-  const ids = rows.value.filter((r) => r.block || included.has(String(r.employee_id)))
-    .map((r) => r.employee_id)
+  const included = rows.value.filter((r) => !isExcluded(r))
   return {
-    ...draftSelection(ids),
+    ...draftSelection(included.map((r) => r.employee_id)),
     ...(draftId.value !== null && { draft_id: draftId.value }),
-    responsibles: rows.value.filter((r) => included.has(String(r.employee_id)))
-      .flatMap((r) => r.parts
-        .filter((p) => p.stage === 'manager' && p.verdict === 'create')
-        .map((p) => ({ employee_id: r.employee_id, type_code: p.type_code as string,
-                       responsible_id: responsibleOf(r, p) as number }))),
+    responsibles: included.flatMap((r) => r.parts
+      .filter((p) => p.stage === 'manager' && p.verdict === 'create')
+      .map((p) => ({ employee_id: r.employee_id, type_code: p.type_code as string,
+                     responsible_id: responsibleOf(r, p) as number }))),
   }
 }
 
@@ -484,7 +499,7 @@ async function doLaunch() {
   const ok = await confirmDialog.ask({
     header: 'Запустить переоценку?',
     message: `Кого: ${launchableCount.value} сотрудников получат сессии`
-      + ` (пропущено: ${rows.value.length - launchableCount.value})`
+      + ` (исключено оператором: ${rows.value.length - launchableCount.value})`
       + `\nДедлайн: ${dueDate.value ? localIsoDate(dueDate.value) : 'без срока'}`
       + (reason ? `\nЗапуск до срока, причина: ${reason}` : ''),
     okLabel: 'Запустить',
@@ -509,10 +524,14 @@ async function doLaunch() {
 }
 
 /** возобновление черновика (/new?draft=ID): поля шага 1 из выборки, строки —
- *  из состава, настройки строк — из сохранённого; правки на месте не помечаются */
+ *  из состава, настройки строк — из сохранённого; правки на месте не помечаются.
+ *  Состав пересчитывается по актуальным данным: ставший запускаемым вернётся в
+ *  таблицу, переставший — уйдёт в «Не включены»; изменившееся деление сохраняется */
 async function resumeDraft(id: number) {
   busy.value = true
   restoring = true
+  let resplit = false
+  const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x))
   try {
     const card = await reassessmentApi.launchCard(id)
     if (card.status !== 'draft') return // уже запущен — открываем пустой шаг 1
@@ -522,11 +541,12 @@ async function resumeDraft(id: number) {
     q.value = card.selection?.q ?? ''
     dueDate.value = card.selection?.due_date ? localDate(card.selection.due_date) : null
     bypassReason.value = card.selection?.reason ?? ''
-    // состав — вся сохранённая выборка: исключённые строки остаются в черновике,
-    // их можно вернуть; «к запуску» (employee_ids) — выборка без них
-    draftIds.value = card.selection?.employee_ids ?? card.employee_ids
-    await runPreview(draftSelection(draftIds.value))
-    excluded.value = new Set((card.excluded || []).map(String))
+    // оба списка черновика: строки таблицы (с исключёнными — их можно вернуть)
+    // и не включённые системой
+    const saved = [...(card.selection?.employee_ids ?? card.employee_ids),
+                   ...(card.skipped_ids || [])]
+    await runPreview(draftSelection(saved))
+    excluded.value = new Set((card.excluded || []).filter((x) => draftIds.value.includes(x)).map(String))
     // выбранные действующие — только для живых строк состава
     const live = new Set(rows.value.map((r) => String(r.employee_id)))
     const restored: Record<string, Record<string, number>> = {}
@@ -536,11 +556,15 @@ async function resumeDraft(id: number) {
                                           [r.type_code]: r.responsible_id }
     }
     choices.value = restored
-    if (preview.value) step.value = 2
+    if (preview.value) {
+      step.value = 2
+      resplit = !sameSet(card.selection?.employee_ids ?? card.employee_ids, draftIds.value)
+    }
   } catch { /* raise уже показал ошибку; остаёмся на шаге 1 */ } finally {
     restoring = false
     busy.value = false
   }
+  if (resplit) scheduleSave()
 }
 
 onMounted(async () => {
@@ -591,7 +615,9 @@ onMounted(async () => {
 .state-ok { color: #15803d; font-weight: 600; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.previous-unfinished .ulink { margin-right: 8px; }
+.previous-unfinished .ulink { margin-right: 4px; }
+.unfinished { margin-right: 12px; }
+.unfinished-names { color: #92400e; }
 .muted { color: #64748b; }
 .small { font-size: 0.82rem; }
 </style>

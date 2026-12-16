@@ -1480,13 +1480,15 @@ export type LaunchPreviewRow = {
 /** Карточка запуска: строка списка + пропущенные при запуске; состав — реестры с фильтром
  *  по запуску; employee_ids — сотрудники запуска для «Повторить запуск».
  *  У черновика (status 'draft') — сохранённая выборка шага 1 (selection) и настройки
- *  строк (excluded/responsibles) — возобновление мастера (/new?draft=ID). */
+ *  строк (excluded/responsibles), skipped_ids — кого система не запустит (заказчик
+ *  16.12: чистый черновик) — возобновление мастера (/new?draft=ID). */
 export type LaunchCard = LaunchRow & {
   skipped: { employee_id: number; name: string; block: LaunchBlock }[]
   employee_ids: number[]
   selection?: LaunchDraftSelection | null
   excluded?: number[]
   responsibles?: { employee_id: number; type_code: string; responsible_id: number }[]
+  skipped_ids?: number[]
 }
 
 export type ReassessmentSummary = {
@@ -1500,7 +1502,10 @@ export type ReassessmentSummary = {
   skipped: Record<string, string[]>
   /** сотрудник → «тип: назначенные без права (причина)» по причине «оценщик не назначен» */
   no_assessor_details: Record<string, string>
-  previous_unfinished?: { launch_id: number; source: string; open_count: number }[]
+  /** сотрудники запускаемых строк черновика с незавершённой работой в том запуске
+   *  (объект или исполнитель открытого задания) — предупреждение называет их */
+  previous_unfinished?: { launch_id: number; source: string; open_count: number;
+                          employee_ids: number[] }[]
   /** шаг «Проверьте список»: по сотруднику — что произойдёт или причина пропуска (только предпросмотр) */
   rows?: LaunchPreviewRow[]
 }
@@ -1605,9 +1610,12 @@ export type LaunchDraftSelection = {
   due_date: string | null
   reason: string | null
 }
-/** Тело черновика: выборка + настройки строк (исключения, явные действующие). */
+/** Тело черновика: выборка (employee_ids — строки таблицы, сервер проверяет, что каждого
+ *  запустит), skipped_ids — кого система не запустит (для показа причин и пересчёта),
+ *  настройки строк (исключения, явные действующие). */
 export type LaunchDraftBody = {
   selection: LaunchDraftSelection
+  skipped_ids: number[]
   excluded: number[]
   responsibles: { employee_id: number; type_code: string; responsible_id: number }[]
 }
@@ -1623,7 +1631,8 @@ export const reassessmentApi = {
     if (error) raise(error, '/admin/competency-reassessment/draft')
     return data as never
   },
-  /** только автору; 409 — черновик уже запущен */
+  /** 409 — черновик уже запущен; черновики общие: правит любой с правом запуска.
+   *  422 — в составе сотрудник, которого система не запустит (состав не изменился) */
   async saveDraft(id: number, body: LaunchDraftBody): Promise<LaunchDraftSaved> {
     const { data, error } = await client.PUT(`/admin/competency-reassessment/draft/${id}` as never,
                                              { body } as never)

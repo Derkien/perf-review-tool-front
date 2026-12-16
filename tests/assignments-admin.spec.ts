@@ -17,7 +17,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
       selected: 3, freshness_days: 30,
       created: { 'competency-self': 2, 'competency-manager-soft': 1, 'competency-manager-hard': 0 },
       no_assessor_details: {}, skipped: { 'свежая оценка': ['Петров П.П.'] },
-      previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2 }],
+      previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2, employee_ids: [] }],
     })),
     launch: vi.fn(async () => ({
       launch_id: 7, selected: 3, preexisting_open: 1, freshness_days: 30,

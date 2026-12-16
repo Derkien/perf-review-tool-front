@@ -5,7 +5,7 @@ import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import Select from 'primevue/select'
 import DatePicker from 'primevue/datepicker'
-import type { LaunchCard, LaunchRow, ReassessmentSummary } from '../src/api/endpoints'
+import type { LaunchCard, LaunchPreviewRow, LaunchRow, ReassessmentSummary } from '../src/api/endpoints'
 
 // change assessment-launch-linkage: запуск — сущность. Список (ReassessmentTab),
 // карточка (LaunchView) и мастер (LaunchWizardView) — контур запуска переоценки.
@@ -73,7 +73,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
               executors: [], duplicate_id: null },
           ] },
       ],
-      previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2 }],
+      previous_unfinished: [{ launch_id: 4, source: 'schema_activation', open_count: 2, employee_ids: [101] }],
     })),
     launch: vi.fn(async (): Promise<ReassessmentSummary> => ({
       launch_id: 7, selected: 2, preexisting_open: 0,
@@ -135,6 +135,7 @@ vi.mock('../src/api/endpoints', () => ({
       { id: 101, full_name: 'Тестов Тест Тестович', functional_group: 'backend' },
       { id: 102, full_name: 'Сидорова Сидор Сидоровна', functional_group: 'backend' },
       { id: 105, full_name: 'Доднов Дод Додонович', functional_group: 'backend' },
+      { id: 106, full_name: 'Активов Акт Активович', functional_group: 'backend' },
     ]),
     orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Платформа', kind: 'dept', path: 'Платформа' }]),
   },
@@ -718,7 +719,17 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
       employee_ids: undefined, due_date: null, reason: null })
     expect(w.find('[data-testid="wizard-step-2"]').exists()).toBe(true)
     expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('2')
-    expect(w.find('[data-testid="wizard-step-2"]').text()).toContain('из 4')
+    expect(w.find('[data-testid="wizard-step-2"]').text()).toContain('из 2')
+    // чистый черновик (заказчик 16.12): незапускаемые — не в таблице, а подсвечены
+    // строкой «Не включены» со счётчиком по причинам
+    const table = w.find('[data-testid="wizard-rows"]').text()
+    expect(table).not.toContain('Бэкендов Борис')
+    expect(table).not.toContain('Новичков Новый')
+    const skippedNote = w.find('[data-testid="draft-skipped"]').text()
+    expect(skippedNote).toContain('Не включены')
+    expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('2')
+    expect(skippedNote).toContain('открытая сессия ассесмента — 1')
+    expect(skippedNote).toContain('свежая оценка — 1')
     // крошка: список запусков достижим, черновик ещё не создан
     expect(w.find('[data-testid="crumb-draft"]').text()).toBe('Новый запуск')
     expect(w.find('[data-testid="launch-back"]').attributes('to')).toBe('/admin/reassessment')
@@ -746,30 +757,43 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
       .find((c) => c.attributes('data-testid') === 'draft-responsible-101-hard')!
     expect(sel.props('modelValue')).toBe(9)
     expect(text).toContain('Гриценко Ольга')
-    // состояния: запустится / пропущен с причиной / исключение оператора ещё не случилось
+    // в таблице только запускаемые: состояние — запустится, у каждого «Исключить»;
+    // этап, который не создаётся, — причиной в колонке ответственных
     expect(w.find('[data-testid="draft-state-101"]').text()).toBe('запустится')
     expect(w.find('[data-testid="draft-state-102"]').exists()).toBe(true)
     expect(text).toContain('свежая оценка')
-    expect(text).toContain('Открыта сессия #21')
-    // заблокированный системой: ни «Исключить», ни «Вернуть» — только «Убрать»
-    expect(w.find('[data-testid="draft-exclude-103"]').exists()).toBe(false)
-    expect(w.find('[data-testid="draft-return-103"]').exists()).toBe(false)
-    expect(w.find('[data-testid="draft-remove-103"]').exists()).toBe(true)
-    // «пропущен (причины — по этапам)»: всё вне запуска без блока (Новичков)
-    expect(text).toContain('пропущен (причины — по этапам)')
-    // у запускаемых «Исключить» есть
     expect(w.find('[data-testid="draft-exclude-101"]').exists()).toBe(true)
-    // незавершённые прежние запуски — предупреждением со ссылкой в соседней вкладке
+    expect(w.find('[data-testid="draft-exclude-103"]').exists()).toBe(false)
+    expect(w.find('[data-testid="draft-remove-103"]').exists()).toBe(false)
+    // окно «Не включены»: кто и почему — причина с ссылкой на место решения
+    expect(w.find('[data-testid="draft-skipped-dialog"]').exists()).toBe(false)
+    await w.find('[data-testid="draft-skipped-open"]').trigger('click')
+    await settle()
+    const skippedDialog = w.find('[data-testid="draft-skipped-dialog"]')
+    expect(skippedDialog.text()).toContain('Кто не включён в черновик')
+    expect(skippedDialog.text()).toContain('Бэкендов Борис')
+    expect(skippedDialog.text()).toContain('Открыта сессия #21')
+    expect(skippedDialog.text()).toContain('Новичков Новый')
+    expect(skippedDialog.text()).toContain('свежая оценка')
+    // путь административного решения — назван (заказчик 16.12)
+    expect(skippedDialog.text()).toContain('администратор закроет ту сессию с причиной')
+    const blockLink = w.find('[data-testid="launch-block-session-21"]')
+    expect(blockLink.attributes('href')).toBe('/admin/reassessment/4')
+    expect(blockLink.attributes('target')).toBe('_blank')
+    expect(blockLink.attributes('rel')).toBe('noopener')
+    await w.find('[data-testid="draft-skipped-done"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="draft-skipped-dialog"]').exists()).toBe(false)
+    // незавершённые прежние запуски — предупреждением (запуск не блокируют) со
+    // ссылкой в соседней вкладке и именами сотрудников с незавершённой работой там
     const unfinished = w.find('[data-testid="previous-unfinished"]')
+    expect(unfinished.text()).toContain('не блокируют')
     expect(unfinished.text()).toContain('запуск #4')
+    expect(unfinished.text()).toContain('Тестов Тест Тестович')
     const prevLink = unfinished.find('a')
     expect(prevLink.attributes('href')).toBe('/admin/reassessment/4')
     expect(prevLink.attributes('target')).toBe('_blank')
     expect(prevLink.attributes('rel')).toBe('noopener')
-    // ссылка причины блока — тоже в соседней вкладке
-    const blockLink = w.find('[data-testid="launch-block-session-21"]')
-    expect(blockLink.attributes('target')).toBe('_blank')
-    expect(blockLink.attributes('rel')).toBe('noopener')
     // состояние черновика сразу после правки — «Сохранение…» (дебаунс), затем «Сохранено»
     expect(w.find('[data-testid="draft-save-state"]').text()).toBe('Сохранение…')
     await settle(700)
@@ -780,7 +804,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     w.unmount()
   })
 
-  it('исключение и возврат строки меняют тело запуска; заблокированный уходит — сервер запишет пропуск', async () => {
+  it('исключение и возврат строки меняют тело запуска; в теле — только включённые строки таблицы', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
     await settle()
@@ -793,17 +817,17 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
 
     await w.find('[data-testid="btn-launch"]').trigger('click')
     await settle()
-    // включённые + заблокированный системой (его пропуск — в сводку запуска);
+    // включённые строки таблицы; не включённые системы в теле нет (чистый черновик),
     // исключённая оператором строка не уходит; перед запуском черновик сохранён
     // и конвертируется — тело несёт draft_id
     expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
     expect(reassessmentApi.launch).toHaveBeenCalledWith({
       functional_group: null, org_unit_id: null, q: null,
-      employee_ids: [101, 103], due_date: null, reason: null, draft_id: 900,
+      employee_ids: [101], due_date: null, reason: null, draft_id: 900,
       responsibles: [{ employee_id: 101, type_code: 'hard', responsible_id: 9 }],
     })
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('пропущено: 3') }))
+      message: expect.stringContaining('исключено оператором: 1') }))
 
     await w.find('[data-testid="draft-return-102"]').trigger('click')
     await settle()
@@ -811,7 +835,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     await w.find('[data-testid="btn-launch"]').trigger('click')
     await settle()
     expect(reassessmentApi.launch).toHaveBeenLastCalledWith(expect.objectContaining({
-      employee_ids: [101, 102, 103] }))
+      employee_ids: [101, 102] }))
     w.unmount()
   })
 
@@ -846,35 +870,51 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     await settle(700)
   })
 
-  it('добавление сотрудника — модалка по оргструктуре, превро по employee_ids, строка в черновике', async () => {
+  it('добавление сотрудника — модалка по оргструктуре; кандидаты — только запускаемые; строка в черновике', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
     await settle()
     await show(w)
-    // ответ добавления — после «Показать»: мок на следующий вызов превью
-    reassessmentMock.preview.mockResolvedValueOnce({
-      selected: 1,
-      created: { 'competency-self': 1, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
-      skipped: {},
-      no_assessor_details: {},
-      rows: [{ employee_id: 105, name: 'Доднов Дод Додонович', org_unit: null,
-               grade: 'Младший', create: true, block: null,
-               parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
-                         executors: [], duplicate_id: null }] }],
-    } as ReassessmentSummary)
-    // «Добавить сотрудника» — иконка-кнопка с модалкой (сложная оргструктура:
-    // поиск по подразделению с поддеревом, группе и ФИО)
+    const row = (id: number, name: string, create = true): LaunchPreviewRow => ({
+      employee_id: id, name, org_unit: null, grade: 'Младший', create,
+      block: create ? null : { code: 'open_session', text: 'Открыта сессия #31', available_from: null,
+                               session_id: 31, launch_id: 6, missing_types: null },
+      parts: create
+        ? [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
+            executors: [], duplicate_id: null }]
+        : [],
+    })
+    // окно при открытии спрашивает предпросмотр по всем активным вне черновика
+    // (101, 102 — в таблице); добавленный запрашивается один — независимо от фильтров шага 1
+    reassessmentMock.preview
+      .mockResolvedValueOnce({ selected: 2, created: { 'competency-self': 1 },
+                               skipped: {}, no_assessor_details: {},
+                               rows: [row(105, 'Доднов Дод Додонович'),
+                                      row(106, 'Активов Акт Активович', false)] } as ReassessmentSummary)
+      .mockResolvedValueOnce({ selected: 1, created: { 'competency-self': 1 },
+                               skipped: {}, no_assessor_details: {},
+                               rows: [row(105, 'Доднов Дод Додонович')] } as ReassessmentSummary)
     await w.find('[data-testid="draft-add"]').trigger('click')
     await settle()
     const dialog = w.find('[data-testid="add-dialog"]')
     expect(dialog.exists()).toBe(true)
     expect(dialog.text()).toContain('Добавить сотрудников в черновик')
-    // Доднов вне черновика — среди кандидатов; находящиеся в черновике — нет
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith({
+      functional_group: null, org_unit_id: null, q: null, employee_ids: [105, 106],
+      due_date: null, reason: null })
+    // кандидаты — вне черновика и запускаемые; сотрудник в активной переоценке не
+    // предлагается — окно называет, кого не показало и почему (заказчик 16.12)
     expect(w.find('[data-testid="add-dialog-add-105"]').exists()).toBe(true)
+    expect(w.find('[data-testid="add-dialog-add-106"]').exists()).toBe(false)
+    // в таблице кандидатов его нет — только имя в подсветке «Не показаны»
+    expect(w.find('[data-testid="add-dialog-rows"]').text()).not.toContain('Активов Акт Активович')
+    expect(dialog.text()).toContain('Не показаны')
+    expect(dialog.text()).toContain(': Активов Акт Активович')
+    expect(w.find('[data-testid="add-dialog"] [data-testid="draft-skipped-count"]').text()).toBe('1')
+    expect(dialog.text()).toContain('открытая сессия ассесмента — 1')
     expect(w.find('[data-testid="add-dialog-add-101"]').exists()).toBe(false)
     await w.find('[data-testid="add-dialog-add-105"]').trigger('click')
     await settle()
-    // добавленный запрашивается один, независимо от фильтров шага 1
     expect(reassessmentApi.preview).toHaveBeenLastCalledWith({
       functional_group: null, org_unit_id: null, q: null, employee_ids: [105],
       due_date: null, reason: null })
@@ -889,38 +929,48 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     expect(w.find('[data-testid="wizard-rows"]').text()).toContain('Доднов Дод Додонович')
 
     // «Убрать» — из черновика вовсе, без запроса
-    await w.find('[data-testid="draft-remove-103"]').trigger('click')
+    await w.find('[data-testid="draft-remove-101"]').trigger('click')
     await settle()
-    expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Бэкендов Борис')
-    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('3')
-    // состав черновика автосохранением уходит на сервер (заказчик 16.12)
+    expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Тестов Тест Тестович')
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('2')
+    // состав автосохранением уходит на сервер двумя списками: строки таблицы (их
+    // сервер проверяет) и не включённые системой
     await settle(700)
     expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
     expect(reassessmentApi.createDraft).toHaveBeenCalledWith(expect.objectContaining({
-      selection: expect.objectContaining({ employee_ids: [101, 102, 104, 105] }) }))
+      selection: expect.objectContaining({ employee_ids: [102, 105] }),
+      skipped_ids: [103, 104] }))
     w.unmount()
   })
 
   it('возобновление черновика (?draft=ID): поля шага 1 и настройки строк из сохранённого, шаг 2 сразу', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     routeMock.query = { draft: '12' }
+    // сервер возвращает только запрошенных — 104 в сохранённом составе нет
+    reassessmentMock.preview.mockResolvedValueOnce({ ...(await reassessmentMock.preview()),
+      rows: (await reassessmentMock.preview()).rows!.filter((r) => r.employee_id !== 104) })
     reassessmentMock.launchCard.mockResolvedValueOnce({
       ...(await reassessmentMock.launchCard()),
-      // состав черновика — вся выборка (101, 102, 103); 102 исключён, поэтому
-      // «к запуску» (employee_ids) — без него
-      id: 12, status: 'draft', employee_ids: [101, 103],
+      // черновик хранит два списка: строки таблицы (101, 102 — 102 исключён, поэтому
+      // «к запуску» без него) и не включённых (103 — открытая сессия)
+      id: 12, status: 'draft', employee_ids: [101],
       selection: { functional_group: 'backend', org_unit_id: 1, q: 'сидоров',
-                   employee_ids: [101, 102, 103], due_date: '2030-06-15', reason: 'особый случай' },
+                   employee_ids: [101, 102], due_date: '2030-06-15', reason: 'особый случай' },
+      skipped_ids: [103],
       excluded: [102],
       responsibles: [{ employee_id: 101, type_code: 'hard', responsible_id: 11 }],
     } as LaunchCard)
     const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(reassessmentApi.launchCard).toHaveBeenCalledWith(12)
-    // пересчёт — по всему составу черновика, с сохранёнными сроком и причиной
-    expect(reassessmentApi.preview).toHaveBeenCalledWith({
+    // пересчёт — по обоим спискам черновика (строки и не включённые), с сохранёнными
+    // сроком и причиной
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith({
       functional_group: null, org_unit_id: null, q: null, employee_ids: [101, 102, 103],
       due_date: '2030-06-15', reason: 'особый случай' })
+    // не включённый — подсвечен, в таблице его нет
+    expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Бэкендов Борис')
     // шаг 2 открыт сразу, крошка называет черновик
     expect(w.find('[data-testid="wizard-step-2"]').exists()).toBe(true)
     expect(w.find('[data-testid="crumb-draft"]').text()).toBe('Черновик #12')
@@ -972,9 +1022,93 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     await settle()
     await w.find('[data-testid="btn-show"]').trigger('click')
     await settle()
-    expect(w.find('[data-testid="wizard-rows"]').text()).toContain('Нет ответственного: Харды (hard)')
+    // сотрудник без ответственного — не в таблице, а в «Не включены» (чистый черновик)
+    expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Бэкендов Борис')
+    await w.find('[data-testid="draft-skipped-open"]').trigger('click')
+    await settle()
+    const dialog = w.find('[data-testid="draft-skipped-dialog"]')
+    expect(dialog.text()).toContain('Нет ответственного: Харды (hard)')
     expect(w.find('[data-testid="wizard-no-assessor"]').text())
       .toContain('назначенные не могут оценивать: hard: Рукля Р.Р. (без права разметки)')
+    // назначить ответственного — ссылкой в соседнюю вкладку
+    const assign = w.find('[data-testid="launch-block-assign-hard"]')
+    expect(assign.attributes('target')).toBe('_blank')
+    expect(assign.attributes('rel')).toBe('noopener')
+    w.unmount()
+    await settle(700)
+  })
+
+  it('возобновление: состав пересчитан по актуальным данным — изменившееся деление сохраняется', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    routeMock.query = { draft: '13' }
+    reassessmentMock.launchCard.mockResolvedValueOnce({
+      ...(await reassessmentMock.launchCard()),
+      // сохранено: строки 101, 102, 103; с тех пор у 102 открылась сессия
+      id: 13, status: 'draft', employee_ids: [101, 102, 103],
+      selection: { functional_group: null, org_unit_id: null, q: null,
+                   employee_ids: [101, 102, 103], due_date: null, reason: null },
+      skipped_ids: [], excluded: [], responsibles: [],
+    } as LaunchCard)
+    const base = (await reassessmentMock.preview()).rows!
+    reassessmentMock.preview.mockResolvedValueOnce({ ...(await reassessmentMock.preview()),
+      rows: base.filter((r) => r.employee_id !== 104).map((r) => r.employee_id === 102
+        ? { ...r, create: false,
+            block: { code: 'open_session', text: 'Открыта сессия #35', available_from: null,
+                     session_id: 35, launch_id: 8, missing_types: null }, parts: [] }
+        : r) })
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith(expect.objectContaining({
+      employee_ids: [101, 102, 103] }))
+    // 102 ушёл из таблицы в «Не включены» — сотруднику с открытой сессией запуск не грозит
+    expect(w.find('[data-testid="draft-state-102"]').exists()).toBe(false)
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('2')
+    expect(w.find('[data-testid="draft-skipped"]').text()).toContain('открытая сессия ассесмента — 2')
+    // новое деление сохранено тем же черновиком
+    await settle(700)
+    expect(reassessmentApi.saveDraft).toHaveBeenCalledTimes(1)
+    expect(reassessmentApi.saveDraft).toHaveBeenCalledWith(13, expect.objectContaining({
+      selection: expect.objectContaining({ employee_ids: [101] }),
+      skipped_ids: [102, 103] }))
+    expect(reassessmentApi.createDraft).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('«Пересчитать»: ставший запускаемым возвращается в таблицу — пересчёт по обоим спискам', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const base = (await reassessmentMock.preview()).rows!
+    const blocked = (id: number, name: string): LaunchPreviewRow => ({
+      employee_id: id, name, org_unit: null, grade: 'Младший', create: false,
+      block: { code: 'open_session', text: 'Открыта сессия #21', available_from: null,
+               session_id: 21, launch_id: 4, missing_types: null },
+      parts: [],
+    })
+    const create = (id: number, name: string): LaunchPreviewRow => ({
+      employee_id: id, name, org_unit: null, grade: 'Младший', create: true, block: null,
+      parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
+                executors: [], duplicate_id: null }],
+    })
+    const summary = await reassessmentMock.preview()
+    reassessmentMock.preview
+      .mockResolvedValueOnce({ ...summary,
+                               rows: [create(101, 'Тестов Тест Тестович'), blocked(103, 'Бэкендов Борис')] })
+      // администратор закрыл прежнюю сессию — после пересчёта Бэкендов запускаем
+      .mockResolvedValueOnce({ ...summary,
+                               rows: [create(101, 'Тестов Тест Тестович'), create(103, 'Бэкендов Борис')] })
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('1')
+    await w.find('[data-testid="draft-skipped-recalc"]').trigger('click')
+    await settle()
+    expect(reassessmentApi.preview).toHaveBeenLastCalledWith(expect.objectContaining({
+      employee_ids: [101, 103] }))
+    expect(w.find('[data-testid="draft-state-103"]').text()).toBe('запустится')
+    expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('2')
+    expect(w.find('[data-testid="draft-skipped"]').exists()).toBe(false)
     w.unmount()
     await settle(700)
   })
@@ -1157,7 +1291,8 @@ describe('LaunchWizardView: автосохранение черновика (lau
     expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
     expect(reassessmentApi.createDraft).toHaveBeenCalledWith({
       selection: { functional_group: 'backend', org_unit_id: null, q: null,
-                   employee_ids: [101, 102, 103, 104], due_date: null, reason: null },
+                   employee_ids: [101, 102], due_date: null, reason: null },
+      skipped_ids: [103, 104],
       excluded: [], responsibles: [] })
     expect(w.find('[data-testid="draft-save-state"]').text()).toMatch(/^Сохранено в \d{2}:\d{2}$/)
 
@@ -1167,7 +1302,8 @@ describe('LaunchWizardView: автосохранение черновика (lau
     expect(reassessmentApi.saveDraft).toHaveBeenCalledTimes(1)
     expect(reassessmentApi.saveDraft).toHaveBeenCalledWith(900, {
       selection: { functional_group: 'backend', org_unit_id: null, q: null,
-                   employee_ids: [101, 102, 103, 104], due_date: null, reason: null },
+                   employee_ids: [101, 102], due_date: null, reason: null },
+      skipped_ids: [103, 104],
       excluded: [102], responsibles: [] })
     // изменение срока уходит тем же обновлением
     reassessmentMock.saveDraft.mockClear()

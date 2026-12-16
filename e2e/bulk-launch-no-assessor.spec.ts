@@ -24,7 +24,7 @@ async function enterAs(r: APIRequestContext, user: { email: string; role: string
   expect(resp.status(), `вход ${user.email}: ${await resp.text()}`).toBe(200)
 }
 
-test('мастер запуска называет назначенных без права рядом с причиной пропуска', async ({ page, request }) => {
+test('мастер запуска называет назначенных без права рядом с причиной пропуска — в «Не включены»', async ({ page, request }) => {
   const auth = await adminAuth(request)
   await resetFreshSessions(request, auth, await employeeId(request, SUBJECT.email))
   try {
@@ -37,21 +37,25 @@ test('мастер запуска называет назначенных без
     await launches.selectGroup('backend')
     await launches.search(SUBJECT.name.split(' ')[0]!)
     await launches.show()
-    const row = launches.wizardRow(SUBJECT.name)
-    await expect(row).toBeVisible()
-    // пропущен целиком: причина блокировки, «Исключить» нет (не включён), «Запустить» недоступна
-    await expect(row).toContainText('Нет ответственного')
-    await expect(row.getByRole('button', { name: 'Исключить', exact: true })).toHaveCount(0)
+    // пропущен целиком: не в таблице, а подсвечен в «Не включены» (чистый черновик);
+    // «Запустить» недоступна
     await expect(page.getByTestId('wizard-launch-count')).toHaveText('0')
     await expect(page.getByTestId('btn-launch')).toBeDisabled()
+    await expect(page.getByTestId('wizard-rows')).not.toContainText(SUBJECT.name)
+    await expect(page.getByTestId('draft-skipped')).toContainText(
+      'нет назначенного ответственного по типу — 1')
+    await page.getByTestId('draft-skipped-open').click()
+    const skipped = page.getByTestId('draft-skipped-dialog')
+    await expect(skipped).toContainText(SUBJECT.name)
+    await expect(skipped).toContainText('Нет ответственного')
     // назначенные без права — поимённо рядом с причиной (та же расшифровка, что
     // в отказе одиночного запуска)
-    const detail = row.getByTestId('wizard-no-assessor')
+    const detail = skipped.getByTestId('wizard-no-assessor')
     await expect(detail).toContainText('назначенные не могут оценивать')
     await expect(detail).toContainText(
       `soft: ${ASSESSORS[0].name} (без права разметки), ${ASSESSORS[1].name} (без права разметки)`)
     // причина решается в реестре версии схемы — ссылка ведёт туда
-    await expect(row.getByTestId('launch-block-assign-soft')).toBeVisible()
+    await expect(skipped.getByTestId('launch-block-assign-soft')).toBeVisible()
     await page.screenshot({
       animations: 'disabled', path: 'e2e/screenshots/reassessment/08-wizard-no-assessor.png',
     })
