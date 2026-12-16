@@ -149,6 +149,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/competency-reassessment/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Launch Draft
+         * @description Сохранить черновик запуска (та же строка AssignmentLaunch со started_at
+         *     IS NULL): форма мастера сохраняется целиком, сотрудники не проверяются.
+         */
+        post: operations["create_launch_draft_api_v1_admin_competency_reassessment_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/competency-reassessment/draft/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Launch Draft
+         * @description Пересохранить черновик (только автор; запущенный — 409).
+         *
+         *     Без записи в аудит: автосохранение уходит после каждого изменения черновика
+         *     и заливало бы журнал; событиями остаются создание, удаление и запуск.
+         */
+        put: operations["update_launch_draft_api_v1_admin_competency_reassessment_draft__draft_id__put"];
+        post?: never;
+        /**
+         * Delete Launch Draft
+         * @description Удалить черновик (только автор; запущенный — 409).
+         */
+        delete: operations["delete_launch_draft_api_v1_admin_competency_reassessment_draft__draft_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/competency-reassessment/force-close": {
         parameters: {
             query?: never;
@@ -583,6 +631,27 @@ export interface paths {
         put?: never;
         /** Cancel Launch */
         post: operations["cancel_launch_api_v1_admin_launches__launch_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/launches/{launch_id}/repeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat Launch
+         * @description «Повторить запуск»: черновик нового запуска с составом сотрудников этого
+         *     запуска (завершённый или отменённый); состав правится в мастере запуска.
+         */
+        post: operations["repeat_launch_api_v1_admin_launches__launch_id__repeat_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3303,6 +3372,42 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** DraftIn */
+        DraftIn: {
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: number[];
+            /**
+             * Responsibles
+             * @default []
+             */
+            responsibles: components["schemas"]["ResponsiblePick"][];
+            selection: components["schemas"]["DraftSelectionIn"];
+        };
+        /**
+         * DraftSelectionIn
+         * @description Сохраняемая форма черновика — та же выборка, что у запуска; сотрудники
+         *     здесь НЕ проверяются (черновик можно оставить недозаполненным).
+         */
+        DraftSelectionIn: {
+            /** Due Date */
+            due_date?: string | null;
+            /**
+             * Employee Ids
+             * @default []
+             */
+            employee_ids: number[];
+            /** Functional Group */
+            functional_group?: string | null;
+            /** Org Unit Id */
+            org_unit_id?: number | null;
+            /** Q */
+            q?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** EmployeeCardOut */
         EmployeeCardOut: {
             /**
@@ -3338,6 +3443,8 @@ export interface components {
             manager_id?: number | null;
             /** Org Unit */
             org_unit: string | null;
+            /** Org Unit Id */
+            org_unit_id?: number | null;
             /**
              * Permissions
              * @default {}
@@ -3388,6 +3495,8 @@ export interface components {
             manager: string | null;
             /** Org Unit */
             org_unit: string | null;
+            /** Org Unit Id */
+            org_unit_id?: number | null;
             /** Position */
             position: string | null;
             /** Username */
@@ -3564,6 +3673,8 @@ export interface components {
              * @default
              */
             comment: string;
+            /** Correction Kind */
+            correction_kind?: ("error" | "skipped" | "decision" | "other") | null;
             /** Correction Reason */
             correction_reason?: string | null;
             /** Employee Id */
@@ -3699,6 +3810,8 @@ export interface components {
         };
         /** ReassessmentLaunchIn */
         ReassessmentLaunchIn: {
+            /** Draft Id */
+            draft_id?: number | null;
             /** Due Date */
             due_date?: string | null;
             /**
@@ -4254,6 +4367,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    create_launch_draft_api_v1_admin_competency_reassessment_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_launch_draft_api_v1_admin_competency_reassessment_draft__draft_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_launch_draft_api_v1_admin_competency_reassessment_draft__draft_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4931,6 +5143,37 @@ export interface operations {
         };
     };
     cancel_launch_api_v1_admin_launches__launch_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                launch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repeat_launch_api_v1_admin_launches__launch_id__repeat_post: {
         parameters: {
             query?: never;
             header?: never;

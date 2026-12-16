@@ -39,7 +39,7 @@
                 class="f-field" data-testid="coverage-status-filter" />
         <MultiSelect v-model="typeFilter" :options="typeOptions" placeholder="все типы"
                      show-clear :max-selected-labels="2" size="small"
-                     data-testid="coverage-type-filter" class="f-field coverage-type-ms" />
+                     data-testid="coverage-type-filter" class="f-field" />
         <span class="f-search">
           <i class="pi pi-search" />
           <InputText v-model="search" size="small" placeholder="поиск по роли"
@@ -286,6 +286,5 @@ async function includeSelected() {
 .toolbar { margin-bottom: 10px; }
 .muted { color: #64748b; }
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
-.coverage-type-ms { min-width: 140px; }
 .small { font-size: 0.82rem; }
 </style>

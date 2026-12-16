@@ -17,6 +17,13 @@ h2 { font-size: 1.05rem; margin: 16px 0 8px; }
 /* широкая подсказка (v-tooltip="{ value, class: 'tip-wide' }"): длинные тексты — история
    продлений; стандартные 12.5rem темы рвут даты посередине */
 .p-tooltip.tip-wide { max-width: 30rem; }
+/* журнал — единый паттерн (02-TABLES §«Журналы»): панель с шапкой — название слева,
+   действие справа в том же ряду, описание под названием; ниже — таблица */
+.journal + .journal { margin-top: 18px; }
+.journal-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; margin-bottom: 8px; }
+.journal-title { margin: 0; }
+.journal-note { margin: 2px 0 0; }
 </style>
 
 <script setup lang="ts">

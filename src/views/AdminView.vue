@@ -3,7 +3,9 @@
     <!-- подразделы — URL-роуты (/admin/dictionaries и т.д.): рефреш и ссылки
          сохраняют раздел (единое правило навигации, приёмка 16.11);
          меню разделов — группы в боковой колонке (AppLayout) -->
-    <h1>{{ SECTION_LABELS[activeSection] }}</h1>
+    <!-- мастер запуска вместо заголовка раздела несёт хлебные крошки «Запуски › Черновик
+         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды -->
+    <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
         <TabPanel value="users" aria-label="Пользователи и роли">
@@ -202,12 +204,20 @@
           <AdminAssignmentsTab />
         </TabPanel>
         <TabPanel value="activity" aria-label="Активность и аудит">
-          <div class="head-row">
-            <h2 style="margin:0">Действия пользователей (навигация)</h2>
-            <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
-                    v-tooltip.top="'Перечитать журналы'" @click="refreshJournals" />
-          </div>
-          <AppTable :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
+          <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы
+               своя шапка — название слева, «Обновить» справа, описание под ним -->
+          <section class="journal">
+            <div class="journal-head">
+              <div>
+                <h2 class="journal-title">Действия пользователей (навигация)</h2>
+                <p class="muted small journal-note">
+                  Переходы пользователей по разделам: время, кто, раздел, тип, детали.
+                </p>
+              </div>
+              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadActivity" />
+            </div>
+            <AppTable :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="actTotal > JOURNAL_PAGE_SIZE"
                      :total-records="actTotal" :total="actTotal" :first="(actPage - 1) * JOURNAL_PAGE_SIZE"
                      @page="onActPage($event.page + 1)"
@@ -245,8 +255,19 @@
               </template>
             </Column>
           </AppTable>
-          <h2>Аудит изменений (с diff)</h2>
-          <AppTable :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
+          </section>
+          <section class="journal">
+            <div class="journal-head">
+              <div>
+                <h2 class="journal-title">Аудит изменений (с diff)</h2>
+                <p class="muted small journal-note">
+                  Правки сущностей администрирования: время, кто, сущность, действие, diff.
+                </p>
+              </div>
+              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadAudit" />
+            </div>
+            <AppTable :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="audTotal > JOURNAL_PAGE_SIZE"
                      :total-records="audTotal" :total="audTotal" :first="(audPage - 1) * JOURNAL_PAGE_SIZE"
                      @page="onAudPage($event.page + 1)"
@@ -283,6 +304,7 @@
               </template>
             </Column>
           </AppTable>
+          </section>
         </TabPanel>
         <TabPanel value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
@@ -338,6 +360,7 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
@@ -576,9 +599,6 @@ function onAudSearch() {
   audDebounce = setTimeout(reloadAudit, 300)
 }
 
-/** «Обновить» над журналами — перечитать оба на текущих фильтрах */
-function refreshJournals() { loadActivity(); loadAudit() }
-
 function deviceLabel(ua: string): string {
   if (!ua) return '—'
   if (/iPhone|iPad|Android|Mobile/i.test(ua)) return 'мобильное'
@@ -635,7 +655,6 @@ async function saveRules() {
 .ulink:hover { text-decoration: underline; }
 .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
-.head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .small { font-size: 0.78rem; }
 .diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: #f8fafc; padding: 6px; border-radius: 6px; }
 .rights-group { margin-bottom: 18px; }

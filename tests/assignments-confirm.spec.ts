@@ -55,6 +55,9 @@ vi.mock('../src/api/endpoints', () => ({
     })),
     launches: vi.fn(async () => []),
     launchCard: vi.fn(async () => launchCard),
+    // черновик мастера: перед запуском сохраняется (launch-drafts)
+    createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
+    saveDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
     cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
     forceClose: vi.fn(),
   },
@@ -89,8 +92,9 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(async () => undefined) }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(async () => undefined), resolve: (href: string) => ({ href }) }),
   useRoute: () => ({ path: '/admin', query: {} }),
+  onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 

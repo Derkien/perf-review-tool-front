@@ -90,13 +90,13 @@
           <Tag :value="m.type_code" :severity="typeSeverity(m.type_code)" />
         </template>
       </Column>
-      <!-- активная версия — базовая информация пары: номер, пунктов, когда создана
-           (даты активации в API нет — честная дата создания версии) -->
+      <!-- активная версия — базовая информация пары: номер, пунктов, дата активации
+           («активна с ДД.ММ.ГГГГ»); даты активации нет — честная дата создания версии -->
       <Column header="Активная версия" sortable sort-field="active_version">
         <template #body="{ data: m }">
           <template v-if="m.active">
             <span data-testid="matrix-active">v{{ m.active.version }} · пунктов {{ m.active.items_count }}</span>
-            <div class="muted small">создана {{ new Date(m.active.created_at).toLocaleString('ru') }}</div>
+            <div class="muted small">{{ versionDate(m.active) }}</div>
           </template>
           <span v-else class="muted small" data-testid="matrix-active">нет активной</span>
         </template>
@@ -159,6 +159,13 @@ function typeSeverity(code: string): 'warn' | 'info' | 'secondary' {
   return code === 'hard' ? 'warn' : code === 'soft' ? 'info' : 'secondary'
 }
 const firstCapable = (v: SchemaVersion) => v.assessors?.find((a) => a.capable)
+
+/** дата под активной версией: «активна с ДД.ММ.ГГГГ» (приёмка 16.12); активация не
+ *  проставлена — прежняя «создана …» (дата и время создания версии) */
+function versionDate(v: SchemaVersion): string {
+  if (v.activated_at) return `активна с ${new Date(v.activated_at).toLocaleDateString('ru-RU')}`
+  return v.created_at ? `создана ${new Date(v.created_at).toLocaleString('ru')}` : '—'
+}
 
 // --- реестр: строка = матрица (роль × тип) с базовой информацией ---
 

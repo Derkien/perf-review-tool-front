@@ -177,6 +177,17 @@ export class AssessmentSessionsPage extends AdminPage {
     await this.page.waitForTimeout(400)
   }
 
+  /** Вид причины правки оценки — радиокнопки с подписью и пояснением. */
+  async pickReviewEditKind(value: 'error' | 'skipped' | 'decision' | 'other') {
+    await this.reviewEditDialog.locator(`label[for="review-kind-${value}"]`).click()
+    await this.page.waitForTimeout(200)
+  }
+
+  /** Пояснение к правке — виден только у видов «смена решения»/«другое». */
+  reviewEditExplanation(): Locator {
+    return this.reviewEditDialog.getByTestId('review-edit-reason')
+  }
+
   /** Результат разбора — радиокнопки с подписью и пояснением. */
   async pickReviewResolution(value: 'confirmed' | 'corrected') {
     await this.reviewDialog.locator(`label[for="review-res-${value}"]`).click()

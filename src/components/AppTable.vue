@@ -133,10 +133,16 @@ const someChecked = computed(() =>
   padding-left: .3rem; padding-right: .3rem; }
 /* поля фильтров — общий вид для всех таблиц (классы f-field / f-search / value-chip):
    селекты одной ширины, поиск — рамка с лупой, значение из ссылки — плашка со снятием.
-   Поиску — минимум под подсказку: тесный ряд переносится, а не режет поле */
-.app-table-filters :deep(.f-field) { min-width: 150px; }
-.app-table-filters :deep(.f-search) { flex: 1; display: flex; align-items: center; gap: 6px;
-  border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; background: #fff; min-width: 210px; }
+   Ширины фиксированные у всех таблиц (приёмка 16.12: «дизайн гуляет от фильтра к
+   фильтру»): селект 180px, поиск 280px (min 210px — тесный ряд переносится, а не режет
+   поле); поиск не растягивается. Полю, которому оправданно нужно больше, —
+   модификатор .wide (320px), инлайн-ширины не делать */
+.app-table-filters :deep(.f-field) { width: 180px; }
+.app-table-filters :deep(.f-field.wide),
+.app-table-filters :deep(.f-search.wide) { width: 320px; }
+.app-table-filters :deep(.f-search) { width: 280px; min-width: 210px; display: flex;
+  align-items: center; gap: 6px; border: 1px solid #e2e8f0; border-radius: 8px;
+  padding: 4px 8px; background: #fff; }
 .app-table-filters :deep(.w100) { width: 100%; }
 .app-table-filters :deep(.value-chip) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }

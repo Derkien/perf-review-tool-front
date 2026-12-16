@@ -246,6 +246,22 @@ describe('CompetencySchemasTab: реестр матриц', () => {
     expect(row.find('[data-testid="draft-badge"]').text()).toBe('черновик v3')
   })
 
+  it('дата под активной версией: activated_at — «активна с ДД.ММ.ГГГГ», нет даты — прежняя «создана» (приёмка 16.12)', async () => {
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [{
+      type_code: 'hard', specialty: 'backend', has_draft: false,
+      versions: [
+        { id: 12, version: 2, status: 'active', items_count: 2, created_at: '2026-10-01T10:00:00',
+          activated_at: '2026-12-01T10:00:00',
+          assessors: [{ employee_id: 6, full_name: 'Смирнов Сергей', capable: true }] },
+      ],
+    }] })
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const row = matrixRows(w)[0]!
+    expect(row.text()).toContain('активна с 01.12.2026')
+    expect(row.text()).not.toContain('создана')
+  })
+
   it('«Открыть» ведёт на маршрут карточки (id активной версии); клик по строке — нет', async () => {
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()

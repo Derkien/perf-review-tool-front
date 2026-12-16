@@ -72,6 +72,9 @@ export type SchemaVersion = {
   id: number; version: number
   status: 'draft' | 'ready' | 'active' | 'deprecated' | 'archived'
   items_count: number; created_at: string | null
+  /** последняя активация версии (ISO) — ставится при каждом входе в «активная»;
+   *  никогда не активированная — null */
+  activated_at: string | null
   /** неактивная версия: чек-лист готовности — действие активации недоступно,
    *  пока ready=false (причины — failed_checks) */
   ready?: boolean; failed_checks?: string[]
@@ -533,7 +536,9 @@ export const competenciesApi = {
     session_id?: number
     assessed_on?: string | null; comment?: string; ipr_note?: string | null
     assessor_kind?: 'self' | 'manager'
-    /** причина корректировки закрытой сессии (обязательна при ней, ≤ 500) */
+    /** вид причины корректировки закрытой сессии (обязателен при ней) */
+    correction_kind?: CorrectionKind
+    /** пояснение: обязательный текст для decision/other, остальным необязателен (≤ 500) */
     correction_reason?: string
   }): Promise<{ id: number; updated: boolean }> {
     const { data, error } = await client.POST('/competencies/marks', {
@@ -1419,7 +1424,8 @@ export type AssignmentDto = {
 
 /** Строка списка запусков (GET /admin/competency-reassessment/launches): запуск —
  *  сущность (переоценка компетенций и оценка коллег) со сводкой, без состава —
- *  состав живёт в карточке запуска (change assessment-launch-linkage). */
+ *  состав живёт в карточке запуска (change assessment-launch-linkage).
+ *  status 'draft' — черновик запуска (сессий ещё нет, состав — из выборки). */
 export type LaunchRow = {
   id: number
   kind: string
@@ -1430,7 +1436,7 @@ export type LaunchRow = {
   cancelled_at: string | null
   /** кто запустил; null — автор не записан (запуски, засыпанные миграцией) */
   created_by: { id: number; name: string } | null
-  status: 'active' | 'completed' | 'cancelled'
+  status: 'draft' | 'active' | 'completed' | 'cancelled'
   /** заполненная сессия — самооценка и все оценки подтверждены */
   counts: {
     employees: number; sessions: number; sessions_filled: number; on_approval: number
@@ -1472,10 +1478,15 @@ export type LaunchPreviewRow = {
   }[]
 }
 /** Карточка запуска: строка списка + пропущенные при запуске; состав — реестры с фильтром
- *  по запуску; employee_ids — сотрудники запуска для «Повторить запуск» */
+ *  по запуску; employee_ids — сотрудники запуска для «Повторить запуск».
+ *  У черновика (status 'draft') — сохранённая выборка шага 1 (selection) и настройки
+ *  строк (excluded/responsibles) — возобновление мастера (/new?draft=ID). */
 export type LaunchCard = LaunchRow & {
   skipped: { employee_id: number; name: string; block: LaunchBlock }[]
   employee_ids: number[]
+  selection?: LaunchDraftSelection | null
+  excluded?: number[]
+  responsibles?: { employee_id: number; type_code: string; responsible_id: number }[]
 }
 
 export type ReassessmentSummary = {
@@ -1581,9 +1592,54 @@ export type ReassessmentSelection = {
   reason?: string | null
   /** точечный выбор действующего в черновике запуска: сотрудник × тип → ответственный */
   responsibles?: { employee_id: number; type_code: string; responsible_id: number }[]
+  /** конвертация черновика в запуск (draft получает тот же launch_id) */
+  draft_id?: number | null
 }
 
+/** Выборка шага 1 мастера, сохраняемая в черновике запуска (launch-drafts). */
+export type LaunchDraftSelection = {
+  functional_group: string | null
+  org_unit_id: number | null
+  q: string | null
+  employee_ids: number[]
+  due_date: string | null
+  reason: string | null
+}
+/** Тело черновика: выборка + настройки строк (исключения, явные действующие). */
+export type LaunchDraftBody = {
+  selection: LaunchDraftSelection
+  excluded: number[]
+  responsibles: { employee_id: number; type_code: string; responsible_id: number }[]
+}
+/** Ответ сохранения черновика: id черновика и время последней правки. */
+export type LaunchDraftSaved = { id: number; updated_at: string }
+
 export const reassessmentApi = {
+  // --- черновики запуска (change launch-drafts): путь появится в схеме с бэком —
+  //     литералы кастованы, тела и ответы типизированы локально (контракт change'а)
+  async createDraft(body: LaunchDraftBody): Promise<LaunchDraftSaved> {
+    const { data, error } = await client.POST('/admin/competency-reassessment/draft' as never,
+                                              { body } as never)
+    if (error) raise(error, '/admin/competency-reassessment/draft')
+    return data as never
+  },
+  /** только автору; 409 — черновик уже запущен */
+  async saveDraft(id: number, body: LaunchDraftBody): Promise<LaunchDraftSaved> {
+    const { data, error } = await client.PUT(`/admin/competency-reassessment/draft/${id}` as never,
+                                             { body } as never)
+    if (error) raise(error, `/admin/competency-reassessment/draft/${id}`)
+    return data as never
+  },
+  async deleteDraft(id: number): Promise<void> {
+    const { error } = await client.DELETE(`/admin/competency-reassessment/draft/${id}` as never)
+    if (error) raise(error, `/admin/competency-reassessment/draft/${id}`)
+  },
+  /** «Повторить запуск» → новый черновик с составом прежнего запуска */
+  async repeatLaunch(id: number): Promise<{ id: number }> {
+    const { data, error } = await client.POST(`/admin/launches/${id}/repeat` as never)
+    if (error) raise(error, `/admin/launches/${id}/repeat`)
+    return data as never
+  },
   async preview(body: ReassessmentSelection): Promise<ReassessmentSummary> {
     const { data, error } = await client.POST('/admin/competency-reassessment/preview', {
       body: body as never,
@@ -1682,15 +1738,19 @@ export type SessionTaskRow = {
   filled: number | null
   total: number | null
 }
+/** Типовая причина корректировки оценки (заказчик 16.12). */
+export type CorrectionKind = 'error' | 'skipped' | 'decision' | 'other'
 /** Отметки сессии для просмотра администратором (read-only). */
 export type AdminSessionMarks = {
   session_id: number; status: string
   items: { item_id: number; item: string; type_code: string
     self: { level: string; comment: string; system: boolean;
-      /** последняя корректировка (кто/когда/было/причина) — только у исправленных */
-      corrected?: { by: string; at: string; from: string | null; reason: string } } | null
+      /** последняя корректировка (кто/когда/было/вид/причина) — только у исправленных */
+      corrected?: { by: string; at: string; from: string | null
+        kind: CorrectionKind; reason: string } } | null
     manager: { level: string; comment: string; system: boolean;
-      corrected?: { by: string; at: string; from: string | null; reason: string } } | null }[]
+      corrected?: { by: string; at: string; from: string | null
+        kind: CorrectionKind; reason: string } } | null }[]
 }
 /** Параметры реестра — те же поля в теле массового аннулирования ({filter}). */
 export type SessionRegistryFilter = {

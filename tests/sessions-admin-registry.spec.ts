@@ -199,12 +199,13 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import AssessmentSessionsTab from '../src/components/AssessmentSessionsTab.vue'
 import AnnulSessionDialog from '../src/components/AnnulSessionDialog.vue'
+import AnnulDialogCss from '../src/components/AnnulSessionDialog.vue?raw'
 import SessionMarksDialog from '../src/components/SessionMarksDialog.vue'
 import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
 import SessionReviewDialog from '../src/components/SessionReviewDialog.vue'
 import AdminView from '../src/views/AdminView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
-import { adminSessionsApi, competenciesApi, dictionariesApi } from '../src/api/endpoints'
+import { adminSessionsApi, competenciesApi, dictionariesApi, adminApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) {
@@ -264,6 +265,35 @@ describe('вкладка админки и переключатель (2.1)', ()
     const w2 = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
     expect(w2.find('h1').text()).toBe('Ассесмент-сессии')
+    routeMock.params = {}
+  })
+
+  it('журналы «Активность и аудит» — единая шапка: у каждой таблицы название, описание и свой «Обновить» (приёмка 16.12)', async () => {
+    routeMock.params = { section: 'activity' }
+    setAuth('admin', [])
+    const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    expect(w.find('h1').text()).toBe('Активность и аудит')
+    // неактивные TabPanel тоже рендерятся — скоуп на панель раздела
+    const panel = w.find('[aria-label="Активность и аудит"]')
+    const heads = panel.findAll('.journal-head')
+    expect(heads.map((h) => h.find('h2').text()))
+      .toEqual(['Действия пользователей (навигация)', 'Аудит изменений (с diff)'])
+    // у каждой панели свой «Обновить» — иконка pi-refresh с подписью; дублей заголовков нет
+    for (const head of heads) {
+      const btn = head.find('button[aria-label="Обновить"]')
+      expect(btn.exists()).toBe(true)
+      expect(btn.find('.pi-refresh').exists()).toBe(true)
+      expect(head.find('.journal-note').text()).not.toBe('')
+    }
+    expect(panel.findAll('h2').length).toBe(2)
+    // «Обновить» панели перечитывает только свой журнал
+    ;(adminApi.activity as ReturnType<typeof vi.fn>).mockClear()
+    ;(adminApi.audit as ReturnType<typeof vi.fn>).mockClear()
+    await heads[1]!.find('button[aria-label="Обновить"]').trigger('click')
+    await settle()
+    expect(adminApi.audit).toHaveBeenCalledTimes(1)
+    expect(adminApi.activity).not.toHaveBeenCalled()
     routeMock.params = {}
   })
 
@@ -865,6 +895,32 @@ describe('модалка аннулирования (2.4)', () => {
     expect(w.text()).toContain('Аннулировать сессию #22 — Сидоров С.С.')
   })
 
+  it('значки списка «Что будет» — бокс ровно в одну строку текста, глиф отцентрирован (приёмка 16.12)', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(AnnulSessionDialog, {
+      props: { selection: { ids: [21] } }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    // структура: каждый li списка начинается со своего i-значка (прямой потомок)
+    const items = w.findAll('.effects > li')
+    expect(items.length).toBeGreaterThanOrEqual(3)
+    for (const li of items) expect(li.find(':scope > i').exists()).toBe(true)
+    // jsdom стили SFC не считает — контракт CSS проверяем по исходнику компонента.
+    // Математика: бокс значка height = font-size списка × line-height
+    // (0.875rem × 1.45 = 1.26875rem — ровно одна строка), глиф центрируется в
+    // боксе (inline-flex + align-items:center), li — align-items:flex-start:
+    // верх бокса значка совпадает с верхом бокса первой строки, равные высоты
+    // дают совпадение центров при любых метриках шрифта и переносе строк
+    const effects = AnnulDialogCss.slice(AnnulDialogCss.indexOf('.effects {'),
+                                         AnnulDialogCss.indexOf('.form {'))
+    expect(effects).toMatch(/--eff-fs:\s*0\.875rem/)
+    expect(effects).toMatch(/--eff-lh:\s*1\.45/)
+    expect(effects).toMatch(/\.effects li\s*\{[^}]*align-items:\s*flex-start/)
+    expect(effects).toMatch(/\.effects > li > i\s*\{[^}]*height:\s*calc\(var\(--eff-fs\) \* var\(--eff-lh\)\)/)
+    expect(effects).toMatch(/\.effects > li > i\s*\{[^}]*align-items:\s*center/)
+  })
+
   it('ссылки-«изучить» до решения: задания и участники — с числом, активная версия; в соседней вкладке, диалог открыт, галочка не переключается', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(AnnulSessionDialog, {
@@ -1262,6 +1318,29 @@ describe('просмотр отметок (2.5)', () => {
     expect(text).toContain('Только просмотр')
     expect(w.findAll('[data-testid="sys-mark"]').length).toBe(1)
     expect(w.find('[data-testid="session-marks"]').text()).toContain('Пишет код')
+  })
+
+  // канон «Причина правки видна в отметках сессии»: кем исправлено, причина и прежний уровень
+  it('исправленная оценка помечена: администратором, вид причины и прежний уровень', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    adminSessionsMock.marks.mockResolvedValueOnce({ session_id: 21, status: 'approved', items: [
+      { item_id: 1, item: 'Пишет код', type_code: 'hard',
+        self: { level: 'B', comment: '', system: false,
+          corrected: { by: 'admin@itgri.ru', at: '2026-12-16T10:00:00', from: 'C',
+            kind: 'error', reason: '' } },
+        manager: { level: 'A', comment: '', system: false,
+          corrected: { by: 'admin@itgri.ru', at: '2026-12-16T10:00:00', from: 'B',
+            kind: 'decision', reason: 'решение пересмотрено' } } },
+    ] } as never)
+    const w = mount(SessionMarksDialog, {
+      props: { sessionId: 21 }, global: { stubs: { teleport: true } },
+    })
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.findAll('.corrected-note').map((n) => n.text())).toEqual([
+      'исправлено администратором · ошибка в оценке · было «C»',
+      'исправлено администратором · смена решения: решение пересмотрено · было «B»',
+    ])
   })
 
   it('отметки не загрузились: состояние ошибки, а не «Отметок нет»', async () => {

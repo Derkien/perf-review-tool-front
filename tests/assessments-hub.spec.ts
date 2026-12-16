@@ -283,6 +283,22 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     await settle()
   }
 
+  it('ряд фильтров — стандартные классы f-field/f-search и без инлайн-ширин (единое правило ширин, приёмка 16.12)', async () => {
+    setAuth()
+    const w = await mountHub()
+    // css jsdom не считает — контракт проверяем структурой: все поля ряда —
+    // стандартные классы (ширину задаёт AppTable), инлайн-стилей нет
+    const row = w.find('.app-table-filters .app-table-row')
+    const kids = Array.from(row.element.children) as HTMLElement[]
+    expect(kids.filter((el) => el.className.includes('f-field')).length).toBe(3)
+    expect(kids.filter((el) => el.className.includes('f-search')).length).toBe(1)
+    for (const el of kids) {
+      expect(el.className.includes('f-field') || el.className.includes('f-search')
+        || el.className.includes('filter-toggle')).toBe(true)
+      expect(el.getAttribute('style')).toBeNull()
+    }
+  })
+
   it('одна таблица: состояние — плашки с числами («Все» снимает фильтр состояния); теги и типы в строках', async () => {
     setAuth()
     const w = await mountHub()

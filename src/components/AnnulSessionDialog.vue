@@ -274,12 +274,20 @@ async function submit() {
    (приёмка 16.12: верстка) */
 .who-link i, .study i { font-size: .8rem; vertical-align: baseline; margin-left: 3px; line-height: 1; }
 .study { color: #2563eb; }
-.effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: 6px; font-size: 0.875rem; color: #1e293b; }
-/* значок строки — на базовой линии первой строки текста (flex-start поднимал его);
-   только прямой потомок строки: значки ссылок внутри текста не трогает */
-.effects li { display: flex; align-items: baseline; gap: 10px; line-height: 1.45; }
-.effects > li > i { flex-shrink: 0; font-size: 0.9rem; line-height: 1; color: #64748b; }
+.effects { --eff-fs: 0.875rem; --eff-lh: 1.45;
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
+  gap: 6px; font-size: var(--eff-fs); color: #1e293b; }
+/* значок строки — бокс высотой ровно в одну строку текста (font-size списка ×
+   line-height: 0.875rem × 1.45 = 1.26875rem), глиф отцентрирован в боксе, li —
+   flex-start: верх бокса значка совпадает с верхом бокса первой строки, равные
+   высоты дают совпадение центров при любых метриках шрифта и переносе строк
+   (приёмка 16.12: значок «подпрыгивал» над текстом). Только прямой потомок
+   строки: значки ссылок внутри текста не трогает */
+.effects li { display: flex; align-items: flex-start; gap: 10px;
+  line-height: var(--eff-lh); }
+.effects > li > i { flex-shrink: 0; display: inline-flex; align-items: center;
+  justify-content: center; width: 1rem; height: calc(var(--eff-fs) * var(--eff-lh));
+  font-size: 0.9rem; color: #64748b; }
 .form { display: flex; flex-direction: column; gap: 16px; padding-top: 18px;
   border-top: 1px solid #e2e8f0; }
 .field { display: flex; flex-direction: column; gap: 6px; }

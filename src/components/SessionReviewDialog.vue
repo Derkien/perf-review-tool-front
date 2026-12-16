@@ -2,8 +2,9 @@
   <!-- Разбор сессии администратором: решение (результат + комментарий) — первым
        блоком, сводка и пагинированная таблица вместо внутренней прокрутки
        (заказчик 16.12: «подкат» строк не замечали). Каждая правка оценки — через
-       окно с обязательной причиной; результат не предвыбран и сам не
-       переключается; закрытие — через подтверждение с воздействием словами. -->
+       окно с типовой причиной (пояснение — для «смены решения» и «другого»);
+       результат не предвыбран и сам не переключается; закрытие — через
+       подтверждение с воздействием словами. -->
   <Dialog v-model:visible="visible" modal :header="`Разбор сессии #${sessionId} — ${employeeName}`"
           :style="{ width: '1100px', maxWidth: '94vw' }" class="review-dialog"
           data-testid="session-review-dialog">
@@ -79,8 +80,7 @@
               </div>
               <span v-if="note(r, 'self')" class="note muted small"
                     :data-testid="`review-note-self-${r.item_id}`">
-                исправлено · было «{{ note(r, 'self')?.was ?? '—' }}» ·
-                {{ note(r, 'self')?.reason }}
+                {{ noteText(note(r, 'self')) }}
               </span>
             </div>
             <span v-else class="muted">—</span>
@@ -101,8 +101,7 @@
               </div>
               <span v-if="note(r, 'manager')" class="note muted small"
                     :data-testid="`review-note-manager-${r.item_id}`">
-                исправлено · было «{{ note(r, 'manager')?.was ?? '—' }}» ·
-                {{ note(r, 'manager')?.reason }}
+                {{ noteText(note(r, 'manager')) }}
               </span>
             </div>
             <span v-else class="muted">—</span>
@@ -118,7 +117,8 @@
     </template>
   </Dialog>
 
-  <!-- окно причины правки: что меняется — фактами; «Отмена» возвращает ячейку -->
+  <!-- окно причины правки: что меняется — фактами; причина — типовой вид
+       (пояснение обязательно для «смены решения» и «другого»); «Отмена» возвращает ячейку -->
   <Dialog v-model:visible="editOpen" modal header="Исправить оценку"
           :style="{ width: '520px', maxWidth: '94vw' }" data-testid="review-edit-dialog">
     <template v-if="edit">
@@ -131,18 +131,33 @@
       <p v-if="edit.kind === 'self'" class="warn small" data-testid="review-edit-self-warn">
         Самооценку сотрудника правит только администратор — по запросу сотрудника
       </p>
-      <label class="field">
-        <span class="field-label">Причина правки <span class="req">*</span>
+      <div class="field">
+        <span class="field-label">Причина правки <span class="req">*</span></span>
+        <div class="res-options" data-testid="review-edit-kind">
+          <label v-for="opt in KIND_OPTIONS" :key="opt.value" class="res-option"
+                 :for="`review-kind-${opt.value}`">
+            <RadioButton v-model="editKind" :input-id="`review-kind-${opt.value}`"
+                         name="review-edit-kind" :value="opt.value"
+                         :data-testid="`review-kind-${opt.value}`" />
+            <span class="res-text">
+              <span class="res-label">{{ opt.label }}</span>
+              <span class="muted small">{{ opt.hint }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <label v-if="needsText" class="field">
+        <span class="field-label">Пояснение <span class="req">*</span>
           <span class="muted small counter">{{ editReason.length }} / {{ COMMENT_MAX }}</span>
         </span>
         <Textarea v-model="editReason" rows="3" :maxlength="COMMENT_MAX" class="w100"
-                  data-testid="review-edit-reason" aria-label="Причина правки"
-                  placeholder="Почему меняется оценка — увидят при просмотре отметок" />
+                  data-testid="review-edit-reason" aria-label="Пояснение к правке"
+                  placeholder="Поясните решение — увидят при просмотре отметок" />
       </label>
     </template>
     <template #footer>
       <Button label="Отмена" text data-testid="review-edit-cancel" @click="cancelEdit" />
-      <Button label="Исправить" :loading="editBusy" :disabled="!editReason.trim()"
+      <Button label="Исправить" :loading="editBusy" :disabled="!canEdit"
               data-testid="review-edit-ok" @click="applyEdit" />
     </template>
   </Dialog>
@@ -159,7 +174,9 @@ import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import { useToast } from 'primevue/usetoast'
 import AppTable from './AppTable.vue'
-import { adminSessionsApi, competenciesApi, reviewsApi, type AdminSessionMarks } from '../api/endpoints'
+import { adminSessionsApi, competenciesApi, reviewsApi,
+  type AdminSessionMarks, type CorrectionKind } from '../api/endpoints'
+import { correctionNote } from '../domain/correction'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const props = defineProps<{ sessionId: number; employeeId: number; employeeName: string
@@ -169,11 +186,11 @@ const emit = defineEmits<{ reviewed: [] }>()
 
 const toast = useToast()
 const confirm = useAppConfirm()
-// лимит комментария и причины правки — один, как на беке (аудит несёт обе)
+// лимит комментария и пояснения правки — один, как на беке (аудит несёт оба)
 const COMMENT_MAX = 500
 type MarkKind = 'self' | 'manager'
 type MarkItem = AdminSessionMarks['items'][number]
-type CorrectedNote = { was: string | null; reason: string }
+type CorrectedNote = { kind: CorrectionKind; reason: string; from: string | null }
 
 const RESOLUTION_OPTIONS: { value: 'confirmed' | 'corrected'; label: string; hint: string }[] = [
   { value: 'confirmed', label: 'Подтверждено',
@@ -181,6 +198,20 @@ const RESOLUTION_OPTIONS: { value: 'confirmed' | 'corrected'; label: string; hin
   { value: 'corrected', label: 'Скорректировано',
     hint: 'оценки исправлены — нужен комментарий' },
 ]
+
+// типовые причины правки (заказчик 16.12): «ошибка» и «забыл» — вида достаточно,
+// «смена решения» и «другое» — с обязательным пояснением; без предвыбора
+const KIND_OPTIONS: { value: CorrectionKind; label: string; hint: string }[] = [
+  { value: 'error', label: 'Ошибка в оценке', hint: 'проставлен не тот уровень' },
+  { value: 'skipped', label: 'Забыл проставить', hint: 'пункт пропущен' },
+  { value: 'decision', label: 'Смена решения',
+    hint: 'оценка была верной по правилам, решение изменилось — поясните' },
+  { value: 'other', label: 'Другое', hint: 'поясните' },
+]
+/** пометка в строке — общим форматом причин правки: «исправлено · вид[: пояснение] · было «…»» */
+function noteText(n: CorrectedNote | null): string {
+  return n ? correctionNote(n) : ''
+}
 
 const loading = ref(false)
 const failed = ref(false)
@@ -212,7 +243,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', fitPage))
 const editOpen = ref(false)
 const editBusy = ref(false)
 const editReason = ref('')
+const editKind = ref<CorrectionKind | null>(null)
 const edit = ref<{ item: MarkItem; kind: MarkKind; level: string; was: string | null } | null>(null)
+/** «смена решения» и «другое» требуют пояснения, «ошибка»/«забыл» — нет */
+const needsText = computed(() => editKind.value === 'decision' || editKind.value === 'other')
+const canEdit = computed(() => editKind.value !== null &&
+  (!needsText.value || !!editReason.value.trim()))
 
 const totalItems = computed(() => marks.value?.items.length ?? 0)
 const systemLeft = computed(() => (marks.value?.items ?? [])
@@ -259,19 +295,20 @@ watch(visible, (open) => {
 function noteKey(r: MarkItem, kind: MarkKind): string {
   return `${r.item_id}:${kind}`
 }
-/** пометка «исправлено · было · причина»: сначала правки этого диалога,
+/** пометка «исправлено · …»: сначала правки этого диалога,
  *  затем история из бека (corrected прошлых разборов) */
 function note(r: MarkItem, kind: MarkKind): CorrectedNote | null {
   const local = edits.value[noteKey(r, kind)]
   if (local) return local
   const c = r[kind]?.corrected
-  return c ? { was: c.from, reason: c.reason } : null
+  return c ? { kind: c.kind, reason: c.reason, from: c.from } : null
 }
 
 /** смена значения в ячейке ничего не сохраняет: сначала окно причины */
 function askEdit(item: MarkItem, kind: MarkKind, level: string | null) {
   if (!level || level === (item[kind]?.level ?? null)) return
   edit.value = { item, kind, level, was: item[kind]?.level ?? null }
+  editKind.value = null
   editReason.value = ''
   editOpen.value = true
 }
@@ -285,18 +322,20 @@ function cancelEdit() {
 
 async function applyEdit() {
   const target = edit.value
+  const kind = editKind.value
   const reason = editReason.value.trim()
-  if (!target || !reason || editBusy.value) return
+  if (!target || !kind || !canEdit.value || editBusy.value) return
   editBusy.value = true
   const prev = target.item[target.kind]
   try {
     await competenciesApi.createMark({
       employee_id: props.employeeId, item_id: target.item.item_id, level: target.level,
-      session_id: props.sessionId, assessor_kind: target.kind, correction_reason: reason,
+      session_id: props.sessionId, assessor_kind: target.kind, correction_kind: kind,
+      correction_reason: reason || undefined,
     })
     // ячейка перечитывается на месте: системный тег уходит, счётчик и пометка растут
     target.item[target.kind] = { level: target.level, comment: prev?.comment || '', system: false }
-    edits.value[noteKey(target.item, target.kind)] = { was: target.was, reason }
+    edits.value[noteKey(target.item, target.kind)] = { kind, reason, from: target.was }
     correctedCount.value++
     cancelEdit()
   } catch {

@@ -30,7 +30,7 @@
         <Button v-else icon="pi pi-copy" label="Повторить запуск" size="small" outlined
                 data-testid="launch-repeat"
                 v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
-                @click="router.push(`/admin/reassessment/new?repeat=${launch.id}`)" />
+                @click="repeatLaunch" />
       </div>
       <p class="muted small" data-testid="launch-meta">
         Запустил: {{ launch.created_by?.name || 'не записан' }} · {{ when(launch.created_at) }}
@@ -96,11 +96,24 @@ async function load() {
   launch.value = null
   try {
     launch.value = await reassessmentApi.launchCard(props.launchId)
+    // черновик не имеет карточки запуска — продолжается в мастере (launch-drafts)
+    if (launch.value.status === 'draft') {
+      await router.replace(`/admin/reassessment/new?draft=${launch.value.id}`)
+    }
   } catch {
     failed.value = true
   }
 }
 watch(() => props.launchId, load, { immediate: true })
+
+/** «Повторить запуск» → серверный черновик с составом прежнего, мастер на нём */
+async function repeatLaunch() {
+  if (!launch.value) return
+  try {
+    const draft = await reassessmentApi.repeatLaunch(launch.value.id)
+    await router.push(`/admin/reassessment/new?draft=${draft.id}`)
+  } catch { /* raise уже показал ошибку */ }
+}
 
 function when(iso: string | null): string {
   return iso

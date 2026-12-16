@@ -43,10 +43,10 @@ export const LAUNCH_KIND_LABELS: Record<string, string> = {
   'competency-reassessment': 'Переоценка компетенций', 'peer-review': 'Оценка коллег',
 }
 export const LAUNCH_STATUS_LABELS: Record<string, string> = {
-  active: 'в работе', completed: 'завершён', cancelled: 'отменён',
+  draft: 'черновик', active: 'в работе', completed: 'завершён', cancelled: 'отменён',
 }
 export const LAUNCH_STATUS_SEVERITY: Record<string, 'info' | 'success' | 'secondary'> = {
-  active: 'info', completed: 'success', cancelled: 'secondary',
+  draft: 'secondary', active: 'info', completed: 'success', cancelled: 'secondary',
 }
 export const LAUNCH_SOURCE_LABELS: Record<string, string> = {
   single: 'из карточки сотрудника', manual: 'вручную',

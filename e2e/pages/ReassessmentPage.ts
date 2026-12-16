@@ -85,9 +85,31 @@ export class ReassessmentPage extends AdminPage {
   }
 
   /** Действие строки: «Повторить запуск» — у завершённого и отменённого
-   *  (заказчик 16.12: реактивации нет — новый запуск через черновик). */
+   *  (заказчик 16.12: реактивации нет — новый черновик на сервере с составом). */
   rowRepeat(launchId: number): Locator {
     return this.launchesTable.getByTestId(`launch-repeat-${launchId}`)
+  }
+
+  /** Строка черновика — «Черновик #N» вместо «Запуск #N» (launch-drafts). */
+  draftRow(draftId: number): Locator {
+    return this.launchesTable.getByRole('row')
+      .filter({ has: this.page.getByText(`Черновик #${draftId}`, { exact: true }) })
+      .first()
+  }
+
+  /** Действие строки черновика: «Продолжить» — мастер с сохранённым составом. */
+  rowContinue(draftId: number): Locator {
+    return this.launchesTable.getByTestId(`launch-continue-${draftId}`)
+  }
+
+  /** Действие строки черновика: «Удалить» — подтверждение и deleteDraft. */
+  rowDelete(draftId: number): Locator {
+    return this.launchesTable.getByTestId(`launch-delete-${draftId}`)
+  }
+
+  /** Подтверждение «Удалить черновик» — то же имя действия, что у кнопки строки. */
+  async confirmDeleteDraft() {
+    await this.dialog().getByRole('button', { name: 'Удалить черновик', exact: true }).click()
   }
 
   /** Кнопка «Повторить запуск» карточки — у завершённого и отменённого. */

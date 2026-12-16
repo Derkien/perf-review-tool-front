@@ -59,9 +59,14 @@
             <span v-else class="muted small" data-testid="schema-assessors-empty">не назначены</span>
           </template>
         </Column>
-        <Column header="Создана" style="width: 130px" sortable sort-field="created_at">
+        <Column header="Создана" style="width: 150px" sortable sort-field="created_at">
           <template #body="{ data: v }">
             <span class="small">{{ v.created_at ? new Date(v.created_at).toLocaleString('ru') : '—' }}</span>
+            <!-- последняя активация версии — второй строкой (приёмка 16.12: день создания
+                 не говорит, с чего версия действует); у никогда не активированной строки нет -->
+            <div v-if="activatedAt(v)" class="muted small" data-testid="version-activated">
+              активирована {{ activatedAt(v) }}
+            </div>
           </template>
         </Column>
         <Column header="Действия" style="width: 250px" frozen align-frozen="right">
@@ -322,6 +327,11 @@ const CHECK_LABELS: Record<string, string> = {
   items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
   assessors_assigned: 'Ответственные назначены по типам',
   no_fired_assessors: 'Уволенных оценщиков нет',
+}
+
+/** день последней активации версии или пусто — версия не активировалась */
+function activatedAt(v: SchemaVersion): string {
+  return v.activated_at ? new Date(v.activated_at).toLocaleDateString('ru-RU') : ''
 }
 
 /** подсказка действия активации: причина недоступности — незакрытые пункты чек-листа */

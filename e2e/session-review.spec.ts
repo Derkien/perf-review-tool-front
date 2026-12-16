@@ -126,8 +126,9 @@ test('администратор: фильтр «требует разбора»
   expect((await readFile((await download.path())!)).byteLength).toBeGreaterThan(1000)
 
   // разбор: действие строки открывает диалог с отметками (системная самооценка —
-  // «по норме грейда»); правка оценки — через окно причины (заказчик 16.12),
-  // результат — радиокнопками без предвыбора, закрытие — через подтверждение
+  // «по норме грейда»); правка оценки — через окно с типовой причиной
+  // (заказчик 16.12), результат — радиокнопками без предвыбора, закрытие —
+  // через подтверждение
   const auth = await adminAuth(request)
   const grade = ((await (await request.get(`/api/v1/staff/employees/${DZIUBA}`,
     { headers: auth })).json()) as { grade: string }).grade
@@ -142,21 +143,27 @@ test('администратор: фильтр «требует разбора»
   // сводка одной строкой над таблицей — «подката» больше нет
   await expect(reviewDialog.getByTestId('review-summary')).toContainText('системных оценок:')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-review-dialog.png` })
-  // правка первой самооценки: смена значения открывает окно причины, без причины
-  // «Исправить» недоступна, отмена не была бы сохранением
+  // правка первой самооценки: смена значения открывает окно причины; вид не
+  // предвыбран — без него «Исправить» недоступна; «смена решения» требует
+  // пояснения, «ошибка в оценке» уходит без текста
   const firstRow = reviewDialog.locator('tbody tr').first()
   await sessionsPage.pickReviewMark('self', 0, other)
   const editDialog = sessionsPage.reviewEditDialog
   await expect(editDialog).toContainText('Самооценку сотрудника правит только администратор')
   await expect(editDialog).toContainText(other)
   await expect(sessionsPage.reviewEditOk).toBeDisabled()
-  await sessionsPage.reviewEditReason.fill('норма грейда не подтверждена — самооценка поправлена')
+  await sessionsPage.pickReviewEditKind('decision')
+  await expect(sessionsPage.reviewEditExplanation()).toBeVisible()
+  await expect(sessionsPage.reviewEditOk).toBeDisabled()
+  await sessionsPage.pickReviewEditKind('error')
+  await expect(sessionsPage.reviewEditExplanation()).toHaveCount(0)
+  await expect(sessionsPage.reviewEditOk).toBeEnabled()
   await sessionsPage.reviewEditOk.click()
   await expect(editDialog).toBeHidden()
-  // ячейка перечитана: системный тег ушёл только у этой строки, пометка с причиной
+  // ячейка перечитана: системный тег ушёл только у этой строки, пометка по виду
   await expect(firstRow.locator('[data-testid^="review-sys-self-"]')).toHaveCount(0)
   await expect(firstRow.locator('[data-testid^="review-self-"]')).toContainText(other)
-  await expect(firstRow).toContainText('исправлено · было')
+  await expect(firstRow).toContainText('исправлено · ошибка в оценке')
   await expect(reviewDialog.getByTestId('review-summary')).toContainText('исправлено: 1')
   // результат не предвыбран и сам не переключился: пока не выбрали — закрыть нельзя
   await expect(reviewDialog.locator('input[name="review-resolution"]:checked')).toHaveCount(0)

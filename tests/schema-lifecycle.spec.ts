@@ -124,6 +124,28 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
     expect(w.find('[data-testid="matrix-back"]').attributes('to')).toBe('/admin/schemas')
   })
 
+  it('дата версии: колонка «Создана» + второй строкой «активирована ДД.ММ.ГГГГ», у не активированной строки нет (приёмка 16.12)', async () => {
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [{
+      key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик', has_draft: true,
+      versions: versions.map((v) => (v.status === 'active'
+        ? { ...v, activated_at: '2026-12-01T10:00:00' } : v)),
+    }] })
+    const w = await mountCard()
+    const activeRow = versionRow(w, 'активная')
+    expect(activeRow.find('[data-testid="version-activated"]').text()).toBe('активирована 01.12.2026')
+    // устаревшая версия с датой прошлой активации тоже её показывает — это факт истории
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [{
+      key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик', has_draft: false,
+      versions: versions.map((v) => (v.status === 'deprecated'
+        ? { ...v, activated_at: '2026-10-02T09:30:00' } : v)),
+    }] })
+    const w2 = await mountCard()
+    expect(versionRow(w2, 'устаревшая').find('[data-testid="version-activated"]').text())
+      .toBe('активирована 02.10.2026')
+    // версии без даты активации — только день создания
+    expect(versionRow(w, 'архивная').find('[data-testid="version-activated"]').exists()).toBe(false)
+  })
+
   it('неизвестный matrixId — явная ошибка, не пустая таблица', async () => {
     const w = await mountCard(999)
     expect(w.find('[data-testid="matrix-error"]').text()).toContain('не найдена')

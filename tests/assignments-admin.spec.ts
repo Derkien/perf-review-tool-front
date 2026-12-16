@@ -205,6 +205,21 @@ describe('OutboxLogTab: лог рассылки (9.3)', () => {
     expect(text).toContain('i@x.ru')
   })
 
+  it('шапка журнала — единый паттерн: название и «Обновить» в одном ряду, описание под ними; одинокого ряда с иконкой нет', async () => {
+    setAuth(['ROLE_R_DELIVERY_LOG'])
+    const w = mount(OutboxLogTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    const head = w.find('.journal-head')
+    expect(head.find('h2').text()).toBe('Журнал рассылки')
+    const refresh = head.find('button[aria-label="Обновить"]')
+    expect(refresh.exists()).toBe(true)
+    expect(refresh.find('.pi-refresh').exists()).toBe(true)
+    expect(head.find('.journal-note').text()).toContain('Все доставки уведомлений')
+    // раньше refresh жил один в отдельном ряду над описанием — теперь он в шапке
+    expect(w.findAll('button').filter((b) => b.find('.pi-refresh').exists()
+      && !b.element.closest('.journal-head')).length).toBe(0)
+  })
+
   it('фильтр статуса уходит параметром запроса; страница — page_size 50', async () => {
     const { deliveryApi } = await import('../src/api/endpoints')
     setAuth(['ROLE_R_DELIVERY_LOG'])

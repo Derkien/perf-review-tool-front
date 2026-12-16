@@ -1,12 +1,19 @@
 <template>
-  <div class="head-row" style="justify-content:flex-end">
-    <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
-            v-tooltip.top="'Перечитать журнал рассылки'" @click="load" />
-  </div>
-  <p class="muted small">
-    Все доставки уведомлений (in-app и email): канал, событие, адресат, статус, попытки, ошибка.
-  </p>
-  <AppTable :value="items" size="small" :loading="loading" table-testid="outbox-table"
+  <!-- Журнал — единый паттерн журналов (02-TABLES §«Журналы»): заголовок панели
+       слева, «Обновить» справа в том же ряду, описание под заголовком, ниже —
+       таблица со своим блоком фильтров. Одинокого ряда с иконкой и пустой полосы нет -->
+  <section class="journal">
+    <div class="journal-head">
+      <div>
+        <h2 class="journal-title">Журнал рассылки</h2>
+        <p class="muted small journal-note">
+          Все доставки уведомлений (in-app и email): канал, событие, адресат, статус, попытки, ошибка.
+        </p>
+      </div>
+      <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+              aria-label="Обновить" v-tooltip.top="'Обновить'" @click="load" />
+    </div>
+    <AppTable :value="items" size="small" :loading="loading" table-testid="outbox-table"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
              :first="(page - 1) * PAGE_SIZE" @page="onPage($event.page + 1)"
              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
@@ -40,7 +47,8 @@
         <span class="small muted">{{ m.last_error || '—' }}</span>
       </template>
     </Column>
-  </AppTable>
+    </AppTable>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -96,7 +104,3 @@ async function load() {
 
 onMounted(() => { load().catch(() => undefined) })
 </script>
-
-<style scoped>
-.head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-</style>

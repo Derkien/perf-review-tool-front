@@ -69,12 +69,14 @@ test('мастер → карточка запуска → состав → за
   await resetFreshSessions(request, auth, emp.id)
 
   await login(page, USERS.admin)
-  const launches = new ReassessmentPage(page)
+  const launches = new LaunchWizardPage(page)
   await launches.openWizard()
 
   // шаг 1 → шаг 2: поиск по фамилии один задаёт выборку (группа и подразделение
   // не обязательны); «Показать»
   await launches.search(surnameOf(emp.full_name))
+  // запрос создания черновика ждём заранее — он уходит через ~0,6 с после «Показать»
+  const draftCreated = launches.draftCreated()
   await launches.show()
   const row = launches.wizardRow(emp.full_name)
   await expect(row).toContainText('самооценка')
@@ -83,14 +85,19 @@ test('мастер → карточка запуска → состав → за
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/01-wizard-check-list.png' })
 
-  // совсем без условий выборки — пустая: случайный запуск по всем не собирается
+  // правка с содержимым создала черновик на сервере (launch-drafts) — крошка называет его
+  const draftId = await draftCreated
+  await expect(launches.crumbDraft).toHaveText(`Черновик #${draftId}`)
+
+  // совсем без условий выборки — пустая: случайный запуск по всем не собирается.
+  // «Показать» у существующего черновика — пересборка с подтверждением
   await page.getByTestId('btn-back').click()
   await launches.search('')
-  await launches.show()
+  await launches.rebuild()
   await expect(page.getByTestId('wizard-empty')).toContainText('сотрудников нет')
   await page.getByTestId('btn-back').click()
   await launches.search(surnameOf(emp.full_name))
-  await launches.show()
+  await launches.rebuild()
   await expect(launches.wizardRow(emp.full_name)).toBeVisible()
 
   // шаг 3: запуск открывает карточку созданного запуска
@@ -167,7 +174,7 @@ test('список запусков: сортировка заголовком, 
   const launchId = await launchFor(request, auth, emp.id)
 
   await login(page, USERS.admin)
-  const launches = new ReassessmentPage(page)
+  const launches = new LaunchWizardPage(page)
   await launches.open()
   await expect(launches.launchRow(launchId)).toContainText('в работе')
 
@@ -286,7 +293,7 @@ test('причина пропуска называет сессию, галоч�
   const launchId = await launchFor(request, auth, emp.id)
 
   await login(page, USERS.admin)
-  const launches = new ReassessmentPage(page)
+  const launches = new LaunchWizardPage(page)
   await launches.openWizard()
   // выборку задаёт фильтр группы, поиск по фамилии её сужает (контракт выборки)
   await launches.selectGroup('backend')
@@ -300,9 +307,15 @@ test('причина пропуска называет сессию, галоч�
   await expect(page.getByTestId('btn-launch')).toBeDisabled()
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/03-wizard-blocked-row.png' })
 
-  await row.getByRole('link').click()
-  await expect(page).toHaveURL(new RegExp(`/admin/reassessment/${launchId}$`))
-  await expect(launches.cardRow(emp.full_name)).toBeVisible()
+  // ссылка причины — в соседней вкладке: мастер с черновиком остаётся на месте
+  // (заказчик 16.12: из черновика ссылками не уводим)
+  const blockLink = row.getByRole('link')
+  await expect(blockLink).toHaveAttribute('target', '_blank')
+  const [popup] = await Promise.all([page.waitForEvent('popup'), blockLink.click()])
+  await expect(popup).toHaveURL(new RegExp(`/admin/reassessment/${launchId}$`))
+  await expect(popup.getByTestId('launch-card')).toBeVisible()
+  await popup.close()
+  await expect(page.getByTestId('wizard-step-2')).toBeVisible()
 })
 
 test('отмена запуска из карточки: модалка называет воздействие, задания отменены, сессия отменена', async ({ page, request }) => {
@@ -380,11 +393,14 @@ test('черновик: исключить, добавить, выбрать о�
   await wizard.draftAction(subject.full_name, 'Вернуть').click()
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
 
-  // добавить точечно вне фильтров шага 1: Ковалёв упирается в минимальный период —
-  // строка с причиной, без «Исключить»; затем убрать его из черновика
-  await wizard.addEmployee('Ковалёв', KOVALEV_NAME)
+  // добавить точечно вне фильтров шага 1 — модалкой по оргструктуре/ФИО:
+  // Ковалёв упирается в минимальный период — строка с причиной, без «Исключить»
+  await wizard.openAddDialog()
+  await wizard.addEmployee(KOVALEV_NAME)
   const added = wizard.wizardRow(KOVALEV_NAME)
   await expect(added).toContainText('минимальный период')
+  // окно остаётся открытым (можно добавить ещё) — закрываем «Готово»
+  await wizard.closeAddDialog()
   await expect(wizard.draftAction(KOVALEV_NAME, 'Исключить')).toHaveCount(0)
   await wizard.draftAction(KOVALEV_NAME, 'Убрать').click()
   await expect(added).toHaveCount(0)
@@ -395,11 +411,13 @@ test('черновик: исключить, добавить, выбрать о�
 
   await wizard.setDeadline('2030-06-15')
 
-  // точное тело запуска: только включённые строки, выбранный действующий, дедлайн
-  // (запрос уходит подтверждением модалки — ждём его вместе с кликом)
+  // точное тело запуска: только включённые строки, выбранный действующий, дедлайн;
+  // черновик конвертируется — в теле его draft_id (запрос уходит подтверждением
+  // модалки — ждём его вместе с кликом)
   await wizard.openLaunchConfirm()
   const { body } = await Promise.all([wizard.launchRequest(), wizard.confirmLaunch()]).then(([req]) => req)
   expect(body.employee_ids).toEqual([subject.id])
+  expect(body.draft_id, 'запуск конвертирует черновик мастера').toBeGreaterThan(0)
   const responsibles = body.responsibles as
     { employee_id: number; type_code: string; responsible_id: number }[]
   expect(responsibles).toContainEqual(
@@ -435,4 +453,58 @@ test('повторить запуск: строкой списка и из ка�
   await launches.cardRepeat.click()
   await expect(page.getByTestId('wizard-step-2')).toBeVisible()
   await expect(launches.wizardRow(emp.full_name)).toContainText('запустится')
+})
+
+test('черновик живёт на сервере: автосохранение, восстановление после перезагрузки, продолжение из списка, удаление', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const subject = await staffMember(request, auth, DRAFT_SUBJECT_EMAIL)
+  await resetFreshSessions(request, auth, subject.id)
+
+  await login(page, USERS.admin)
+  const wizard = new LaunchWizardPage(page)
+  await wizard.openWizard()
+  await wizard.selectGroup('backend')
+  await wizard.search(subject.full_name.split(' ')[0]!)
+  // запрос создания черновика ждём заранее — он уходит через ~0,6 с после «Показать»
+  const draftCreated = wizard.draftCreated()
+  await wizard.show()
+  await expect(wizard.wizardRow(subject.full_name)).toContainText('запустится')
+  // автосохранение: черновик создан, состояние — «Сохранено в HH:MM»
+  const draftId = await draftCreated
+  await expect(wizard.crumbDraft).toHaveText(`Черновик #${draftId}`)
+  await expect(wizard.saveState).toContainText('Сохранено')
+  // срок — вторая правка после создания: уходит обновлением черновика; ответ ждём
+  // заранее — под нагрузкой PUT успевает уйти раньше, чем тест начнёт его ждать
+  const saved = wizard.draftSaved(draftId)
+  await wizard.setDeadline('2030-06-15')
+  await saved
+
+  // перезагрузка страницы: черновик восстановлен с сервера (заказчик 16.12:
+  // «вернуться к нему в любой момент»)
+  await page.reload()
+  await expect(page.getByTestId('wizard-step-2')).toBeVisible()
+  await expect(wizard.wizardRow(subject.full_name)).toContainText('запустится')
+  await expect(wizard.deadline).toHaveValue('2030-06-15')
+  await expect(wizard.crumbDraft).toHaveText(`Черновик #${draftId}`)
+  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/08-draft-resumed.png' })
+
+  // список: строка «Черновик #N» со статусом «черновик», без галочки и отмены
+  await wizard.open()
+  await expect(wizard.draftRow(draftId)).toContainText('черновик')
+  await expect(wizard.draftRow(draftId)).toContainText('2030-06-15')
+  await expect(wizard.checkLaunch(draftId)).toHaveCount(0)
+  await expect(wizard.rowCancel(draftId)).toHaveCount(0)
+  // «Продолжить» — мастер с сохранённым составом
+  await wizard.rowContinue(draftId).click()
+  await expect(page.getByTestId('wizard-step-2')).toBeVisible()
+  await expect(wizard.wizardRow(subject.full_name)).toBeVisible()
+
+  // удаление черновика: подтверждение называет номер и необратимость
+  await wizard.open()
+  await wizard.rowDelete(draftId).click()
+  await wizard.dialog().waitFor()
+  await expect(wizard.dialog()).toContainText(`Удалить черновик #${draftId}?`)
+  await expect(wizard.dialog()).toContainText('Настройки нельзя будет восстановить')
+  await wizard.confirmDeleteDraft()
+  await expect(wizard.draftRow(draftId)).toHaveCount(0)
 })

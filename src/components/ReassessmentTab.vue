@@ -40,7 +40,7 @@
          растягивает первую колонку. Сортировка — по каждой колонке с данными -->
     <Column header="Запуск" style="width: 118px" sortable sort-field="id">
       <template #body="{ data: l }">
-        <b>Запуск #{{ l.id }}</b>
+        <b class="wf-nowrap">{{ l.status === 'draft' ? `Черновик #${l.id}` : `Запуск #${l.id}` }}</b>
         <div class="muted small wf-nowrap">{{ when(l.created_at) }}</div>
       </template>
     </Column>
@@ -63,19 +63,21 @@
     </Column>
     <Column header="Заполнено" style="width: 106px" sortable sort-field="counts.sessions_filled">
       <template #body="{ data: l }">
-        <!-- оценка коллег сессий не создаёт -->
-        <span v-if="l.kind === 'competency-reassessment'"
+        <!-- оценка коллег сессий не создаёт; у черновика сессий ещё нет -->
+        <span v-if="l.kind === 'competency-reassessment' && l.status !== 'draft'"
               :data-testid="`launch-filled-${l.id}`">{{ l.counts.sessions_filled }} из {{ l.counts.sessions }}</span>
         <span v-else class="muted" :data-testid="`launch-filled-${l.id}`">—</span>
       </template>
     </Column>
     <Column header="Задания" style="width: 141px" sortable sort-field="counts.tasks_open">
       <template #body="{ data: l }">
-        <!-- двумя строками: открытые и выполненные — в одну колонку не влезают -->
-        <span class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
+        <!-- двумя строками: открытые и выполненные — в одну колонку не влезают;
+             у черновика заданий ещё нет -->
+        <span v-if="l.status !== 'draft'" class="wf-nowrap" :data-testid="`launch-tasks-${l.id}`">
           открытых {{ l.counts.tasks_open }}<br>
           выполнено {{ l.counts.tasks_done }} из {{ l.counts.tasks_total }}
         </span>
+        <span v-else class="muted" :data-testid="`launch-tasks-${l.id}`">—</span>
       </template>
     </Column>
     <Column header="Дедлайн" style="width: 98px" sortable sort-field="due_date">
@@ -89,21 +91,31 @@
          справа: на панели уже 1440 таблица прокручивается, действие — на экране.
          Отмена запуска — строкой (у запуска в работе) и массой: каскад по правилу
          машины состояний, тот же эндпоинт, что кнопка карточки. «Повторить запуск» —
-         у завершённого и отменённого: реактивации нет, это новый запуск через
-         черновик с составом прежнего (заказчик 16.12) -->
+         у завершённого и отменённого: реактивации нет, это новый черновик на сервере
+         с составом прежнего (заказчик 16.12). У черновика — «Продолжить» (мастер с
+         составом) и «Удалить» с подтверждением: сессий и заданий у него ещё нет -->
     <Column header="Действия" style="width: 122px" frozen align-frozen="right">
       <template #body="{ data: l }">
-        <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
-                v-tooltip.top="'Открыть карточку запуска'"
-                :data-testid="`launch-open-${l.id}`" @click="router.push(`/admin/reassessment/${l.id}`)" />
-        <Button v-if="isActive(l)" icon="pi pi-ban" text rounded size="small" severity="danger"
-                aria-label="Отменить запуск"
-                v-tooltip.top="`Отменить запуск #${l.id}: открытые задания отменяются, сессии без открытых заданий — отменена`"
-                :data-testid="`launch-cancel-${l.id}`" @click="cancelLaunches([l])" />
-        <Button v-else icon="pi pi-copy" text rounded size="small" aria-label="Повторить запуск"
-                v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
-                :data-testid="`launch-repeat-${l.id}`"
-                @click="router.push(`/admin/reassessment/new?repeat=${l.id}`)" />
+        <Button v-if="l.status === 'draft'" icon="pi pi-pencil" text rounded size="small"
+                aria-label="Продолжить" v-tooltip.top="'Продолжить черновик'"
+                :data-testid="`launch-continue-${l.id}`"
+                @click="router.push(`/admin/reassessment/new?draft=${l.id}`)" />
+        <Button v-if="l.status === 'draft'" icon="pi pi-trash" text rounded size="small"
+                severity="danger" aria-label="Удалить черновик"
+                v-tooltip.top="`Удалить черновик #${l.id}`"
+                :data-testid="`launch-delete-${l.id}`" @click="deleteDraft(l)" />
+        <template v-else>
+          <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
+                  v-tooltip.top="'Открыть карточку запуска'"
+                  :data-testid="`launch-open-${l.id}`" @click="router.push(`/admin/reassessment/${l.id}`)" />
+          <Button v-if="isActive(l)" icon="pi pi-ban" text rounded size="small" severity="danger"
+                  aria-label="Отменить запуск"
+                  v-tooltip.top="`Отменить запуск #${l.id}: открытые задания отменяются, сессии без открытых заданий — отменена`"
+                  :data-testid="`launch-cancel-${l.id}`" @click="cancelLaunches([l])" />
+          <Button v-else icon="pi pi-copy" text rounded size="small" aria-label="Повторить запуск"
+                  v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
+                  :data-testid="`launch-repeat-${l.id}`" @click="repeat(l)" />
+        </template>
       </template>
     </Column>
   </AppTable>
@@ -225,6 +237,37 @@ let debounce: ReturnType<typeof setTimeout> | undefined
 function debounced() {
   clearTimeout(debounce)
   debounce = setTimeout(reload, 300)
+}
+
+/** «Повторить запуск»: сервер создаёт черновик с составом прежнего запуска —
+ *  мастер открывается на нём (заказчик 16.12) */
+async function repeat(l: LaunchRow) {
+  try {
+    const draft = await reassessmentApi.repeatLaunch(l.id)
+    await router.push(`/admin/reassessment/new?draft=${draft.id}`)
+  } catch { /* raise уже показал ошибку */ }
+}
+
+/** «Удалить черновик»: сессий и заданий у черновика нет — пропадают только
+ *  настройки состава; подтверждение называет номер и необратимость */
+async function deleteDraft(l: LaunchRow) {
+  const ok = await confirmDialog.ask({
+    header: `Удалить черновик #${l.id}?`,
+    message: `Что: черновик запуска «${LAUNCH_KIND_LABELS[l.kind] || l.kind}» — `
+      + `сотрудников в составе: ${l.counts.employees}`
+      + '\nСессий и заданий у черновика ещё нет — удаляются только настройки состава.'
+      + '\nНастройки нельзя будет восстановить.',
+    okLabel: 'Удалить черновик', danger: true,
+  })
+  if (ok === null) return
+  busy.value = true
+  try {
+    await reassessmentApi.deleteDraft(l.id)
+    toast.add({ severity: 'success', summary: `Черновик #${l.id} удалён`, life: 4000 })
+  } catch { /* raise уже показал ошибку */ } finally {
+    busy.value = false
+    await load()
+  }
 }
 
 /** отмена запусков — каскад по правилу машины состояний, по одному запуску тем же

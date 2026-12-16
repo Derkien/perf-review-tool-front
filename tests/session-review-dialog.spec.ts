@@ -5,9 +5,10 @@ import Aura from '@primevue/themes/aura'
 import Select from 'primevue/select'
 
 // окно «Разбор сессии» после отказа заказчика 16.12: результат — радиокнопки без
-// предвыбора и без автопереключения; правка оценки — через окно с обязательной
-// причиной; закрытие — через подтверждение с воздействием словами. Мокается
-// только API-слой и useAppConfirm: правки проверяются по уходящим запросам.
+// предвыбора и без автопереключения; правка оценки — через окно с типовой причиной
+// (вид + пояснение для «смены решения»/«другого»); закрытие — через подтверждение
+// с воздействием словами. Мокается только API-слой и useAppConfirm: правки
+// проверяются по уходящим запросам.
 
 const { toastAdd, adminSessionsMock, competenciesMock, reviewsMock, confirmMock } = vi.hoisted(() => {
   const toastAdd = vi.fn()
@@ -22,7 +23,7 @@ const { toastAdd, adminSessionsMock, competenciesMock, reviewsMock, confirmMock 
       { item_id: 2, item: 'Тестирует', type_code: 'hard',
         self: { level: 'Основной 1', comment: '', system: false,
                 corrected: { by: 'admin@itgri.ru', at: '2026-12-16T10:00:00+00:00',
-                             from: 'Основной 3', reason: 'прошлый разбор' } },
+                             from: 'Основной 3', kind: 'other', reason: 'прошлый разбор' } },
         manager: null },
     ],
   })
@@ -95,9 +96,9 @@ describe('модалка «Разбор сессии»', () => {
     expect(radio(w, 'confirmed').props('modelValue')).toBeNull()
     expect(radio(w, 'corrected').props('modelValue')).toBeNull()
     expect(closeBtn(w).attributes('disabled')).toBeDefined()
-    // пометка прошлой корректировки из бека — в строке
+    // пометка прошлой корректировки из бека — в строке, по виду причины
     expect(w.find('[data-testid="review-note-self-2"]').text())
-      .toContain('исправлено · было «Основной 3» · прошлый разбор')
+      .toContain('исправлено · другое: прошлый разбор')
   })
 
   it('сводка — над таблицей, с числами пунктов/системных/исправлений', async () => {
@@ -128,7 +129,7 @@ describe('модалка «Разбор сессии»', () => {
     Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true })
   })
 
-  it('правка ячейки открывает окно причины с фактами и предупреждением самооценки; Отмена возвращает значение', async () => {
+  it('правка ячейки открывает окно с фактами и предупреждением самооценки; вид не предвыбран, без него кнопка недоступна; Отмена возвращает значение', async () => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
@@ -137,7 +138,10 @@ describe('модалка «Разбор сессии»', () => {
       .toContain('ПунктПишет кодСторонаСамооценкаБылоОсновной 1СтанетОсновной 2')
     expect(w.find('[data-testid="review-edit-self-warn"]').text())
       .toContain('правит только администратор')
-    // «Исправить» без причины недоступна, createMark не уходит
+    // ни один вид причины не предвыбран, «Исправить» недоступна, createMark не уходит
+    for (const kind of ['error', 'skipped', 'decision', 'other']) {
+      expect(radio(w, kind).props('modelValue')).toBeNull()
+    }
     expect(w.find('[data-testid="review-edit-ok"]').attributes('disabled')).toBeDefined()
     expect(competenciesMock.createMark).not.toHaveBeenCalled()
 
@@ -150,35 +154,76 @@ describe('модалка «Разбор сессии»', () => {
     expect(markSelect(w, 0).text()).not.toContain('Основной 2')
   })
 
-  it('«Исправить» с причиной: createMark с correction_reason; ячейка, счётчик и пометка обновлены; результат сам не переключился', async () => {
+  // заказчик 16.12: причина правки — типовой вид; «смена решения» и «другое» —
+  // с пояснением, «ошибка» и «забыл проставить» — вида достаточно
+  it.each([
+    ['error', 'Ошибка в оценке', false, 'исправлено · ошибка в оценке'],
+    ['skipped', 'Забыл проставить', false, 'исправлено · забыл проставить'],
+    ['decision', 'Смена решения', true, 'исправлено · смена решения: решение пересмотрено'],
+    ['other', 'Другое', true, 'исправлено · другое: разобрались вручную'],
+  ] as const)('вид «%s»: точное тело запроса и пометка в строке', async (kind, _label, withText, note) => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
-    await w.find('[data-testid="review-edit-reason"]').setValue('  по запросу сотрудника  ')
+    await w.find(`#review-kind-${kind}`).setValue()
+    await settle()
+    // пояснение появляется только у видов с текстом
+    expect(w.find('[data-testid="review-edit-reason"]').exists()).toBe(withText)
+    if (withText) {
+      await w.find('[data-testid="review-edit-reason"]').setValue(kind === 'decision'
+        ? '  решение пересмотрено  ' : 'разобрались вручную')
+    }
+    expect(w.find('[data-testid="review-edit-ok"]').attributes('disabled')).toBeUndefined()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     expect(competenciesMock.createMark).toHaveBeenCalledWith({
-      employee_id: 5, item_id: 1, level: 'Основной 2',
-      session_id: 21, assessor_kind: 'self', correction_reason: 'по запросу сотрудника' })
+      employee_id: 5, item_id: 1, level: 'Основной 2', session_id: 21,
+      assessor_kind: 'self', correction_kind: kind,
+      correction_reason: withText
+        ? (kind === 'decision' ? 'решение пересмотрено' : 'разобрались вручную')
+        : undefined })
     expect(editDialog(w).exists()).toBe(false)
-    // системный тег ушёл, счётчик в сводке и пометка с «было» и причиной показаны
+    expect(w.find('[data-testid="review-note-self-1"]').text()).toContain(note)
+  })
+
+  it('«Смена решения» без пояснения кнопку не включает; «Ошибка в оценке» уходит без текста, ячейка и счётчик обновлены', async () => {
+    const w = await openDialog()
+    markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
+    await settle()
+    await w.find('#review-kind-decision').setValue()
+    await settle()
+    expect(w.find('[data-testid="review-edit-reason"]').exists()).toBe(true)
+    expect(w.find('[data-testid="review-edit-ok"]').attributes('disabled')).toBeDefined()
+    expect(competenciesMock.createMark).not.toHaveBeenCalled()
+
+    // переключение на «ошибку» прячет пояснение и разрешает отправку
+    await w.find('#review-kind-error').setValue()
+    await settle()
+    expect(w.find('[data-testid="review-edit-reason"]').exists()).toBe(false)
+    await w.find('[data-testid="review-edit-ok"]').trigger('click')
+    await settle()
+    expect(competenciesMock.createMark).toHaveBeenCalledWith({
+      employee_id: 5, item_id: 1, level: 'Основной 2', session_id: 21,
+      assessor_kind: 'self', correction_kind: 'error', correction_reason: undefined })
+    expect(editDialog(w).exists()).toBe(false)
+    // системный тег ушёл, счётчик в сводке и пометка по виду показаны — с прежним уровнем
     expect(w.find('[data-testid="review-sys-self-1"]').exists()).toBe(false)
     expect(w.find('[data-testid="review-summary"]').text()).toContain('исправлено: 1')
     expect(w.find('[data-testid="review-note-self-1"]').text())
-      .toContain('исправлено · было «Основной 1» · по запросу сотрудника')
+      .toContain('исправлено · ошибка в оценке · было «Основной 1»')
     // автопереключения нет: выбор остаётся за администратором
     expect(radio(w, 'corrected').props('modelValue')).toBeNull()
 
-    // правка пустой ячейки manager-стороны (селект №3) — тоже через окно причины
+    // правка пустой ячейки manager-стороны (селект №3) — тоже через вид причины
     markSelect(w, 3).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
     expect(w.find('[data-testid="review-edit-self-warn"]').exists()).toBe(false)
-    await w.find('[data-testid="review-edit-reason"]').setValue('норма грейда не подтверждена')
+    await w.find('#review-kind-skipped').setValue()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     expect(competenciesMock.createMark).toHaveBeenLastCalledWith({
-      employee_id: 5, item_id: 2, level: 'Основной 2',
-      session_id: 21, assessor_kind: 'manager', correction_reason: 'норма грейда не подтверждена' })
+      employee_id: 5, item_id: 2, level: 'Основной 2', session_id: 21,
+      assessor_kind: 'manager', correction_kind: 'skipped', correction_reason: undefined })
   })
 
   it('неудача правки: окно остаётся открытым, прежнее значение в ячейке, счётчик не растёт', async () => {
@@ -186,7 +231,7 @@ describe('модалка «Разбор сессии»', () => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
-    await w.find('[data-testid="review-edit-reason"]').setValue('поправка')
+    await w.find('#review-kind-error').setValue()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     expect(competenciesMock.createMark).toHaveBeenCalledTimes(1)
@@ -199,7 +244,7 @@ describe('модалка «Разбор сессии»', () => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
-    await w.find('[data-testid="review-edit-reason"]').setValue('поправка')
+    await w.find('#review-kind-error').setValue()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     await w.find('#review-res-confirmed').setValue()
@@ -222,7 +267,7 @@ describe('модалка «Разбор сессии»', () => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
-    await w.find('[data-testid="review-edit-reason"]').setValue('поправка')
+    await w.find('#review-kind-error').setValue()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     await w.find('#review-res-corrected').setValue()
@@ -279,7 +324,7 @@ describe('модалка «Разбор сессии»', () => {
     const w = await openDialog()
     markSelect(w, 0).vm.$emit('update:modelValue', 'Основной 2')
     await settle()
-    await w.find('[data-testid="review-edit-reason"]').setValue('первая правка')
+    await w.find('#review-kind-error').setValue()
     await w.find('[data-testid="review-edit-ok"]').trigger('click')
     await settle()
     await w.find('#review-res-corrected').setValue()

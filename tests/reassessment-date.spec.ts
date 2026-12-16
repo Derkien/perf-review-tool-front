@@ -37,6 +37,9 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
       created: { 'competency-self': 3 }, skipped: {}, no_assessor_details: {} })),
     launches: vi.fn(async () => []),
     launchCard: vi.fn(async () => { throw new Error('not used here') }),
+    // черновик мастера: перед запуском сохраняется (launch-drafts)
+    createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
+    saveDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
     cancelLaunch: vi.fn(),
     forceClose: vi.fn(),
   }
@@ -54,8 +57,9 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace }),
+  useRouter: () => ({ push: vi.fn(), replace, resolve: (href: string) => ({ href }) }),
   useRoute: () => ({ path: '/admin', query: {} }),
+  onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({

@@ -1,12 +1,17 @@
 <template>
   <!-- Мастер запуска переоценки (/admin/reassessment/new): «Кого оцениваем» →
-       «Черновик запуска» → карточка запуска. Черновик (заказчик 16.12) — не
-       «проверка списка», а рабочий список: дедлайн в шапке, точечное исключение/
-       возврат/удаление строк, добавление сотрудника, выбор действующего
-       ответственного на месте; запускаются только включённые строки.
-       Черновик живёт в состоянии мастера — на сервер между сессиями не пишется -->
+       «Черновик запуска» → карточка запуска. Черновик (заказчик 16.12) — рабочий
+       список, который живёт на сервере: автосохранение каждой правки (дебаунс +
+       сброс перед уходом), возобновление по /new?draft=ID, «Черновик #N» в списке
+       запусков. Ссылки из черновика — в соседней вкладке: контекст не теряется -->
   <div class="wizard" data-testid="launch-wizard">
-    <router-link to="/admin/reassessment" class="ulink back" data-testid="launch-back">← К запускам</router-link>
+    <!-- хлебные крошки — заголовок страницы (заголовок раздела скрыт: рядом с крошкой
+         «Запуски» печатался бы дважды); список всегда достижим -->
+    <nav class="crumbs" aria-label="Хлебные крошки">
+      <router-link to="/admin/reassessment" class="ulink" data-testid="launch-back">Запуски</router-link>
+      <span class="crumb-sep">›</span>
+      <span class="crumb-current" data-testid="crumb-draft">{{ draftId !== null ? `Черновик #${draftId}` : 'Новый запуск' }}</span>
+    </nav>
     <h2 style="margin:0 0 4px">Новый запуск переоценки</h2>
     <ol class="steps" data-testid="wizard-steps">
       <li :class="{ current: step === 1, done: step === 2 }">1. Кого оцениваем</li>
@@ -38,17 +43,24 @@
 
     <!-- шаг 2: черновик запуска -->
     <section v-else class="card" data-testid="wizard-step-2">
-      <!-- шапка: дедлайн поднят наверх (заказчик 16.12: в списке из 100 человек
-           он внизу теряется) -->
-      <div class="filters draft-head">
-        <h3 style="margin:0">
-          Черновик запуска: запустятся <b data-testid="wizard-launch-count">{{ launchableCount }}</b>
-          из {{ rows.length }}
-        </h3>
-        <span class="grow" />
-        <label class="deadline">Дедлайн запуска
-          <DatePicker v-model="dueDate" date-format="yy-mm-dd" placeholder="не задан" data-testid="filter-due" />
-        </label>
+      <!-- параметры запуска под заголовком (заказчик 16.12: срок — labelled-поле,
+           не затерянная подпись; счётчик и состояние черновика рядом) -->
+      <div class="draft-params" data-testid="draft-params">
+        <div class="param">
+          <label class="param-label" for="wizard-due-input">Срок выполнения</label>
+          <DatePicker input-id="wizard-due-input" v-model="dueDate" date-format="yy-mm-dd"
+                      placeholder="не задан" data-testid="filter-due" />
+          <div class="muted small">проставляется всем заданиям запуска; необязателен</div>
+        </div>
+        <div class="param">
+          <span class="param-label">Запустятся</span>
+          <div class="param-value"><b data-testid="wizard-launch-count">{{ launchableCount }}</b> из {{ rows.length }}</div>
+        </div>
+        <div class="param">
+          <span class="param-label">Черновик</span>
+          <div class="param-value" :class="{ 'save-error': saveState === 'error' }"
+               data-testid="draft-save-state">{{ saveLabel }}</div>
+        </div>
       </div>
       <p v-if="!rows.length" class="muted" data-testid="wizard-empty">
         По заданным фильтрам сотрудников нет. Вернитесь и измените выборку.
@@ -56,13 +68,12 @@
       <AppTable v-else :value="rows" row-key="employee_id" size="small" table-testid="wizard-rows"
                 empty-text="Черновик пуст — вернитесь и измените выборку либо добавьте сотрудника">
         <template #filters>
-          <!-- точечное добавление: любой активный сотрудник, независимо от фильтров шага 1 -->
-          <!-- key по составу черновика: после «Убрать» Select показывал убранного выбранной строки -->
-          <Select :key="draftIds.length" :model-value="null" :options="addable" option-label="full_name" option-value="id"
-                  filter filter-placeholder="Фамилия" placeholder="Добавить сотрудника"
-                  :loading="busy" data-testid="draft-add" @update:model-value="addEmployee" />
-          <span class="muted small">Черновик настраивается на месте: исключайте, возвращайте,
-            убирайте строки и меняйте ответственных — запустятся отмеченные «Запустится».</span>
+          <!-- добавление сотрудников — модалкой с фильтрами по оргструктуре; действие
+               подписано: голый «+» в ряду фильтров непонятен и на 1280 переносился один -->
+          <Button icon="pi pi-plus" label="Добавить сотрудников" outlined size="small"
+                  severity="secondary" data-testid="draft-add" @click="addDialogVisible = true" />
+          <span class="muted small draft-hint">Исключайте, возвращайте, убирайте строки
+            и меняйте ответственных — запустятся строки «запустится».</span>
         </template>
         <Column header="Сотрудник" sortable sort-field="name" style="width: 240px">
           <template #body="{ data: r }">
@@ -125,14 +136,15 @@
         </Column>
       </AppTable>
 
-      <!-- незавершённые прежние запуски по этому скоупу — предупреждение со ссылками -->
+      <!-- незавершённые прежние запуски по этому скоупу — предупреждение со ссылками
+           в соседней вкладке (из черновика не уводят, заказчик 16.12) -->
       <Message v-if="preview?.previous_unfinished?.length" severity="warn" data-testid="previous-unfinished"
                style="margin-top: 10px">
         Незавершённые прежние запуски по этому скоупу (не блокируют):
-        <router-link v-for="p in preview.previous_unfinished" :key="p.launch_id"
-                     :to="`/admin/reassessment/${p.launch_id}`" class="ulink">
+        <a v-for="p in preview.previous_unfinished" :key="p.launch_id"
+           :href="launchHref(p.launch_id)" target="_blank" rel="noopener" class="ulink">
           запуск #{{ p.launch_id }} — открытых: {{ p.open_count }}
-        </router-link>
+        </a>
       </Message>
 
       <!-- минимальный период обходит только администратор — причиной исключения;
@@ -151,11 +163,17 @@
                 :loading="busy" data-testid="btn-launch" @click="doLaunch" />
       </div>
     </section>
+
+    <!-- добавление сотрудников: по оргструктуре, группе, должности, ФИО -->
+    <DraftAddEmployeeDialog v-model:visible="addDialogVisible" :employees="employees"
+                            :org-units="orgUnits" :draft-ids="draftIds" :busy="busy"
+                            @add="addEmployee" />
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import DraftAddEmployeeDialog from './DraftAddEmployeeDialog.vue'
 import LaunchBlockInfo from './LaunchBlockInfo.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -164,10 +182,11 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import { useToast } from 'primevue/usetoast'
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { reassessmentApi, staffApi, type LaunchPreviewRow } from '../api/endpoints'
-import { localIsoDate } from '../domain/date'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { reassessmentApi, staffApi, type Employee, type LaunchDraftBody,
+         type LaunchPreviewRow } from '../api/endpoints'
+import { localDate, localIsoDate } from '../domain/date'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
 const router = useRouter()
@@ -186,9 +205,11 @@ const bypassReason = ref('')
 const busy = ref(false)
 
 const functionalGroups = ref<{ label: string; value: string }[]>([])
-const orgOptions = ref<{ label: string; value: number }[]>([])
-/** все активные сотрудники — источник «Добавить сотрудника» (грузятся и для групп) */
-const employees = ref<{ id: number; full_name: string }[]>([])
+/** подразделения деревом — для модалки добавления; опции шага 1 — плоский список */
+const orgUnits = ref<{ id: number; parent_id: number | null; name: string; kind: string; path: string }[]>([])
+const orgOptions = computed(() => orgUnits.value.map((u) => ({ label: u.name, value: u.id })))
+/** все активные сотрудники со всеми полями — источник модалки добавления */
+const employees = ref<Employee[]>([])
 
 const preview = ref<Awaited<ReturnType<typeof reassessmentApi.preview>> | null>(null)
 /** полный состав черновика: пересчёт, добавление и запуск идут по нему —
@@ -200,6 +221,24 @@ const excluded = ref<Set<string>>(new Set())
 /** выбранные действующие: сотрудник × тип → ответственный; не выбранный тип
  *  получает того, кого назначит система */
 const choices = ref<Record<string, Record<string, number>>>({})
+
+// --- черновик на сервере: id и состояние автосохранения (заказчик 16.12:
+//     «черновик должен иметь возможность сохраняться») ---
+const draftId = ref<number | null>(null)
+const addDialogVisible = ref(false)
+const saveState = ref<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle')
+const savedAt = ref<Date | null>(null)
+
+const saveLabel = computed(() => {
+  if (saveState.value === 'dirty' || saveState.value === 'saving') return 'Сохранение…'
+  if (saveState.value === 'error') return 'Не сохранено'
+  if (saveState.value === 'saved' && savedAt.value) {
+    return `Сохранено в ${savedAt.value.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`
+  }
+  return '—'
+})
+
+const launchHref = (id: number) => router.resolve(`/admin/reassessment/${id}`).href
 
 /** подписи причин этапа — те же, что называла прежняя форма предпросмотра */
 const VERDICT_LABELS: Record<string, string> = {
@@ -224,8 +263,6 @@ const isExcluded = (r: LaunchPreviewRow) => excluded.value.has(String(r.employee
 const canExclude = (r: LaunchPreviewRow) => !r.block && r.create && !isExcluded(r)
 const launchableCount = computed(() => rows.value.filter(canExclude).length)
 const hasMinPeriod = computed(() => rows.value.some((r) => r.block?.code === 'min_period'))
-/** кандидаты в «Добавить сотрудника» — активные, ещё не в черновике */
-const addable = computed(() => employees.value.filter((e) => !draftIds.value.includes(e.id)))
 
 /** действующий по умолчанию — кого назначит система (первый способный реестра) */
 function responsibleOf(r: LaunchPreviewRow, p: LaunchPreviewRow['parts'][number]): number | null {
@@ -238,6 +275,7 @@ function chooseResponsible(r: LaunchPreviewRow, p: LaunchPreviewRow['parts'][num
   const key = String(r.employee_id)
   choices.value = { ...choices.value,
                     [key]: { ...(choices.value[key] || {}), [p.type_code as string]: id } }
+  scheduleSave()
 }
 
 function step1Selection(employeeIds?: number[]) {
@@ -272,28 +310,124 @@ async function runPreview(body: ReturnType<typeof step1Selection>) {
   }
 }
 
+// --- автосохранение черновика: дебаунс правок, сброс перед уходом (заказчик
+//     16.12: «в любой момент всё, что я натыкал, может сброситься») ---
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+let saveChain: Promise<void> = Promise.resolve()
+/** есть правки, которых сервер ещё не видел */
+const dirty = ref(false)
+
+/** тело сохранения: выборка шага 1 + настройки строк (черновик возобновляется
+ *  ровно в том виде, в каком оставлен) */
+function draftBody(): LaunchDraftBody {
+  return {
+    selection: {
+      functional_group: functionalGroup.value,
+      org_unit_id: orgUnitId.value,
+      q: q.value.trim() || null,
+      employee_ids: [...draftIds.value],
+      due_date: dueDate.value ? localIsoDate(dueDate.value) : null,
+      reason: bypassReason.value.trim() || null,
+    },
+    excluded: [...excluded.value].map(Number).sort((a, b) => a - b),
+    responsibles: Object.entries(choices.value).flatMap(([eid, byType]) =>
+      Object.entries(byType).map(([typeCode, rid]) =>
+        ({ employee_id: Number(eid), type_code: typeCode, responsible_id: rid }))),
+  }
+}
+
+/** восстановление черновика: выставление сохранённых полей — не правка,
+ *  сохранение не запускает */
+let restoring = false
+
+/** правка с содержимым создаёт черновик; у существующего сохраняется и правка
+ *  без состава (срок/причина у пустого черновика) */
+function scheduleSave() {
+  if (restoring || (!draftIds.value.length && draftId.value === null)) return
+  dirty.value = true
+  saveState.value = 'dirty'
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => { void flushSave() }, 600)
+}
+
+/** немедленное сохранение накопленного: последовательные вызовы не гоняются */
+async function flushSave(): Promise<void> {
+  clearTimeout(saveTimer)
+  const run = async () => {
+    if (!dirty.value || (!draftIds.value.length && draftId.value === null)) return
+    saveState.value = 'saving'
+    const body = draftBody()
+    try {
+      if (draftId.value === null) {
+        const id = (await reassessmentApi.createDraft(body)).id
+        draftId.value = id
+        // адрес называет черновик: перезагрузка страницы открывает его же,
+        // а не пустой мастер (заказчик 16.12: «всё может сброситься»)
+        await router.replace({ query: { ...route.query, draft: String(id) } })
+      } else {
+        await reassessmentApi.saveDraft(draftId.value, body)
+      }
+      dirty.value = false
+      saveState.value = 'saved'
+      savedAt.value = new Date()
+    } catch {
+      // raise уже показал ошибку; индикатор честно говорит «Не сохранено» —
+      // следующая правка повторит попытку, правки не теряются молча
+      saveState.value = 'error'
+    }
+  }
+  saveChain = saveChain.then(run, run)
+  await saveChain
+}
+
+// уход из мастера (включая крошку «Запуски») дожидается сохранения
+onBeforeRouteLeave(async () => { await flushSave() })
+function onBeforeUnload() { void flushSave() }
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  clearTimeout(saveTimer)
+})
+
+// срок и причина — сохраняются каждой правкой, как и состав
+watch(dueDate, () => scheduleSave())
+watch(bypassReason, () => scheduleSave())
+
 /** «Показать»: выбрать кандидатов по фильтрам и открыть черновик; все строки —
- *  состав черновика, включены те, кого система запустит */
+ *  состав черновика, включены те, кого система запустит. У существующего
+ *  черновика пересборка роняет настройки строк — подтверждается явно */
 async function show() {
+  if (draftId.value !== null) {
+    const ok = await confirmDialog.ask({
+      header: 'Пересобрать черновик по фильтрам?',
+      message: 'Состав будет собран заново по фильтрам выборки. '
+        + 'Настройки строк будут сброшены: исключения и выбранные ответственные очистятся.',
+      okLabel: 'Пересобрать',
+    })
+    if (ok === null) return
+  }
   excluded.value = new Set()
   choices.value = {}
   await runPreview(step1Selection())
   if (preview.value) {
     draftIds.value = rows.value.map((r) => r.employee_id)
     step.value = 2
+    scheduleSave()
   }
 }
 
-/** добавление точечным поиском: превью по одному сотруднику, строка — в черновик */
-async function addEmployee(id: unknown) {
-  const eid = Number(id)
-  if (!eid || draftIds.value.includes(eid)) return
+/** добавление из модалки: превью по одному сотруднику, строка — в черновик */
+async function addEmployee(id: number) {
+  if (!id || draftIds.value.includes(id)) return
   busy.value = true
   try {
-    const res = await reassessmentApi.preview(draftSelection([eid]))
-    draftIds.value = [...draftIds.value, eid]
-    preview.value = { ...(preview.value as NonNullable<typeof preview.value>),
-                      rows: [...rows.value, ...(res.rows || [])] }
+    const res = await reassessmentApi.preview(draftSelection([id]))
+    draftIds.value = [...draftIds.value, id]
+    preview.value = preview.value
+      ? { ...(preview.value as NonNullable<typeof preview.value>),
+          rows: [...rows.value, ...(res.rows || [])] }
+      : res
+    scheduleSave()
   } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }
@@ -305,14 +439,17 @@ function removeRow(r: LaunchPreviewRow) {
   preview.value = preview.value
     ? { ...preview.value, rows: rows.value.filter((x) => x.employee_id !== r.employee_id) }
     : null
+  scheduleSave()
 }
 function exclude(r: LaunchPreviewRow) {
   excluded.value = new Set([...excluded.value, String(r.employee_id)])
+  scheduleSave()
 }
 function include(r: LaunchPreviewRow) {
   const next = new Set(excluded.value)
   next.delete(String(r.employee_id))
   excluded.value = next
+  scheduleSave()
 }
 
 /** «Пересчитать»: полный пересчёт по текущему составу черновика (причина
@@ -324,13 +461,15 @@ function recalc() {
 /** тело запуска: включённые строки — каждая с выбранным действующим по каждому
  *  типу (выбор — в params запуска и аудит); заблокированные системой строки тоже
  *  уходят — сервер пересчитает план и сохранит их пропуск в сводке запуска
- *  (карточка: «пропущенные при запуске»); «Исключить» и «Убрать» — убирают */
+ *  (карточка: «пропущенные при запуске»); «Исключить» и «Убрать» — убирают;
+ *  существующий черновик конвертируется (draft_id — тот же launch_id) */
 function launchBody() {
   const included = new Set(rows.value.filter(canExclude).map((r) => String(r.employee_id)))
   const ids = rows.value.filter((r) => r.block || included.has(String(r.employee_id)))
     .map((r) => r.employee_id)
   return {
     ...draftSelection(ids),
+    ...(draftId.value !== null && { draft_id: draftId.value }),
     responsibles: rows.value.filter((r) => included.has(String(r.employee_id)))
       .flatMap((r) => r.parts
         .filter((p) => p.stage === 'manager' && p.verdict === 'create')
@@ -353,10 +492,53 @@ async function doLaunch() {
   if (ok === null) return
   busy.value = true
   try {
+    // последняя правка уходит до запуска: конвертируется актуальный черновик;
+    // не сохранился — запуск не идёт (ошибка уже показана, черновик не потерян)
+    await flushSave()
+    if (saveState.value === 'error') return
     const summary = await reassessmentApi.launch(launchBody())
     toast.add({ severity: 'success', summary: `Запуск #${summary.launch_id} создан`, life: 4000 })
-    if (summary.launch_id) await router.replace(`/admin/reassessment/${summary.launch_id}`)
+    // черновик сконвертирован — незачем сохранять его при уходе с карточки
+    clearTimeout(saveTimer)
+    dirty.value = false
+    draftId.value = null
+    await router.replace(`/admin/reassessment/${summary.launch_id}`)
   } catch { /* raise уже показал ошибку */ } finally {
+    busy.value = false
+  }
+}
+
+/** возобновление черновика (/new?draft=ID): поля шага 1 из выборки, строки —
+ *  из состава, настройки строк — из сохранённого; правки на месте не помечаются */
+async function resumeDraft(id: number) {
+  busy.value = true
+  restoring = true
+  try {
+    const card = await reassessmentApi.launchCard(id)
+    if (card.status !== 'draft') return // уже запущен — открываем пустой шаг 1
+    draftId.value = card.id
+    functionalGroup.value = card.selection?.functional_group ?? null
+    orgUnitId.value = card.selection?.org_unit_id ?? null
+    q.value = card.selection?.q ?? ''
+    dueDate.value = card.selection?.due_date ? localDate(card.selection.due_date) : null
+    bypassReason.value = card.selection?.reason ?? ''
+    // состав — вся сохранённая выборка: исключённые строки остаются в черновике,
+    // их можно вернуть; «к запуску» (employee_ids) — выборка без них
+    draftIds.value = card.selection?.employee_ids ?? card.employee_ids
+    await runPreview(draftSelection(draftIds.value))
+    excluded.value = new Set((card.excluded || []).map(String))
+    // выбранные действующие — только для живых строк состава
+    const live = new Set(rows.value.map((r) => String(r.employee_id)))
+    const restored: Record<string, Record<string, number>> = {}
+    for (const r of card.responsibles || []) {
+      if (!live.has(String(r.employee_id))) continue
+      restored[String(r.employee_id)] = { ...(restored[String(r.employee_id)] || {}),
+                                          [r.type_code]: r.responsible_id }
+    }
+    choices.value = restored
+    if (preview.value) step.value = 2
+  } catch { /* raise уже показал ошибку; остаёмся на шаге 1 */ } finally {
+    restoring = false
     busy.value = false
   }
 }
@@ -367,53 +549,49 @@ onMounted(async () => {
       staffApi.listEmployees({ active: true }),
       staffApi.orgUnits(),
     ])
-    employees.value = emps.map((e) => ({ id: e.id, full_name: e.full_name }))
+    employees.value = emps
     functionalGroups.value = [...new Set(emps.map((e) => e.functional_group).filter(Boolean))]
       .map((g) => ({ label: g as string, value: g as string }))
-    orgOptions.value = units.map((u) => ({ label: u.name, value: u.id }))
+    orgUnits.value = units
   } catch {
     toast.add({ severity: 'warn', summary: 'Не загрузились списки фильтров', life: 6000 })
   }
-  // «Повторить запуск»: черновик — сотрудники прежнего запуска, без дедлайна и
-  // обойдённых причин; дальше обычный путь до «Запустить» (реактивации нет)
-  const repeatId = Number(route.query.repeat)
-  if (repeatId) {
-    busy.value = true
-    try {
-      const card = await reassessmentApi.launchCard(repeatId)
-      draftIds.value = card.employee_ids
-      await runPreview(draftSelection(draftIds.value))
-      if (preview.value) step.value = 2
-    } catch { /* raise уже показал ошибку; остаёмся на шаге 1 */ } finally {
-      busy.value = false
-    }
-  }
+  const resumeId = Number(route.query.draft)
+  if (resumeId) await resumeDraft(resumeId)
 })
 </script>
 
 <style scoped>
-.back { display: inline-block; margin-bottom: 8px; }
+/* крошки — заголовок страницы: размер заголовка раздела, текущая крошка — полужирная */
+.crumbs { display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; font-size: 1.35rem; }
+.crumb-current { font-weight: 700; color: #1e293b; }
+.crumb-sep { color: #94a3b8; }
+.draft-hint { flex: 1; min-width: 260px; }
 .steps { display: flex; gap: 18px; list-style: none; padding: 0; margin: 0 0 12px; font-size: .9rem; color: #64748b; }
 .steps li.current { color: #1e293b; font-weight: 600; }
 .steps li.done { color: #15803d; }
 .steps li.done::after { content: ' ✓'; }
 .card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; background: #fff; }
+.draft-params { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 12px; }
+.param { display: flex; flex-direction: column; gap: 3px; }
+.param-label { font-size: .78rem; color: #64748b; }
+.param-value { font-size: 1rem; min-height: 2.2rem; display: flex; align-items: center; }
+.save-error { color: #b91c1c; font-weight: 600; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
 .filters .grow { min-width: 240px; flex: 1; }
-.draft-head .grow { min-width: 40px; }
 .filter-field.grow { display: flex; align-items: center; gap: 6px;
   border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; }
 .w100 { width: 100%; }
 .bypass-row { margin-top: 10px; }
 .footer { margin: 12px 0 0; }
-.deadline { display: flex; gap: 8px; align-items: center; font-size: .85rem; white-space: nowrap; }
 .resp { display: flex; gap: 6px; align-items: center; margin: 2px 0; }
 .type-name { min-width: 90px; font-size: .85rem; }
 .pill { display: inline-block; background: #eef2ff; border-radius: 999px; padding: 2px 8px; margin: 1px 4px 1px 0; }
 .pill-skip { background: #f1f5f9; color: #475569; }
 .state-ok { color: #15803d; font-weight: 600; }
-.ulink { color: #2563eb; text-decoration: none; margin-right: 8px; }
+.ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
+.previous-unfinished .ulink { margin-right: 8px; }
 .muted { color: #64748b; }
 .small { font-size: 0.82rem; }
 </style>
