@@ -16,8 +16,13 @@
     <section :data-testid="`hub-${stateFilter}`">
       <AppTable :value="stateRows" row-key="key" data-testid="assignments-table" removable-sort>
         <template #filters>
-          <InputText v-model="q" placeholder="Поиск: ФИО, тип задания" size="small" class="f-field"
-                     data-testid="hub-q" />
+          <!-- поиск — общий вид всех таблиц: рамка с лупой (f-search); текст «Поиск:» в
+               подсказке не нужен — и в ряду четырёх полей он обрезался -->
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="q" placeholder="ФИО, тип задания" size="small" class="w100"
+                       data-testid="hub-q" />
+          </span>
           <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
                   placeholder="Тип задания" show-clear size="small" class="f-field" data-testid="hub-type" />
           <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
