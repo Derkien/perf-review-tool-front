@@ -270,12 +270,16 @@ async function submit() {
   line-height: 1.5; }
 .who-more { margin: 2px 0 0; font-size: 0.85rem; color: #475569; }
 .who-link { color: #2563eb; margin-left: 6px; }
-.who-link i, .study i { font-size: .7rem; vertical-align: super; margin-left: 2px; }
+/* значок «в соседней вкладке» — на базовой линии текста ссылки, а не «подпрыгнувший»
+   (приёмка 16.12: верстка) */
+.who-link i, .study i { font-size: .8rem; vertical-align: baseline; margin-left: 3px; line-height: 1; }
 .study { color: #2563eb; }
 .effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
   gap: 6px; font-size: 0.875rem; color: #1e293b; }
-.effects li { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
-.effects i { flex-shrink: 0; margin-top: 3px; font-size: 0.85rem; color: #64748b; }
+/* значок строки — на базовой линии первой строки текста (flex-start поднимал его);
+   только прямой потомок строки: значки ссылок внутри текста не трогает */
+.effects li { display: flex; align-items: baseline; gap: 10px; line-height: 1.45; }
+.effects > li > i { flex-shrink: 0; font-size: 0.9rem; line-height: 1; color: #64748b; }
 .form { display: flex; flex-direction: column; gap: 16px; padding-top: 18px;
   border-top: 1px solid #e2e8f0; }
 .field { display: flex; flex-direction: column; gap: 6px; }

@@ -24,7 +24,7 @@ test.describe.serial('Справочники: workflow справочники-д
     // рефреш сохраняет раздел (единое правило навигации)
     await page.reload()
     await expect(dicts.listTable).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Справочники' })).toHaveAttribute('aria-selected', 'true')
+    await expect(dicts.tab('Справочники')).toHaveClass(/is-current/)
 
     // 1. раздел = список справочников (слаг, название, счётчик, бейдж «в коде»)
     await expect(dicts.listRow('Грейды')).toBeVisible()
@@ -78,7 +78,7 @@ test.describe.serial('Справочники: workflow справочники-д
     await dicts.back()
 
     // 6. импорт схемы с новыми значениями — проходит (workflow словари-до-схем)
-    await page.getByRole('tab', { name: 'Матрицы компетенций' }).click()
+    await dicts.tab('Матрицы компетенций').click()
     await schemas.importSchema('e2e/fixtures/schema-dictionaries-e2e.xlsx')
     // в сид-мире пара (hard, backend) новая; после прошлых прогонов — «без изменений»
     await expect(page.getByRole('dialog')).toContainText('backend')

@@ -145,7 +145,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
 const { routeMock, routerReplace } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
-    routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }),
+    routeMock: reactive({ path: '/admin', query: {} as Record<string, string>,
+                         params: {} as Record<string, string> }),
     routerReplace: vi.fn(async () => undefined),
   }
 })
@@ -250,17 +251,20 @@ async function switchToMatrix(w: ReturnType<typeof mount>) {
 describe('вкладка админки и переключатель (2.1)', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('вкладка «Ассесмент-сессии» видна по праву reassessment и скрыта без него', async () => {
+  it('раздел «Ассесмент-сессии» открывается по праву reassessment; без права — нет', async () => {
+    // пункт меню — в AppLayout (admin-routing.spec.ts); здесь — раздел из URL не активен без права
+    routeMock.params = { section: 'assessment-sessions' }
     setAuth('admin', ['ROLE_U_SETTINGS'])
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    expect(w.findAll('[role="tab"]').map((t) => t.text())).not.toContain('Ассесмент-сессии')
+    expect(w.find('h1').text()).toBe('Пользователи и роли')
     w.unmount()
 
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w2 = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    expect(w2.findAll('[role="tab"]').map((t) => t.text())).toContain('Ассесмент-сессии')
+    expect(w2.find('h1').text()).toBe('Ассесмент-сессии')
+    routeMock.params = {}
   })
 
   it('переключатель видов: реестр грузится сразу, матрица — при переключении', async () => {

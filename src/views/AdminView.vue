@@ -1,20 +1,9 @@
 <template>
   <div class="page">
-    <h1>Админ</h1>
     <!-- подразделы — URL-роуты (/admin/dictionaries и т.д.): рефреш и ссылки
-         сохраняют раздел (единое правило навигации, приёмка 16.11) -->
-    <!-- меню — группы по цели с подписями (03-UI-DESIGN §7): группа целиком
-         переносится на новый ряд, группа без доступных разделов скрыта -->
-    <nav class="admin-menu" data-testid="admin-menu" aria-label="Разделы админки">
-      <div v-for="g in menuGroups" :key="g.title" class="admin-group">
-        <span class="admin-group-title">{{ g.title }}</span>
-        <button v-for="sec in g.sections" :key="sec" type="button" role="tab"
-                class="admin-tab" :aria-selected="sec === activeSection"
-                :data-testid="`admin-tab-${sec}`" @click="goSection(sec)">
-          {{ SECTION_LABELS[sec] }}
-        </button>
-      </div>
-    </nav>
+         сохраняют раздел (единое правило навигации, приёмка 16.11);
+         меню разделов — группы в боковой колонке (AppLayout) -->
+    <h1>{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
         <TabPanel value="users" aria-label="Пользователи и роли">
@@ -179,8 +168,16 @@
             </label>
           </div>
         </TabPanel>
+        <!-- сущность: реестр (/admin/schemas) → карточка матрицы (…/:id — id любой
+             версии пары); реестр живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
         <TabPanel value="schemas" aria-label="Матрицы компетенций">
-          <CompetencySchemasTab />
+          <KeepAlive include="CompetencySchemasTab">
+            <CompetencyMatrixCard v-if="schemasMatrixId" :key="schemasMatrixId" :matrix-id="schemasMatrixId" />
+            <CompetencySchemasTab v-else />
+          </KeepAlive>
+        </TabPanel>
+        <TabPanel value="types" aria-label="Типы компетенций">
+          <CompetencyTypesTab />
         </TabPanel>
         <TabPanel value="dictionaries" aria-label="Справочники">
           <DictionariesTab />
@@ -354,6 +351,8 @@ import MultiSelect from 'primevue/multiselect'
 import ToggleSwitch from 'primevue/toggleswitch'
 import WorkflowSchema from '../components/WorkflowSchema.vue'
 import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
+import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
+import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
@@ -365,61 +364,22 @@ import OutboxLogTab from '../components/OutboxLogTab.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
+import { SECTION_LABELS, useAdminMenu } from '../layouts/adminMenu'
 import { errMsg } from '../api/errors'
-import { useAuth } from '../stores/auth'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
-const auth = useAuth()
 
 // --- URL-роутинг подразделов админки: раздел = параметр пути, рефреш сохраняет ---
-const SECTION_LABELS: Record<string, string> = {
-  users: 'Пользователи и роли', rights: 'Права доступа',
-  settings: 'Настройки цикла', rules: 'Правила повышений',
-  schemas: 'Матрицы компетенций', dictionaries: 'Справочники',
-  'schemas-coverage': 'Покрытие схем',
-  reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
-  activity: 'Активность и аудит', outbox: 'Лог рассылки',
-}
-const SECTION_PERMS: Record<string, string | undefined> = {
-  users: undefined, settings: undefined, schemas: 'ROLE_U_COMPETENCY_MATRIX',
-  dictionaries: 'ROLE_U_COMPETENCY_MATRIX',
-  'schemas-coverage': 'ROLE_U_COMPETENCY_MATRIX',
-  reassessment: 'ROLE_U_COMPETENCY_REASSESSMENT',
-  'assessment-sessions': 'ROLE_U_COMPETENCY_REASSESSMENT',
-  assignments: 'ROLE_U_ASSIGNMENTS', rules: undefined, activity: undefined,
-  outbox: 'ROLE_R_DELIVERY_LOG', rights: undefined,
-}
-// группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
-const MENU_GROUPS: { title: string; sections: string[] }[] = [
-  { title: 'Доступ', sections: ['users', 'rights'] },
-  { title: 'Цикл ревью', sections: ['settings', 'rules'] },
-  { title: 'Компетенции', sections: ['schemas', 'dictionaries', 'schemas-coverage'] },
-  { title: 'Оценки', sections: ['reassessment', 'assessment-sessions', 'assignments'] },
-  { title: 'Контроль', sections: ['activity', 'outbox'] },
-]
-const availableSections = computed(() =>
-  Object.keys(SECTION_PERMS).filter((s) => {
-    const perm = SECTION_PERMS[s]
-    return !perm || auth.can(perm)
-  }))
-// группа без доступных пользователю разделов не показывается
-const menuGroups = computed(() =>
-  MENU_GROUPS
-    .map((g) => ({ title: g.title,
-                   sections: g.sections.filter((sec) => availableSections.value.includes(sec)) }))
-    .filter((g) => g.sections.length))
+const { section: activeSection } = useAdminMenu()
 const route = useRoute()
 const router = useRouter()
-const activeSection = computed(() => {
-  const section = String(route.params?.section || '')
-  return availableSections.value.includes(section) ? section : availableSections.value[0]
+/** сущность раздела «Матрицы»: id любой версии пары → карточка (/admin/schemas/12) */
+const schemasMatrixId = computed(() => {
+  const id = String(route.params?.id || '')
+  return /^\d+$/.test(id) ? Number(id) : 0
 })
-function goSection(section: string | number | undefined) {
-  if (!section) return
-  void router.push(`/admin/${section}`)
-}
 /** что открыто во вкладке «Запуски»: '' — список, 'new' — мастер, иначе id запуска */
 const launchEntity = computed(() => String(route.params?.id || ''))
 const launchId = computed(() => launchEntity.value !== 'new' && /^\d+$/.test(launchEntity.value)
@@ -670,14 +630,6 @@ async function saveRules() {
 </script>
 
 <style scoped>
-/* меню админки: группы с подписями переносятся на новый ряд целиком (§7 дизайн-схемы) */
-.admin-menu { display: flex; flex-wrap: wrap; gap: 0 26px; margin-bottom: 6px; }
-.admin-group { display: flex; align-items: center; gap: 2px; }
-.admin-group-title { font-size: 0.78rem; color: #64748b; margin-right: 8px; white-space: nowrap; }
-.admin-tab { border: 0; background: none; cursor: pointer; font-family: inherit; font-size: 0.9rem;
-  color: #334155; padding: 8px 12px; border-bottom: 2px solid transparent; white-space: nowrap; }
-.admin-tab:hover { color: #0f172a; }
-.admin-tab[aria-selected="true"] { color: #0f172a; font-weight: 600; border-bottom-color: #6366f1; }
 .assign-row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }

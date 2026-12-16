@@ -43,6 +43,13 @@ describe('FileControls: файловые операции одним блоко�
     expect(w.text()).not.toContain('No file chosen')
   })
 
+  // 16.12, приёмка: у «Выгрузить справочники» иконки не было — подставлялся несуществующий
+  // класс pi-export (пустой элемент); иконка — только из существующих классов PrimeIcons
+  it('иконка скачивания — существующий класс PrimeIcons: pi-download или pi-file-export', () => {
+    expect(mountControls().w.find('[data-testid="tpl"] .pi-download').exists()).toBe(true)
+    expect(mountControls({ templateIcon: 'file-export' }).w.find('[data-testid="tpl"] .pi-file-export').exists()).toBe(true)
+  })
+
   it('без подписи скачивания кнопки скачивания нет', () => {
     const { w } = mountControls({ template: null })
     expect(w.find('[data-testid="tpl"]').exists()).toBe(false)

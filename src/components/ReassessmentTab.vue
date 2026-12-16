@@ -3,8 +3,7 @@
        Запуск — сущность: строка списка несёт сводку, действие «Открыть» ведёт в
        карточку запуска, создание — мастером; выбранные активные запуски
        отменяются массово (change assessment-launch-linkage, tables-unified-format) -->
-  <div class="head-row">
-    <h2 style="margin:0">Запуски</h2>
+  <div class="head-row" style="justify-content:flex-end">
     <Button icon="pi pi-plus" label="Создать запуск" data-testid="btn-new-launch"
             @click="router.push('/admin/reassessment/new')" />
   </div>
@@ -89,8 +88,10 @@
          колонок — под 1440, подпись на кнопке таблицу не влезает; колонка закреплена
          справа: на панели уже 1440 таблица прокручивается, действие — на экране.
          Отмена запуска — строкой (у запуска в работе) и массой: каскад по правилу
-         машины состояний, тот же эндпоинт, что кнопка карточки -->
-    <Column header="Действия" style="width: 88px" frozen align-frozen="right">
+         машины состояний, тот же эндпоинт, что кнопка карточки. «Повторить запуск» —
+         у завершённого и отменённого: реактивации нет, это новый запуск через
+         черновик с составом прежнего (заказчик 16.12) -->
+    <Column header="Действия" style="width: 122px" frozen align-frozen="right">
       <template #body="{ data: l }">
         <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
                 v-tooltip.top="'Открыть карточку запуска'"
@@ -99,6 +100,10 @@
                 aria-label="Отменить запуск"
                 v-tooltip.top="`Отменить запуск #${l.id}: открытые задания отменяются, сессии без открытых заданий — отменена`"
                 :data-testid="`launch-cancel-${l.id}`" @click="cancelLaunches([l])" />
+        <Button v-else icon="pi pi-copy" text rounded size="small" aria-label="Повторить запуск"
+                v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
+                :data-testid="`launch-repeat-${l.id}`"
+                @click="router.push(`/admin/reassessment/new?repeat=${l.id}`)" />
       </template>
     </Column>
   </AppTable>

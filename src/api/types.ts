@@ -3564,6 +3564,8 @@ export interface components {
              * @default
              */
             comment: string;
+            /** Correction Reason */
+            correction_reason?: string | null;
             /** Employee Id */
             employee_id: number;
             /** Ipr Note */
@@ -3712,6 +3714,11 @@ export interface components {
             q?: string | null;
             /** Reason */
             reason?: string | null;
+            /**
+             * Responsibles
+             * @default []
+             */
+            responsibles: components["schemas"]["ResponsiblePick"][];
         };
         /** ResponsibleIn */
         ResponsibleIn: {
@@ -3724,6 +3731,19 @@ export interface components {
              * @default
              */
             reason: string;
+            /** Type Code */
+            type_code: string;
+        };
+        /**
+         * ResponsiblePick
+         * @description Точечный выбор действующего ответственного в черновике запуска:
+         *     сотрудник × тип → ответственный из реестра версии (способный).
+         */
+        ResponsiblePick: {
+            /** Employee Id */
+            employee_id: number;
+            /** Responsible Id */
+            responsible_id: number;
             /** Type Code */
             type_code: string;
         };

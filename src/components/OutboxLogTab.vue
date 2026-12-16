@@ -1,6 +1,5 @@
 <template>
-  <div class="head-row">
-    <h2 style="margin:0">Лог рассылки</h2>
+  <div class="head-row" style="justify-content:flex-end">
     <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
             v-tooltip.top="'Перечитать журнал рассылки'" @click="load" />
   </div>

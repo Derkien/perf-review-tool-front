@@ -1,6 +1,7 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import { USERS, login, adminAuth, resetFreshSessions } from './helpers'
 import { ReassessmentPage } from './pages/ReassessmentPage'
+import { LaunchWizardPage } from './pages/LaunchWizardPage'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
@@ -21,8 +22,14 @@ import { SessionTasksDialog } from './pages/SessionTasksDialog'
 
 // тимлид Backend: свободен для запуска переоценки (группа backend)
 const LINE_MANAGER = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }
+const LINE_MANAGER_NAME = 'Логинов Пётр'
 // линейный рукль Дзюбы: запуск из карточки — запуск на одного
 const DZIUBA_EMAIL = 'dziuba_v_s@itgri.ru'
+// сотрудник с двумя способными soft-оценщиками (Ковалёв, Логинов) — сценарий
+// черновика выбирает действующего не по умолчанию
+const DRAFT_SUBJECT_EMAIL = 'backendov_b_b@itgri.ru'
+// у Ковалёва минимальный период — добавление в черновик даёт строку с блоком
+const KOVALEV_NAME = 'Ковалёв Тимур'
 
 /** ФИО и id сотрудника по email (id в e2e-мире вычисляются, не хардкодятся). */
 async function staffMember(r: APIRequestContext, auth: { Authorization: string }, email: string) {
@@ -71,7 +78,8 @@ test('мастер → карточка запуска → состав → за
   await launches.show()
   const row = launches.wizardRow(emp.full_name)
   await expect(row).toContainText('самооценка')
-  await expect(row.getByRole('checkbox')).toBeChecked()
+  // черновик (заказчик 16.12): включённая строка — состоянием «запустится», не галочкой
+  await expect(row).toContainText('запустится')
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/01-wizard-check-list.png' })
 
@@ -286,7 +294,8 @@ test('причина пропуска называет сессию, галоч�
   await launches.show()
   const row = launches.wizardRow(emp.full_name)
   await expect(row).toContainText('Открыта сессия')
-  await expect(row.getByRole('checkbox')).toHaveCount(0)
+  // заблокированный системой не включается: «Исключить» у него нет — только «Убрать»
+  await expect(row.getByRole('button', { name: 'Исключить', exact: true })).toHaveCount(0)
   await expect(page.getByTestId('wizard-launch-count')).toHaveText('0')
   await expect(page.getByTestId('btn-launch')).toBeDisabled()
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/03-wizard-blocked-row.png' })
@@ -341,4 +350,89 @@ test('отмена запуска строкой списка: иконка с �
   await expect(launches.rowCancel(launchId)).toHaveCount(0)
   const reg = await launchSessions(request, auth, launchId)
   expect(reg.items[0]!.status, 'статус сессии после отмены строкой').toBe('cancelled')
+})
+
+// ---- черновик запуска (заказчик 16.12): настройка на месте, «Повторить запуск» ----
+
+test('черновик: исключить, добавить, выбрать ответственного → запуск с точным телом', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const subject = await staffMember(request, auth, DRAFT_SUBJECT_EMAIL)
+  await resetFreshSessions(request, auth, subject.id)
+  const assessor = await staffMember(request, auth, LINE_MANAGER.email)
+
+  await login(page, USERS.admin)
+  const wizard = new LaunchWizardPage(page)
+  await wizard.openWizard()
+  await wizard.selectGroup('backend')
+  await wizard.search(subject.full_name.split(' ')[0]!)
+  await wizard.show()
+
+  const row = wizard.wizardRow(subject.full_name)
+  await expect(row).toContainText('запустится')
+  await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
+  // дедлайн — в шапке черновика, до таблицы (заказчик 16.12: внизу списка терялся)
+  await expect(wizard.deadline).toBeVisible()
+
+  // исключить → счётчик 0 и «Запустить» недоступна; вернуть → снова 1
+  await wizard.draftAction(subject.full_name, 'Исключить').click()
+  await expect(page.getByTestId('wizard-launch-count')).toHaveText('0')
+  await expect(page.getByTestId('btn-launch')).toBeDisabled()
+  await wizard.draftAction(subject.full_name, 'Вернуть').click()
+  await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
+
+  // добавить точечно вне фильтров шага 1: Ковалёв упирается в минимальный период —
+  // строка с причиной, без «Исключить»; затем убрать его из черновика
+  await wizard.addEmployee('Ковалёв', KOVALEV_NAME)
+  const added = wizard.wizardRow(KOVALEV_NAME)
+  await expect(added).toContainText('минимальный период')
+  await expect(wizard.draftAction(KOVALEV_NAME, 'Исключить')).toHaveCount(0)
+  await wizard.draftAction(KOVALEV_NAME, 'Убрать').click()
+  await expect(added).toHaveCount(0)
+
+  // действующий soft — выбирается на месте, не тот, кого назначит система по умолчанию
+  const picked = await wizard.pickResponsible(subject.id, 'soft', LINE_MANAGER_NAME)
+  expect(picked).toBe(LINE_MANAGER_NAME)
+
+  await wizard.setDeadline('2030-06-15')
+
+  // точное тело запуска: только включённые строки, выбранный действующий, дедлайн
+  // (запрос уходит подтверждением модалки — ждём его вместе с кликом)
+  await wizard.openLaunchConfirm()
+  const { body } = await Promise.all([wizard.launchRequest(), wizard.confirmLaunch()]).then(([req]) => req)
+  expect(body.employee_ids).toEqual([subject.id])
+  const responsibles = body.responsibles as
+    { employee_id: number; type_code: string; responsible_id: number }[]
+  expect(responsibles).toContainEqual(
+    { employee_id: subject.id, type_code: 'soft', responsible_id: assessor.id })
+  expect(responsibles.some((r) => r.type_code === 'hard'), 'hard-оценка — с действующим по умолчанию').toBe(true)
+  expect(body.due_date).toBe('2030-06-15')
+  await expect(page).toHaveURL(/\/admin\/reassessment\/\d+$/)
+})
+
+test('повторить запуск: строкой списка и из карточки — черновик с составом прежнего', async ({ page, request }) => {
+  const auth = await adminAuth(request)
+  const emp = await staffMember(request, auth, LINE_MANAGER.email)
+  await resetFreshSessions(request, auth, emp.id)
+  const launchId = await launchFor(request, auth, emp.id)
+  // реактивации нет (заказчик 16.12): отмена — исход для «Повторить запуск»
+  const cancelled = await request.post(`/api/v1/admin/launches/${launchId}/cancel`, { headers: auth })
+  expect(cancelled.status(), 'отмена запуска миром').toBe(200)
+
+  await login(page, USERS.admin)
+  const launches = new ReassessmentPage(page)
+  await launches.open()
+  // у отменённого — «Повторить запуск» строкой
+  await expect(launches.rowCancel(launchId)).toHaveCount(0)
+  await launches.rowRepeat(launchId).click()
+  await expect(page.getByTestId('wizard-step-2')).toBeVisible()
+  await expect(page.getByTestId('wizard-launch-count')).toHaveText('1')
+  await expect(launches.wizardRow(emp.full_name)).toContainText('запустится')
+
+  // тот же путь из карточки отменённого запуска
+  await launches.openLaunch(launchId)
+  await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
+  await expect(launches.cardRepeat).toBeVisible()
+  await launches.cardRepeat.click()
+  await expect(page.getByTestId('wizard-step-2')).toBeVisible()
+  await expect(launches.wizardRow(emp.full_name)).toContainText('запустится')
 })

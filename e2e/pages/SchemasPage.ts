@@ -2,31 +2,141 @@ import { expect, Download, Locator, type Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
- * Вкладка «Матрицы компетенций»: общая таблица версий (роль — заголовок группы
- * строк), импорт схемы с дифф-предпросмотром, черновики и активация версий, реестр
- * типов. Переиспользуется пятью спеками — единственное место, где живут локаторы
- * импорта и версий.
+ * «Матрицы компетенций» (заказчик 16.12): реестр — таблица матриц (роль × тип)
+ * с базовой информацией и импортом схемы; разбор — в карточке матрицы
+ * (/admin/schemas/:id): версии пары, пункты, реестр ответственных, ЖЦ.
+ * «Типы компетенций» — отдельный раздел /admin/types. Переиспользуется
+ * шестью спеками — единственное место, где живут локаторы импорта, реестра
+ * и версий карточки.
  */
 export class SchemasPage extends AdminPage {
   readonly root: Locator
-  readonly typesTable: Locator
-  readonly assessorsDialog: Locator
   readonly table: Locator
+  readonly card: Locator
+  readonly versionsTable: Locator
+  readonly assessorsDialog: Locator
+  readonly typesTable: Locator
 
   constructor(page: Page) {
     super(page)
     this.root = page.getByTestId('competency-schemas')
-    this.typesTable = page.getByTestId('types-table')
-    this.assessorsDialog = page.getByTestId('assessors-dialog')
     this.table = page.getByTestId('schemas-table')
+    this.card = page.getByTestId('matrix-card')
+    this.versionsTable = page.getByTestId('matrix-versions')
+    this.assessorsDialog = page.getByTestId('assessors-dialog')
+    this.typesTable = page.getByTestId('types-table')
   }
 
   async open() {
-    await this.gotoSection('/admin')
-    await this.tab('Матрицы компетенций').click()
+    await this.gotoSection('/admin/schemas')
     await this.root.waitFor()
     await this.table.waitFor()
   }
+
+  // — реестр: строка матрицы, «Открыть», фильтры —
+
+  /** Строки реестра (матрицы) — ячейку ответственного несут только они. */
+  matrixRows(): Locator {
+    return this.table.locator('tbody > tr').filter({ has: this.page.getByTestId('matrix-responsible') })
+  }
+
+  /** Строка матрицы по роли (и опционально типу — роль бывает у нескольких типов). */
+  matrixRow(role: string, type?: string): Locator {
+    let row = this.matrixRows().filter({ hasText: role })
+    if (type) row = row.filter({ hasText: type })
+    return row.first()
+  }
+
+  /** «Открыть» — карточка матрицы (/admin/schemas/:id). */
+  async openCard(role: string, type?: string) {
+    await this.matrixRow(role, type).getByRole('button', { name: 'Открыть' }).click()
+    await this.card.waitFor()
+    await this.versionsTable.waitFor()
+  }
+
+  // — карточка: версии пары (активная первой), действия —
+
+  /** Строки версий в карточке — со статусом. */
+  versionRows(): Locator {
+    return this.versionsTable.locator('tbody > tr')
+      .filter({ has: this.page.getByTestId('schema-status') })
+  }
+
+  /** Строка версии по статусу ('готова', 'устаревшая', …) — активная первой. */
+  async versionRow(statusText: string): Promise<Locator> {
+    const rows = this.versionRows()
+    await rows.first().waitFor({ state: 'attached' })
+    return rows.filter({ hasText: statusText }).first()
+  }
+
+  /** Строка черновика в карточке. */
+  draftRow(): Promise<Locator> {
+    return this.versionRow('черновик')
+  }
+
+  /** Пункты версии — действием («Пункты»), не кликом по строке. */
+  async openItems(row: Locator) {
+    await row.getByTestId('version-items').click()
+    await this.page.getByTestId('version-panel').waitFor()
+  }
+
+  /** Открыть подтверждение активации; подтверждение жмёт спек.
+   *  ЖЦ по спеке change 4: новая версия активируется только из «готова» — черновик
+   *  сначала проходит «Ответственные» (реестр обязателен) и «Готова к активации».
+   *  Строка ищется по номеру версии: подпись статуса по пути меняется. */
+  async openActivate(row: Locator) {
+    // строку ждём: count() не ждёт, в пустой ещё таблице черновик приняли бы
+    // за версию с кнопкой (или наоборот)
+    await row.first().waitFor({ state: 'attached' })
+    if (!(await row.getByRole('button', { name: 'Активировать' }).count())) {
+      // строка той же версии — по номеру («v2»): подпись статуса по пути
+      // меняется, номер версии — нет
+      const version = (await row.locator('td').first().innerText()).trim()
+      const byVersion = this.versionRows()
+        .filter({ hasText: new RegExp(`^\\s*${version}(?!\\d)`) })
+      await this.assignFirstAssessor(byVersion)
+      await byVersion.getByTestId('version-assessors').click()
+      await this.page.getByTestId('mark-ready').click()
+      await this.page.getByTestId('assessors-dialog').waitFor({ state: 'hidden' })
+      await byVersion.getByRole('button', { name: 'Активировать' }).click()
+      await this.dialog().waitFor()
+      return
+    }
+    await row.getByRole('button', { name: 'Активировать' }).click()
+    await this.dialog().waitFor()
+  }
+
+  async confirmActivate() {
+    await this.dialog().getByRole('button', { name: 'Активировать' }).click()
+  }
+
+  /** «Скачать текущую схему» у активной версии — в формате импорта. */
+  async downloadActive(row: Locator): Promise<Download> {
+    const download = this.page.waitForEvent('download')
+    await row.getByRole('button', { name: 'Скачать текущую схему' }).click()
+    return download
+  }
+
+  /** Назначить первого сотрудника ответственным по типу версии. Диалог
+   *  «Ответственные» после назначения остаётся открытым (результат виден сразу,
+   *  заказчик 11.12) — закрывает сценарий. */
+  async assignFirstAssessor(row: Locator) {
+    await row.getByTestId('version-assessors').click()
+    const registry = this.page.getByTestId('assessors-dialog')
+    await registry.getByTestId('assessors-pick').click()
+    // функц. руководитель: не сам субъект сценариев (Бэкендов) — иначе гейт запуска
+    // «единственный ответственный — сам сотрудник» закроет ему сессию
+    await this.page.getByRole('option', { name: 'Гриценко Ольга' }).click()
+    await this.page.keyboard.press('Escape')
+    const assigning = this.page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
+    await registry.getByTestId('assessors-assign').click()
+    await assigning
+    await this.page.keyboard.press('Escape')
+    await registry.waitFor({ state: 'hidden' })
+  }
+
+  // — импорт схемы (реестр; тот же блок — и в карточке) —
 
   /** «Шаблон схемы» — ждём скачивание и клик в одном шаге (гонка). */
   async downloadTemplate(): Promise<Download> {
@@ -73,128 +183,9 @@ export class SchemasPage extends AdminPage {
     await this.dialog().getByRole('button', { name: 'Отмена' }).click()
   }
 
-  /** Строки версий общей таблицы — без заголовков групп. */
-  versionRows(): Locator {
-    return this.table.locator('tbody > tr:not(.p-datatable-row-group-header)')
-  }
-
-  /** Заголовок группы (роль) — например 'backend' или 'Backend-разработчик'. */
-  groupHeader(name: string): Locator {
-    return this.table.locator('tr.p-datatable-row-group-header').filter({ hasText: name }).first()
-  }
-
-  /** Строки версий одной группы — от её заголовка до заголовка следующей роли: у
-   *  строк группы столько же заголовков перед собой, сколько перед заголовком самой
-   *  группы (заголовок следующей группы подходит под то же число — исключён).
-   *  Заголовок ждём: в пустой ещё таблице (после перехода) счёт заголовков «до
-   *  группы» — ноль, и xpath уводил на первую группу. */
-  async versionsOfRow(group: Locator): Promise<Locator> {
-    await group.waitFor({ state: 'attached' })
-    const headers = 'preceding-sibling::tr[contains(@class,"p-datatable-row-group-header")]'
-    const before = await group.locator(`xpath=${headers}`).count()
-    return this.table.locator(`xpath=descendant::tbody/tr[not(contains(@class,"p-datatable-row-group-header"))`
-      + ` and count(${headers}) = ${before + 1}]`)
-  }
-
-  /** Строка группы (тип — тегом, роль — текстом): например 'backend' или 'product'. */
-  groupRow(name: string): Locator {
-    return this.groupHeader(name)
-  }
-
-  versionsOf(name: string): Promise<Locator> {
-    return this.versionsOfRow(this.groupRow(name))
-  }
-
-  /** Заголовок группы, в которой стоит строка версии, — ближайший перед ней. */
-  headerAbove(row: Locator): Locator {
-    return row.locator('xpath=preceding-sibling::tr[contains(@class,"p-datatable-row-group-header")][1]')
-  }
-
-  /** Строка версии по статусу ('готова', 'устаревшая', …) — в группе роли;
-   *  без группы — первая такая в таблице. */
-  async versionRow(statusText: string, group?: string): Promise<Locator> {
-    const rows = group ? await this.versionsOf(group) : this.versionRows()
-    return rows.filter({ hasText: statusText }).first()
-  }
-
-  /** Строка черновика в группе роли. */
-  draftRow(group?: string): Promise<Locator> {
-    return this.versionRow('черновик', group)
-  }
-
-  /** Назначить первого сотрудника ответственным по типу версии. Диалог
-   *  «Ответственные» после назначения остаётся открытым (результат виден сразу,
-   *  заказчик 11.12) — закрывает сценарий. */
-  async assignFirstAssessor(row: Locator) {
-    await row.getByTestId('version-assessors').click()
-    const registry = this.page.getByTestId('assessors-dialog')
-    await registry.getByTestId('assessors-pick').click()
-    // функц. руководитель: не сам субъект сценариев (Бэкендов) — иначе гейт запуска
-    // «единственный ответственный — сам сотрудник» закроет ему сессию
-    await this.page.getByRole('option', { name: 'Гриценко Ольга' }).click()
-    await this.page.keyboard.press('Escape')
-    const assigning = this.page.waitForResponse(
-      (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
-    await registry.getByTestId('assessors-assign').click()
-    await assigning
-    await this.page.keyboard.press('Escape')
-    await registry.waitFor({ state: 'hidden' })
-  }
-
-  /** Открыть подтверждение активации; подтверждение жмёт спек.
-   *  ЖЦ по спеке change 4: новая версия активируется только из «готова» — черновик
-   *  сначала проходит «Ответственные» (реестр обязателен) и «Готова к активации».
-   *  Строка ищется по номеру версии: подпись статуса по пути меняется. */
-  async openActivate(row: Locator) {
-    // строку ждём: count() не ждёт, в пустой ещё таблице черновик приняли бы
-    // за версию с кнопкой (или наоборот)
-    await row.first().waitFor({ state: 'attached' })
-    if (!(await row.getByRole('button', { name: 'Активировать' }).count())) {
-      // строка той же версии — в её группе (в таблице все роли): подпись статуса по
-      // пути меняется, номер версии — нет
-      const version = (await row.locator('td').first().innerText()).trim()
-      const byVersion = (await this.versionsOfRow(this.headerAbove(row)))
-        .filter({ hasText: new RegExp(`^\\s*${version}(?!\\d)`) })
-      await this.assignFirstAssessor(byVersion)
-      await byVersion.getByTestId('version-assessors').click()
-      await this.page.getByTestId('mark-ready').click()
-      await this.page.getByTestId('assessors-dialog').waitFor({ state: 'hidden' })
-      await byVersion.getByRole('button', { name: 'Активировать' }).click()
-      await this.dialog().waitFor()
-      return
-    }
-    await row.getByRole('button', { name: 'Активировать' }).click()
-    await this.dialog().waitFor()
-  }
-
-  async confirmActivate() {
-    await this.dialog().getByRole('button', { name: 'Активировать' }).click()
-  }
-
-  /** «Скачать текущую схему» из строки группы — активная версия в формате импорта. */
-  async downloadActive(row: Locator): Promise<Download> {
-    const download = this.page.waitForEvent('download')
-    await row.getByRole('button', { name: 'Скачать текущую схему' }).click()
-    return download
-  }
-
-  // — реестр типов (change competency-type-registry) —
-
-  async hasType(code: string): Promise<boolean> {
-    return (await this.typesTable.getByRole('row').filter({ hasText: code }).count()) > 0
-  }
-
-  async createType(code: string, title: string) {
-    await this.page.getByTestId('type-create-btn').click()
-    await this.page.getByTestId('type-code-input').fill(code)
-    await this.page.getByTestId('type-title-input').fill(title)
-    await this.page.getByTestId('type-submit').click()
-    await this.typesTable.getByRole('row').filter({ hasText: code }).waitFor()
-  }
-
   // — реестр ответственных версии (change assessment-session-responsibles) —
 
-  /** Открыть реестр ответственных у строки версии. */
+  /** Открыть реестр ответственных у строки версии (в карточке). */
   async openAssessorsRegistry(row: Locator) {
     await row.getByTestId('version-assessors').click()
     await this.assessorsDialog.waitFor()
@@ -226,5 +217,24 @@ export class SchemasPage extends AdminPage {
     await confirm.waitFor()
     await confirm.getByRole('button', { name: 'Убрать' }).click()
     await confirm.waitFor({ state: 'hidden' })
+  }
+
+  // — типы компетенций: отдельный раздел /admin/types (заказчик 16.12) —
+
+  async openTypes() {
+    await this.gotoSection('/admin/types')
+    await this.typesTable.waitFor()
+  }
+
+  async hasType(code: string): Promise<boolean> {
+    return (await this.typesTable.getByRole('row').filter({ hasText: code }).count()) > 0
+  }
+
+  async createType(code: string, title: string) {
+    await this.page.getByTestId('type-create-btn').click()
+    await this.page.getByTestId('type-code-input').fill(code)
+    await this.page.getByTestId('type-title-input').fill(title)
+    await this.page.getByTestId('type-submit').click()
+    await this.typesTable.getByRole('row').filter({ hasText: code }).waitFor()
   }
 }

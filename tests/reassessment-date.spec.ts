@@ -26,7 +26,8 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
       created: { 'competency-self': 3, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
       skipped: {}, no_assessor_details: {},
       rows: [
-        { employee_id: 5, name: 'Тестов Тест Тестович', org_unit: 'Backend', create: true,
+        { employee_id: 5, name: 'Тестов Тест Тестович', org_unit: 'Backend', grade: 'Младший',
+          create: true,
           block: null,
           parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
                     executors: [], duplicate_id: null }] },

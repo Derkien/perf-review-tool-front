@@ -4,7 +4,7 @@ import { AdminPage } from './AdminPage'
 /**
  * Вкладка «Запуски» — запуск как сущность (change assessment-launch-linkage):
  * список-таблица (/admin/reassessment), мастер запуска (/admin/reassessment/new:
- * «Кого оцениваем» → «Проверьте список»), карточка запуска
+ * «Кого оцениваем» → «Черновик запуска»), карточка запуска
  * (/admin/reassessment/:id) со встроенным реестром сессий этого запуска.
  */
 export class ReassessmentPage extends AdminPage {
@@ -84,6 +84,17 @@ export class ReassessmentPage extends AdminPage {
     return this.launchesTable.getByTestId(`launch-cancel-${launchId}`)
   }
 
+  /** Действие строки: «Повторить запуск» — у завершённого и отменённого
+   *  (заказчик 16.12: реактивации нет — новый запуск через черновик). */
+  rowRepeat(launchId: number): Locator {
+    return this.launchesTable.getByTestId(`launch-repeat-${launchId}`)
+  }
+
+  /** Кнопка «Повторить запуск» карточки — у завершённого и отменённого. */
+  get cardRepeat(): Locator {
+    return this.card.getByTestId('launch-repeat')
+  }
+
   async openRowCancel(launchId: number) {
     await this.rowCancel(launchId).click()
     await this.dialog().waitFor()
@@ -115,15 +126,18 @@ export class ReassessmentPage extends AdminPage {
     await this.scope.getByTestId('wizard-step-2').waitFor()
   }
 
-  // --- мастер: шаг 2 «Проверьте список» ---
+  // --- мастер: шаг 2 «Черновик запуска» (заказчик 16.12) ---
 
+  /** Строка черновика по сотруднику: совпадение — по ячейке «Сотрудник» (в колонке
+   *  «Ответственные» чужой строки то же ФИО встречается как ответственный). */
   wizardRow(name: string): Locator {
-    return this.wizardRows.getByRole('row').filter({ has: this.page.getByText(name, { exact: true }) }).first()
+    return this.wizardRows.getByRole('row')
+      .filter({ has: this.page.getByRole('cell', { name: new RegExp(`^${name}`) }) }).first()
   }
 
-  /** Снять галочку у строки (галочка есть только у тех, кого можно запустить). */
-  async uncheck(name: string) {
-    await this.wizardRow(name).getByRole('checkbox').click()
+  /** Действие строки черновика по доступному имени: «Исключить», «Вернуть», «Убрать». */
+  draftAction(name: string, label: 'Исключить' | 'Вернуть' | 'Убрать'): Locator {
+    return this.wizardRow(name).getByRole('button', { name: label, exact: true })
   }
 
   /** Открыть модалку запуска; текст модалки ассертит спек. */
@@ -134,6 +148,13 @@ export class ReassessmentPage extends AdminPage {
 
   async confirmLaunch() {
     await this.dialog().getByRole('button', { name: 'Запустить', exact: true }).click()
+  }
+
+  /** Тело уходящего запроса запуска (точные аргументы ассертит спек). */
+  launchRequest(): Promise<{ url: string; body: Record<string, unknown> }> {
+    return this.page.waitForRequest((r) =>
+      r.url().includes('/competency-reassessment/launch') && r.method() === 'POST'
+    ).then((r) => ({ url: r.url(), body: r.postDataJSON() as Record<string, unknown> }))
   }
 
   // --- карточка запуска ---

@@ -77,35 +77,42 @@ async function run(page: Page) {
     await expect(coverageLink).toHaveCount(0)
   }
 
-  // шаг 3: «К строкам» — таблица только версий без способного ответственного.
-  // Спек сам готовит одну такую (ответственный активной версии без права) —
-  // ветка обязательна: в нетронутом мире шаг закрыт и действия нет
+  // шаг 3: «К строкам» — плашка реестра «без способного ответственного» сужает
+  // реестр матриц (строка = пара роль × тип). Спек сам готовит одну такую
+  // (ответственный активной версии без права) — ветка обязательна: в нетронутом
+  // мире шаг закрыт и действия нет
   expect(withoutAssessors.length, 'спек готовил версию без способного ответственного').toBeGreaterThan(0)
   await admin.gotoSection('/admin/schemas')
   await expect(page.getByTestId('setup-path')).toBeVisible()
   await page.getByTestId('setup-assessors-rows').click()
-  await expect(page.getByTestId('assessors-filter-chip')).toBeVisible()
+  await expect(page.getByTestId('fchip-no-capable')).toHaveAttribute('aria-pressed', 'true')
   const rows = page.getByTestId('schemas-table').locator('tr').filter({
-    has: page.getByTestId('schema-status'),
+    has: page.getByTestId('matrix-responsible'),
   })
   await expect(rows).toHaveCount(withoutAssessors.length)
-  await expect(rows.first()).toContainText('активная')
+  await expect(rows.first().getByTestId('matrix-active')).toContainText(/v\d+/)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/setup-path/03-versions-without-assessors.png' })
 
-  // строка → реестр ответственных версии (место назначения); ссылка-счётчик
-  // открытых сессий ведёт в реестр сессий с фильтрами версии и открытых — и
-  // закрывает окно: вкладки админки не перемонтируются, диалог иначе остаётся
-  // поверх реестра. Открытых сессий у версии может не быть — тогда ссылки нет
-  await rows.first().getByTestId('version-assessors').click()
+  // строка → «Открыть» → карточка матрицы → реестр ответственных активной версии
+  // (место назначения); ссылка-счётчик открытых сессий ведёт в реестр сессий с
+  // фильтрами версии и открытых — и закрывает окно: вкладки админки не
+  // перемонтируются, диалог иначе остаётся поверх реестра. Открытых сессий у
+  // версии может не быть — тогда ссылки нет
+  await rows.first().getByRole('button', { name: 'Открыть' }).click()
+  await page.getByTestId('matrix-card').waitFor()
+  const cardRows = page.getByTestId('matrix-versions').locator('tr').filter({
+    has: page.getByTestId('schema-status'),
+  })
+  await cardRows.first().getByTestId('version-assessors').click()
   const dialog = page.getByTestId('assessors-dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('Ответственные')
   const link = dialog.getByTestId('registry-open-sessions-link')
   await expect(link.or(dialog.getByTestId('registry-open-sessions-none'))).toHaveCount(1)
   if (await link.count()) {
-    // какой версии реестр: id версии — из строки ответственного открытой строки
+    // какой версии реестр: id версии — из строки ответственного активной версии
     // (testid «schema-assessor-<версия>-<сотрудник>»)
-    const assessorCell = rows.first().locator('[data-testid^="schema-assessor-"]').first()
+    const assessorCell = cardRows.first().locator('[data-testid^="schema-assessor-"]').first()
     await expect(assessorCell).toBeAttached()
     const versionId = Number((await assessorCell.getAttribute('data-testid'))!.split('-')[2])
     const filtered = await get<{ total: number }>(`/admin/competency-sessions?matrix_id=${versionId}&status=open&page_size=200`)

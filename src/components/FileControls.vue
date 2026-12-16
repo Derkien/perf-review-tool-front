@@ -30,7 +30,9 @@ import FileUpload from 'primevue/fileupload'
 /** подпись кнопки скачивания; нет — кнопки нет */
 const props = withDefaults(defineProps<{
   template?: string | null
-  templateIcon?: 'download' | 'export'
+  /** суффиксы существующих классов PrimeIcons: download — «скачать файл», file-export —
+   *  «выгрузить текущее для обратной загрузки» (класса pi-export в наборе нет — пустая иконка) */
+  templateIcon?: 'download' | 'file-export'
   templateTip?: string
   templateTestid?: string
   uploadLabel: string

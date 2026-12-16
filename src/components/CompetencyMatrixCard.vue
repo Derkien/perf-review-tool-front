@@ -1,0 +1,766 @@
+<template>
+  <!-- Карточка матрицы (роль × тип), /admin/schemas/:id — id любой версии пары
+       (заказчик 16.12: реестр — базовая информация, разбор — в карточке, по
+       аналогии с запусками). Версии пары — таблицей (активная первой); пункты
+       версии и реестр ответственных — действиями, строка кнопкой не является -->
+  <div class="matrix-card" data-testid="matrix-card">
+    <router-link to="/admin/schemas" class="ulink back" data-testid="matrix-back">← К матрицам</router-link>
+    <Message v-if="failed" severity="error" :closable="false" data-testid="matrix-error">
+      Матрица #{{ matrixId }} не найдена — вернитесь к реестру матриц.
+    </Message>
+    <p v-else-if="!group" class="muted small">Матрица загружается…</p>
+    <template v-else>
+      <div class="card-toolbar">
+        <h2 style="margin:0" data-testid="matrix-title">
+          {{ group.specialty }}
+          <Tag :value="group.type_code" :severity="typeSeverity(group.type_code)" data-testid="matrix-type" />
+          <Tag v-if="active" :value="`активная v${active.version}`" severity="success"
+               data-testid="matrix-active-tag" />
+          <Tag v-else value="нет активной" severity="secondary" data-testid="matrix-active-tag" />
+          <Tag v-if="group.has_draft" value="есть черновик" severity="warn" data-testid="draft-badge" />
+        </h2>
+        <!-- та же цепочка «шаблон → загрузка → черновик», что в реестре; apply
+             создаёт черновики пар — здесь и в реестре данные перечитываются -->
+        <SchemaUpload @applied="load" />
+      </div>
+      <p class="muted small" style="margin:0 0 10px">
+        Схема роли — конфигурация с версиями: черновик → активная → архивная.
+        Загрузка файла создаёт черновик; активная версия меняется только явной активацией.
+      </p>
+
+      <!-- версии этой матрицы: активная — первой независимо от номера, остальные —
+           по возрастанию номера (заказчик 16.12). Пункты и ответственные — действиями -->
+      <AppTable :value="versions" row-key="id" size="small" :rows="100" table-testid="matrix-versions">
+        <Column header="Версия" style="width: 90px" sortable sort-field="version">
+          <template #body="{ data: v }"><b>v{{ v.version }}</b></template>
+        </Column>
+        <Column header="Статус" style="width: 120px" sortable sort-field="status">
+          <template #body="{ data: v }">
+            <Tag :value="statusLabel(v.status)" :severity="statusSeverity(v.status)"
+                 data-testid="schema-status" />
+          </template>
+        </Column>
+        <Column header="Пунктов" style="width: 90px" sortable sort-field="items_count">
+          <template #body="{ data: v }">{{ v.items_count }}</template>
+        </Column>
+        <!-- ответственные версии — в порядке назначения; первый способный — действующий
+             в новых сессиях, остальные запасные, без права роли — с пометкой -->
+        <Column header="Ответственные за оценку">
+          <template #body="{ data: v }">
+            <div v-if="v.assessors?.length" class="resp-list">
+              <div v-for="(a, i) in v.assessors" :key="a.employee_id" class="resp"
+                   :data-testid="`schema-assessor-${v.id}-${a.employee_id}`">
+                <span>{{ (i as number) + 1 }}. {{ a.full_name }}</span>
+                <span v-if="!a.capable" class="resp-role bad">нет права разметки</span>
+                <span v-else-if="firstCapable(v) === a.employee_id" class="resp-role acting">действующий</span>
+                <span v-else class="resp-role">запасной</span>
+              </div>
+            </div>
+            <span v-else class="muted small" data-testid="schema-assessors-empty">не назначены</span>
+          </template>
+        </Column>
+        <Column header="Создана" style="width: 130px" sortable sort-field="created_at">
+          <template #body="{ data: v }">
+            <span class="small">{{ v.created_at ? new Date(v.created_at).toLocaleString('ru') : '—' }}</span>
+          </template>
+        </Column>
+        <Column header="Действия" style="width: 250px" frozen align-frozen="right">
+          <template #body="{ data: v }">
+            <span class="acts">
+              <!-- пункты версии — действием (строка кнопкой не является, 5.3) -->
+              <Button icon="pi pi-list" text rounded size="small" aria-label="Пункты"
+                      v-tooltip.top="'Пункты версии: категория, название, описания по грейдам'"
+                      data-testid="version-items" @click="openPanel(v)" />
+              <!-- реестр открыт у версии любого статуса: у активной — заменить
+                   «требует замены» и дозначать ответственных; архивная — на чтение -->
+              <Button icon="pi pi-users" text rounded size="small"
+                      aria-label="Ответственные"
+                      v-tooltip.top="'Ответственные за оценку: назначение, перенос, готовность версии'"
+                      data-testid="version-assessors" @click="openAssessors(v)" />
+              <!-- активация — только из «готова» (новая версия проходит
+                   «Готова к активации» в диалоге ответственных); устаревшую и
+                   архивную возвращают повторной активацией. Чек-лист проверяется
+                   при каждой активации: неготовая версия — действие недоступно
+                   с причиной (regression: ready-версия застревала без кнопки) -->
+              <Button v-if="v.status === 'ready'" icon="pi pi-check-circle" text rounded
+                      size="small" severity="success" aria-label="Активировать"
+                      :disabled="!v.ready" v-tooltip.top="activateHint(v)"
+                      data-testid="version-activate" @click="confirmActivate(v)" />
+              <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
+                      size="small" severity="secondary" aria-label="Вернуть активной"
+                      :disabled="!v.ready" v-tooltip.top="activateHint(v, true)"
+                      data-testid="version-reactivate" @click="confirmActivate(v)" />
+              <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
+                      size="small" severity="secondary" aria-label="В архив"
+                      v-tooltip.top="'Перенести в архив (руками)'"
+                      data-testid="version-archive" @click="confirmArchive(v)" />
+              <Button v-if="v.status === 'draft'" icon="pi pi-trash" text rounded
+                      size="small" severity="danger" aria-label="Удалить черновик"
+                      v-tooltip.top="'Удалить черновик'"
+                      data-testid="version-delete" @click="confirmDelete(v)" />
+              <!-- «Скачать текущую схему»: активная версия в формате импорта -->
+              <Button v-if="v.status === 'active'" icon="pi pi-file-export" text rounded size="small"
+                      aria-label="Скачать текущую схему"
+                      v-tooltip.top="'Выгрузить активную версию в формате импорта — правь и загружай обратно'"
+                      data-testid="version-export" @click="downloadActiveSchema(v)" />
+            </span>
+          </template>
+        </Column>
+      </AppTable>
+    </template>
+
+    <!-- пункты версии — панель по действию «Пункты»: категория, название, порядок и
+         описания по грейдам (только чтение); у черновика — демо-предпросмотр заполнения -->
+    <Drawer v-model:visible="panelVisible" position="right" modal
+            :style="{ width: '620px', maxWidth: '94vw' }" data-testid="version-panel">
+      <template v-if="panelVersion" #header>
+        <div class="panel-title">
+          <b>v{{ panelVersion.version }} · {{ group?.specialty }}</b>
+          <Tag :value="group?.type_code" :severity="typeSeverity(group?.type_code || '')" />
+          <Tag :value="statusLabel(panelVersion.status)" :severity="statusSeverity(panelVersion.status)" />
+          <span class="muted small">пунктов: {{ panelVersion.items_count }}</span>
+        </div>
+      </template>
+      <p v-if="panelLoading" class="muted small" data-testid="version-panel-loading">
+        Пункты версии загружаются…</p>
+      <template v-else>
+        <div v-if="versionItems.length" class="items-list">
+          <details v-for="(it, i) in versionItems" :key="it.id" class="item-row">
+            <summary>
+              <span class="ord">{{ i + 1 }}.</span>
+              <span class="item-name">{{ it.name }}</span>
+              <span v-if="it.category" class="muted small">{{ it.category }}</span>
+            </summary>
+            <dl class="levels">
+              <template v-for="[grade, text] in levelDescriptions(it)" :key="grade">
+                <dt>{{ grade }}</dt>
+                <dd>{{ text }}</dd>
+              </template>
+            </dl>
+            <p v-if="!levelDescriptions(it).length" class="muted small">описания по грейдам не заданы</p>
+          </details>
+        </div>
+        <p v-else class="muted small" data-testid="version-panel-empty">В версии нет пунктов</p>
+
+        <template v-if="panelVersion?.status === 'draft'">
+          <h3 style="margin:16px 0 4px">Предпросмотр примера заполнения</h3>
+          <Message severity="warn" :sticky="true">
+            <b>демо-данные</b> — автозаполнение для оценки схемы, не сохраняются как оценки.
+            Схема ещё не опубликована.
+          </Message>
+          <div v-if="demo" class="demo-grid">
+            <RadarChart :axis="demo.axis" :self="demo.self" :manager="demo.manager"
+                        :norm="demo.norm" height="480px" />
+            <div class="demo-table">
+              <div v-for="(name, i) in demo.axis" :key="name" class="demo-row">
+                <span class="item-name" v-tooltip.top="demoTip(i)">{{ name }}</span>
+                <span class="muted small">самооценка {{ demo.self[i] }} · рукля {{ demo.manager[i] }}</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </Drawer>
+
+    <!-- реестр ответственных версии: готовность одной строкой, кого затронет правка
+         (открытые сессии), назначение — только из способных (design реш. D13) -->
+    <Dialog v-model:visible="assessorsVisible" modal
+            :header="`Ответственные · ${group?.specialty || ''} · v${assessorsVersion?.version ?? ''}`"
+            style="width: 760px" data-testid="assessors-dialog">
+      <p v-if="readinessLoading" class="muted small" data-testid="registry-loading">
+        Готовность версии и реестр загружаются…</p>
+      <Message v-else-if="readinessError" severity="error" :closable="false" data-testid="registry-error">
+        Не удалось загрузить реестр версии — закройте окно и откройте снова.</Message>
+      <div v-else-if="readiness" class="assessors-body">
+        <!-- архивная версия: бэк даёт 409 на assign/remove/copy — форму скрываем -->
+        <div v-if="assessorsReadonly" class="muted small" data-testid="assessors-readonly-note">
+          Архивная версия — ответственные доступны только для чтения
+        </div>
+        <!-- готовность — одной строкой: незакрытые пункты названы, закрытые места не занимают -->
+        <Message :severity="readiness.ready ? 'success' : 'warn'" :closable="false"
+                 data-testid="readiness-checks">
+          <div v-if="readiness.ready" data-testid="readiness-line">
+            Чек-лист готовности к активации закрыт — версия готова.
+          </div>
+          <div v-else data-testid="readiness-line">
+            Чек-лист готовности к активации не закрыт:
+            <ul class="failed-list">
+              <li v-for="f in failedChecks" :key="f.check">{{ f.text }}</li>
+            </ul>
+          </div>
+          <div class="muted small">
+            Задания оценки получает первый способный — действующий, остальные —
+            запасные; без назначенных по типу версия не активируется, а сессии
+            сотрудникам не запускаются.
+          </div>
+        </Message>
+        <!-- кого затронет правка реестра: открытые сессии версии — счётчиком-ссылкой в
+             реестр сессий (заказчик 14.12: «делай ссылку на фильтр, не выводи их в модалке»).
+             Окно закрываем сами: вкладки админки не перемонтируются, диалог иначе
+             остаётся поверх реестра, куда ведёт ссылка -->
+        <p class="open-sessions" data-testid="registry-open-sessions">
+          <router-link v-if="openSessions.length" class="ulink"
+                       :to="`/admin/assessment-sessions?matrix_id=${assessorsVersion?.id}&status=open`"
+                       data-testid="registry-open-sessions-link" @click="assessorsVisible = false">
+            Открытых сессий по версии: {{ openSessions.length }} →
+          </router-link>
+          <span v-else class="muted small" data-testid="registry-open-sessions-none">
+            Открытых сессий по версии нет — правка коснётся только новых сессий.
+          </span>
+        </p>
+        <!-- назначение по типу: список — только способные (кандидаты готовности версии) -->
+        <div v-if="!assessorsReadonly" class="assign-row">
+          <Select v-model="assessorsType" :options="readiness.types" size="small"
+                  data-testid="assessors-type" class="grow" />
+          <MultiSelect v-model="assessorsPick" :options="candidateOptions" size="small"
+                       option-label="label" option-value="value" filter
+                       :placeholder="candidateOptions.length ? 'Добавить сотрудников' : 'Нет кандидатов'"
+                       class="grow" data-testid="assessors-pick" />
+          <Button label="Назначить" size="small" :loading="assessorsBusy"
+                  :disabled="!assessorsPick.length" data-testid="assessors-assign"
+                  @click="assignPicked" />
+        </div>
+        <p v-if="!assessorsReadonly && !candidateOptions.length" class="muted small"
+           data-testid="assessors-no-candidates">
+          По типу «{{ assessorsType }}» нет сотрудников с правом роли — назначьте роль в «Пользователи и роли».
+        </p>
+        <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
+             первый способный станет действующим в новых сессиях, остальные — запасные -->
+        <AppTable :value="assessorRows" size="small">
+          <Column header="№" style="width: 2.5rem">
+            <template #body="{ data: a }">
+              <span class="ord">{{ orderOf(a) }}.</span>
+            </template>
+          </Column>
+          <Column header="Оценщик">
+            <template #body="{ data: a }">
+              {{ a.name }}
+              <div v-if="actingId === a.employee_id" class="ord-role acting"
+                   data-testid="assessor-acting">
+                действующий в новых сессиях</div>
+              <div v-else class="ord-role">запасной</div>
+            </template>
+          </Column>
+          <Column field="email" header="Email" />
+          <Column header="Статус">
+            <template #body="{ data: a }">
+              <Tag v-if="a.needs_replacement" value="требует замены" severity="danger"
+                   v-tooltip.top="'Уволен/деактивирован — замените до активации'" />
+              <!-- единое правило исполнителя: роль учётной записи не позволяет
+                   оценивать этот тип — задания оценки ему не назначаются -->
+              <Tag v-else-if="a.no_right" value="нет права разметки" severity="warn"
+                   data-testid="assessor-no-right"
+                   v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип: задания оценки ему не назначаются, сессии по типу не запускаются'" />
+              <Tag v-else value="активен" severity="success" />
+            </template>
+          </Column>
+          <!-- недоступное действие не показывается: последнего способного, чью оценку
+               ждут открытые сессии, убрать нельзя — вместо кнопки причина и следующий
+               шаг здесь же: сначала добавить ответственного, затем назначать замену.
+               Ссылки на сессии строка не несёт — с карточки ответственных не уводим -->
+          <Column header="Действия">
+            <template #body="{ data: a }">
+              <Button v-if="!assessorsReadonly && a.removable" icon="pi pi-ban" text rounded
+                      size="small" severity="danger" aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
+                      :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
+              <span v-else-if="!assessorsReadonly && !a.removable" class="muted small stuck"
+                    data-testid="assessor-stuck">
+                убрать нельзя: {{ stuckText(a.stuck_sessions) }} — заменить не на кого:
+                сначала добавьте ответственного этим типом, затем назначайте замену
+              </span>
+            </template>
+          </Column>
+        </AppTable>
+        <div v-if="!assessorsReadonly" class="dialog-actions">
+          <Button label="Скопировать с предыдущей версии" size="small" text
+                  :loading="assessorsBusy" @click="copyFromPrevious" />
+          <Button v-if="assessorsVersion?.status === 'draft'" label="Готова к активации"
+                  size="small" severity="success" :disabled="!readiness.ready"
+                  v-tooltip.top="readiness.ready ? '' : 'Закройте пункты чек-листа'"
+                  data-testid="mark-ready" @click="markReady" />
+        </div>
+        <!-- результат правки реестра — строкой в самом окне (оно остаётся открытым):
+             тосты поверх открытого окна складываются стопкой и перекрывают его шапку -->
+        <Message v-if="registryNotice" :severity="registryNotice.severity" :closable="false"
+                 data-testid="registry-notice">
+          {{ registryNotice.text }}
+        </Message>
+      </div>
+    </Dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import AppTable from './AppTable.vue'
+import SchemaUpload from './SchemaUpload.vue'
+import RadarChart from './RadarChart.vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Button from 'primevue/button'
+import Column from 'primevue/column'
+import Dialog from 'primevue/dialog'
+import Drawer from 'primevue/drawer'
+import Message from 'primevue/message'
+import MultiSelect from 'primevue/multiselect'
+import Select from 'primevue/select'
+import Tag from 'primevue/tag'
+import { competenciesApi, trackAction, type RadarData, type RegistryEffects,
+         type SchemaGroup, type SchemaVersion } from '../api/endpoints'
+import { errMsg } from '../api/errors'
+import { useAppConfirm } from '../composables/useAppConfirm'
+import { sessionsWord } from '../domain/plural'
+import { useToast } from 'primevue/usetoast'
+
+const props = defineProps<{ matrixId: number }>()
+
+const toast = useToast()
+const confirmDialog = useAppConfirm()
+const route = useRoute()
+const router = useRouter()
+
+const CHECK_LABELS: Record<string, string> = {
+  items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
+  assessors_assigned: 'Ответственные назначены по типам',
+  no_fired_assessors: 'Уволенных оценщиков нет',
+}
+
+/** подсказка действия активации: причина недоступности — незакрытые пункты чек-листа */
+function activateHint(v: SchemaVersion, reactivate = false): string {
+  const what = reactivate ? 'Вернуть активной' : 'Активировать версию'
+  if (v.ready === false) {
+    return `${what} недоступно: не закрыто — ${(v.failed_checks || [])
+      .map((k) => (CHECK_LABELS[k] || k).toLowerCase()).join(', ')}`
+  }
+  return `${what}: прежняя активная уйдёт в устаревшие`
+}
+
+function checkLabel(key: string): string {
+  return CHECK_LABELS[key] || key
+}
+
+const failed = ref(false)
+const group = ref<SchemaGroup | null>(null)
+
+/** в паре активная версия — первой (номер роли не играет), остальные — по
+ *  возрастанию номера (заказчик 16.12: «активная всегда сверху») */
+const versions = computed(() =>
+  [...group.value?.versions || []].sort((a, b) =>
+    Number(b.status === 'active') - Number(a.status === 'active') || a.version - b.version))
+const active = computed(() => versions.value.find((v) => v.status === 'active'))
+
+function typeSeverity(code: string): 'warn' | 'info' | 'secondary' {
+  return code === 'hard' ? 'warn' : code === 'soft' ? 'info' : 'secondary'
+}
+function statusLabel(status: string): string {
+  return ({ draft: 'черновик', ready: 'готова', active: 'активная',
+            deprecated: 'устаревшая', archived: 'архивная' } as Record<string, string>)[status] || status
+}
+function statusSeverity(status: string): 'warn' | 'success' | 'secondary' | 'info' {
+  return ({ draft: 'warn', ready: 'info', active: 'success',
+            deprecated: 'secondary', archived: 'secondary' } as const)[status as 'draft'] || 'secondary'
+}
+/** первый способный по порядку назначения — действующий в новых сессиях */
+const firstCapable = (v: SchemaVersion): number | undefined =>
+  v.assessors?.find((a) => a.capable)?.employee_id
+
+async function load() {
+  try {
+    const overview = await competenciesApi.schemas()
+    group.value = overview.groups.find((g) => g.versions.some((v) => v.id === props.matrixId)) || null
+    failed.value = !group.value
+    openLinkedRegistry()
+  } catch {
+    failed.value = true
+  }
+}
+watch(() => props.matrixId, load, { immediate: true })
+
+/** ссылка на реестр ответственных версии (?registry=<id версии>): сюда ведут
+ *  причины запуска «нет ответственного». Параметр расходуется — адрес честный */
+function openLinkedRegistry() {
+  const id = Number(route.query.registry)
+  if (!(id > 0)) return
+  const v = versions.value.find((x) => x.id === id)
+  if (!v) return
+  openAssessors(v)
+  void router.replace({ query: { ...route.query, registry: undefined } })
+}
+watch(() => route.query.registry, () => { if (group.value) openLinkedRegistry() })
+
+// --- панель пунктов версии: открывается действием «Пункты»; содержимое грузится
+//     запросом — на каждое открытие новое состояние, без данных прежней версии ---
+const panelVisible = ref(false)
+const panelVersion = ref<SchemaVersion | null>(null)
+const panelLoading = ref(false)
+type MatrixItemRow = Awaited<ReturnType<typeof competenciesApi.matrixItems>>[number]
+const versionItems = ref<MatrixItemRow[]>([])
+const demo = ref<RadarData | null>(null)
+/** номер открытия: ответ прежнего открытия не должен попасть в новую панель */
+let panelReq = 0
+
+async function openPanel(v: SchemaVersion) {
+  const req = ++panelReq
+  panelVersion.value = v
+  panelVisible.value = true
+  versionItems.value = []
+  demo.value = null
+  panelLoading.value = true
+  try {
+    const items = await competenciesApi.matrixItems(v.id)
+    if (req === panelReq) versionItems.value = items
+  } catch (e) {
+    if (req === panelReq) {
+      toast.add({ severity: 'error', summary: 'Не удалось загрузить пункты', detail: errMsg(e), life: 8000 })
+    }
+  } finally {
+    if (req === panelReq) panelLoading.value = false
+  }
+  if (v.status === 'draft') {
+    try {
+      const d = await competenciesApi.schemaDemo(v.id)
+      if (req === panelReq) demo.value = d
+    } catch { /* демо недоступно — блок просто не покажется */ }
+  }
+}
+
+/** описания пункта по грейдам — «грейд: текст» (не заданы — пусто) */
+function levelDescriptions(it: Record<string, unknown>): [string, string][] {
+  return Object.entries((it.level_descriptions as Record<string, string> | undefined) || {})
+}
+function demoTip(i: number): string {
+  const it = versionItems.value[i]
+  return it ? levelDescriptions(it).map(([g, t]) => `${g}: ${t}`).join('\n') : ''
+}
+
+/** «Скачать текущую схему» (приёмка 12.11): активная версия в формате импорта —
+ *  правь и загружай обратно; повторный импорт без правок не поднимает версию. */
+async function downloadActiveSchema(v: SchemaVersion) {
+  try {
+    const blob = await competenciesApi.schemaExport(v.id)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `schema-${group.value?.type_code}-${group.value?.specialty}-v${v.version}.xlsx`
+    a.click()
+    URL.revokeObjectURL(url)
+    trackAction('admin.competency-schemas', { action: 'export-schema', matrix_id: v.id })
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Не удалось выгрузить схему', detail: errMsg(e), life: 8000 })
+  }
+}
+
+// --- активация, архив и удаление черновика (модалки подтверждений) ---
+
+async function confirmActivate(v: SchemaVersion) {
+  // незавершённые задания скоупа — до подтверждения (число — из чек-листа
+  // готовности; ошибку уже показал endpoints): открытая сессия остаётся на
+  // снапшоте прежней версии, по новой идут новые запуски
+  let unfinished: number
+  try {
+    unfinished = (await competenciesApi.schemaReadiness(v.id)).unfinished_assignments
+  } catch { return }
+  const ok = await confirmDialog.ask({
+    header: `Активировать схему «${group.value?.specialty}» (${group.value?.type_code})?`,
+    message:
+      'Заполнение перейдёт на эту версию; прежняя активная уйдёт в устаревшие, история сохранится.\n\n'
+      + `Активировать версию: v${v.version}\n`
+      + `Сейчас активна: ${active.value ? `v${active.value.version}` : 'нет'}\n`
+      + (unfinished
+        ? `Незавершённых заданий по схеме: ${unfinished} — останутся открытыми по прежней версии и будут закрываться по ней; новые запуски — по новой версии\n`
+        : 'Незавершённых заданий по схеме нет\n')
+      + 'Автозапуск переоценки при активации отключён — запускайте вручную',
+    okLabel: 'Активировать',
+  })
+  if (ok === null) return
+  try {
+    await competenciesApi.activateSchema(v.id)
+    trackAction('admin.competency-schemas', { action: 'activate', matrix_id: v.id })
+    toast.add({ severity: 'success', summary: `Версия v${v.version} активна`, life: 4000 })
+    await load()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Не удалось активировать', detail: errMsg(e), life: 8000 })
+  }
+}
+
+async function confirmArchive(v: SchemaVersion) {
+  const ok = await confirmDialog.ask({
+    header: `Перенести v${v.version} в архив?`,
+    message: `Версия: v${v.version} (устаревшая)\nАрхивная версия неизменяема; вернуть можно повторной активацией.`,
+    okLabel: 'В архив',
+  })
+  if (ok === null) return
+  try {
+    await competenciesApi.archiveSchema(v.id)
+    toast.add({ severity: 'success', summary: `Версия v${v.version} в архиве`, life: 4000 })
+    await load()
+  } catch { /* raise уже показал ошибку */ }
+}
+
+async function confirmDelete(v: SchemaVersion) {
+  const ok = await confirmDialog.ask({
+    header: `Удалить черновик схемы «${group.value?.specialty}» (${group.value?.type_code})?`,
+    message: `Роль: ${group.value?.specialty} (${group.value?.type_code})\nУдалить черновик: v${v.version} (${v.items_count} пунктов)\n\n`
+      + 'Черновик можно перезалить повторным импортом; опубликованные версии затронуты не будут.',
+    okLabel: 'Удалить черновик',
+    danger: true,
+  })
+  if (ok === null) return
+  try {
+    await competenciesApi.deleteSchemaDraft(v.id)
+    trackAction('admin.competency-schemas', { action: 'delete-draft', matrix_id: v.id })
+    toast.add({ severity: 'success', summary: `Черновик v${v.version} удалён`, life: 4000 })
+    await load()
+  } catch (e) {
+    toast.add({ severity: 'error', summary: 'Не удалось удалить', detail: errMsg(e), life: 8000 })
+  }
+}
+
+// --- реестр ответственных за оценку (change 4) ---
+
+type Readiness = Awaited<ReturnType<typeof competenciesApi.schemaReadiness>>
+
+const assessorsVisible = ref(false)
+const assessorsVersion = ref<SchemaVersion | null>(null)
+const readiness = ref<Readiness | null>(null)
+const readinessLoading = ref(false)
+const readinessError = ref(false)
+const assessorsBusy = ref(false)
+const assessorsType = ref('')
+const assessorsPick = ref<number[]>([])
+/** архивная версия — реестр только на чтение (бэк даёт 409 на изменения) */
+const assessorsReadonly = computed(() => assessorsVersion.value?.status === 'archived')
+
+function openAssessors(v: SchemaVersion) {
+  assessorsVersion.value = v
+  assessorsVisible.value = true
+  // в диалоге — только загруженное: чек-лист и тип прежней версии не показываются
+  readiness.value = null
+  assessorsType.value = ''
+  registryNotice.value = null
+  void loadReadiness(v.id)
+}
+
+/** незакрытые пункты чек-листа — только они занимают место; по ответственным —
+ *  какие типы без них */
+const failedChecks = computed(() => {
+  const r = readiness.value
+  if (!r) return []
+  const out: { check: string; text: string }[] = []
+  for (const [key, ok] of Object.entries(r.checks)) {
+    if (ok) continue
+    const bare = key === 'assessors_assigned'
+      ? r.types.filter((t) => !(r.assessors[t] || []).length) : []
+    out.push({ check: key, text: checkLabel(key) + (bare.length ? ` — ${bare.join(', ')}` : '') })
+  }
+  return out
+})
+/** открытые сессии версии — кого затронет правка реестра: показаны счётчиком-ссылкой
+ *  в реестр сессий (сами сессии с действующими остаются в ответе готовности) */
+const openSessions = computed(() => readiness.value?.open_sessions || [])
+/** кого можно назначить по выбранному типу: способные, не входящие в реестр —
+ *  список выбора не предлагает того, кого нельзя записать (capability-before-list) */
+const candidateOptions = computed(() =>
+  (readiness.value?.candidates?.[assessorsType.value] || [])
+    .map((c) => ({ label: c.full_name, value: c.employee_id })))
+
+/** строки списка типа — в порядке назначения (сортировка реестра — бэк, D8) */
+const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
+function orderOf(a: { employee_id: number }): number {
+  return assessorRows.value.findIndex((x) => x.employee_id === a.employee_id) + 1
+}
+/** причина у того, кого убрать нельзя: сколько сессий ждут его оценку */
+function stuckText(n: number): string {
+  return n === 1 ? 'оценку ждёт 1 сессия' : `оценку ждут ${n} ${sessionsWord(n)}`
+}
+/** действующий в новых сессиях — первый способный (задания уходят ему; неспособный
+ *  первый в запуске отфильтровывается) */
+const actingId = computed(() =>
+  assessorRows.value.find((a) => !a.needs_replacement && !a.no_right)?.employee_id)
+
+async function loadReadiness(matrixId: number) {
+  readinessLoading.value = true
+  readinessError.value = false
+  try {
+    const data = await competenciesApi.schemaReadiness(matrixId)
+    readiness.value = data
+    // тип оценщика — из загруженного чек-листа: другой версии там нет (пустой
+    // селектор и «Нет данных» при первом открытии после иной версии)
+    if (data.types.length && !data.types.includes(assessorsType.value)) {
+      assessorsType.value = data.types[0]!
+    }
+  } catch {
+    readinessError.value = true
+  } finally {
+    readinessLoading.value = false
+  }
+}
+
+async function refreshAssessors() {
+  if (assessorsVersion.value) await loadReadiness(assessorsVersion.value.id)
+}
+
+/** результат правки реестра — строкой в самом (открытом) окне, без тостов:
+ *  тосты поверх окна складываются стопкой и перекрывают его шапку */
+const registryNotice = ref<{ severity: 'success' | 'info' | 'warn'; text: string } | null>(null)
+// следствие относится к типу, который правили: при смене типа строка сбрасывается
+watch(assessorsType, () => { registryNotice.value = null })
+
+/** Последствия правки реестра для открытых сессий — по следствию из ответа
+ *  (имена — с бэка): где сменился действующий, кому вошли запасные; ничего не
+ *  поменялось — сказать это явно (заказчик 11.12: правка реестра выглядела так,
+ *  будто в системе ничего не произошло). Сменившийся действующий —
+ *  предупреждением: задания пересозданы. */
+function showEffects(r: RegistryEffects): void {
+  registryNotice.value = {
+    severity: r.acting_changed.length ? 'warn' : 'info',
+    text: effectsText(r),
+  }
+}
+
+function effectsText(r: RegistryEffects): string {
+  if (r.acting_changed.length) {
+    return 'Действующий сменился: ' + r.acting_changed.map((c) =>
+      `сессия #${c.session_id} (${c.employee_name}), ${c.type_code}: `
+      + `${c.former_employee_name ?? '—'} → ${c.acting_employee_name}`).join('; ')
+      + '. Задания пересозданы, уведомления отправлены.'
+  }
+  return r.spares_added
+    ? 'Действующие не менялись: новые ответственные вошли запасными '
+      + `(открытых сессий: ${r.spares_added}).`
+    : 'Действующие на открытых сессиях не менялись.'
+}
+
+async function assignPicked() {
+  if (!assessorsVersion.value || !assessorsPick.value.length) return
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.assignAssessors(assessorsVersion.value.id,
+      assessorsType.value, assessorsPick.value)
+    assessorsPick.value = []
+    // окно остаётся открытым: результат виден сразу, без повторного открытия
+    // (заказчик 11.12); список и чек-лист перечитаны на месте
+    await refreshAssessors()
+    await load()
+    showEffects(r)
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function removeAssessorRow(a: { employee_id: number; name: string;
+  needs_replacement?: boolean; no_right?: boolean }) {
+  if (!assessorsVersion.value) return
+  // последствия до нажатия — по месту в списке: действующий (первый способный),
+  // неспособный (на открытых сессиях может числиться действующим «под угрозой»
+  // срыва — живой показ 11.12 это поймал) или запасной
+  const effect = actingId.value === a.employee_id
+    ? 'Он действующий: на открытых сессиях этой версии действующим станет следующий '
+      + 'способный ответственный. Его задание отменится, новому будут созданы задание '
+      + 'и уведомление, ему уйдёт уведомление о переназначении.'
+    : a.needs_replacement || a.no_right
+      ? 'Он не может оценивать этот тип. Если на открытых сессиях он числится '
+        + 'действующим (сторона «под угрозой срыва»), после удаления действующим '
+        + 'станет следующий способный — ему будут созданы задание и уведомление.'
+      : 'Он запасной: заданий нет, действующие на открытых сессиях не меняются.'
+  // подтверждение модалкой с объектом действия («Кого»)
+  const ok = await confirmDialog.ask({
+    header: 'Убрать из оценщиков',
+    message: `Кого: ${a.name}\nТип: ${assessorsType.value}, версия v${assessorsVersion.value.version}\n\n`
+      + effect + '\nПодтверждённые им стороны не меняются.',
+    okLabel: 'Убрать', danger: true,
+  })
+  if (ok === null) return
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.removeAssessor(assessorsVersion.value.id,
+      assessorsType.value, a.employee_id)
+    await refreshAssessors()
+    await load()
+    showEffects(r)
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function copyFromPrevious() {
+  const v = assessorsVersion.value
+  if (!v) return
+  // «предыдущая» — соседняя по номеру ниже (в карточке одной пары это однозначно)
+  const prev = [...group.value?.versions || []]
+    .filter((x) => x.id !== v.id)
+    .sort((a, b) => b.version - a.version)[0] || null
+  if (!prev) {
+    registryNotice.value = { severity: 'warn', text: 'Предыдущей версии нет' }
+    return
+  }
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.copyAssessors(v.id, prev.id)
+    // окно остаётся открытым — перенесённый список виден на месте
+    await refreshAssessors()
+    // «0» — не успех: объясняем, почему ничего не перенесено
+    if (r.copied > 0) {
+      // переносится только способный — сколько пропущено без права, сказано явно
+      registryNotice.value = { severity: r.skipped_no_right ? 'warn' : 'success',
+        text: `Скопировано ответственных: ${r.copied}`
+          + (r.skipped_no_right ? `. Пропущено без права оценки: ${r.skipped_no_right}` : '') }
+      await load()
+    } else if (r.already > 0) {
+      registryNotice.value = { severity: 'info',
+        text: `Уже скопировано: все ответственные предыдущей версии (${r.already}) уже перенесены` }
+    } else {
+      registryNotice.value = { severity: 'warn',
+        text: 'Нечего копировать: в предыдущей версии нет назначенных ответственных — назначите вручную' }
+    }
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+async function markReady() {
+  if (!assessorsVersion.value) return
+  assessorsBusy.value = true
+  try {
+    await competenciesApi.markSchemaReady(assessorsVersion.value.id)
+    toast.add({ severity: 'success', summary: 'Версия готова к активации', life: 4000 })
+    // целевое действие выполнено — окно закрывается, «Активировать» уже на месте
+    assessorsVisible.value = false
+    await load()
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+</script>
+
+<style scoped>
+.matrix-card { display: flex; flex-direction: column; }
+.back { align-self: flex-start; margin-bottom: 8px; }
+.card-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.acts { display: flex; gap: 8px; }
+.resp-list { display: flex; flex-direction: column; gap: 2px; }
+.resp { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.resp-role { font-size: 0.78rem; color: #64748b; }
+.resp-role.acting { color: #0f172a; font-weight: 600; }
+.resp-role.bad { color: #b45309; }
+.panel-title { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.items-list { border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 12px; }
+/* пункт — раскрытие описаний по грейдам (только чтение) */
+.item-row summary { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; cursor: pointer; list-style: none; }
+.item-row summary::-webkit-details-marker { display: none; }
+.item-row summary::after { content: '▾'; color: #94a3b8; margin-left: auto; }
+.item-row[open] summary::after { content: '▴'; }
+.item-name { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord { color: #64748b; }
+.levels { margin: 0 0 8px 22px; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px;
+  font-size: 0.85rem; }
+.levels dt { font-weight: 600; }
+.levels dd { margin: 0; color: #334155; }
+.demo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 8px; }
+.demo-table { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; align-self: start; }
+.demo-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.assessors-body { display: flex; flex-direction: column; gap: 12px; }
+.failed-list { margin: 4px 0 0 18px; padding: 0; }
+.open-sessions { display: flex; flex-direction: column; gap: 4px; }
+.assign-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.assign-row .grow { flex: 1; min-width: 180px; }
+.ord-role { font-size: 0.78rem; color: #64748b; }
+.ord-role.acting { color: #0f172a; font-weight: 600; }
+.dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
+.muted { color: #64748b; }
+.small { font-size: 0.78rem; }
+.stuck { display: inline; }
+</style>

@@ -45,6 +45,10 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly reviewDialog: Locator
   readonly reviewComment: Locator
   readonly reviewClose: Locator
+  /** модалка причины правки оценки (заказчик 16.12) */
+  readonly reviewEditDialog: Locator
+  readonly reviewEditReason: Locator
+  readonly reviewEditOk: Locator
 
   constructor(page: Page) {
     super(page)
@@ -82,6 +86,9 @@ export class AssessmentSessionsPage extends AdminPage {
     this.reviewDialog = page.getByTestId('session-review-dialog')
     this.reviewComment = this.reviewDialog.getByTestId('review-comment')
     this.reviewClose = this.reviewDialog.getByTestId('review-close')
+    this.reviewEditDialog = page.getByTestId('review-edit-dialog')
+    this.reviewEditReason = this.reviewEditDialog.getByTestId('review-edit-reason')
+    this.reviewEditOk = this.reviewEditDialog.getByTestId('review-edit-ok')
   }
 
   /** Фильтр «Подразделение» (PrimeVue Select): охватывает подчинённые группы.
@@ -160,12 +167,25 @@ export class AssessmentSessionsPage extends AdminPage {
   }
 
   /** Оценка в колонке модалки разбора (PrimeVue Select): self/manager строки по
-   *  порядку; testid ячейки — review-<col>-<item_id>, нужен префиксный поиск. */
+   *  порядку; testid ячейки — review-<col>-<item_id>, нужен префиксный поиск.
+   *  Смена значения сохраняет не сразу — открывается окно причины правки. */
   async pickReviewMark(col: 'self' | 'manager', itemIndex: number, value: string) {
     await this.reviewDialog.locator(`[data-testid^="review-${col}-"]`)
       .nth(itemIndex).click()
     await this.page.getByRole('option', { name: value }).click()
+    await this.reviewEditDialog.waitFor()
     await this.page.waitForTimeout(400)
+  }
+
+  /** Результат разбора — радиокнопки с подписью и пояснением. */
+  async pickReviewResolution(value: 'confirmed' | 'corrected') {
+    await this.reviewDialog.locator(`label[for="review-res-${value}"]`).click()
+    await this.page.waitForTimeout(200)
+  }
+
+  /** Подтверждение закрытия разбора (useAppConfirm поверх окна разбора). */
+  reviewConfirm(): Locator {
+    return this.page.getByRole('dialog').filter({ hasText: 'Закрыть разбор?' })
   }
 
   async open() {

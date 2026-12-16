@@ -21,6 +21,10 @@
           <template #body="{ data: r }">
             <template v-if="r.self">{{ r.self.level }}
               <Tag v-if="r.self.system" value="по норме грейда" severity="warn" data-testid="sys-mark" />
+              <span v-if="r.self.corrected" class="muted small corrected-note">
+                исправлено администратором · было «{{ r.self.corrected.from ?? '—' }}» ·
+                {{ r.self.corrected.reason }}
+              </span>
             </template>
             <span v-else class="muted">—</span>
           </template>
@@ -29,6 +33,10 @@
           <template #body="{ data: r }">
             <template v-if="r.manager">{{ r.manager.level }}
               <Tag v-if="r.manager.system" value="по норме грейда" severity="warn" data-testid="sys-mark" />
+              <span v-if="r.manager.corrected" class="muted small corrected-note">
+                исправлено администратором · было «{{ r.manager.corrected.from ?? '—' }}» ·
+                {{ r.manager.corrected.reason }}
+              </span>
             </template>
             <span v-else class="muted">—</span>
           </template>
@@ -70,4 +78,5 @@ watch(visible, (open) => {
 <style scoped>
 .small { font-size: 0.78rem; }
 .muted { color: #64748b; }
+.corrected-note { display: block; }
 </style>

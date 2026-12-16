@@ -1,8 +1,17 @@
 <template>
   <div class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar" :class="{ 'in-admin': inAdmin }">
       <div class="brand">PR Tool</div>
-      <ul class="menu">
+      <!-- админка: вместо общего меню — её разделы группами (референс — боковое меню
+           настроек Jira / Ant Design Pro: группы раскрываются, текущий пункт подсвечен) -->
+      <nav v-if="inAdmin" ref="adminNav" class="menu admin-menu" data-testid="admin-menu" aria-label="Разделы админки">
+        <button type="button" class="menu-back" data-testid="admin-back" @click="leaveAdmin">
+          <i class="pi pi-arrow-left" /> Назад
+        </button>
+        <div class="menu-caption">Админ</div>
+        <PanelMenu :model="adminMenu" v-model:expanded-keys="adminExpanded" class="admin-nav" />
+      </nav>
+      <ul v-else class="menu">
         <li v-for="item in items" :key="item.to">
           <router-link :to="item.to" :class="{ active: $route.path === item.to }">
             <i :class="item.icon" /> {{ item.label }}
@@ -60,11 +69,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Badge from 'primevue/badge'
+import PanelMenu from 'primevue/panelmenu'
 import { useAuth } from '../stores/auth'
+import { SECTION_LABELS, useAdminMenu } from './adminMenu'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -111,6 +122,40 @@ const allItems: { to: string; label: string; icon: string; perm?: string | strin
 ]
 const items = computed(() => allItems.filter((i) =>
   !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => auth.can(p)) : auth.can(i.perm))))
+
+// --- меню админки в боковой колонке: группы раскрыты все сразу, свёрнутые раскрывает
+//     клик в заголовок; вход в раздел разворачивает его группу ---
+const { groups: adminGroups, section: adminSection } = useAdminMenu()
+const canAdmin = computed(() => items.value.some((i) => i.to === '/admin'))
+const inAdmin = computed(() => canAdmin.value && route.path.startsWith('/admin'))
+const adminMenu = computed(() => adminGroups.value.map((g) => ({
+  key: g.key, label: g.title, icon: g.icon,
+  items: g.sections.map((sec) => ({
+    key: sec, label: SECTION_LABELS[sec],
+    class: { 'is-current': sec === adminSection.value },
+    command: () => void router.push(`/admin/${sec}`),
+  })),
+})))
+const adminExpanded = ref<Record<string, boolean>>({})
+watch(adminGroups, (gs) => {
+  adminExpanded.value = Object.fromEntries(gs.map((g) => [g.key, true]))
+}, { immediate: true })
+watch(adminSection, async (sec) => {
+  const g = adminGroups.value.find((x) => x.sections.includes(sec))
+  if (g) adminExpanded.value[g.key] = true
+  // на низком экране пункт ниже видимой части колонки — доводится до глаз; два кадра:
+  // классы раскрытия групп снимаются кадром позже высоты (анимация в колонке выключена)
+  await nextTick()
+  await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  adminNav.value?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
+}, { immediate: true })
+const adminNav = ref<HTMLElement | null>(null)
+// «Назад» — последний маршрут вне админки (после рефреша — дашборд)
+let lastMainPath = '/dashboard'
+watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath = p })
+function leaveAdmin() {
+  void router.push(lastMainPath)
+}
 
 async function refreshUnread() {
   if (!auth.isAuthed) return
@@ -175,11 +220,44 @@ async function goProfile() {
 }
 .brand { font-weight: 700; font-size: 1.1rem; padding: 18px 16px; color: #fff; }
 .menu { list-style: none; padding: 0; margin: 8px 0; flex: 1; }
-.menu a {
+.menu a, .menu-back {
   display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: #cbd5e1;
   text-decoration: none; font-size: 0.92rem;
 }
-.menu a.active, .menu a:hover { background: #334155; color: #fff; }
+.menu a.active, .menu a:hover, .menu-back:hover { background: #334155; color: #fff; }
+.menu-back { background: none; border: 0; cursor: pointer; font-family: inherit; width: 100%; text-align: left; }
+.admin-menu { margin: 0; padding-bottom: 10px; overflow-y: auto; }
+.menu-caption { padding: 4px 16px 6px; font-size: .72rem; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: #94a3b8; }
+/* PanelMenu в тёмной колонке: цвета темы — переменные компонента, заданные на его корне */
+.admin-nav {
+  --p-panelmenu-gap: 0;
+  --p-panelmenu-panel-background: transparent;
+  --p-panelmenu-panel-border-color: transparent;
+  --p-panelmenu-panel-padding: 0;
+  --p-panelmenu-panel-color: #cbd5e1;
+  --p-panelmenu-item-color: #cbd5e1;
+  --p-panelmenu-item-focus-background: #334155;
+  --p-panelmenu-item-focus-color: #fff;
+  --p-panelmenu-item-icon-color: #94a3b8;
+  --p-panelmenu-item-icon-focus-color: #fff;
+  --p-panelmenu-submenu-icon-color: #94a3b8;
+  --p-panelmenu-submenu-icon-focus-color: #fff;
+  --p-panelmenu-item-padding: 9px 14px;
+  --p-panelmenu-item-gap: 8px;
+  --p-panelmenu-submenu-indent: 34px;
+  font-size: 0.92rem;
+}
+.admin-nav :deep(.p-panelmenu-header-content),
+.admin-nav :deep(.p-panelmenu-item-content) { border-radius: 0; }
+.admin-nav :deep(.p-panelmenu-header-label) { color: #fff; font-weight: 600; }
+/* группы раскрываются без анимации: высота колонки сразу окончательная — текущий пункт
+   доводится до глаз при входе, а не в середине анимации */
+.admin-nav :deep(.p-collapsible-enter-active),
+.admin-nav :deep(.p-collapsible-leave-active) { animation: none; }
+.admin-nav :deep(.p-panelmenu-item.is-current > .p-panelmenu-item-content) {
+  background: #334155; color: #fff; box-shadow: inset 3px 0 0 #818cf8;
+}
 .sidebar-footer { padding: 14px 16px; }
 .avatar {
   width: 34px; height: 34px; border-radius: 50%; background: #3b82f6; color: #fff;
@@ -204,5 +282,7 @@ async function goProfile() {
   .menu a span, .menu a { font-size: 0; }
   .menu a i { font-size: 1rem; }
   .sidebar-footer { display: none; }
+  /* меню админки — только текстом: узкая колонка его не вмещает */
+  .sidebar.in-admin { width: 230px; }
 }
 </style>

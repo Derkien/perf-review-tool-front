@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import type { APIRequestContext, Locator } from '@playwright/test'
+import type { APIRequestContext } from '@playwright/test'
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
@@ -46,17 +46,15 @@ async function importStaff(r: APIRequestContext, auth: { Authorization: string }
 type Group = { type_code: string; specialty: string
                versions: { id: number; version: number; status: string }[] }
 
-/** Строка группы в таблице схем: тип (тег) + роль — однозначно
- *  («backend» — подстрока «Backend-разработчик», одного текста роли мало). */
-function groupRowOf(schemas: SchemasPage, g: Group) {
-  return schemas.page.getByRole('row')
-    .filter({ has: schemas.page.locator('td .p-tag', { hasText: new RegExp(`^\\s*${g.type_code}\\s*$`) }) })
-    .filter({ hasText: g.specialty }).first()
+/** Карточка пары (заказчик 16.12: разбор — в карточке): реестр → «Открыть». */
+async function openMatrixCard(schemas: SchemasPage, g: Group) {
+  await schemas.open()
+  await schemas.openCard(g.specialty, g.type_code)
 }
 
-/** Строка версии в группе роли — по номеру (первая ячейка строки — «vN»). */
-async function versionRowOf(schemas: SchemasPage, groupRow: Locator, version: number) {
-  const rows = await schemas.versionsOfRow(groupRow)
+/** Строка версии в карточке — по номеру (первая ячейка строки — «vN»). */
+async function versionRowOf(schemas: SchemasPage, version: number) {
+  const rows = schemas.versionRows()
   return rows.filter({ has: schemas.page.locator('td:first-child', { hasText: new RegExp(`^v${version}$`) }) })
 }
 
@@ -167,9 +165,8 @@ test('деактивация ответственного: сессия под �
     // 3. реестр версии сессии: Ковалёв «требует замены»; сначала назначаем замену —
     //    последнего способного ответственного не убрать, пока сессии ждут оценку
     const schemas = new SchemasPage(page)
-    await schemas.open()
-    const groupRow = groupRowOf(schemas, softGroup)
-    await (await versionRowOf(schemas, groupRow, softVersion.version)).getByTestId('version-assessors').click()
+    await openMatrixCard(schemas, softGroup)
+    await (await versionRowOf(schemas, softVersion.version)).getByTestId('version-assessors').click()
     const registry = page.getByTestId('assessors-dialog')
     await registry.waitFor()
     const kovalevRow = registry.getByRole('row').filter({ hasText: 'Ковалёв' })
@@ -211,7 +208,7 @@ test('деактивация ответственного: сессия под �
     // 4. убрать помеченного — он покидает и реестр, и список стороны; работу
     //    ведёт назначенный действующим Ванков (таблица на месте, диалог закрылся
     //    после назначения — reopen без ре-навигации)
-    await (await versionRowOf(schemas, groupRow, softVersion.version)).getByTestId('version-assessors').click()
+    await (await versionRowOf(schemas, softVersion.version)).getByTestId('version-assessors').click()
     await registry.waitFor()
     await kovalevRow.getByRole('button', { name: 'Убрать' }).click()
     const confirm = page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
@@ -258,9 +255,8 @@ test('деактивация ответственного: сессия под �
     }
     await page.goto('about:blank')
     await login(page, ADMIN)
-    await schemas.open()
-    const archivedRow = groupRowOf(schemas, archived.g)
-    await (await versionRowOf(schemas, archivedRow, archived.v.version)).getByTestId('version-assessors').click()
+    await openMatrixCard(schemas, archived.g)
+    await (await versionRowOf(schemas, archived.v.version)).getByTestId('version-assessors').click()
     await registry.waitFor()
     await expect(registry.getByTestId('assessors-readonly-note')).toBeVisible()
     await expect(registry.getByTestId('assessors-assign')).toHaveCount(0)

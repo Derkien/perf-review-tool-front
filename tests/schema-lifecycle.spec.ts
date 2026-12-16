@@ -3,8 +3,9 @@ import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 
-// change 4: реестр оценщиков и ЖЦ версии. Мокается только API-слой — клики
-// проверяются по уходящим запросам с точными id.
+// change 4: реестр оценщиков и ЖЦ версии — в карточке матрицы (заказчик 16.12:
+// разбор — в карточке, реестр — таблица). Путь настройки — на реестре.
+// Мокается только API-слой — клики проверяются по уходящим запросам с точными id.
 const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(() => {
   const v = (id: number, version: number, status: string, extra: Record<string, unknown> = {}) =>
     ({ id, version, status, items_count: 4, created_at: '2026-11-01T10:00:00', ...extra })
@@ -29,20 +30,21 @@ const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(()
   }
 })
 
-// адрес — реактивный, как настоящий route: вкладка слушает ?registry (ссылки на
+// адрес — реактивный, как настоящий route: карточка слушает ?registry (ссылки на
 // реестр ответственных версии), а расходование параметра идёт через router.replace
-const { routeMock, routerReplace } = await vi.hoisted(async () => {
+const { routeMock, routerReplace, routerPush } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }),
     routerReplace: vi.fn(async () => undefined),
+    routerPush: vi.fn(async () => undefined),
   }
 })
 
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({ useAppConfirm: () => ({ ask }) }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
   useRoute: () => routeMock,
 }))
 
@@ -74,6 +76,7 @@ vi.mock('../src/api/endpoints', () => ({
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
+import CompetencyMatrixCard from '../src/components/CompetencyMatrixCard.vue'
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
 import { competenciesApi, competencyTypesApi } from '../src/api/endpoints'
 
@@ -82,9 +85,9 @@ async function settle(ms = 30) {
 }
 
 type Wrapper = ReturnType<typeof mount>
-/** строка версии в общей таблице — со статусом (строки-заголовки групп статуса не несут) */
+/** строка версии в таблице карточки — со статусом (строка кнопкой не является) */
 function versionRow(w: Wrapper, statusText: string) {
-  return w.findAll('[data-testid="schemas-table"] tr')
+  return w.findAll('[data-testid="matrix-versions"] tr')
     .filter((r) => r.find('[data-testid="schema-status"]').exists())
     .find((r) => r.text().includes(statusText))!
 }
@@ -93,21 +96,42 @@ const dialog = (w: Wrapper) => w.find('[data-testid="assessors-dialog"]')
 /** строка результата правки реестра — в самом (открытом) окне, не тост */
 const notice = (w: Wrapper) => w.find('[data-testid="registry-notice"]')
 
-describe('CompetencySchemasTab: ЖЦ версии и реестр оценщиков (change 4)', () => {
+describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщиков (change 4)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
   })
 
-  /** все версии — в одной таблице, без раскрытия группы */
-  async function mountExpanded() {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true } } })
+  /** карточка матрицы пары (id любой её версии) */
+  async function mountCard(id = 33) {
+    const w = mount(CompetencyMatrixCard, {
+      props: { matrixId: id },
+      global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
     return w
   }
 
+  it('версии пары: активная — первой, остальные — по возрастанию номера (заказчик 16.12)', async () => {
+    const w = await mountCard()
+    const rows = w.findAll('[data-testid="matrix-versions"] tr')
+      .filter((r) => r.find('[data-testid="schema-status"]').exists())
+    expect(rows.map((r) => (r.text().match(/v(\d+)/) || [])[1])).toEqual(['3', '1', '2', '4', '5'])
+    // шапка карточки: роль, тип, активная версия, черновик заметен
+    expect(w.find('[data-testid="matrix-title"]').text()).toContain('Backend-разработчик')
+    expect(w.find('[data-testid="matrix-active-tag"]').text()).toBe('активная v3')
+    expect(w.find('[data-testid="draft-badge"]').text()).toBe('есть черновик')
+    // «← К матрицам» ведёт в реестр (router-link в jsdom без роутера — атрибут to)
+    expect(w.find('[data-testid="matrix-back"]').attributes('to')).toBe('/admin/schemas')
+  })
+
+  it('неизвестный matrixId — явная ошибка, не пустая таблица', async () => {
+    const w = await mountCard(999)
+    expect(w.find('[data-testid="matrix-error"]').text()).toContain('не найдена')
+    expect(w.find('[data-testid="matrix-versions"]').exists()).toBe(false)
+  })
+
   it('«Активировать» — только у готовой версии (черновик проходит «Готова к активации»)', async () => {
-    const w = await mountExpanded()
+    const w = await mountCard()
     // регрессия тупика: после «Готова к активации» кнопка не должна пропадать
     const ready = versionRow(w, 'готова')
     expect(ready.find('[data-testid="version-activate"]').attributes('disabled')).toBeUndefined()
@@ -120,7 +144,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   })
 
   it('архивная и устаревшая: «Вернуть активной»; устаревшую — в архив', async () => {
-    const w = await mountExpanded()
+    const w = await mountCard()
     expect(versionRow(w, 'архивная').find('[data-testid="version-reactivate"]').exists()).toBe(true)
     await versionRow(w, 'архивная').find('[data-testid="version-reactivate"]').trigger('click')
     await settle()
@@ -143,14 +167,14 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
       { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
         has_draft: false, versions: broken }] })
-    const w = await mountExpanded()
+    const w = await mountCard()
     const btn = versionRow(w, 'устаревшая').find('[data-testid="version-reactivate"]')
     expect(btn.attributes('disabled')).toBeDefined()
   })
 
   it('реестр: непокрытый тип — незакрытый пункт; после назначения окно остаётся открытым', async () => {
     ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValueOnce(notReady)
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     expect(dialog(w).text()).toContain('Чек-лист готовности к активации')
@@ -191,7 +215,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       acting_changed: [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
         type_code: 'soft', former_employee_id: 5, former_employee_name: 'Логинов Пётр',
         acting_employee_id: 6, acting_employee_name: 'Смирнов Сергей' }] })
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     ;(w.vm as any).assessorsPick = [6]
@@ -208,7 +232,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   it('диалог ответственных: после версии другого типа — тип и список из загруженного чек-листа, не «Нет данных»', async () => {
     // регрессия приёмки 08.12: тип брался из чек-листа ранее открытой версии
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
-    const w = await mountExpanded()
+    const w = await mountCard()
     const softPeople = [{ employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false }]
     const hardPeople = [{ employee_id: 9, name: 'Гриценко Ольга', email: 'g@itgri.ru', needs_replacement: false }]
     readiness.mockResolvedValueOnce({ ...readyAll, assessors: { soft: softPeople } })
@@ -240,7 +264,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
         needs_replacement: false, no_right: false },
     ] } }))
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       const rows = dialog(w).findAll('tbody tr')
@@ -262,7 +286,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
         removable: true, stuck_sessions: 0 }] } }))
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       const remove = dialog(w).find('button[aria-label="Убрать"]')
@@ -297,7 +321,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       { employee_id: 8, name: 'Ковалёв Тимур', email: 'k@itgri.ru',
         needs_replacement: false, no_right: true, removable: true, stuck_sessions: 0 }] } }))
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       ask.mockResolvedValueOnce(null as unknown as boolean)
@@ -312,7 +336,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
 
   it('копирование: успех, «уже скопировано», «нечего копировать» — ноль не выдаётся за успех; окно остаётся открытым', async () => {
     const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     const pressCopy = async () => {
@@ -340,7 +364,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
 
   it('«Готова к активации»: неготовая — disabled; готовая — запрос, окно закрывается', async () => {
     ;(competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mockResolvedValueOnce(notReady)
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     expect(w.find('[data-testid="mark-ready"]').attributes('disabled')).toBeDefined()
@@ -355,7 +379,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   })
 
   it('кнопка реестра есть у версии любого статуса: активная, устаревшая, архивная', async () => {
-    const w = await mountExpanded()
+    const w = await mountCard()
     // раньше активной версии кнопки не было вовсе — деактивированного оценщика
     // нельзя было заменить на живой схеме
     for (const statusText of ['активная', 'устаревшая', 'архивная']) {
@@ -369,7 +393,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     readiness.mockResolvedValueOnce({ ...readyAll, assessors: { soft: [
       { employee_id: 7, name: 'Уволенный У.', email: 'u@itgri.ru', needs_replacement: true }] } })
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'архивная').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       expect(dialog(w).exists()).toBe(true)
@@ -393,7 +417,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       { employee_id: 4, name: 'Ковалёв Тимур', email: 'k@itgri.ru', active: true,
         needs_replacement: false, no_right: true }] } })
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'активная').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       // единое правило исполнителя: без права роли он не получает задания оценки
@@ -405,7 +429,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   // диалог реестра: готовность одной строкой, кого затронет правка, список — только
   // из способных (design реш. D13; change capability-before-list)
   it('готовность — одной строкой: закрытые пункты места не занимают', async () => {
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     expect(dialog(w).find('[data-testid="readiness-line"]').text())
@@ -423,7 +447,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
       { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор',
         acting_employee_id: null, acting_name: null, at_risk: true },
     ] })
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     const block = dialog(w).find('[data-testid="registry-open-sessions"]')
@@ -438,7 +462,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   })
 
   it('открытых сессий нет — сказано, что правка коснётся только новых', async () => {
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     const block = dialog(w).find('[data-testid="registry-open-sessions"]')
@@ -465,7 +489,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
         { employee_id: 6, name: 'Смирнов Сергей', email: 's@itgri.ru', needs_replacement: false,
           removable: true, stuck_sessions: 0 }] } }))
     try {
-      const w = await mountExpanded()
+      const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
       const rows = dialog(w).findAll('tbody tr')
@@ -486,7 +510,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
 
   it('список назначения — только способные (кандидаты готовности); кандидатов нет — где выдать право', async () => {
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     expect((w.vm as any).candidateOptions).toEqual([{ label: 'Логинов Пётр', value: 5 }])
@@ -506,7 +530,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     let fail!: (e: unknown) => void
     readiness.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }) as never)
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle(5)
     expect(readiness).toHaveBeenCalledWith(35)
@@ -521,7 +545,7 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
   it('перенос называет число пропущенных без права — предупреждением, не успехом', async () => {
     const copy = competenciesApi.copyAssessors as ReturnType<typeof vi.fn>
     copy.mockResolvedValueOnce({ copied: 1, already: 0, source_total: 2, skipped_no_right: 1 })
-    const w = await mountExpanded()
+    const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
     await w.findAll('button').find((b) => b.text().includes('Скопировать с предыдущей'))!.trigger('click')
@@ -529,10 +553,52 @@ describe('CompetencySchemasTab: ЖЦ версии и реестр оценщик
     expect(notice(w).text()).toBe('Скопировано ответственных: 1. Пропущено без права оценки: 1')
     expect((w.vm as any).registryNotice.severity).toBe('warn')
   })
+
+  // Ссылки на реестр ответственных версии (?registry=<id>): сюда ведут причины
+  // запуска «нет ответственного» (change assessment-launch-linkage)
+  it('deep link ?registry= открывает диалог той версии и расходуется', async () => {
+    routeMock.query = { registry: '33' }
+    const w = await mountCard()
+    expect(dialog(w).exists()).toBe(true)
+    expect(dialog(w).text()).toContain('Backend-разработчик · v3')
+    expect(competenciesApi.schemaReadiness).toHaveBeenLastCalledWith(33)
+    // параметр потрачен — адрес остаётся честным
+    expect(routerReplace).toHaveBeenCalledWith({ query: { registry: undefined } })
+
+    // расходование: смены адреса без registry новых открытий не дают
+    const callsAfterOpen = (competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mock.calls.length
+    routeMock.query = {}
+    await settle()
+    expect((competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mock.calls.length)
+      .toBe(callsAfterOpen)
+    expect(dialog(w).exists()).toBe(true) // открытое окно само не закрывается
+  })
+
+  it('пункты версии — действием «Пункты» (строка кнопкой не является)', async () => {
+    const w = await mountCard()
+    const draftRow = versionRow(w, 'черновик')
+    // клик по строке ничего не открывает (tables-unified-format 5.3)
+    await draftRow.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="version-panel"]').exists()).toBe(false)
+    await draftRow.find('[data-testid="version-items"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="version-panel"]').exists()).toBe(true)
+  })
+
+  it('«Скачать текущую схему» — у активной версии, запрос с её id', async () => {
+    const w = await mountCard()
+    expect(versionRow(w, 'активная').find('[data-testid="version-export"]').exists()).toBe(true)
+    expect(versionRow(w, 'черновик').find('[data-testid="version-export"]').exists()).toBe(false)
+    await versionRow(w, 'активная').find('[data-testid="version-export"]').trigger('click')
+    await settle()
+    expect(competenciesApi.schemaExport).toHaveBeenCalledWith(33)
+  })
 })
 
 // Путь настройки системы (change competency-setup-path): типы → схемы →
-// ответственные → запуск; незакрытый шаг ведёт прямо к месту работы
+// ответственные → запуск; незакрытый шаг ведёт прямо к месту работы.
+// Шаг 1 ведёт в отдельный раздел типов, «К строкам» шага 3 — фильтр реестра
 describe('CompetencySchemasTab: путь настройки (competency-setup-path)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -543,7 +609,7 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
   /** ссылки-стабом: путь в href, query — JSON-атрибутом (to бывает объектом) */
   const mountTab = async () => {
     const w = mount(CompetencySchemasTab, {
-      global: { stubs: { teleport: true, RouterLink: {
+      global: { stubs: { teleport: true, RadarChart: true, RouterLink: {
         template: '<a :href="to && to.path ? to.path : to" :data-query="JSON.stringify((to && to.query) || {})"><slot /></a>',
         props: ['to'] } } } })
     await settle()
@@ -558,9 +624,10 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
     ;(competencyTypesApi.all as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { code: 'hard', title: 'Харды', order_no: 10, is_active: true }])
     const w = await mountTab()
-    // шаг 1: типы из реестра — есть, шаг закрыт
+    // шаг 1: типы из реестра — есть, шаг закрыт; управление типами — отдельный раздел
     expect(step(w, 'setup-step-types').classes()).toContain('done')
     expect(step(w, 'setup-types-count').text()).toBe('типов: 1')
+    expect(step(w, 'setup-types-edit').attributes('href')).toBe('/admin/types')
     // шаг 2: одна роль без схемы — незакрыт
     expect(step(w, 'setup-step-schemas').classes()).not.toContain('done')
     expect(step(w, 'setup-schemas-count').text()).toBe('ролей без схемы: 1')
@@ -618,57 +685,93 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
     expect(step(w, 'setup-step-schemas').classes()).not.toContain('done')
   })
 
-  it('шаг 3 «К строкам»: таблица только без ответственных, чип снимает', async () => {
+  it('шаг 3 «К строкам» — плашка реестра «без способного ответственного»: одна матрица из двух, снятие возвращает', async () => {
+    // реестр: строка = матрица; вторая — со способным ответственным, остаётся за фильтром
+    const capable = [
+      { ...versions[2]!, assessors: [{ employee_id: 5, full_name: 'Логинов Пётр', capable: true }] },
+    ]
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
+        has_draft: true, versions },
+      { key: 'soft|frontend', type_code: 'soft', specialty: 'Frontend-разработчик',
+        has_draft: false, versions: capable },
+    ] })
     const w = await mountTab()
-    expect(w.find('[data-testid="assessors-filter-chip"]').exists()).toBe(false)
+    const matrixRows = () => w.findAll('[data-testid="schemas-table"] tbody tr')
+      .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())
+    expect(matrixRows()).toHaveLength(2)
+    // плашка не нажата: число — сколько строк отвечает фильтру
+    const chip = w.find('[data-testid="fchip-no-capable"]')
+    expect(chip.attributes('aria-pressed')).toBe('false')
+    expect(chip.text()).toContain('без способного ответственного · 1')
     await step(w, 'setup-assessors-rows').trigger('click')
     await settle()
-    expect(w.find('[data-testid="assessors-filter-chip"]').text()).toContain('без способного ответственного')
-    const rows = w.findAll('[data-testid="schemas-table"] tr')
-      .filter((r) => r.find('[data-testid="schema-status"]').exists())
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.text()).toContain('активная')
-    await w.find('[data-testid="assessors-filter-clear"]').trigger('click')
+    expect(chip.attributes('aria-pressed')).toBe('true')
+    expect(matrixRows()).toHaveLength(1)
+    expect(matrixRows()[0]!.text()).toContain('Backend-разработчик')
+    // снятие — повторным кликом по плашке
+    await chip.trigger('click')
     await settle()
-    expect(w.find('[data-testid="assessors-filter-chip"]').exists()).toBe(false)
-    expect(w.findAll('[data-testid="schemas-table"] tr')
-      .filter((r) => r.find('[data-testid="schema-status"]').exists())).toHaveLength(5)
-  })
-})
-
-// Ссылки на реестр ответственных версии (?registry=<id>): сюда ведут причины
-// запуска «нет ответственного» (change assessment-launch-linkage)
-describe('CompetencySchemasTab: deep link ?registry=', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    routeMock.query = {}
+    expect(matrixRows()).toHaveLength(2)
   })
 
-  const mountTab = async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true } } })
-    await settle()
-    return w
-  }
-
-  it('параметр открывает диалог той версии и расходуется; вкладки не перемонтируются', async () => {
+  // Реестр матриц (заказчик 16.12): строка = матрица с базовой информацией,
+  // разбор — в карточке по действию «Открыть»
+  it('строка реестра: активная версия, действующий, черновик; «Открыть» — на маршрут карточки', async () => {
+    const withAssessors = { ...versions[2]!, assessors: [
+      { employee_id: 5, full_name: 'Логинов Пётр', capable: false },
+      { employee_id: 6, full_name: 'Смирнов Сергей', capable: true },
+    ] }
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
+        has_draft: true, versions: [withAssessors, ...versions.filter((v) => v.id !== 33)] },
+    ] })
     const w = await mountTab()
-    expect(dialog(w).exists()).toBe(false)
+    const row = w.findAll('[data-testid="schemas-table"] tbody tr')
+      .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())[0]!
+    // активная версия — базовая информация: номер, пунктов, создана
+    expect(row.find('[data-testid="matrix-active"]').text()).toContain('v3 · пунктов 4')
+    expect(row.text()).toContain('создана')
+    // действующий — первый СПОСОБНЫЙ (Смирнов), остальные числом; у первого права нет,
+    // но способный есть — «под угрозы» нет
+    expect(row.find('[data-testid="matrix-responsible"]').text()).toContain('Смирнов Сергей')
+    expect(row.text()).toContain('ещё 1')
+    expect(row.find('[data-testid="matrix-at-risk"]').exists()).toBe(false)
+    // черновик — номером версии
+    expect(row.find('[data-testid="draft-badge"]').text()).toBe('черновик v5')
+    // «Открыть» — на карточку (id активной версии)
+    const open = row.find('button[aria-label="Открыть"]')
+    expect(open.exists()).toBe(true)
+    await open.trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/admin/schemas/33')
+  })
 
-    // ссылка пришла после монтирования — слушаем адрес
-    routeMock.query = { registry: '33' }
-    await settle()
-    expect(dialog(w).exists()).toBe(true)
-    expect(dialog(w).text()).toContain('Backend-разработчик · v3')
-    expect(competenciesApi.schemaReadiness).toHaveBeenLastCalledWith(33)
-    // параметр потрачен — адрес остаётся честным
-    expect(routerReplace).toHaveBeenCalledWith({ query: { registry: undefined } })
-
-    // расходование: смены адреса без registry новых открытий не дают
-    const callsAfterOpen = (competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mock.calls.length
-    routeMock.query = {}
-    await settle()
-    expect((competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>).mock.calls.length)
-      .toBe(callsAfterOpen)
-    expect(dialog(w).exists()).toBe(true) // открытое окно само не закрывается
+  it('без активной версии: «нет активной», действующего нет; «под угрозой» — назначенные без права', async () => {
+    const noActive = versions.filter((v) => v.status !== 'active')
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { key: 'soft|qa', type_code: 'soft', specialty: 'QA-инженер',
+        has_draft: false, versions: noActive },
+      { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик',
+        has_draft: false, versions: [
+          { ...versions[2]!, assessors: [{ employee_id: 5, full_name: 'Логинов Пётр', capable: false }] }] },
+    ] })
+    const w = await mountTab()
+    const rows = w.findAll('[data-testid="schemas-table"] tbody tr')
+      .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())
+    expect(rows).toHaveLength(2)
+    const qa = rows.find((r) => r.text().includes('QA-инженер'))!
+    expect(qa.find('[data-testid="matrix-active"]').text()).toContain('нет активной')
+    // у пары без активной версии ответственных не показывают
+    expect(qa.find('[data-testid="matrix-responsible"]').text()).toContain('—')
+    // у активной только неспособные — «под угрозой», первый по порядку назначения
+    const backend = rows.find((r) => r.text().includes('Backend-разработчик'))!
+    expect(backend.find('[data-testid="matrix-responsible"]').text()).toContain('Логинов Пётр')
+    expect(backend.find('[data-testid="matrix-at-risk"]').exists()).toBe(true)
+    // «Открыть» у пары с активной — id активной версии
+    await backend.find('button[aria-label="Открыть"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/admin/schemas/33')
+    // «Открыть» без активной — id старшей версии (карточка пары всё равно нужна)
+    await qa.find('button[aria-label="Открыть"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/admin/schemas/35')
   })
 })

@@ -7,30 +7,32 @@ import { SchemasPage } from './pages/SchemasPage'
  * Мир сида: черновик soft v2 на руках, активные версии без реестра (переходный
  * режим — маршрутизация по орг-структуре). Регрессия: после «Готова к активации»
  * кнопка «Активировать» пропадала — ready-версия застревала.
+ * Разбор версий — в карточке матрицы (заказчик 16.12): реестр → «Открыть».
  */
 test('change 4: черновик → ответственные → готова → активация → архив; маршрут по реестру', async ({ page, request }) => {
   await login(page, USERS.admin)
   const schemas = new SchemasPage(page)
   await schemas.open()
-  // все версии — в одной таблице (роль — заголовок группы строк); строки — в группе роли
-  const row = (status: string) => schemas.versionRow(status, 'Backend-разработчик')
+  await schemas.openCard('Backend-разработчик', 'soft')
+  // версии пары — в карточке: активная первой, остальные — по возрастанию номера
+  const rows = schemas.versionRows()
+  const texts = await rows.allTextContents()
+  expect(texts[0], 'активная версия — первой в карточке').toContain('активная')
+  const numbers = texts.map((t) => Number((t.match(/v(\d+)/) || [])[1])).filter((n) => n > 0)
+  expect(numbers.slice(1), 'остальные версии — по возрастанию номера')
+    .toEqual([...numbers.slice(1)].sort((a, b) => a - b))
+
+  const row = (status: string) => schemas.versionRow(status)
 
   await expect(await row('черновик')).toContainText('v2')
   await expect(await row('активная')).toContainText('v1')
-
-  // в каждой группе роли активная версия — первой, независимо от номера версии
-  // (заказчик 16.12: «у бэкенд хардов она идёт второй»); остальные — по номеру
-  const groupHeaders = schemas.table.locator('tr.p-datatable-row-group-header')
-  for (let i = 0; i < await groupHeaders.count(); i += 1) {
-    const rows = await schemas.versionsOfRow(groupHeaders.nth(i))
-    const texts = await rows.allTextContents()
-    if (texts.some((t) => t.includes('активная'))) {
-      await expect(rows.first(), 'активная версия — первой в группе').toContainText('активная')
-    }
-    const numbers = texts.map((t) => Number((t.match(/v(\d+)/) || [])[1])).filter((n) => n > 0)
-    expect(numbers.slice(1), 'остальные версии — по возрастанию номера')
-      .toEqual([...numbers.slice(1)].sort((a, b) => a - b))
-  }
+  // в реестре — базовая информация матрицы: активная версия и черновик видны без открытия
+  await schemas.open()
+  await expect(schemas.matrixRow('Backend-разработчик', 'soft').getByTestId('matrix-active'))
+    .toContainText(/v\d+ · пунктов \d+/)
+  await expect(schemas.matrixRow('Backend-разработчик', 'soft').getByTestId('draft-badge'))
+    .toBeVisible()
+  await schemas.openCard('Backend-разработчик', 'soft')
 
   // черновик без «Активировать»: новая версия проходит «Готова к активации» (ЖЦ change 4)
   await expect(await row('черновик')).toHaveCount(1)

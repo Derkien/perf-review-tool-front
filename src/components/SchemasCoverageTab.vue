@@ -2,7 +2,6 @@
   <div data-testid="schemas-coverage">
     <div class="toolbar">
       <div>
-        <h2 style="margin:0 0 4px">Покрытие схем</h2>
         <p class="muted small" style="margin:0">
           Полная картина: у какой роли какая схема (активная версия, черновик, нет схемы,
           исключена из квалификации). Выбери строки и выгрузи файл разметки — пары без

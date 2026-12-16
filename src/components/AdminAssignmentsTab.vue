@@ -1,7 +1,7 @@
 <template>
   <AssignmentGuide v-if="!embedded" />
-  <div class="head-row">
-    <h2 style="margin:0">{{ embedded ? 'Задания запуска' : 'Реестр заданий' }}</h2>
+  <div class="head-row" :style="embedded ? undefined : 'justify-content:flex-end'">
+    <h2 v-if="embedded" style="margin:0">Задания запуска</h2>
     <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
             v-tooltip.top="'Перезагрузить реестр'" @click="load" />
   </div>

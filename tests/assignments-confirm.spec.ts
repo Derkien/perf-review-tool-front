@@ -15,15 +15,18 @@ const preview: ReassessmentSummary = {
   created: { 'competency-self': 2, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
   skipped: {}, no_assessor_details: {},
   rows: [
-    { employee_id: 101, name: 'Тестов Тест Тестович', org_unit: null, create: true,
+    { employee_id: 101, name: 'Тестов Тест Тестович', org_unit: null, grade: 'Младший',
+      create: true,
       block: null,
       parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
                 executors: [], duplicate_id: null }] },
-    { employee_id: 102, name: 'Сидоров Сидор Сидоровна', org_unit: null, create: true,
+    { employee_id: 102, name: 'Сидоров Сидор Сидоровна', org_unit: null, grade: 'Младший',
+      create: true,
       block: null,
       parts: [{ stage: 'self', type_code: null, type_name: null, verdict: 'create',
                 executors: [], duplicate_id: null }] },
-    { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, create: false,
+    { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, grade: 'Младший',
+      create: false,
       block: { code: 'open_session', text: 'Открыта сессия #21',
                available_from: null, session_id: 21, launch_id: 4, missing_types: null },
       parts: [] },
@@ -37,6 +40,7 @@ const launchCard: LaunchCard = {
   counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 1,
             tasks_open: 2, tasks_done: 1, tasks_total: 3 },
   skipped: [],
+  employee_ids: [101, 102, 103],
 }
 
 vi.mock('../src/api/endpoints', () => ({

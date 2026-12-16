@@ -20,8 +20,10 @@
                :data-key="($attrs['data-key'] as string) || rowKey" :loading="loading"
                :paginator="($attrs.paginator as boolean | undefined) ?? value.length > rows"
                :rows="rows"
-               :rows-per-page-options="[20, 50, 100]"
-               paginator-template="FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink RowsPerPageDropdown"
+               :rows-per-page-options="pageSizes ?? undefined"
+               :paginator-template="pageSizes
+                 ? 'FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink RowsPerPageDropdown'
+                 : 'FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink'"
                :current-page-report-template="'{first}–{last} из {totalRecords}'">
       <!-- выбор по ключам: переживает фильтр/страницу (события DataTable-селекции
            unreliable при смене :value — инцидент 17.11, см. docs/standards/02-TABLES) -->
@@ -75,6 +77,8 @@ const props = withDefaults(defineProps<{
   value: object[]
   rowKey?: string
   rows?: number
+  /** варианты «строк на страницу»; null — без выбора (число строк задаёт экран — окно разбора) */
+  pageSizes?: number[] | null
   loading?: boolean
   emptyText?: string
   /** Set ключей выбранных строк; отсутствие пропа = без колонки выбора */
@@ -88,7 +92,7 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   tableTestid?: string
 }>(), {
-  rowKey: 'id', rows: 20, loading: false,
+  rowKey: 'id', rows: 20, pageSizes: () => [20, 50, 100], loading: false,
   emptyText: 'Нет данных', selectedKeys: null, selectable: null, total: null, compact: false,
   tableTestid: 'app-table',
 })

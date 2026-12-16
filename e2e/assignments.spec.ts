@@ -401,9 +401,10 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await launches.show()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/08-wizard-check-list.png' })
 
-    // что произойдёт: у запускаемого — состав сессии («самооценка»), у пропущенного — причина
+    // что произойдёт: у запускаемого — состав сессии («самооценка») и состояние
+    // «запустится», у пропущенного — причина (черновик запуска, заказчик 16.12)
     const goRow = launches.wizardRow('Логинов Пётр')
-    await expect(goRow.getByRole('checkbox')).toBeChecked()
+    await expect(goRow).toContainText('запустится')
     await expect(goRow).toContainText('самооценка')
     const launchCount = Number(await page.getByTestId('wizard-launch-count').textContent())
     expect(launchCount, 'запустится минимум Логинов').toBeGreaterThanOrEqual(1)

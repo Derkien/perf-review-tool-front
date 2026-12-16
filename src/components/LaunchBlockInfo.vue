@@ -5,10 +5,11 @@
     <router-link v-if="block.code === 'open_session' && block.launch_id"
                  :to="`/admin/reassessment/${block.launch_id}`" class="ulink"
                  :data-testid="`launch-block-session-${block.session_id}`">к запуску #{{ block.launch_id }} →</router-link>
-    <!-- нет ответственного — в реестр ответственных версии схемы -->
+    <!-- нет ответственного — в карточку матрицы, реестр ответственных версии
+         открывается в ней сам (query.registry расходуется карточкой) -->
     <template v-if="block.code === 'no_executors'">
       <router-link v-for="t in assignable" :key="t.type_code"
-                   :to="`/admin/schemas?registry=${t.version_id}`" class="ulink"
+                   :to="`/admin/schemas/${t.version_id}?registry=${t.version_id}`" class="ulink"
                    :data-testid="`launch-block-assign-${t.type_code}`">
         назначить ответственного за {{ t.type_name.toLowerCase() }} →
       </router-link>

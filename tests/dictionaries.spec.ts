@@ -100,18 +100,11 @@ function setAuth(perms: string[]) {
 describe('AdminView: вкладка «Справочники»', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('скрыта без ROLE_U_COMPETENCY_MATRIX', async () => {
-    setAuth(['ROLE_U_SETTINGS'])
-    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
-    await settle()
-    expect(w.findAll('[role="tab"]').map((t) => t.text())).not.toContain('Справочники')
-  })
-
-  it('видна с правом; список справочников с пометкой «в коде»', async () => {
+  // видимость пункта меню по праву — AppLayout (admin-routing.spec.ts)
+  it('с правом раздел монтируется; список справочников с пометкой «в коде»', async () => {
     setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(w.findAll('[role="tab"]').map((t) => t.text())).toContain('Справочники')
     const tab = w.findComponent(DictionariesTab)
     expect(tab.exists()).toBe(true)
     expect(tab.text()).toContain('Грейды')

@@ -139,7 +139,17 @@ vi.mock('../src/api/endpoints', () => ({
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }) }))
+
+// переход в карточку проверяется по уходящему push (маршрут /admin/schemas/:id)
+const { routerPush, routerReplace, routeState } = vi.hoisted(() => ({
+  routerPush: vi.fn(async () => undefined), routerReplace: vi.fn(async () => undefined),
+  // params меняют ДО mount (без reactive): раздел админки в URL
+  routeState: { path: '/admin', query: {}, params: {} as Record<string, string> },
+}))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerPush, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
+  useRoute: () => routeState,
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 // confirm-композабл НЕ мокаем: подтверждения проверяются через реальную модалку
 
@@ -147,11 +157,14 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
+import CompetencyMatrixCard from '../src/components/CompetencyMatrixCard.vue'
+import CompetencyTypesTab from '../src/components/CompetencyTypesTab.vue'
+import SchemaUpload from '../src/components/SchemaUpload.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import AdminView from '../src/views/AdminView.vue'
 import AppLayout from '../src/layouts/AppLayout.vue'
 import AppConfirmDialog from '../src/components/AppConfirmDialog.vue'
-import { competenciesApi, trackAction } from '../src/api/endpoints'
+import { competenciesApi, competencyTypesApi, trackAction } from '../src/api/endpoints'
 import { useAppConfirm } from '../src/composables/useAppConfirm'
 import { useAuth } from '../src/stores/auth'
 
@@ -169,35 +182,108 @@ function setAuth(perms: string[]) {
   return auth
 }
 
-/** хост: вкладка + глобальная модалка подтверждений (как в AppLayout) */
+/** хост: вкладка/карточка + глобальная модалка подтверждений (как в AppLayout) */
 const HostWithConfirm = defineComponent({
   render: () => h('div', [h(CompetencySchemasTab), h(AppConfirmDialog)]),
 })
+const CardHostWithConfirm = defineComponent({
+  render: () => h('div', [h(CompetencyMatrixCard, { matrixId: 12 }), h(AppConfirmDialog)]),
+})
 
-describe('AdminView: вкладка «Матрицы компетенций» (5.2)', () => {
+describe('AdminView: раздел «Матрицы компетенций» (5.2)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeState.params = {}
     useAppConfirm().state.value = null
   })
 
-  it('скрыта без ROLE_U_COMPETENCY_MATRIX', async () => {
+  it('без ROLE_U_COMPETENCY_MATRIX раздел из URL не открывается — первый доступный', async () => {
     setAuth(['ROLE_U_SETTINGS'])
+    routeState.params = { section: 'schemas' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    // TabPanel рендерит содержимое всех панелей (вживую скрыто CSS) — проверяем заголовок вкладки
-    const tabs = w.findAll('[role="tab"]').map((t) => t.text())
-    expect(tabs).not.toContain('Матрицы компетенций')
+    // пункт меню — в AppLayout; здесь — раздел не становится активным
+    expect(w.find('h1').text()).toBe('Пользователи и роли')
+    expect(routerReplace).toHaveBeenCalledWith('/admin/users')
   })
 
-  it('видна с правом; бейдж черновика и статусы версий — из ответа API', async () => {
+  it('с правом раздел из URL открывается; реестр матриц показывает черновик номером версии', async () => {
     setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
+    routeState.params = { section: 'schemas' }
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    const tabs = w.findAll('[role="tab"]').map((t) => t.text())
-    expect(tabs).toContain('Матрицы компетенций')
+    expect(w.find('h1').text()).toBe('Матрицы компетенций')
     const tab = w.findComponent(CompetencySchemasTab)
     expect(tab.exists()).toBe(true)
-    expect(tab.text()).toContain('есть черновик')          // бейдж группы
+    expect(tab.text()).toContain('черновик v3')          // бейдж черновика в строке матрицы
+  })
+})
+
+// Реестр матриц (заказчик 16.12): строка = матрица (роль × тип) с базовой
+// информацией; разбор — в карточке по «Открыть», строка кнопкой не является
+describe('CompetencySchemasTab: реестр матриц', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useAppConfirm().state.value = null
+    setAuth(['ROLE_U_COMPETENCY_MATRIX'])
+  })
+
+  const matrixRows = (w: ReturnType<typeof mount>) =>
+    w.findAll('[data-testid="schemas-table"] tbody tr')
+      .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())
+
+  it('строка матрицы: активная версия (номер, пунктов, создана), тип, действующий, черновик', async () => {
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const row = matrixRows(w)[0]!
+    expect(row.text()).toContain('backend')
+    expect(row.find('[data-testid="matrix-active"]').text()).toContain('v2 · пунктов 2')
+    expect(row.text()).toContain('создана')
+    // действующий — первый СПОСОБНЫЙ (Смирнов), остальные числом; Логинов без права
+    expect(row.find('[data-testid="matrix-responsible"]').text()).toContain('Смирнов Сергей')
+    expect(row.text()).toContain('ещё 2')
+    expect(row.find('[data-testid="matrix-at-risk"]').exists()).toBe(false)
+    expect(row.find('[data-testid="draft-badge"]').text()).toBe('черновик v3')
+  })
+
+  it('«Открыть» ведёт на маршрут карточки (id активной версии); клик по строке — нет', async () => {
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const row = matrixRows(w)[0]!
+    const callsBefore = routerPush.mock.calls.length
+    await row.trigger('click')
+    await settle()
+    expect(routerPush.mock.calls.length).toBe(callsBefore) // строка кнопкой не является
+    await row.find('button[aria-label="Открыть"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/admin/schemas/12')
+  })
+
+  it('фильтры: поиск по роли сужает; «нет активной» находит пару без активной версии', async () => {
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    expect(matrixRows(w)).toHaveLength(1)
+    // поиск по роли: несуществующий — пусто и empty-состояние (testid — на самом инпуте)
+    await w.find('[data-testid="filter-matrix-q"]').setValue('frontend')
+    await settle()
+    expect(matrixRows(w)).toHaveLength(0)
+    expect(w.find('[data-testid="schemas-table-empty"]').text()).toContain('Матриц нет')
+  })
+
+  it('фильтр «нет активной»: пара без активной найдена, с активной — скрыта', async () => {
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { type_code: 'hard', specialty: 'qa', has_draft: false, versions: [
+        { id: 21, version: 1, status: 'archived', items_count: 1,
+          created_at: '2026-09-01T10:00:00', assessors: [] }] },
+    ] })
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    // Select PrimeVue: значение подставляем в состояние (оверлей в jsdom не открыть)
+    ;(w.vm as any).fActive = 'no'
+    await settle()
+    expect(matrixRows(w)).toHaveLength(1)
+    ;(w.vm as any).fActive = 'yes'
+    await settle()
+    expect(matrixRows(w)).toHaveLength(0)
   })
 })
 
@@ -211,9 +297,9 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
   it('загрузка файла → модалка с диффом пар и предупреждением → apply с batch_id и force', async () => {
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    const vm: any = w.vm
-    // выбор файла сразу уходит в предпросмотр — отдельной кнопки «Загрузить» нет
-    await vm.onFileSelected(new File(['x'], 'schema.xlsx'))
+    // импорт живёт в общем блоке SchemaUpload (реестр и карточка — одна цепочка)
+    const upload = w.findComponent(SchemaUpload)
+    await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
     await settle()
     expect(competenciesApi.previewSchemaImport).toHaveBeenCalled()
     // статусы пар из API: изменилось/новая/без изменений; счётчики диффа видны без раскрытия
@@ -224,11 +310,11 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     expect(w.text()).toContain('роль не найдена среди сотрудников') // предупреждение в модалке
     // unchanged-пара включает явный override администратора
     await w.find('[data-testid="force-row"] input').setValue(true)
-    await vm.applyUpload()
+    await w.find('[data-testid="apply-import"]').trigger('click')
     await settle()
     expect(competenciesApi.applySchemaImport).toHaveBeenCalledWith(77, true) // batch_id + force
-    expect(competenciesApi.schemas).toHaveBeenCalledTimes(2)           // список перечитан
-    expect(w.text()).toContain('есть черновик')
+    expect(competenciesApi.schemas).toHaveBeenCalledTimes(2)           // реестр перечитан
+    expect(w.text()).toContain('черновик v3')
   })
 
   it('скачивание шаблона — blob-запрос и клик по ссылке', async () => {
@@ -262,57 +348,40 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     })
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    const vm: any = w.vm
-    await vm.onFileSelected(new File(['x'], 'schema.xlsx'))
+    const upload = w.findComponent(SchemaUpload)
+    await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
     await settle()
-    expect(vm.importErrorsVisible).toBe(true)
+    expect((upload.vm as any).importErrorsVisible).toBe(true)
     expect(w.text()).toContain('файл не принят целиком')
     expect(w.text()).toContain('связан с категорией')   // строки ошибок в таблице
     expect(w.text()).toContain('не найдена среди должностей')
     // ошибки можно скачать файлом — кнопка в модалке
     expect(w.find('[data-testid="import-errors-download"]').exists()).toBe(true)
   })
-
-  it('«Скачать текущую схему» — blob-запрос с matrix_id активной версии (приёмка 12.11)', async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    let clicked = false
-    const origCreate = URL.createObjectURL
-    const origRevoke = URL.revokeObjectURL
-    URL.createObjectURL = (() => 'blob:x') as typeof URL.createObjectURL
-    URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL
-    ;(HTMLAnchorElement.prototype as any).click = () => { clicked = true }
-    const btn = w.find('[data-testid="schema-export-hard-backend"]')
-    expect(btn.exists()).toBe(true)
-    await btn.trigger('click')
-    await settle()
-    URL.createObjectURL = origCreate
-    URL.revokeObjectURL = origRevoke
-    // активная версия группы (id 12) — выгрузка в формате импорта
-    expect(competenciesApi.schemaExport).toHaveBeenCalledWith(12)
-    expect(clicked).toBe(true)
-  })
 })
 
-describe('CompetencySchemasTab: демо-предпросмотр черновика (5.4)', () => {
+describe('CompetencyMatrixCard: демо-предпросмотр черновика (5.4)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useAppConfirm().state.value = null
     setAuth(['ROLE_U_COMPETENCY_MATRIX'])
   })
 
-  async function mountAndSelect(versionId: number) {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+  async function mountCardAndOpenItems(matrixId: number, statusText: string) {
+    const w = mount(CompetencyMatrixCard, {
+      props: { matrixId },
+      global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    const vm: any = w.vm
-    const version = vm.versionRows.find((v: any) => v.id === versionId)
-    await vm.openPanel(version)
+    const row = w.findAll('[data-testid="matrix-versions"] tr')
+      .filter((r) => r.find('[data-testid="schema-status"]').exists())
+      .find((r) => r.text().includes(statusText))!
+    await row.find('[data-testid="version-items"]').trigger('click')
     await settle()
     return w
   }
 
   it('для черновика: таблица по демо-данным, пометка «демо-данные», подпись о публикации', async () => {
-    const w = await mountAndSelect(13) // draft v3
+    const w = await mountCardAndOpenItems(13, 'черновик')
     expect(competenciesApi.schemaDemo).toHaveBeenCalledWith(13)
     expect(w.text()).toContain('демо-данные')
     expect(w.text()).toContain('Схема ещё не опубликована')
@@ -322,92 +391,29 @@ describe('CompetencySchemasTab: демо-предпросмотр чернови
 
   it('для активной/архивной версии блока демо нет', async () => {
     for (const id of [11, 12]) {
-      const w = await mountAndSelect(id)
+      const w = await mountCardAndOpenItems(12, id === 11 ? 'архивная' : 'активная')
       expect(w.text()).not.toContain('демо-данные')
       expect(w.text()).not.toContain('Предпросмотр примера заполнения')
     }
   })
-})
 
-// Все версии — строками одной таблицы, роль — группой строк, пункты — панелью
-// (design реш. D13; заказчик 11.12 — страница для человека, а не «для отписки»).
-describe('CompetencySchemasTab: все версии — в одной таблице, пункты — панелью', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    setAuth(['ROLE_U_COMPETENCY_MATRIX'])
-  })
-
-  /** строки версий — со статусом (заголовки групп статуса не несут) */
-  const versionRowsOf = (w: ReturnType<typeof mount>) =>
-    w.find('[data-testid="schemas-table"]').findAll('tr')
-      .filter((r) => r.find('[data-testid="schema-status"]').exists())
-
-  it('каждая версия — строка своей роли со статусом и ответственными; роль — заголовок группы', async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    const table = w.find('[data-testid="schemas-table"]')
-    // четыре версии — четыре строки, без всякого раскрытия; в группе роли активная
-    // версия — первой независимо от номера, остальные — по возрастанию номера
-    // (заказчик 16.12: «активная всегда сверху»; openspec tables-unified-format)
-    const rows = versionRowsOf(w)
-    expect(rows.map((r) => r.find('[data-testid="schema-status"]').text()))
-      .toEqual(['активная', 'архивная', 'черновик', 'готова'])
-    expect(rows[0]!.text()).toContain('v2')
-    expect(rows.slice(1).map((r) => (r.text().match(/v(\d+)/) || [])[1]))
-      .toEqual(['1', '3', '4'])
-    // заголовок группы: роль, активная версия, черновик заметен, выгрузка текущей схемы
-    const head = table.find('[data-testid="schema-group-hard-backend"]')
-    expect(head.text()).toContain('backend')
-    expect(head.text()).toContain('активная v2 · пунктов 2')
-    expect(head.find('[data-testid="draft-badge"]').text()).toBe('есть черновик')
-    expect(head.find('[data-testid="schema-export-hard-backend"]').exists()).toBe(true)
-    // ответственные версии — в порядке назначения; первый способный — действующий
-    expect(table.find('[data-testid="schema-assessor-12-5"]').text()).toContain('1. Логинов Пётр')
-    expect(table.find('[data-testid="schema-assessor-12-5"]').text()).toContain('нет права разметки')
-    expect(table.find('[data-testid="schema-assessor-12-6"]').text()).toContain('действующий')
-    expect(table.find('[data-testid="schema-assessor-12-7"]').text()).toContain('запасной')
-    // без ответственных — сказано прямо, а не пустая ячейка
-    expect(table.findAll('[data-testid="schema-assessors-empty"]')).toHaveLength(3)
-    // полоса роли накрывает строку целиком: ячейка заголовка — на все колонки таблицы
-    // (PrimeVue ставит colspan = число колонок − 1: полоса обрывалась до «Действия»)
-    const columns = table.findAll('thead th').length
-    expect(columns).toBeGreaterThan(1)
-    const headerCells = table.findAll('tr.p-datatable-row-group-header > td')
-    expect(headerCells.length).toBeGreaterThan(0)
-    for (const cell of headerCells) expect(cell.attributes('colspan')).toBe(String(columns))
-  })
-
-  it('выбор строки открывает панель пунктов: загрузка → порядок, категория, описания по грейдам; другая версия — без пунктов прежней', async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    const rowByStatus = (status: string) => versionRowsOf(w).find((r) => r.text().includes(status))!
+  it('пункты версии: порядок, категория, описания по грейдам; другая версия — без пунктов прежней', async () => {
+    const w = await mountCardAndOpenItems(13, 'черновик')
     const panel = () => w.find('[data-testid="version-panel"]')
-
-    // запрос пунктов — с id выбранной версии; пока идёт — загрузка, не «Нет данных»
-    let bringItems!: (v: unknown) => void
-    vi.mocked(competenciesApi.matrixItems).mockImplementationOnce(
-      () => new Promise((resolve) => { bringItems = resolve }) as never)
-    await rowByStatus('черновик').trigger('click')
-    await settle(5)
     expect(competenciesApi.matrixItems).toHaveBeenCalledWith(13)
-    expect(panel().find('[data-testid="version-panel-loading"]').exists()).toBe(true)
-    expect(panel().text()).not.toContain('Нет данных')
-
-    bringItems([{ id: 1, matrix_id: 13, name: 'Python', category: 'Языки', order_no: 0,
-                  level_descriptions: { 'Стажёр': 'базовый синтаксис', 'Ведущий': 'архитектура' } }])
-    await settle()
-    expect(panel().find('[data-testid="version-panel-loading"]').exists()).toBe(false)
     expect(panel().text()).toContain('v3 · backend')
     expect(panel().text()).toContain('Python')
     expect(panel().text()).toContain('Языки')
     expect(panel().text()).toContain('Стажёр')
-    expect(panel().text()).toContain('архитектура')
 
     // другая версия — свой запрос; пунктов прежней в панели нет
     vi.mocked(competenciesApi.matrixItems).mockResolvedValueOnce([
       { id: 9, matrix_id: 12, name: 'SQL', category: 'Базы данных', order_no: 0, level_descriptions: {} },
     ] as never)
-    await rowByStatus('активная').trigger('click')
+    const row = w.findAll('[data-testid="matrix-versions"] tr')
+      .filter((r) => r.find('[data-testid="schema-status"]').exists())
+      .find((r) => r.text().includes('активная'))!
+    await row.find('[data-testid="version-items"]').trigger('click')
     await settle()
     expect(competenciesApi.matrixItems).toHaveBeenLastCalledWith(12)
     expect(panel().text()).toContain('v2 · backend')
@@ -417,21 +423,20 @@ describe('CompetencySchemasTab: все версии — в одной табли
   })
 })
 
-describe('CompetencySchemasTab: активация/удаление через модалку подтверждения (5.5)', () => {
+describe('CompetencyMatrixCard: активация/удаление/выгрузка через модалку подтверждения (5.5)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useAppConfirm().state.value = null
     setAuth(['ROLE_U_COMPETENCY_MATRIX'])
   })
 
-  async function mountHost() {
-    const w = mount(HostWithConfirm, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    return w
+  function mountHost() {
+    return mount(CardHostWithConfirm, { global: { stubs: { teleport: true, RadarChart: true } } })
   }
 
   it('модалка активации: текст предупреждения и объект действия видны; ОК шлёт activate с точным id', async () => {
-    const w = await mountHost()
+    const w = mountHost()
+    await settle()
     const btn = w.findAll('button').find((b) => b.attributes('data-testid') === 'version-activate')!
     await btn.trigger('click')
     await settle(5)
@@ -446,18 +451,17 @@ describe('CompetencySchemasTab: активация/удаление через �
     expect(modal.text()).toContain('Незавершённых заданий по схеме: 3')
     // открытая сессия достраивается по снапшоту: модалка не обещает «по новой версии»
     expect(modal.text()).toContain('останутся открытыми по прежней версии и будут закрываться по ней')
-    const ok = w.findAll('button').find((b) => b.text() === 'Активировать' && b.attributes('severity') !== 'secondary')
     // ОК в футере модалки — текстовая кнопка внутри диалога (в таблице — иконки)
     await modal.findAll('button').find((b) => b.text() === 'Активировать')!.trigger('click')
     await settle()
     expect(competenciesApi.activateSchema).toHaveBeenCalledWith(14)
     expect(trackAction).toHaveBeenCalledWith('admin.competency-schemas',
       { action: 'activate', matrix_id: 14 })
-    expect(ok).toBeTruthy()
   })
 
   it('отмена модалки не отправляет ничего', async () => {
-    const w = await mountHost()
+    const w = mountHost()
+    await settle()
     await w.findAll('button').find((b) => b.attributes('data-testid') === 'version-activate')!.trigger('click')
     await settle(5)
     await w.findAll('button').find((b) => b.text() === 'Отмена')!.trigger('click')
@@ -466,7 +470,8 @@ describe('CompetencySchemasTab: активация/удаление через �
   })
 
   it('модалка удаления черновика: объект действия; ОК шлёт delete с точным id', async () => {
-    const w = await mountHost()
+    const w = mountHost()
+    await settle()
     await w.findAll('button').find((b) => b.attributes('data-testid') === 'version-delete')!.trigger('click')
     await settle(5)
     const modal = w.find('.p-dialog')
@@ -475,6 +480,26 @@ describe('CompetencySchemasTab: активация/удаление через �
     await w.findAll('button').filter((b) => b.text() === 'Удалить черновик').at(-1)!.trigger('click')
     await settle()
     expect(competenciesApi.deleteSchemaDraft).toHaveBeenCalledWith(13)
+  })
+
+  it('«Скачать текущую схему» — blob-запрос с matrix_id активной версии (приёмка 12.11)', async () => {
+    const w = mountHost()
+    await settle()
+    let clicked = false
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    URL.createObjectURL = (() => 'blob:x') as typeof URL.createObjectURL
+    URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL
+    ;(HTMLAnchorElement.prototype as any).click = () => { clicked = true }
+    const btn = w.find('[data-testid="version-export"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await settle()
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+    // активная версия пары (id 12) — выгрузка в формате импорта
+    expect(competenciesApi.schemaExport).toHaveBeenCalledWith(12)
+    expect(clicked).toBe(true)
   })
 })
 
@@ -654,7 +679,7 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     })
     ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { id: 42, goal: 'regular', status: 'open', deadline: '2026-12-20',
-        matrix_ids: [12], items_count: 1, self_marks: 0, manager_marks: 0,
+        matrix_ids: [12], items_count: 1, self_marks: 0, manager_marks: 2,
         sides: [], approver_user_id: null, closed_at: null },
     ])
     const w = mountTab()
@@ -822,15 +847,22 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
   })
 })
 
-describe('CompetencySchemasTab: реестр типов (3.4)', () => {
+// Типы компетенций — отдельный раздел (заказчик 16.12), не «внизу таблицы матриц»
+describe('CompetencyTypesTab: реестр типов (3.4)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useAppConfirm().state.value = null
     setAuth(['ROLE_U_COMPETENCY_MATRIX'])
   })
 
+  function mountHost() {
+    return mount(defineComponent({
+      render: () => h('div', [h(CompetencyTypesTab), h(AppConfirmDialog)]),
+    }), { global: { stubs: { teleport: true } } })
+  }
+
   it('таблица типов из /types/all; создание типа — уходящий POST с телом', async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    const w = mount(CompetencyTypesTab, { global: { stubs: { teleport: true } } })
     await settle()
     const vm: any = w.vm
     expect(vm.registryTypes.map((t: { code: string }) => t.code)).toEqual(['hard', 'soft'])
@@ -842,30 +874,42 @@ describe('CompetencySchemasTab: реестр типов (3.4)', () => {
     await w.find('[data-testid="type-title-input"]').setValue('Продуктовые')
     await w.find('[data-testid="type-submit"]').trigger('click')
     await settle()
-    const { competencyTypesApi } = await import('../src/api/endpoints')
     expect(competencyTypesApi.create).toHaveBeenCalledWith(
       { code: 'product', title: 'Продуктовые', order_no: expect.any(Number) })
   })
 
-  it('деактивация типа — через диалог правки с подтверждением', async () => {
-    const w = mount(HostWithConfirm, { global: { stubs: { teleport: true, RadarChart: true } } })
+  it('деактивация действием строки — с подтверждением; запрос с точным телом', async () => {
+    const w = mountHost()
     await settle()
-    await w.find('[data-testid="type-edit-soft"]').trigger('click')
+    await w.find('[data-testid="type-toggle-soft"]').trigger('click')
     await settle(5)
-    const activeSwitch = w.find('[data-testid="type-active-switch"], #type-active')
-    // переключатель активен → off; сохранение требует подтверждения (реальная модалка)
-    ;(w.findComponent(CompetencySchemasTab).vm as any).typeForm.is_active = false
-    await w.findAll('button').filter((b) => b.text() === 'Сохранить').at(-1)!.trigger('click')
-    await settle()
-    // подтверждение — отдельная модалка (поверх диалога правки типа)
+    // подтверждение — модалка (деактивация скрывает вкладку типа)
     const confirmText = w.findAll('.p-dialog').map((d) => d.text())
       .find((t) => t.includes('Деактивировать тип «soft»'))
     expect(confirmText).toBeTruthy()
     await w.findAll('button').filter((b) => b.text() === 'Деактивировать').at(-1)!.trigger('click')
     await settle()
-    const { competencyTypesApi } = await import('../src/api/endpoints')
-    expect(competencyTypesApi.patch).toHaveBeenCalledWith('soft',
-      { title: 'Софты', order_no: 2, is_active: false })
-    expect(activeSwitch).toBeTruthy()
+    expect(competencyTypesApi.patch).toHaveBeenCalledWith('soft', { is_active: false })
+  })
+
+  it('отказ от подтверждения деактивации не шлёт запрос', async () => {
+    const w = mountHost()
+    await settle()
+    useAppConfirm().ask = vi.fn(async () => null as unknown as string)
+    await w.find('[data-testid="type-toggle-hard"]').trigger('click')
+    await settle()
+    expect(competencyTypesApi.patch).not.toHaveBeenCalled()
+  })
+
+  it('деактивированный тип — действием возвращается, без подтверждения', async () => {
+    ;(competencyTypesApi.all as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { code: 'hard', title: 'Харды', order_no: 1, is_active: false },
+    ])
+    const w = mount(CompetencyTypesTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="type-status"]').text()).toBe('деактивирован')
+    await w.find('[data-testid="type-toggle-hard"]').trigger('click')
+    await settle()
+    expect(competencyTypesApi.patch).toHaveBeenCalledWith('hard', { is_active: true })
   })
 })

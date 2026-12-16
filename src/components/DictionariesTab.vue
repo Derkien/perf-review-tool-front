@@ -2,7 +2,6 @@
   <div data-testid="dictionaries">
     <div class="schemas-toolbar">
       <div v-if="!selected">
-        <h2 style="margin:0 0 4px">Справочники</h2>
         <p class="muted small" style="margin:0">
           Управление списками значений: грейды (порядок = вес — влияет на расчёты
           калибровки и норм), категории и пункты компетенций, любые новые справочники.
@@ -24,7 +23,7 @@
            действие всегда крайнее правое (консистентность, приёмка 17.11); выбор файла
            сразу открывает дифф-предпросмотр — отдельной кнопки импорта нет -->
       <FileControls v-if="!selected"
-                    template="Выгрузить справочники" template-icon="export"
+                    template="Выгрузить справочники"
                     template-tip="Выгрузить все справочники одним файлом"
                     template-testid="dict-export-btn"
                     upload-label="Загрузить справочники…" :accept="'.xlsx'"
@@ -35,7 +34,7 @@
                 data-testid="dict-create-btn" @click="openDictCreate" />
       </FileControls>
       <FileControls v-else
-                    template="Выгрузить справочник" template-icon="export"
+                    template="Выгрузить справочник"
                     template-tip="Выгрузить один справочник — источник диффа"
                     template-testid="dict-export-one-btn"
                     upload-label="Загрузить справочники…" :accept="'.xlsx'"

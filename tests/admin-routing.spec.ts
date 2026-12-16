@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { mount, config, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
@@ -8,7 +8,7 @@ const pushMock = vi.hoisted(() => vi.fn())
 const replaceMock = vi.hoisted(() => vi.fn())
 // без reactive: тесты меняют params ДО mount — чтения в computed хватает
 const routeState = vi.hoisted(() => ({
-  params: {} as Record<string, string>, query: {} as Record<string, string> }))
+  path: '/admin', params: {} as Record<string, string>, query: {} as Record<string, string> }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
@@ -61,6 +61,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import AdminView from '../src/views/AdminView.vue'
+import AppLayout from '../src/layouts/AppLayout.vue'
 import Select from 'primevue/select'
 import { useAuth } from '../src/stores/auth'
 
@@ -84,24 +85,20 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     routeState.params = {}
   })
 
-  it('дефолт — /admin/users; клик по вкладке ведёт роутом /admin/<section>', async () => {
+  // меню разделов — в боковой колонке (AppLayout, ниже); страница показывает заголовок раздела
+  it('дефолт — /admin/users: открыт первый доступный раздел', async () => {
     setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    const tabs = w.findAll('[role="tab"]')
-    const dicts = tabs.find((t) => t.text() === 'Справочники')!
-    await dicts.trigger('click')
-    await settle()
-    expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
+    expect(w.find('h1').text()).toBe('Пользователи и роли')
   })
 
-  it('URL восстанавливает раздел: ?section=dictionaries открывает «Справочники»', async () => {
+  it('URL восстанавливает раздел: section=dictionaries открывает «Справочники»', async () => {
     setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
     routeState.params = { section: 'dictionaries' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    const selected = w.findAll('[role="tab"]').find((t) => t.attributes('aria-selected') === 'true')
-    expect(selected?.text()).toBe('Справочники')
+    expect(w.find('h1').text()).toBe('Справочники')
   })
 
   it('раздел без права в URL заменяется первым доступным (replace на честный путь)', async () => {
@@ -109,38 +106,94 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     routeState.params = { section: 'dictionaries' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(w.findAll('[role="tab"]').map((t) => t.text())).not.toContain('Справочники')
+    expect(w.find('h1').text()).toBe('Пользователи и роли')
     expect(replaceMock).toHaveBeenCalledWith('/admin/users')
   })
 })
 
-describe('AdminView: меню-группы, «Пользователи и роли», lazy-журналы (03-UI-DESIGN §7, tables-unified-format)', () => {
+describe('AppLayout: меню админки — группы в боковой колонке (приёмка 16.12)', () => {
+  const ALL_PERMS = ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
+                     'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG']
+
   beforeEach(() => {
     vi.clearAllMocks()
+    routeState.path = '/admin'
     routeState.params = {}
   })
 
-  it('меню — пять групп с подписями, разделы в группах; клик ведёт на /admin/<section>', async () => {
-    setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
-             'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG'])
-    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+  // шаблон читает $route из глобальных свойств, скрипт — useRoute() (тот же объект)
+  function mountLayout(perms: string[]) {
+    setAuth(perms)
+    return mount(AppLayout, {
+      global: {
+        stubs: { teleport: true, RouterView: true, RouterLink: RouterLinkStub },
+        config: { globalProperties: { $route: routeState } as never },
+      },
+    })
+  }
+  const header = (w: ReturnType<typeof mountLayout>, title: string) =>
+    w.findAll('[role="button"]').find((h) => h.attributes('aria-label') === title)!
+  const section = (w: ReturnType<typeof mountLayout>, label: string) =>
+    w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
+
+  it('в админке вместо общего меню — пять групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
+    const w = mountLayout(ALL_PERMS)
     await settle()
-    expect(w.findAll('.admin-group-title').map((t) => t.text()))
+    expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
       .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Контроль'])
-    await w.find('[data-testid="admin-tab-dictionaries"]').trigger('click')
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
+      .toEqual(['Пользователи и роли', 'Права доступа', 'Настройки цикла', 'Правила повышений',
+                'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
+                'Ассесмент-сессии', 'Задания', 'Активность и аудит', 'Лог рассылки'])
+    expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
+    await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
     expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
   })
 
-  it('группа без доступных разделов скрыта; активный раздел подсвечен', async () => {
-    setAuth(['ROLE_U_SETTINGS'])  // нет матриц и права лога доставки, но «Контроль» жив по активности
-    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+  it('заголовок группы сворачивает её разделы и разворачивает обратно; соседние группы не трогает', async () => {
+    const w = mountLayout(ALL_PERMS)
     await settle()
-    const titles = w.findAll('.admin-group-title').map((t) => t.text())
+    expect(section(w, 'Запуски').isVisible()).toBe(true)
+    await header(w, 'Оценки').trigger('click')
+    await settle()
+    expect(section(w, 'Запуски').isVisible()).toBe(false)
+    expect(section(w, 'Справочники').isVisible()).toBe(true)
+    await header(w, 'Оценки').trigger('click')
+    await settle()
+    expect(section(w, 'Запуски').isVisible()).toBe(true)
+  })
+
+  it('группа без доступных разделов скрыта; активный раздел подсвечен', async () => {
+    routeState.params = { section: 'rights' }
+    const w = mountLayout(['ROLE_U_SETTINGS'])  // нет матриц и права лога доставки
+    await settle()
+    const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
     expect(titles).not.toContain('Компетенции')
     expect(titles).toContain('Контроль')
-    expect(w.find('[data-testid="admin-tab-users"]').attributes('aria-selected')).toBe('true')
-    expect(w.find('[data-testid="admin-tab-rights"]').attributes('aria-selected')).toBe('false')
+    expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
+  })
+
+  it('«Назад» — на последний маршрут вне админки (после рефреша — дашборд)', async () => {
+    const w = mountLayout(['ROLE_U_SETTINGS'])
+    await settle()
+    await w.find('[data-testid="admin-back"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('вне админки — общее меню с пунктом «Админ», меню разделов не показывается', async () => {
+    routeState.path = '/dashboard'
+    const w = mountLayout(['ROLE_U_SETTINGS'])
+    await settle()
+    expect(w.find('[data-testid="admin-menu"]').exists()).toBe(false)
+    expect(w.findAll('a').some((a) => a.text() === 'Админ')).toBe(true)
+  })
+})
+
+describe('AdminView: «Пользователи и роли», lazy-журналы (tables-unified-format)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.params = {}
   })
 
   it('«Пользователи и роли»: фильтры в блоке фильтров таблицы, поиск сужает список', async () => {

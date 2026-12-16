@@ -39,9 +39,9 @@ test('мастер запуска называет назначенных без
     await launches.show()
     const row = launches.wizardRow(SUBJECT.name)
     await expect(row).toBeVisible()
-    // пропущен целиком: причина блокировки, галочки нет, «Запустить» недоступна
+    // пропущен целиком: причина блокировки, «Исключить» нет (не включён), «Запустить» недоступна
     await expect(row).toContainText('Нет ответственного')
-    await expect(row.getByRole('checkbox')).toHaveCount(0)
+    await expect(row.getByRole('button', { name: 'Исключить', exact: true })).toHaveCount(0)
     await expect(page.getByTestId('wizard-launch-count')).toHaveText('0')
     await expect(page.getByTestId('btn-launch')).toBeDisabled()
     // назначенные без права — поимённо рядом с причиной (та же расшифровка, что

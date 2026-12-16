@@ -31,14 +31,14 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/01-import-preview.png' })
     await schemas.apply()
 
-    // 3. бейдж черновика у роли backend
-    const groupRow = schemas.groupRow('backend')
-    await expect(groupRow.getByTestId('draft-badge')).toBeVisible()
+    // 3. разбор — в карточке матрицы (заказчик 16.12): бейдж черновика в её шапке
+    await schemas.openCard('backend', 'hard')
+    await expect(schemas.card.getByTestId('draft-badge')).toBeVisible()
 
-    // 4. демо-предпросмотр черновика: выбор строки версии открывает панель пунктов
-    // (бейдж «есть черновик» живёт в заголовке группы — строка ищется в группе роли)
-    const draftRow = await schemas.draftRow('backend')
-    await draftRow.click()
+    // 4. демо-предпросмотр черновика: пункты версии — действием «Пункты»
+    // (строка кнопкой не является)
+    const draftRow = await schemas.draftRow()
+    await schemas.openItems(draftRow)
     const panel = page.getByTestId('version-panel')
     await expect(panel.getByText('демо-данные')).toBeVisible()
     await expect(panel.getByText('Схема ещё не опубликована')).toBeVisible()
@@ -56,10 +56,10 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/03-activate-confirm.png' })
     await schemas.confirmActivate()
     await expect(page.getByText(`Версия v${nextVersion} активна`)).toBeVisible()
-    await expect(groupRow.getByTestId('draft-badge')).toHaveCount(0)
+    await expect(schemas.card.getByTestId('draft-badge')).toHaveCount(0)
 
     // 6. «Скачать текущую схему» (приёмка 12.11): активная версия в формате импорта
-    expect((await schemas.downloadActive(groupRow)).suggestedFilename())
+    expect((await schemas.downloadActive(await schemas.versionRow('активная'))).suggestedFilename())
       .toMatch(/^schema-hard-backend-v\d+\.xlsx$/)
   })
 

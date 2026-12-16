@@ -27,7 +27,9 @@ test.describe.serial('Нормы грейда: e2e', () => {
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/01-import-preview.png' })
     await schemas.apply()
 
-    const draftRow = await schemas.draftRow('backend')
+    // черновик backend — в карточке матрицы (заказчик 16.12)
+    await schemas.openCard('backend', 'hard')
+    const draftRow = await schemas.draftRow()
     await schemas.openActivate(draftRow)
     await expect(page.getByRole('dialog')).toContainText(`Активировать версию: v${nextVersion}`)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/02-activate-confirm.png' })

@@ -16,8 +16,10 @@ test.describe.serial('Реестр типов: e2e', () => {
     const schemas = new SchemasPage(page)
     await schemas.open()
 
-    // 1. секция типов реестра: product уже есть (повторный прогон) или создаётся.
-    // ждём строку сида (hard) — реестр загружен, иначе гонка с пустой таблицей
+    // 1. типы компетенций — отдельный раздел /admin/types (заказчик 16.12):
+    // product уже есть (повторный прогон) или создаётся. Ждём строку сида (hard) —
+    // реестр загружен, иначе гонка с пустой таблицей
+    await schemas.openTypes()
     await expect(schemas.typesTable.getByRole('row').filter({ hasText: 'hard' })).toBeVisible()
     if (!(await schemas.hasType('product'))) {
       await schemas.createType('product', 'Продуктовые')
@@ -25,23 +27,26 @@ test.describe.serial('Реестр типов: e2e', () => {
     }
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/01-types-section.png', fullPage: true })
 
-    // 2. импорт схемы product/android с дифф-предпросмотром
+    // 2. импорт схемы product/android с дифф-предпросмотром — в реестре матриц
+    await schemas.open()
     await schemas.importSchema('e2e/fixtures/schema-product-e2e.xlsx')
     await expect(page.getByRole('dialog')).toContainText('product')
     if (await schemas.isUnchanged()) {
       // повторный прогон: реимпорт идентичного содержимого — версия не поднимается;
-      // отмена БЕЗ apply: в группе остаётся единственная версия без черновика
+      // отмена БЕЗ apply: у пары остаётся единственная версия без черновика
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-unchanged.png' })
       await schemas.cancel()
-      await expect(await schemas.versionsOf('product')).toHaveCount(1)
+      await schemas.openCard('backend', 'product')
+      await expect(schemas.versionRows()).toHaveCount(1)
       test.skip(true, 'product-схема уже активна с прошлого прогона — версия не выросла')
     }
     await expect(page.getByRole('dialog')).toContainText('новая') // пара (product, backend) без активной версии
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-import-preview.png' })
     await schemas.apply()
 
-    // 3. активация черновика через модалку подтверждения
-    const draftRow = await schemas.draftRow('product')
+    // 3. активация черновика в карточке матрицы (пара product × backend)
+    await schemas.openCard('backend', 'product')
+    const draftRow = await schemas.draftRow()
     await schemas.openActivate(draftRow)
     await expect(page.getByRole('dialog')).toContainText('уйдёт в устаревшие')
     await schemas.confirmActivate()

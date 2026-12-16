@@ -533,6 +533,8 @@ export const competenciesApi = {
     session_id?: number
     assessed_on?: string | null; comment?: string; ipr_note?: string | null
     assessor_kind?: 'self' | 'manager'
+    /** причина корректировки закрытой сессии (обязательна при ней, ≤ 500) */
+    correction_reason?: string
   }): Promise<{ id: number; updated: boolean }> {
     const { data, error } = await client.POST('/competencies/marks', {
       body: { comment: '', assessor_kind: 'manager', ...body },
@@ -1455,6 +1457,7 @@ export type LaunchPreviewRow = {
   employee_id: number
   name: string
   org_unit: string | null
+  grade: string | null
   /** система может запустить — только у таких строк есть галочка */
   create: boolean
   /** пропуск целиком; null — сессия создаётся */
@@ -1468,8 +1471,12 @@ export type LaunchPreviewRow = {
     duplicate_id: number | null
   }[]
 }
-/** Карточка запуска: строка списка + пропущенные при запуске; состав — реестры с фильтром по запуску */
-export type LaunchCard = LaunchRow & { skipped: { employee_id: number; name: string; block: LaunchBlock }[] }
+/** Карточка запуска: строка списка + пропущенные при запуске; состав — реестры с фильтром
+ *  по запуску; employee_ids — сотрудники запуска для «Повторить запуск» */
+export type LaunchCard = LaunchRow & {
+  skipped: { employee_id: number; name: string; block: LaunchBlock }[]
+  employee_ids: number[]
+}
 
 export type ReassessmentSummary = {
   launch_id?: number
@@ -1572,6 +1579,8 @@ export type ReassessmentSelection = {
   due_date?: string | null
   /** причина административного исключения минимального периода (только админ) */
   reason?: string | null
+  /** точечный выбор действующего в черновике запуска: сотрудник × тип → ответственный */
+  responsibles?: { employee_id: number; type_code: string; responsible_id: number }[]
 }
 
 export const reassessmentApi = {
@@ -1677,8 +1686,11 @@ export type SessionTaskRow = {
 export type AdminSessionMarks = {
   session_id: number; status: string
   items: { item_id: number; item: string; type_code: string
-    self: { level: string; comment: string; system: boolean } | null
-    manager: { level: string; comment: string; system: boolean } | null }[]
+    self: { level: string; comment: string; system: boolean;
+      /** последняя корректировка (кто/когда/было/причина) — только у исправленных */
+      corrected?: { by: string; at: string; from: string | null; reason: string } } | null
+    manager: { level: string; comment: string; system: boolean;
+      corrected?: { by: string; at: string; from: string | null; reason: string } } | null }[]
 }
 /** Параметры реестра — те же поля в теле массового аннулирования ({filter}). */
 export type SessionRegistryFilter = {

@@ -49,8 +49,8 @@
 
   <!-- РЕЕСТР СЕССИЙ -->
   <template v-else>
-    <div class="head-row">
-      <h2 style="margin:0">{{ embedded ? 'Состав запуска' : 'Реестр сессий' }}</h2>
+    <div class="head-row" :style="embedded ? undefined : 'justify-content:flex-end'">
+      <h2 v-if="embedded" style="margin:0">Состав запуска</h2>
       <span class="head-acts">
         <Button icon="pi pi-download" text rounded size="small" :loading="exporting"
                 aria-label="Выгрузить реестр" data-testid="sessions-export"

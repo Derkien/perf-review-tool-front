@@ -35,3 +35,9 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     disconnect() { /* noop */ }
   } as unknown as typeof ResizeObserver
 }
+
+// jsdom не раскладывает страницу и не даёт scrollIntoView (доведение текущего пункта
+// меню админки до глаз на низком экране) — минимальный стаб
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => undefined
+}

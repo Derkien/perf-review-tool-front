@@ -19,13 +19,18 @@
                :severity="LAUNCH_STATUS_SEVERITY[launch.status] || 'secondary'" data-testid="launch-status" />
         </h2>
         <!-- действие над запуском названо результатом, а не механизмом: отмена запуска —
-             каскад (открытые задания → сессии без открытых заданий → статус запуска);
-             только пока запуск в работе — у завершённого и отменённого действий нет.
-             Точечно сотрудника убирают строкой состава («Аннулировать») -->
+             каскад (открытые задания → сессии без открытых заданий → статус запуска).
+             Точечно сотрудника убирают строкой состава («Аннулировать»). У завершённого
+             и отменённого вместо отмены — «Повторить запуск»: реактивации нет, это
+             новый запуск через черновик с составом прежнего (заказчик 16.12) -->
         <Button v-if="launch.status === 'active'" icon="pi pi-ban" label="Отменить запуск" size="small"
                 severity="danger" outlined :loading="busy" data-testid="launch-cancel"
                 v-tooltip.top="'Отменить запуск — открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
                 @click="cancelLaunch" />
+        <Button v-else icon="pi pi-copy" label="Повторить запуск" size="small" outlined
+                data-testid="launch-repeat"
+                v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
+                @click="router.push(`/admin/reassessment/new?repeat=${launch.id}`)" />
       </div>
       <p class="muted small" data-testid="launch-meta">
         Запустил: {{ launch.created_by?.name || 'не записан' }} · {{ when(launch.created_at) }}
@@ -65,6 +70,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import {
@@ -73,6 +79,7 @@ import {
 
 const props = defineProps<{ launchId: number }>()
 
+const router = useRouter()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 

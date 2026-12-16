@@ -95,7 +95,9 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
 // слушает и после монтирования (вкладки админки не перемонтируются)
 const { routeMock } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
-  return { routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }) }
+  // params меняют ДО mount (без reactive): раздел админки в URL
+  return { routeMock: reactive({ path: '/admin', query: {} as Record<string, string>,
+                                 params: {} as Record<string, string> }) }
 })
 
 vi.mock('../src/api/endpoints', () => ({
@@ -599,14 +601,18 @@ describe('AdminView: вкладки и настройки (9.4/9.7)', () => {
     routeMock.query = {}
   })
 
-  it('вкладки заданийого контура скрыты без своих прав; вкладка запусков называется «Запуски»', async () => {
+  // пункты меню по правам — AppLayout (admin-routing.spec.ts); здесь — раздел из URL
+  // без своего права не открывается
+  it('разделы заданийого контура без своих прав из URL не открываются', async () => {
     setAuth(['ROLE_U_SETTINGS'])
-    const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    const tabs = w.findAll('[role="tab"]').map((t) => t.text())
-    expect(tabs).not.toContain('Запуски')
-    expect(tabs).not.toContain('Задания')
-    expect(tabs).not.toContain('Лог рассылки')
+    for (const section of ['reassessment', 'assignments', 'outbox']) {
+      routeMock.params = { section }
+      const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
+      await settle()
+      expect(w.find('h1').text(), section).toBe('Пользователи и роли')
+      w.unmount()
+    }
+    routeMock.params = {}
   })
 
   it('группа настроек competency_reassessment: значения из API и PUT при изменении', async () => {
