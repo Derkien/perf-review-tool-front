@@ -75,7 +75,7 @@ import Button from 'primevue/button'
 import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import { useAuth } from '../stores/auth'
-import { SECTION_LABELS, useAdminMenu } from './adminMenu'
+import { useAdminMenu } from './adminMenu'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -131,9 +131,10 @@ const inAdmin = computed(() => canAdmin.value && route.path.startsWith('/admin')
 const adminMenu = computed(() => adminGroups.value.map((g) => ({
   key: g.key, label: g.title, icon: g.icon,
   items: g.sections.map((sec) => ({
-    key: sec, label: SECTION_LABELS[sec],
-    class: { 'is-current': sec === adminSection.value },
-    command: () => void router.push(`/admin/${sec}`),
+    key: sec.key, label: sec.label,
+    // «текущий» — свой матчер (страницы типов «Стейт-машин») либо совпадение раздела
+    class: { 'is-current': sec.current ? sec.current(route.params) : sec.key === adminSection.value },
+    command: () => void router.push(sec.path ?? `/admin/${sec.key}`),
   })),
 })))
 const adminExpanded = ref<Record<string, boolean>>({})
@@ -141,7 +142,7 @@ watch(adminGroups, (gs) => {
   adminExpanded.value = Object.fromEntries(gs.map((g) => [g.key, true]))
 }, { immediate: true })
 watch(adminSection, async (sec) => {
-  const g = adminGroups.value.find((x) => x.sections.includes(sec))
+  const g = adminGroups.value.find((x) => x.sections.some((s) => s.key === sec))
   if (g) adminExpanded.value[g.key] = true
   // на низком экране пункт ниже видимой части колонки — доводится до глаз; два кадра:
   // классы раскрытия групп снимаются кадром позже высоты (анимация в колонке выключена)

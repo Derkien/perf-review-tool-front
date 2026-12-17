@@ -228,14 +228,27 @@ vi.mock('../src/api/endpoints', () => ({
   },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
+  // раздел «Стейт-машины» (entity-state-transitions-journal): каталог с машиной цикла
+  statesApi: {
+    catalog: vi.fn(async () => ({ types: [
+      { type: 'review_cycle', title: 'Цикл ревью', description: '',
+        places: [{ name: 'preparation', label: 'Подготовка', description: '' }],
+        transitions: [{ name: 'start_self_review', label: 'старт ревью', actors: '',
+          from: ['preparation'], to: 'self-review', preconditions: [], effects: [], ui: '' }] },
+    ] })),
+    transitions: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 50, facets: {} })),
+  },
 }))
 const push = vi.fn()
 const routerReplace = vi.fn(async () => undefined)
 /** query маршрута — переключается тестами deep link (по умолчанию пустой) */
 let routeQuery: Record<string, string> = {}
+/** params маршрута — карточка компетенций читает id сотрудника; тест раздела
+ *  стейт-машин ставит section/id (компонент не перемонтируется — как в жизни) */
+let routeParams: Record<string, string> = { id: '5' }
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
-  useRoute: () => ({ path: '/assessments', params: { id: '5' }, get query() { return routeQuery } }),
+  useRoute: () => ({ path: '/assessments', params: routeParams, get query() { return routeQuery } }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({
@@ -250,7 +263,7 @@ import AssignmentGuide from '../src/components/AssignmentGuide.vue'
 import NotificationsView from '../src/views/NotificationsView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
-import WorkflowSchema from '../src/components/WorkflowSchema.vue'
+import StateMachinesSection from '../src/components/StateMachinesSection.vue'
 import { assignmentsApi, notificationsApi, reviewsApi, competenciesApi,
   reassessmentApi, staffApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
@@ -1482,18 +1495,27 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
   })
 })
 
-describe('WorkflowSchema: значок заданий перехода (14.2)', () => {
-  it('значок только у переходов с assignments; переход без поля — как раньше', async () => {
+describe('Раздел «Стейт-машины»: значок заданий перехода (14.2)', () => {
+  it('на странице цикла схема над матрицей; значок только у переходов с assignments', async () => {
     setAuth()
-    const w = mount(WorkflowSchema, { global: { stubs: { teleport: true } } })
-    await settle()
-    expect(reviewsApi.workflowSchema).toHaveBeenCalled()
-    const badges = w.findAll('[data-testid="wf-assignment-badge"]')
-    expect(badges.length).toBe(1)  // только start_self_review
-    // значок открывает info с строкой заданий
-    await badges[0].trigger('click')
-    await settle()
-    expect(w.find('[data-testid="wf-assignment-line"]').text())
-      .toContain('Создаёт задания: карточка селф-ревью + переоценка компетенций')
+    routeParams = { section: 'state-machines', id: 'review_cycle' }
+    try {
+      const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
+      await settle()
+      expect(reviewsApi.workflowSchema).toHaveBeenCalled()
+      // схема переехала из «Настроек цикла» на страницу цикла — стоит над матрицей
+      const schema = w.find('.wf-schema').element
+      const matrix = w.find('[data-testid="sm-matrix"]').element
+      expect(schema.compareDocumentPosition(matrix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const badges = w.findAll('[data-testid="wf-assignment-badge"]')
+      expect(badges.length).toBe(1)  // только start_self_review
+      // значок открывает info с строкой заданий
+      await badges[0].trigger('click')
+      await settle()
+      expect(w.find('[data-testid="wf-assignment-line"]').text())
+        .toContain('Создаёт задания: карточка селф-ревью + переоценка компетенций')
+    } finally {
+      routeParams = { id: '5' }
+    }
   })
 })

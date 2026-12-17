@@ -2,8 +2,9 @@ import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
- * Вкладка «Настройки цикла»: значки заданий на схеме ревью (SVG workflow)
- * и настройки группы reassessment.
+ * Вкладка «Настройки цикла»: настройки группы reassessment. Схема ревью переехала
+ * в раздел «Стейт-машины» (StateMachinesPage, entity-state-transitions-journal) —
+ * на вкладке осталась ссылка cycle-state-machine-link.
  */
 export class CycleSettingsPage extends AdminPage {
   readonly reassessmentSettings: Locator
@@ -16,13 +17,5 @@ export class CycleSettingsPage extends AdminPage {
   async open() {
     await this.gotoSection('/admin')
     await this.tab('Настройки цикла').click()
-  }
-
-  assignmentBadge(): Locator {
-    return this.page.getByTestId('wf-assignment-badge').first()
-  }
-
-  assignmentLine(): Locator {
-    return this.page.getByTestId('wf-assignment-line')
   }
 }

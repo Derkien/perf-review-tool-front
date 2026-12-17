@@ -1,65 +1,21 @@
 <template>
-  <!-- Вкладка «Ассесмент-сессии»: реестр сессий + матрица переходов (данные каталога).
-       В карточке запуска тот же реестр встроен составом одного запуска -->
-  <SelectButton v-if="!embedded" v-model="view" :options="VIEW_OPTIONS" option-label="label" option-value="value"
-                :allow-empty="false" size="small" data-testid="sessions-view"
-                style="margin-bottom: 10px" @update:model-value="onViewChange" />
-
-  <!-- МАТРИЦА ПЕРЕХОДОВ: «что будет, если нажать» — действие × состояние -->
-  <div v-if="view === 'matrix'" data-testid="session-workflow-matrix">
-    <Message v-if="workflowFailed" severity="error" :closable="false" data-testid="workflow-error">
-      Каталог переходов не загрузился — обновите страницу
-    </Message>
-    <div v-if="!workflowFailed" class="muted small" style="margin-bottom: 6px">
-      Места машины состояний: <template v-for="(p, i) in workflow?.places || []" :key="p.name">
-        <Tag :value="p.label" severity="secondary"
-             v-tooltip.top="p.description" />
-        <span v-if="i < (workflow?.places.length || 0) - 1"> · </span>
-      </template>
-    </div>
-    <AppTable v-if="!workflowFailed" :value="workflow?.transitions || []" size="small" row-key="name"
-              table-testid="session-workflow" v-model:expanded-rows="expandedRows" scrollable
-              scroll-height="600px" empty-text="Каталог пуст">
-      <Column expander style="width: 3rem" />
-      <Column header="Действие" style="width: 220px">
-        <template #body="{ data: t }">
-          <span :data-testid="`workflow-row-${t.name}`">{{ t.label }}</span>
-        </template>
-      </Column>
-      <!-- псевдоколонка «нет сессии» — для launch: у него from пуст, сессию создаёт.
-           «Кто» — в раскрытии строки: в сетке главное «состояние → куда» -->
-      <Column v-for="p in MATRIX_COLS" :key="p ?? 'no-session'" :header="p === null ? 'нет сессии' : placeLabel(p)"
-              header-class="wf-nowrap">
-        <template #body="{ data: t }">
-          <span v-if="cell(t, p) !== '—'" class="wf-nowrap"
-                :class="{ 'cell-nochange': cell(t, p) === 'без смены' }">{{ cell(t, p) }}</span>
-          <span v-else class="muted">—</span>
-        </template>
-      </Column>
-      <template #expansion="{ data: t }">
-        <div class="tr-details">
-          <div><b>Кто</b><ul><li>{{ t.actors }}</li></ul></div>
-          <div><b>Условия</b><ul><li v-for="c in t.preconditions" :key="c">{{ c }}</li></ul></div>
-          <div><b>Что произойдёт</b><ul><li v-for="e in t.effects" :key="e">{{ e }}</li></ul></div>
-          <div><b>Где в интерфейсе</b><ul><li>{{ t.ui }}</li></ul></div>
-        </div>
-      </template>
-    </AppTable>
+  <!-- Вкладка «Ассесмент-сессии»: реестр сессий. Матрица переходов переехала в раздел
+       «Стейт-машины» (openspec entity-state-transitions-journal, D9) — вместо неё ссылка;
+       в карточке запуска тот же реестр встроен составом одного запуска -->
+  <div class="head-row" :style="embedded ? undefined : 'justify-content:flex-end'">
+    <h2 v-if="embedded" style="margin:0">Состав запуска</h2>
+    <!-- матрица переехала в раздел — здесь осталась ссылка на страницу типа -->
+    <router-link v-if="!embedded" to="/admin/state-machines/assessment_session" class="ulink"
+                 data-testid="sessions-state-machine-link">Стейт-машина сессии →</router-link>
+    <span class="head-acts">
+      <Button icon="pi pi-download" text rounded size="small" :loading="exporting"
+              aria-label="Выгрузить реестр" data-testid="sessions-export"
+              v-tooltip.top="'Выгрузить строки реестра по текущему фильтру в xlsx'"
+              @click="downloadExport" />
+      <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
+              v-tooltip.top="'Перезагрузить реестр'" @click="load" />
+    </span>
   </div>
-
-  <!-- РЕЕСТР СЕССИЙ -->
-  <template v-else>
-    <div class="head-row" :style="embedded ? undefined : 'justify-content:flex-end'">
-      <h2 v-if="embedded" style="margin:0">Состав запуска</h2>
-      <span class="head-acts">
-        <Button icon="pi pi-download" text rounded size="small" :loading="exporting"
-                aria-label="Выгрузить реестр" data-testid="sessions-export"
-                v-tooltip.top="'Выгрузить строки реестра по текущему фильтру в xlsx'"
-                @click="downloadExport" />
-        <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
-                v-tooltip.top="'Перезагрузить реестр'" @click="load" />
-      </span>
-    </div>
     <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
               :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
               @toggle-key="toggleKey" @toggle-all="toggleAll"
@@ -261,7 +217,6 @@
               v-tooltip.top="'Закрыть разбор всем сессиям «требует разбора» текущего фильтра, включая невыбранные'"
               @click="askReviewedFilter()" />
     </MassActionBar>
-  </template>
 
   <AnnulSessionDialog v-model:visible="annulVisible" :selection="annulSelection"
                       @annulled="onAnnulled" />
@@ -293,14 +248,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
-import Message from 'primevue/message'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
-import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type AdminSessionRow,
-  type AnnulSelection, type SessionRegistryFilter, type SessionWorkflow } from '../api/endpoints'
+  type AnnulSelection, type SessionRegistryFilter } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
@@ -308,11 +261,6 @@ import { SESSION_STATUS_LABELS, sessionStatusLabel, sessionStatusSeverity } from
 import { localIsoDate } from '../domain/date'
 import { timesWord } from '../domain/plural'
 import { useToast } from 'primevue/usetoast'
-
-const VIEW_OPTIONS = [
-  { label: 'Сессии', value: 'sessions' },
-  { label: 'Матрица переходов', value: 'matrix' },
-]
 
 /** подписи состояний — общие для всех списков сессий (domain/assessment) */
 const STATUS_OPTIONS = Object.entries(SESSION_STATUS_LABELS)
@@ -345,35 +293,6 @@ const toast = useToast()
 
 /** В карточке запуска реестр встроен составом одного запуска: запуск задаёт карточка */
 const props = defineProps<{ embedded?: boolean; launchId?: number }>()
-
-const view = ref<'sessions' | 'matrix'>('sessions')
-
-// --- матрица переходов: читается из каталога бэка ---
-const workflow = ref<SessionWorkflow | null>(null)
-/** раскрытые строки подробностей (uncontrolled у DataTable не работает — v4) */
-const expandedRows = ref<object[]>([])
-/** колонки состояний + псевдоколонка «нет сессии» (launch: from пуст) */
-const MATRIX_COLS = computed<(string | null)[]>(() =>
-  [null, ...(workflow.value?.places || []).map((p) => p.name)])
-function placeLabel(place: string): string {
-  return workflow.value?.places.find((p) => p.name === place)?.label || place
-}
-function cell(t: SessionWorkflow['transitions'][number], place: string | null): string {
-  const applies = place === null ? t.from.length === 0 : t.from.includes(place)
-  if (!applies) return '—'
-  return t.to === null ? 'без смены' : `→ ${placeLabel(t.to)}`
-}
-/** каталог грузится при первом входе в матрицу; отказ — явное состояние, не «Каталог пуст» */
-const workflowFailed = ref(false)
-async function loadWorkflow() {
-  if (workflow.value) return
-  workflowFailed.value = false
-  try { workflow.value = await adminSessionsApi.workflow() }
-  catch { workflowFailed.value = true }
-}
-function onViewChange(v: 'sessions' | 'matrix') {
-  if (v === 'matrix') void loadWorkflow()
-}
 
 // --- реестр: серверная пагинация и сортировка, выбор по ключам ---
 const items = ref<AdminSessionRow[]>([])
@@ -773,9 +692,6 @@ function openTasks(s: AdminSessionRow) {
 .act.danger { color: #dc2626; }
 .ext { color: #2563eb; margin-left: 4px; }
 .dl-overdue { color: #dc2626; font-weight: 600; }
-.cell-nochange { color: #64748b; font-style: italic; }
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
-.tr-details { display: grid; grid-template-columns: 1fr 1.3fr 1.6fr 1.2fr; gap: 14px; font-size: .82rem; }
-.tr-details ul { margin: 4px 0 0; padding-left: 16px; }
 </style>

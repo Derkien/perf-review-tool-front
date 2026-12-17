@@ -520,6 +520,17 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
     expect(w.find('[data-testid="launch-cancel"]').exists()).toBe(true)
   })
 
+  // «Переходы» обещает журнал — без права чтения аудита его не показываем (D9)
+  it('«Переходы →» в мете — за правом ROLE_R_AUDIT: без права ссылки нет, с правом — есть', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const no = await mountCard()
+    expect(no.find('[data-testid="launch-transitions-link"]').exists()).toBe(false)
+    no.unmount()
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT', 'ROLE_R_AUDIT'])
+    const yes = await mountCard()
+    expect(yes.find('[data-testid="launch-transitions-link"]').exists()).toBe(true)
+  })
+
   it('не загрузился — явная ошибка, не пустая заглушка', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     reassessmentMock.launchCard.mockRejectedValueOnce(new Error('boom'))

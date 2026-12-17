@@ -2,6 +2,7 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 import { adminAuth, employeeId, login, resetFreshSessions, sessions, USERS } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
+import { StateMachinesPage } from './pages/StateMachinesPage'
 import { StaffListPage } from './pages/StaffListPage'
 
 /**
@@ -54,16 +55,17 @@ async function sessionStatus(r: APIRequestContext, sessionId: number): Promise<s
 
 test('матрица переходов: аннулирование — одно действие из пяти состояний, строки «результаты» нет', async ({ page }) => {
   await login(page, USERS.admin)
-  const sessionsPage = new AssessmentSessionsPage(page)
-  await sessionsPage.openMatrix()
+  // матрица переехала в раздел «Стейт-машины» — страница типа сессии
+  const sm = new StateMachinesPage(page)
+  await sm.openType('assessment_session')
 
-  const annulRow = sessionsPage.workflowRow('annul')
+  const annulRow = sm.workflowRow('annul')
   await expect(annulRow).toContainText('Аннулировать сессию')
   // одно действие: из активных состояний и из состояний с результатом
   await expect(annulRow.getByText('→ аннулирована')).toHaveCount(5)
   await expect(annulRow.getByText('без смены')).toHaveCount(0)
   // отдельного «аннулировать результаты» нет — результат снимается тем же действием
-  await expect(sessionsPage.matrix.getByTestId('workflow-row-annul_results')).toHaveCount(0)
+  await expect(sm.matrix.getByTestId('sm-row-annul_results')).toHaveCount(0)
   // подробности перехода в раскрытии строки
   await annulRow.locator('.p-datatable-row-toggle-button').click()
   await expect(page.getByText(/причина обязательна/i).first()).toBeVisible()

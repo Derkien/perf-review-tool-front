@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { mount, config, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
@@ -8,34 +8,16 @@ import DatePicker from 'primevue/datepicker'
 import Select from 'primevue/select'
 import MultiSelect from 'primevue/multiselect'
 
-// change assessment-session-admin-registry: вкладка админки — матрица переходов,
-// реестр сессий, модалка аннулирования, просмотр отметок. Мокается только API-слой:
-// клики проверяются по уходящим запросам с точными аргументами.
+// change assessment-session-admin-registry: вкладка админки — реестр сессий,
+// модалка аннулирования, просмотр отметок. Матрица переходов переехала в раздел
+// «Стейт-машины» (entity-state-transitions-journal) — здесь ссылка на неё.
+// Мокается только API-слой: клики проверяются по уходящим запросам с точными аргументами.
 const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
-        adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS } = vi.hoisted(() => {
+        adminMock, sessionRow, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const confirmAsk = vi.fn(async (): Promise<string | null> => 'ok')
   // значения справочника session-annul-reason (сеет миграция бека)
   const REASONS = ['Ошибка запуска', 'Схема разметки изменилась', 'Другое']
-  const WORKFLOW = {
-    places: [
-      { name: 'open', label: 'в работе', description: 'активная сессия' },
-      { name: 'pending_approval', label: 'на утверждении', description: 'все стороны закрыты' },
-      { name: 'completed', label: 'завершена', description: 'результат применён' },
-      { name: 'annulled', label: 'аннулирована', description: 'остановлена админом' },
-    ],
-    transitions: [
-      { name: 'launch', label: 'Запустить сессию', actors: 'руководитель, админ', from: [],
-        to: 'open', preconditions: ['нет активной сессии'], effects: ['снапшот схем'],
-        ui: 'карточка сотрудника' },
-      { name: 'edit_draft_marks', label: 'Черновик: отметка', actors: 'исполнитель', from: ['open'],
-        to: null, preconditions: ['сторона в работе'], effects: ['черновик сохранён'],
-        ui: 'карточка сотрудника' },
-      { name: 'annul', label: 'Аннулировать сессию', actors: 'администратор',
-        from: ['open', 'pending_approval', 'completed'], to: 'annulled', preconditions: ['причина обязательна'],
-        effects: ['задания отменены', 'отметки скрыты'], ui: 'карточка; реестр' },
-    ],
-  }
   const PREVIEW_ACTIVE = {
     active: { count: 1, names: ['Дзюба В.В.'], employees: 1 },
     results: { count: 0, names: [], employees: 0 }, employees: 1,
@@ -81,7 +63,6 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
   // числа плашек быстрых фильтров — сервер считает их под остальными фильтрами
   const COUNTS = { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }
   const adminSessionsMock = {
-    workflow: vi.fn(async () => WORKFLOW),
     list: vi.fn(async () => ({ items: [sessionRow({})], total: 1, counts: COUNTS })),
     marks: vi.fn(async () => ({
       session_id: 21, status: 'cancelled',
@@ -138,7 +119,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   }
   return { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, assignmentsMock,
-           adminMock, sessionRow, WORKFLOW, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS }
+           adminMock, sessionRow, PREVIEW_ACTIVE, PREVIEW_RESULTS, REASONS, COUNTS }
 })
 // адрес — реактивный, как настоящий route: вкладка слушает ?launch_id (ссылка на
 // сессии запуска), а снятие фильтра убирает параметр через router.replace
@@ -238,18 +219,7 @@ async function pickReason(w: ReturnType<typeof mount>, value: string) {
   await settle()
 }
 
-/** строка таблицы матрицы по имени перехода (тестид живёт в первой ячейке) */
-function matrixRow(w: ReturnType<typeof mount>, name: string) {
-  return w.findAll('tr').find((r) => r.find(`[data-testid="workflow-row-${name}"]`).exists())!
-}
-
-async function switchToMatrix(w: ReturnType<typeof mount>) {
-  const btn = w.findAll('button').find((b) => b.text() === 'Матрица переходов')!
-  await btn.trigger('click')
-  await settle()
-}
-
-describe('вкладка админки и переключатель (2.1)', () => {
+describe('вкладка админки (2.1)', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('раздел «Ассесмент-сессии» открывается по праву reassessment; без права — нет', async () => {
@@ -297,68 +267,27 @@ describe('вкладка админки и переключатель (2.1)', ()
     routeMock.params = {}
   })
 
-  it('переключатель видов: реестр грузится сразу, матрица — при переключении', async () => {
+  // матрица переехала в раздел «Стейт-машины» (entity-state-transitions-journal D9):
+  // переключателя видов больше нет ни в каком режиме, вместо него — ссылка на раздел
+  it('реестр грузится сразу; переключателя видов нет, ссылка ведёт на страницу типа', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    const w = mountTab()
+    const w = mount(AssessmentSessionsTab, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
     await settle()
     expect(adminSessionsMock.list).toHaveBeenCalled()
-    expect(adminSessionsMock.workflow).not.toHaveBeenCalled()
     expect(w.find('[data-testid="assessment-sessions"]').exists()).toBe(true)
-
-    await switchToMatrix(w)
-    expect(adminSessionsMock.workflow).toHaveBeenCalledTimes(1)
-    expect(w.find('[data-testid="session-workflow-matrix"]').exists()).toBe(true)
-  })
-})
-
-describe('матрица переходов (2.2)', () => {
-  beforeEach(() => vi.clearAllMocks())
-
-  it('каталог не загрузился: явное состояние ошибки, а не «Каталог пуст»', async () => {
-    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    adminSessionsMock.workflow.mockRejectedValueOnce(new Error('boom'))
-    const w = mountTab()
+    expect(w.find('[data-testid="sessions-view"]').exists()).toBe(false)
+    // цель ссылки — на пропе стба (RouterLinkStub не рендерит href)
+    const link = w.findAllComponents(RouterLinkStub)
+      .find((c) => c.attributes('data-testid') === 'sessions-state-machine-link')!
+    expect(link.props('to')).toBe('/admin/state-machines/assessment_session')
+    // в составе запуска ссылки на раздел нет (там шапка «Состав запуска»)
+    const we = mount(AssessmentSessionsTab, {
+      props: { embedded: true },
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
     await settle()
-    await switchToMatrix(w)
-    expect(w.find('[data-testid="workflow-error"]').text()).toContain('не загрузился')
-    expect(w.text()).not.toContain('Каталог пуст')
-    expect(w.find('[data-testid="session-workflow"]').exists()).toBe(false)
-  })
-
-  it('все переходы и состояния из каталога; to=null → «без смены», launch — псевдоколонка', async () => {
-    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    const w = mountTab()
-    await settle()
-    await switchToMatrix(w)
-    const text = w.find('[data-testid="session-workflow-matrix"]').text()
-    // легенда мест и заголовки колонок
-    for (const p of WORKFLOW.places) expect(text).toContain(p.label)
-    expect(text).toContain('нет сессии')
-    // строка на каждый переход каталога
-    for (const t of WORKFLOW.transitions) {
-      expect(w.find(`[data-testid="workflow-row-${t.name}"]`).exists()).toBe(true)
-    }
-    // launch: from пуст → «→ в работе» в псевдоколонке «нет сессии»
-    expect(matrixRow(w, 'launch').text()).toContain('→ в работе')
-    // annul: одно действие из активных и из завершённой → «→ аннулирована» (трижды)
-    expect(matrixRow(w, 'annul').text().split('→ аннулирована').length - 1).toBe(3)
-    // edit_draft_marks: to=null в «в работе» → «без смены», завершена → «—»
-    expect(matrixRow(w, 'edit_draft_marks').text()).toContain('без смены')
-  })
-
-  it('раскрытие строки: условия, последствия, где в интерфейсе', async () => {
-    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
-    const w = mountTab()
-    await settle()
-    await switchToMatrix(w)
-    await w.find('.p-datatable-row-toggle-button').trigger('click')
-    await settle()
-    const text = w.find('[data-testid="session-workflow-matrix"]').text()
-    expect(text).toContain('Условия')
-    expect(text).toContain('Что произойдёт')
-    expect(text).toContain('Где в интерфейсе')
-    expect(text).toContain('нет активной сессии')
-    expect(text).toContain('карточка сотрудника')
+    expect(we.find('[data-testid="sessions-state-machine-link"]').exists()).toBe(false)
+    expect(we.find('[data-testid="sessions-view"]').exists()).toBe(false)
   })
 })
 

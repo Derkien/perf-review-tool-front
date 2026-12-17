@@ -76,13 +76,26 @@ vi.mock('../src/api/endpoints', () => ({
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
+import { createPinia, setActivePinia } from 'pinia'
 import CompetencyMatrixCard from '../src/components/CompetencyMatrixCard.vue'
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
 import { competenciesApi, competencyTypesApi } from '../src/api/endpoints'
+import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
 }
+
+/** карточка читает права (ссылка «Переходы» версии — за ROLE_R_AUDIT):
+ *  без pinia/useAuth смонтирующий падает — своя авторизация в каждом тесте */
+function setAuth(perms: string[]) {
+  setActivePinia(createPinia())
+  const auth = useAuth()
+  auth.me = { id: 1, email: 'a@x.ru', full_name: 'A', role: 'admin', roles: ['admin'],
+              permissions: perms, has_subordinates: true } as any
+  return auth
+}
+beforeEach(() => setActivePinia(createPinia()))
 
 type Wrapper = ReturnType<typeof mount>
 /** строка версии в таблице карточки — со статусом (строка кнопкой не является) */
@@ -122,6 +135,19 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
     expect(w.find('[data-testid="draft-badge"]').text()).toBe('есть черновик')
     // «← К матрицам» ведёт в реестр (router-link в jsdom без роутера — атрибут to)
     expect(w.find('[data-testid="matrix-back"]').attributes('to')).toBe('/admin/schemas')
+  })
+
+  // «Переходы» обещает журнал — без права чтения аудита его не показываем (D9)
+  it('«Переходы» у версии — за правом ROLE_R_AUDIT: без права кнопки нет, с правом — есть', async () => {
+    setAuth(['ROLE_U_COMPETENCY_MATRIX'])
+    const no = await mountCard()
+    expect(no.find('[data-testid^="version-transitions-"]').exists()).toBe(false)
+    no.unmount()
+    setAuth(['ROLE_U_COMPETENCY_MATRIX', 'ROLE_R_AUDIT'])
+    const yes = await mountCard()
+    const btn = yes.find('[data-testid^="version-transitions-"]')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('aria-label')).toBe('Переходы')
   })
 
   it('дата версии: колонка «Создана» + второй строкой «активирована ДД.ММ.ГГГГ», у не активированной строки нет (приёмка 16.12)', async () => {

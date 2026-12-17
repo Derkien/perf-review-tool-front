@@ -16,6 +16,11 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock, resolve: vi.fn(() => ({ href: '#' })) }),
 }))
 vi.mock('../src/api/endpoints', () => ({
+  // раздел «Стейт-машины» смонтирован вместе со всей страницей (панель TabPanel)
+  statesApi: {
+    catalog: vi.fn(async () => ({ types: [] })),
+    transitions: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 50, facets: {} })),
+  },
   adminApi: {
     users: vi.fn(async () => []),
     settings: vi.fn(async () => ({
@@ -136,15 +141,16 @@ describe('AppLayout: меню админки — группы в боковой 
   const section = (w: ReturnType<typeof mountLayout>, label: string) =>
     w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
 
-  it('в админке вместо общего меню — пять групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
+  it('в админке вместо общего меню — шесть групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
-      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Контроль'])
+      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
       .toEqual(['Пользователи и роли', 'Права доступа', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
-                'Ассесмент-сессии', 'Задания', 'Активность и аудит', 'Лог рассылки'])
+                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Ассесмент-сессия', 'Цикл ревью',
+                'Версия схемы', 'Запуск', 'Задание', 'Активность и аудит', 'Лог рассылки'])
     expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()

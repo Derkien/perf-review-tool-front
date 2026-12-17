@@ -34,6 +34,10 @@
                          :data-testid="`session-launch-${activeSession.id}`"
                          v-tooltip.top="'Сессия создана запуском — открыть карточку запуска: состав, прогресс, действия'">
               · запуск #{{ activeSession.launch_id }}</router-link>
+            <!-- история сессии — в разделе «Стейт-машины» (D9), не в карточке -->
+            <router-link v-if="auth.can('ROLE_R_AUDIT')"
+                         :to="`/admin/state-machines/assessment_session?entity_id=${activeSession.id}`"
+                         class="ulink small" data-testid="session-transitions-link">· Переходы →</router-link>
             <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
             <span v-if="activeSession.deadline_history?.length" class="muted small"
                   :data-testid="`session-extended-${activeSession.id}`"

@@ -11,6 +11,7 @@ import { ReassessmentPage } from './pages/ReassessmentPage'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { OutboxPage } from './pages/OutboxPage'
 import { CycleSettingsPage } from './pages/CycleSettingsPage'
+import { StateMachinesPage } from './pages/StateMachinesPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
 /**
@@ -472,13 +473,14 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
 
   test('10.10: значок заданий на схеме ревью и строка в info; гайд админки', async ({ page }) => {
     await login(page, USERS.admin)
-    const settings = new CycleSettingsPage(page)
+    // схема переехала в раздел «Стейт-машины» — страница типа цикла
+    const sm = new StateMachinesPage(page)
     const assignments = new AssignmentsPage(page)
-    await settings.open()
+    await sm.openType('review_cycle')
     // значок ✓ на каждом переходе, создающем задания (на стенде их два) + info-строка
-    await expect(settings.assignmentBadge()).toBeVisible()
-    await settings.assignmentBadge().click()
-    await expect(settings.assignmentLine()).toContainText('Создаёт задания:')
+    await expect(sm.assignmentBadge()).toBeVisible()
+    await sm.assignmentBadge().click()
+    await expect(sm.assignmentLine()).toContainText('Создаёт задания:')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/14-workflow-badges.png' })
     // вкладка «Задания» — тот же гайд сверху (14.1)
     await assignments.open()

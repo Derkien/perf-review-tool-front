@@ -36,6 +36,11 @@
         Запустил: {{ launch.created_by?.name || 'не записан' }} · {{ when(launch.created_at) }}
         · {{ LAUNCH_SOURCE_LABELS[launch.source] || launch.source }}<template v-if="launch.cycle_id"> · цикл #{{ launch.cycle_id }}</template>
         · Дедлайн: {{ launch.due_date || 'не задан' }}
+        <!-- история запуска — в разделе «Стейт-машины»; ссылка «Переходы» — только
+             с правом чтения аудита (D9), иначе страница обещает журнал, которого нет -->
+        <template v-if="auth.can('ROLE_R_AUDIT')"> · <router-link
+                       :to="`/admin/state-machines/assignment_launch?entity_id=${launch.id}`"
+                       class="ulink" data-testid="launch-transitions-link">Переходы →</router-link></template>
       </p>
 
       <!-- сводка запуска: только цифры; сужение состава — плашками в строке фильтров
@@ -73,6 +78,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useAuth } from '../stores/auth'
 import {
   LAUNCH_KIND_LABELS, LAUNCH_SOURCE_LABELS, LAUNCH_STATUS_LABELS, LAUNCH_STATUS_SEVERITY,
 } from '../domain/assessment'
@@ -82,6 +88,7 @@ const props = defineProps<{ launchId: number }>()
 const router = useRouter()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const auth = useAuth()
 
 const launch = ref<LaunchCard | null>(null)
 const failed = ref(false)

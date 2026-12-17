@@ -739,6 +739,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/state-machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * State Machines
+         * @description Каталоги всех машин состояний (места и переходы с текстами). Любой
+         *     аутентифицированный (get_principal): справочные данные без PII.
+         */
+        get: operations["state_machines_api_v1_admin_state_machines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/state-transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * State Transitions
+         * @description Журнал переходов (требует ROLE_R_AUDIT — как журнал аудита): страница типовой
+         *     обвязкой, фильтры по колонкам; числа фильтров считаются под остальными фильтрами —
+         *     свой фильтр число не меняет.
+         */
+        get: operations["state_transitions_api_v1_admin_state_transitions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -3803,6 +3846,15 @@ export interface components {
             /** Peer Ids */
             peer_ids: number[];
         };
+        /** PlaceOut */
+        PlaceOut: {
+            /** Description */
+            description: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
         /** PredictIn */
         PredictIn: {
             /** Cycle Id */
@@ -3983,6 +4035,75 @@ export interface components {
             /** Type Code */
             type_code?: string | null;
         };
+        /** StateMachineOut */
+        StateMachineOut: {
+            /** Description */
+            description: string;
+            /** Places */
+            places: components["schemas"]["PlaceOut"][];
+            /** Title */
+            title: string;
+            /** Transitions */
+            transitions: components["schemas"]["TransitionOut"][];
+            /** Type */
+            type: string;
+        };
+        /** StateMachinesOut */
+        StateMachinesOut: {
+            /** Types */
+            types: components["schemas"]["StateMachineOut"][];
+        };
+        /** StateTransitionOut */
+        StateTransitionOut: {
+            /** Actor Name */
+            actor_name: string | null;
+            /** Actor User Id */
+            actor_user_id: number | null;
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entity Id */
+            entity_id: number;
+            /** Entity Title */
+            entity_title: string;
+            /** Entity Type */
+            entity_type: string;
+            /** From State */
+            from_state: string | null;
+            /** Id */
+            id: number;
+            /** Reason Code */
+            reason_code: string | null;
+            /** Reason Text */
+            reason_text: string | null;
+            /** To State */
+            to_state: string;
+            /** Transition */
+            transition: string;
+        };
+        /** StateTransitionPage */
+        StateTransitionPage: {
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Items */
+            items: components["schemas"]["StateTransitionOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
         /** TrafficMarkIn */
         TrafficMarkIn: {
             /** Comment */
@@ -4005,6 +4126,25 @@ export interface components {
             preflight_decisions?: {
                 [key: string]: unknown;
             }[] | null;
+        };
+        /** TransitionOut */
+        TransitionOut: {
+            /** Actors */
+            actors: string;
+            /** Effects */
+            effects: string[];
+            /** From */
+            from: string[];
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /** Preconditions */
+            preconditions: string[];
+            /** To */
+            to: string | null;
+            /** Ui */
+            ui: string;
         };
         /** TypeIn */
         TypeIn: {
@@ -5338,6 +5478,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    state_machines_api_v1_admin_state_machines_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateMachinesOut"];
+                };
+            };
+        };
+    };
+    state_transitions_api_v1_admin_state_transitions_get: {
+        parameters: {
+            query?: {
+                entity_type?: string | null;
+                entity_id?: number | null;
+                transition?: string | null;
+                to_state?: string | null;
+                actor?: ("system" | "user") | null;
+                period_days?: number | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StateTransitionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

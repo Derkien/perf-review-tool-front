@@ -4,8 +4,10 @@
          сохраняют раздел (единое правило навигации, приёмка 16.11);
          меню разделов — группы в боковой колонке (AppLayout) -->
     <!-- мастер запуска вместо заголовка раздела несёт хлебные крошки «Запуски › Черновик
-         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды -->
-    <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
+         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды.
+         Раздел «Стейт-машины» несёт свой заголовок: у страницы типа — название типа
+         с крошкой назад к обзору -->
+    <h1 v-if="launchEntity !== 'new' && activeSection !== 'state-machines'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
         <TabPanel value="users" aria-label="Пользователи и роли">
@@ -58,13 +60,12 @@
           </AppTable>
         </TabPanel>
         <TabPanel value="settings" aria-label="Настройки цикла">
-          <h2 style="margin:0 0 6px">Схема цикла перф-ревью</h2>
-          <p class="muted" style="font-size:.82rem; margin:0 0 8px">
-            Стадии и переходы стейт-машины. Значок <b>i</b> у стадии — что на ней
-            происходит и условия перехода дальше; гейты включаются блоком
-            «Валидаторы переходов» ниже.
+          <!-- схема стадий переехала в раздел «Стейт-машины» (D9): здесь — ссылка на неё;
+               валидаторы переходов остаются настройками -->
+          <p style="margin:0 0 8px">
+            <router-link to="/admin/state-machines/review_cycle" class="ulink"
+                         data-testid="cycle-state-machine-link">Стейт-машина цикла ревью — схема и переходы →</router-link>
           </p>
-          <WorkflowSchema />
           <h2 style="margin:18px 0 8px">Параметры форм</h2>
           <div class="settings">
             <label>Мин. достижений <InputNumber v-model="s.self_min_ach" @update:model-value="save(s)" /></label>
@@ -202,6 +203,11 @@
         </TabPanel>
         <TabPanel value="assignments" aria-label="Задания">
           <AdminAssignmentsTab />
+        </TabPanel>
+        <!-- схемы стейт-машин и журнал переходов — отдельный раздел (D7); заголовок
+             несёт сам раздел (страница типа — с крошкой назад) -->
+        <TabPanel value="state-machines" aria-label="Стейт-машины">
+          <StateMachinesSection />
         </TabPanel>
         <TabPanel value="activity" aria-label="Активность и аудит">
           <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы
@@ -372,7 +378,7 @@ import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import MultiSelect from 'primevue/multiselect'
 import ToggleSwitch from 'primevue/toggleswitch'
-import WorkflowSchema from '../components/WorkflowSchema.vue'
+import StateMachinesSection from '../components/StateMachinesSection.vue'
 import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
 import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
 import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'

@@ -110,6 +110,8 @@
       </template>
     </Column>
     <Column header="Действия" style="width: 200px">
+      <!-- shortcut: ссылка «Переходы →» на /admin/state-machines/assignment?entity_id=<id>
+           — в этой итерации не заказана (entity-state-transitions-journal D9) -->
       <template #body="{ data: a }">
         <AssignmentRowActions :assignment="a" @cancel="cancelOne(a)" @remind="remindOne(a)"
                               @force-close="(m) => forceClose(a, m)" />

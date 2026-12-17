@@ -15,6 +15,13 @@
         <template #title>{{ cycle.name }}</template>
         <template #content>
           <Tag :value="stageLabel" :severity="cycle.stage === 'cancelled' ? 'danger' : cycle.stage === 'closed' ? 'success' : 'info'" />
+          <!-- машина цикла и его история — в разделе «Стейт-машины» (D9) -->
+          <template v-if="auth.can('ROLE_R_AUDIT')">
+            <router-link to="/admin/state-machines/review_cycle" class="ulink small"
+                         data-testid="cycle-machine-link" style="margin-left: 8px">Стейт-машина →</router-link>
+            <router-link :to="`/admin/state-machines/review_cycle?entity_id=${cycle.id}`" class="ulink small"
+                         data-testid="cycle-transitions-link" style="margin-left: 8px">Переходы цикла →</router-link>
+          </template>
           <div v-for="(d, s) in cycle.stage_deadlines" :key="s" class="muted" style="margin-top:4px">
             {{ CYCLE_STAGE_NAMES[s] || s }}: до {{ String(d).slice(0, 10) }}
           </div>

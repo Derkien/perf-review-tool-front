@@ -190,6 +190,20 @@ export type AuditPage = {
   facets: { entity: Record<string, number>; action: Record<string, number> }
 }
 
+/** каталог стейт-машины (change entity-state-transitions-journal): места и переходы;
+ *  в строках журнала — коды, подписи интерфейс берёт отсюда */
+export type StateMachine = components['schemas']['StateMachineOut']
+export type StateMachinesCatalog = components['schemas']['StateMachinesOut']
+export type StateTransitionRow = components['schemas']['StateTransitionOut']
+export type StateTransitionPage = components['schemas']['StateTransitionPage']
+/** фильтры журнала переходов — те же параметры, что у эндпоинта */
+export type StateTransitionFilter = {
+  entity_type?: string; entity_id?: number; transition?: string; to_state?: string
+  actor?: 'system' | 'user'; period_days?: number; q?: string
+  page?: number; page_size?: number
+  sort_by?: string; sort_order?: 'asc' | 'desc'
+}
+
 /** Ответ API с ошибкой → журнал + ApiError (единая точка: кнопка «Журнал ошибок»
  *  в топбаре всегда наполнена, тост уже показывают view). */
 function raise<ErrorShape extends object>(error: ErrorShape, url: string): never {
@@ -1225,6 +1239,23 @@ export const adminApi = {
     })
     if (error) raise(error, '/admin/audit')
     return data as AuditPage
+  },
+}
+
+/** Каталоги стейт-машин и журнал переходов (change entity-state-transitions-journal):
+ *  каталог — любому аутентифицированному, журнал — ROLE_R_AUDIT. */
+export const statesApi = {
+  async catalog(): Promise<StateMachinesCatalog> {
+    const { data, error } = await client.GET('/admin/state-machines')
+    if (error) raise(error, '/admin/state-machines')
+    return data as StateMachinesCatalog
+  },
+  async transitions(params: StateTransitionFilter = {}): Promise<StateTransitionPage> {
+    const { data, error } = await client.GET('/admin/state-transitions', {
+      params: { query: params as never },
+    })
+    if (error) raise(error, '/admin/state-transitions')
+    return data as StateTransitionPage
   },
 }
 

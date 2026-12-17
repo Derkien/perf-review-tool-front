@@ -3,15 +3,14 @@ import { AdminPage } from './AdminPage'
 
 /**
  * Админка → «Ассесмент-сессии»: реестр сессий (фильтры, точечные и массовые
- * аннулирования, отметки) и «Матрица переходов» (change assessment-session-admin-registry).
- * Панели вкладок админки живут в DOM одновременно — контролы вкладки скоупятся
- * на tabpanel; модалки телепортируются в body — ищутся на странице.
+ * аннулирования, отметки). Матрица переходов переехала в раздел «Стейт-машины»
+ * (StateMachinesPage, entity-state-transitions-journal). Панели вкладок админки
+ * живут в DOM одновременно — контролы вкладки скоупятся на tabpanel; модалки
+ * телепортируются в body — ищутся на странице.
  */
 export class AssessmentSessionsPage extends AdminPage {
   readonly page: Page
   readonly scope: Locator
-  readonly viewSwitch: Locator
-  readonly matrix: Locator
   readonly table: Locator
   readonly filterQ: Locator
   readonly filterEndReason: Locator
@@ -54,8 +53,6 @@ export class AssessmentSessionsPage extends AdminPage {
     super(page)
     this.page = page
     this.scope = this.panel('Ассесмент-сессии')
-    this.viewSwitch = this.scope.getByTestId('sessions-view')
-    this.matrix = this.scope.getByTestId('session-workflow-matrix')
     this.table = this.scope.getByTestId('assessment-sessions')
     this.filterQ = this.scope.getByTestId('filter-q')
     this.filterEndReason = this.scope.getByTestId('filter-end-reason')
@@ -202,17 +199,6 @@ export class AssessmentSessionsPage extends AdminPage {
   async open() {
     await this.gotoSection('/admin/assessment-sessions')
     await this.table.waitFor()
-  }
-
-  async openMatrix() {
-    await this.gotoSection('/admin/assessment-sessions')
-    await this.viewSwitch.getByRole('button', { name: 'Матрица переходов' }).click()
-    await this.matrix.waitFor()
-  }
-
-  /** Строка матрицы по имени перехода (тестид живёт в первой ячейке строки). */
-  workflowRow(name: string): Locator {
-    return this.matrix.getByTestId(`workflow-row-${name}`).locator('xpath=ancestor::tr[1]')
   }
 
   /** Строка реестра по подстроке (обычно `#<id>` сессии). */
