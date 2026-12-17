@@ -65,7 +65,7 @@
       <!-- не включённые системой (заказчик 16.12: чистый черновик) — подсвечены над
            таблицей: кто и почему, с путём административного решения -->
       <DraftSkippedList v-if="skipped.length" :rows="skipped" :busy="busy" :recalc="!hasMinPeriod"
-                        :no-assessor-details="preview?.no_assessor_details || {}" @recalc="recalc" />
+                        @recalc="recalc" />
       <p v-if="!rows.length && !skipped.length" class="muted" data-testid="wizard-empty">
         По заданным фильтрам сотрудников нет. Вернитесь и измените выборку.
       </p>

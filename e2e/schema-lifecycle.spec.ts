@@ -108,5 +108,7 @@ test('change 4: черновик → ответственные → готова
   const blocked = await request.post('/api/v1/competencies/assessment-sessions', {
     headers: auth, data: { employee_id: grischenko, goal: 'regular', reason: 'e2e: гейт' } })
   expect(blocked.status()).toBe(422)
-  expect((await blocked.json()).detail).toContain('нет назначенного ответственного по типу: hard')
+  // причина — правда о реестре: ответственный есть, но это она сама
+  expect((await blocked.json()).detail).toContain(
+    'некому оценивать: hard: ответственный только сам сотрудник, себя не оценивает')
 })

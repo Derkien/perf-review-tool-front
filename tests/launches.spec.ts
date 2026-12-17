@@ -1003,7 +1003,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     w.unmount()
   })
 
-  it('нет ответственного: назначенные без права — поимённо рядом с причиной (группа 7.4)', async () => {
+  it('некому оценивать: причина — правда о реестре, одной фразой, со ссылкой в реестр (группа 7.4, заказчик 17.12)', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     reassessmentMock.preview.mockResolvedValueOnce({
       selected: 0,
@@ -1011,7 +1011,9 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
       skipped: {}, rows: [
         { employee_id: 103, name: 'Бэкендов Борис', org_unit: null, grade: 'Младший',
           create: false,
-          block: { code: 'no_executors', text: 'Нет ответственного: Харды (hard) — назначить',
+          // текст строит сервер: в реестре человек стоит, но оценить не может
+          block: { code: 'no_executors',
+                   text: 'Некому оценивать: Харды (hard): Рукля Р.Р. (без права разметки) — назначить',
                    available_from: null, session_id: null, launch_id: null,
                    missing_types: [{ type_code: 'hard', type_name: 'Харды', version_id: 5 }] },
           parts: [] },
@@ -1022,14 +1024,19 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     await settle()
     await w.find('[data-testid="btn-show"]').trigger('click')
     await settle()
-    // сотрудник без ответственного — не в таблице, а в «Не включены» (чистый черновик)
+    // сотрудник, которого некому оценивать, — не в таблице, а в «Не включены» (чистый черновик)
     expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Бэкендов Борис')
+    // счётчик причин не врёт «нет назначенного»: в реестре ответственный стоит
+    expect(w.find('[data-testid="draft-skipped"]').text())
+      .toContain('нет исполнителя оценки по типу — 1')
     await w.find('[data-testid="draft-skipped-open"]').trigger('click')
     await settle()
     const dialog = w.find('[data-testid="draft-skipped-dialog"]')
-    expect(dialog.text()).toContain('Нет ответственного: Харды (hard)')
-    expect(w.find('[data-testid="wizard-no-assessor"]').text())
-      .toContain('назначенные не могут оценивать: hard: Рукля Р.Р. (без права разметки)')
+    // одна фраза причины: кто стоит в реестре и почему не оценивает
+    expect(dialog.text()).toContain(
+      'Некому оценивать: Харды (hard): Рукля Р.Р. (без права разметки) — назначить')
+    expect(dialog.text()).not.toContain('Нет ответственного')
+    expect(w.find('[data-testid="wizard-no-assessor"]').exists()).toBe(false)
     // назначить ответственного — ссылкой в соседнюю вкладку
     const assign = w.find('[data-testid="launch-block-assign-hard"]')
     expect(assign.attributes('target')).toBe('_blank')

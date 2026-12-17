@@ -287,7 +287,8 @@ function decisionOptions(r: { suggested: string; open_sessions: unknown[]
   ]
   // «Запустить» недоступен при открытой сессии (гейт: одна открытая на
   // сотрудника — сначала force_close), при неистёкшем мин-периоде и когда по
-  // типу нет назначенного ответственного (гейт покрытия — 422)
+  // типу нет исполнителя оценки (гейт покрытия — 422): ответственный не назначен,
+  // не может оценивать или это сам сотрудник
   if (!r.open_sessions.length && !r.min_period_blocked && !r.no_assessor_types?.length) {
     opts.splice(1, 0, { label: 'Запустить', value: 'run' })
   }
@@ -299,7 +300,7 @@ function launchBlockReason(r: { min_period_blocked?: boolean; no_assessor_types?
   return [
     r.min_period_blocked ? 'не истёк минимальный период между запусками' : '',
     r.no_assessor_types?.length
-      ? `нет назначенного ответственного по типу: ${r.no_assessor_types.join(', ')}` : '',
+      ? `нет исполнителя оценки по типу: ${r.no_assessor_types.join(', ')}` : '',
   ].filter(Boolean).join('; ')
 }
 /** свежий результат: чем подтверждена полнота сторон */

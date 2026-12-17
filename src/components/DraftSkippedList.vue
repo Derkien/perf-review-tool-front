@@ -23,8 +23,9 @@
       <p class="skipped-muted small">
         Не включённые в запуск не входят. С открытой сессией прежнего запуска сотрудник вернётся
         в черновик, когда администратор закроет ту сессию с причиной — аннулированием или
-        принудительным закрытием (карточка запуска откроется в соседней вкладке); без
-        ответственного по типу — назначите ответственного. После решения нажмите «Пересчитать».
+        принудительным закрытием (карточка запуска откроется в соседней вкладке); если по типу
+        некому оценивать — назначьте ответственного (реестр версии откроется в соседней
+        вкладке). После решения нажмите «Пересчитать».
       </p>
       <AppTable :value="rows" row-key="employee_id" size="small" :rows="8" :page-sizes="null"
                 table-testid="draft-skipped-rows">
@@ -34,14 +35,13 @@
             <div class="skipped-muted small">{{ r.org_unit || '—' }} · {{ r.grade || '—' }}</div>
           </template>
         </Column>
+        <!-- причина — одна фраза с сервера, правда о реестре: кто стоит в нём и почему
+             не оценивает (сам сотрудник, без права, деактивирован) — заказчик 17.12:
+             «причина — нет ответственного, нажимаю ссылку — а ответственные есть» -->
         <Column header="Причина" style="min-width: 320px">
           <template #body="{ data: r }">
             <LaunchBlockInfo v-if="r.block" :block="r.block" />
             <span v-else>{{ skipReason(r) }}</span>
-            <div v-if="r.block?.code === 'no_executors' && noAssessorDetail(r)" class="skipped-muted small"
-                 data-testid="wizard-no-assessor">
-              назначенные не могут оценивать: {{ noAssessorDetail(r) }}
-            </div>
           </template>
         </Column>
       </AppTable>
@@ -71,9 +71,7 @@ const props = withDefaults(defineProps<{
   /** кнопка пересчёта — когда рядом нет строки причины обхода периода (у неё своя) */
   recalc?: boolean
   busy?: boolean
-  /** сотрудник → назначенные без права (причина «нет ответственного») */
-  noAssessorDetails?: Record<string, string>
-}>(), { label: 'Не включены', inline: false, recalc: false, busy: false, noAssessorDetails: () => ({}) })
+}>(), { label: 'Не включены', inline: false, recalc: false, busy: false })
 const INLINE_NAMES = 8
 defineEmits<{ recalc: [] }>()
 
@@ -85,9 +83,6 @@ const names = computed(() => {
 })
 const summary = computed(() =>
   skipGroups(props.rows).map((g) => `${g.label} — ${g.count}`).join(' · '))
-function noAssessorDetail(r: LaunchPreviewRow): string {
-  return props.noAssessorDetails[r.name] || ''
-}
 </script>
 
 <style scoped>

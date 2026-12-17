@@ -113,7 +113,7 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(dialog.find('[data-testid="tail-urgent-hint"]').text()).toBe('завершить как можно скорее')
     expect(dialog.find('[data-testid="open-tasks-count"]').text()).toBe('открытых заданий: 1')
     expect(dialog.find('[data-testid="launch-blocked-reason"]').text()).toContain(
-      'не истёк минимальный период между запусками; нет назначенного ответственного по типу: hard')
+      'не истёк минимальный период между запусками; нет исполнителя оценки по типу: hard')
     // строке с закрытым запуском «Запустить» не предлагают
     const blocked = dialog.find('[data-testid="preflight-decision-4"]')
     expect(blocked.text()).not.toContain('Запустить')

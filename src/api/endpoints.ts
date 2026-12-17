@@ -1500,7 +1500,7 @@ export type ReassessmentSummary = {
   created: { 'competency-self': number; 'competency-manager-soft': number;
     'competency-manager-hard': number; [kind: string]: number }
   skipped: Record<string, string[]>
-  /** сотрудник → «тип: назначенные без права (причина)» по причине «оценщик не назначен» */
+  /** сотрудник → «тип: кто из реестра оценить не может (причина)» — та же расшифровка строкой, что в тексте блока */
   no_assessor_details: Record<string, string>
   /** сотрудники запускаемых строк черновика с незавершённой работой в том запуске
    *  (объект или исполнитель открытого задания) — предупреждение называет их */
