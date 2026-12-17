@@ -1,11 +1,12 @@
 <template>
-  <!-- График стейт-машины из каталога (openspec entity-state-transitions-journal, D21):
-       раскладка — domain/stateDiagram (состояния в ряд, линии над рядом — вперёд, под —
-       возвраты, «без смены состояния» — списком); здесь только SVG и попапы. Значок i —
-       попап с пояснением; попап общий для схем раздела (useSvgPopover) -->
+  <!-- График стейт-машины из каталога (openspec entity-state-transitions-journal, D27):
+       раскладка — domain/stateDiagram на библиотеке dagre (линия — «источник → цель»,
+       возвраты — пунктиром, «без смены состояния» — списком); здесь только SVG и попапы.
+       Значок i — попап с пояснением; попап общий для схем раздела (useSvgPopover) -->
   <div ref="hostEl" class="sm-diagram" data-testid="sm-diagram">
-    <svg :viewBox="`0 0 ${W} ${layout.h}`" class="sm-svg" role="img"
-         :aria-label="`Схема переходов: ${machine.title}`">
+    <!-- натуральный размер (единица viewBox = px); уже только когда схема шире панели -->
+    <svg :viewBox="`0 0 ${layout.w} ${layout.h}`" :style="{ maxWidth: `${layout.w}px` }" class="sm-svg"
+         role="img" :aria-label="`Схема переходов: ${machine.title}`">
       <defs>
         <marker id="sm-arrow" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -13,38 +14,42 @@
         </marker>
       </defs>
 
-      <g v-for="e in layout.edges" :key="e.key" class="sm-edge" :data-dir="e.back ? 'back' : 'fwd'"
+      <g v-for="e in layout.edges" :key="e.key" class="sm-edge" :class="{ back: e.back }"
+         :data-dir="e.back ? 'back' : 'fwd'" :data-from="e.src ?? ''"
          :data-testid="`sm-edge-${e.items.map((t) => t.name).join('+')}`">
-        <path :d="e.d" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#sm-arrow)" />
-        <!-- начало линии — точка у грани узла-источника (конец — стрелка); создание выходит
+        <path :d="e.d" fill="none" marker-end="url(#sm-arrow)" />
+        <!-- начало линии — точка на грани узла-источника (конец — стрелка); создание выходит
              из начальной точки — там точка уже есть -->
-        <circle v-for="x in e.srcXs.filter((s) => s !== layout.startX)" :key="`dot-${x}`" :cx="x"
-                :cy="e.back ? nodeBot + 4 : nodeTop - 4" r="3.5" class="sm-dot" />
-        <text v-for="(line, i) in e.lines" :key="i" :x="e.midX" :y="e.labelY + i * LINE_H"
-              text-anchor="middle" class="sm-label sm-halo">{{ line }}</text>
+        <circle v-if="e.src !== null" :cx="e.points[0]!.x" :cy="e.points[0]!.y" r="3.5" class="sm-dot" />
+        <!-- плашка подписи под линией; значок i — у её правого края -->
+        <rect :x="e.label.x - e.label.w / 2" :y="e.label.y - e.label.h / 2" :width="e.label.w"
+              :height="e.label.h" rx="8" class="sm-label-bg" />
+        <text v-for="(line, i) in e.lines" :key="i" :x="e.label.x - ICON_W / 2"
+              :y="e.label.y - (e.lines.length - 1) * LINE_H / 2 + i * LINE_H + 3.5"
+              text-anchor="middle" class="sm-label">{{ line }}</text>
         <g class="sm-info" role="button" tabindex="0" :aria-label="`О переходах: ${e.title}`"
            :data-testid="`sm-info-${e.items.map((t) => t.name).join('+')}`"
            @click.stop="openEdge($event, e)" @keydown.enter.space.prevent="openEdge($event, e)">
-          <circle :cx="e.infoX" :cy="e.infoY" r="6" />
-          <text :x="e.infoX" :y="e.infoY + 3" text-anchor="middle" class="sm-info-i">i</text>
+          <circle :cx="e.label.x + e.label.w / 2 - 13" :cy="e.label.y" r="6" />
+          <text :x="e.label.x + e.label.w / 2 - 13" :y="e.label.y + 3" text-anchor="middle"
+                class="sm-info-i">i</text>
         </g>
       </g>
 
       <!-- начальная точка: сущности ещё нет -->
-      <circle :cx="layout.startX" :cy="layout.rowY" r="7" class="sm-start" />
+      <circle :cx="layout.start.x" :cy="layout.start.y" r="7" class="sm-start" />
 
       <g v-for="n in layout.nodes" :key="n.name" class="sm-node" :class="{ final: n.final }"
          :data-testid="`sm-node-${n.name}`">
-        <rect :x="n.x - n.w / 2" :y="layout.rowY - NODE_H / 2" :width="n.w" :height="NODE_H"
-              rx="14" />
+        <rect :x="n.x - n.w / 2" :y="n.y - NODE_H / 2" :width="n.w" :height="NODE_H" rx="14" />
         <text v-for="(line, i) in n.lines" :key="i" :x="n.x"
-              :y="layout.rowY - (n.lines.length - 1) * 7 + i * 14 + 4" text-anchor="middle"
+              :y="n.y - (n.lines.length - 1) * 7 + i * 14 + 4" text-anchor="middle"
               class="sm-node-label">{{ line }}</text>
         <g class="sm-info" role="button" tabindex="0" :aria-label="`О состоянии: ${n.label}`"
            :data-testid="`sm-node-info-${n.name}`"
            @click.stop="openPlace($event, n)" @keydown.enter.space.prevent="openPlace($event, n)">
-          <circle :cx="n.x + n.w / 2 - 11" :cy="layout.rowY - NODE_H / 2 + 11" r="6" />
-          <text :x="n.x + n.w / 2 - 11" :y="layout.rowY - NODE_H / 2 + 14" text-anchor="middle"
+          <circle :cx="n.x + n.w / 2 - 11" :cy="n.y - NODE_H / 2 + 11" r="6" />
+          <text :x="n.x + n.w / 2 - 11" :y="n.y - NODE_H / 2 + 14" text-anchor="middle"
                 class="sm-info-i">i</text>
         </g>
       </g>
@@ -94,11 +99,9 @@ import { useSvgPopover } from '../composables/useSvgPopover'
 
 const props = defineProps<{ machine: StateMachine }>()
 
-const { w: W, nodeH: NODE_H, lineH: LINE_H } = DIAGRAM
+const { nodeH: NODE_H, lineH: LINE_H, iconW: ICON_W } = DIAGRAM
 
 const layout = computed(() => layoutMachine(props.machine))
-const nodeTop = computed(() => layout.value.rowY - NODE_H / 2)
-const nodeBot = computed(() => layout.value.rowY + NODE_H / 2)
 
 const labelOf = (name: string | null): string =>
   layout.value.nodes.find((n) => n.name === name)?.label || String(name)
@@ -106,15 +109,14 @@ const labelOf = (name: string | null): string =>
 // --- попап: общий для схем раздела (позиция — в пикселях корня схемы) ---
 type PopBody = { kind: 'place'; place: MachinePlace } | { kind: 'transition'; items: MachineTransition[] }
 const hostEl = ref<HTMLElement | null>(null)
-const { pop, placeAtSvg, placeAtEl, close } = useSvgPopover<PopBody>(hostEl, W)
+const { pop, placeAtSvg, placeAtEl, close } = useSvgPopover<PopBody>(hostEl, () => layout.value.w)
 
 function openPlace(ev: Event, n: DiagramNode) {
   const place = props.machine.places.find((p) => p.name === n.name)
-  if (place) placeAtSvg(ev, n.x + n.w / 2 - 11, layout.value.rowY - NODE_H / 2 + 11,
-                        { kind: 'place', place })
+  if (place) placeAtSvg(ev, n.x + n.w / 2 - 11, n.y - NODE_H / 2 + 11, { kind: 'place', place })
 }
 function openEdge(ev: Event, e: DiagramEdge) {
-  placeAtSvg(ev, e.infoX, e.infoY, { kind: 'transition', items: e.items })
+  placeAtSvg(ev, e.label.x + e.label.w / 2 - 13, e.label.y, { kind: 'transition', items: e.items })
 }
 function openTransition(ev: Event, items: MachineTransition[]) {
   placeAtEl(ev, { kind: 'transition', items })
@@ -124,19 +126,20 @@ function openTransition(ev: Event, items: MachineTransition[]) {
 <style scoped>
 .sm-diagram { position: relative; }
 .sm-svg { width: 100%; height: auto; display: block; }
+.sm-edge > path { stroke: #64748b; stroke-width: 1.6; }
+.sm-edge.back > path { stroke-dasharray: 6 4; }
 .sm-node rect { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.5; }
 .sm-node.final rect { stroke: #1d4ed8; stroke-width: 2.5; }
 .sm-node-label { font-size: 12px; fill: #1e293b; font-weight: 600; }
 .sm-start { fill: #334155; }
 .sm-dot { fill: #64748b; }
+.sm-label-bg { fill: #ffffff; stroke: #e2e8f0; }
+.sm-label { font-size: 10.5px; fill: #475569; }
 .sm-info { cursor: pointer; }
 .sm-info circle { fill: #e2e8f0; stroke: #94a3b8; stroke-width: 1; }
 .sm-info:hover circle, .sm-info:focus circle { fill: #cbd5e1; }
 .sm-info-i { font-size: 9px; font-weight: 700; fill: #334155; font-family: Georgia, serif; font-style: italic; }
-.sm-label { font-size: 10.5px; fill: #475569; }
-/* белая обводка текста: читается поверх линий и узлов */
-.sm-halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
-/* Vue выкидывает пробелы между элементами по переводу строк — отбивки отступами */
+/* Vue выкидывает пробелы между элементами по переводу строки — отбивки отступами */
 .sm-nochange { margin-top: 6px; font-size: 0.82rem; line-height: 1.9; }
 .sm-nochange > .muted { margin-right: 8px; }
 .sm-nc-item { margin-right: 14px; white-space: nowrap; }

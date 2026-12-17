@@ -14,6 +14,7 @@
     "api:types": "./scripts/gen-api-types.sh"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
     "@primevue/themes": "^4.5.0",
     "@sentry/vue": "^10.75.2",
     "axios": "^1.7.0",

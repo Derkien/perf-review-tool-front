@@ -1,85 +1,68 @@
 /** Раскладка графика стейт-машины из каталога (openspec entity-state-transitions-journal,
- *  D21; компонент — StateMachineDiagram). Состояния — в ряд по порядку каталога, создание —
- *  из начальной точки слева; переходы вперёд — линиями над рядом, возвраты — под рядом,
- *  каждая линия — на своём ярусе.
- *  Переходы с одним набором источников и одной целью — одна линия (подписи друг под
- *  другом); действия без смены состояния (`to` пуст или равен каждому источнику) —
- *  отдельным списком. Раскладки-библиотеки нет: одна детерминированная раскладка. */
+ *  D27; компонент — StateMachineDiagram). Колонки состояний и маршруты линий считает
+ *  библиотека dagre (`@dagrejs/dagre`, слева направо): линия — одна пара «источник →
+ *  цель», переходы одной пары — одна линия (подпись — первый переход и «+N», подробности
+ *  всех — по значку); создание — из начальной точки; возврат (цель левее источника) —
+ *  пунктиром. Поверх раскладки: концы линий разведены по граням узлов (у каждой свой
+ *  выход и свой вход), линия сглажена, плашка подписи стоит на своей линии и не
+ *  перекрывается чужими линиями и узлами. Действия без смены состояния (`to` пуст или
+ *  равен каждому источнику) — отдельным списком. */
+import * as dagre from '@dagrejs/dagre'
 import type { StateMachine } from '../api/endpoints'
 import { wrapText } from './text'
 
 export type MachineTransition = StateMachine['transitions'][number]
 export type MachinePlace = StateMachine['places'][number]
+export type Pt = { x: number; y: number }
 
-/** размеры в единицах viewBox (ширина схемы фиксирована, масштаб — шириной контейнера) */
+/** размеры в единицах viewBox = px (масштаб — шириной контейнера) */
 export const DIAGRAM = {
-  w: 1000, nodeW: 132, nodeH: 56, lineH: 13, charW: 5.8, pad: 10, labelChars: 22,
-  /** минимальный зазор между узлами ряда; подпись узла (12px, полужирная) —
-   *  ширина узла минус поля, по nodeCharW за символ */
-  nodeGap: 10, nodePad: 12, nodeCharW: 7.4,
-  /** исходящие линии выходят из узла правее центра, входящие входят левее — у узла
-   *  полного графа (номинация) стрелка «в» и линия «из» не сливаются */
-  srcDx: 20, dstDx: 20,
-  /** шаг точек входа линий, приходящих в одно состояние */
-  dstStep: 12,
+  nodeH: 56, lineH: 13,
+  /** ширина символа по замеру в браузере: подпись линии (10.5px), подпись узла (12px,
+   *  полужирная) */
+  charW: 6.8, nodeCharW: 7.5,
+  /** перенос по словам (слово длиннее — строкой целиком): подпись линии, подпись узла */
+  labelChars: 12, nodeChars: 18,
+  /** поле узла вокруг подписи; место значка i в плашке подписи линии */
+  nodePad: 26, iconW: 26,
+  nodeMinW: 92, nodeMaxW: 150,
+  /** начальная точка (сущности ещё нет) */
+  start: 14,
+  /** шаг концов линий, разводимых по одной грани узла (наконечники не слипаются) */
+  portGap: 20,
+  /** зазор плашки подписи от узлов, других плашек и чужих линий */
+  labelGap: 6,
+  /** поле схемы вокруг всего нарисованного */
+  pad: 8,
 } as const
 
 export type DiagramEdge = {
-  key: string; title: string; items: MachineTransition[]; srcIdx: number[]; srcXs: number[]
-  toIdx: number
-  toX: number; min: number; max: number; midX: number; back: boolean; lines: string[]; labelW: number
-  level: number; d: string; labelY: number; infoX: number; infoY: number
+  /** `источник>цель` */
+  key: string
+  /** все переходы линии через запятую (доступное имя значка) */
+  title: string
+  /** переходы линии: все идут из src в dst */
+  items: MachineTransition[]
+  /** null — создание */
+  src: string | null
+  dst: string
+  /** опорные точки: первая — на источнике, последняя — на цели */
+  points: Pt[]
+  d: string
+  lines: string[]
+  /** плашка подписи на линии: центр и размер */
+  label: { x: number; y: number; w: number; h: number }
+  /** возврат: цель левее источника (пунктир) */
+  back: boolean
 }
 export type DiagramNode = {
-  name: string; label: string; lines: string[]; x: number
-  /** ширина коробки: уже питча (у плотного ряда узел по максимуму наезжал на соседа) */
-  w: number
+  name: string; label: string; lines: string[]; x: number; y: number; w: number
   /** состояние без выходов со сменой — конечное (жирная рамка) */
   final: boolean
 }
 export type DiagramLayout = {
   nodes: DiagramNode[]; edges: DiagramEdge[]; noChange: MachineTransition[]
-  startX: number; rowY: number; h: number
-}
-
-const r = (v: number): number => Math.round(v)
-const laneH = (lines: number): number => 16 + DIAGRAM.lineH * lines
-
-/** Ярусы линий одного направления: у каждой линии свой ярус — на одном ярусе разные линии
- *  читались как одна (заказчик 17.12); короткие ниже, длинные выше */
-function assignLevels(list: DiagramEdge[]): void {
-  ;[...list]
-    .sort((a, b) => (a.max - a.min) - (b.max - b.min) || a.min - b.min)
-    .forEach((e, level) => { e.level = level })
-}
-
-/** число строк подписи по ярусам (высота яруса — по самой многострочной его линии) */
-function laneLines(list: DiagramEdge[]): number[] {
-  return list.reduce<number[]>((acc, e) => {
-    acc[e.level] = Math.max(acc[e.level] ?? 0, e.lines.length)
-    return acc
-  }, [])
-}
-
-/** центр подписи линии — в свободном промежутке вплотную к стрелке (вперёд линия приходит
- *  к входу слева, возврат — справа): подпись читается как имя входа в состояние-цель, а не
- *  как имя всей «шины» из нескольких источников; там тесно — ближайший к середине линии
- *  вмещающий промежуток; нигде не влезает — середина линии. Препятствия — вертикали самой
- *  линии (points) и линий верхних ярусов того же направления, проходящие через неё (obstacles) */
-function labelCenter(points: number[], labelW: number, toX: number, back: boolean,
-                     obstacles: number[] = []): number {
-  const ends = [...points].sort((a, b) => a - b)
-  const mid = (ends[0]! + ends[ends.length - 1]!) / 2
-  const ps = [...ends, ...obstacles].sort((a, b) => a - b)
-  const center = ([a, b]: readonly [number, number]) => (a + b) / 2
-  const gaps = (margin: number) => ps.slice(1)
-    .map((b, i): [number, number] => [ps[i]!, b])
-    .filter(([a, b]) => b - a >= labelW + margin)
-  const byArrow = gaps(24).find(([a, b]) => (back ? a : b) === toX)
-  if (byArrow) return center(byArrow)
-  const near = gaps(24).reduce<[number, number] | null>(
-    (best, g) => !best || Math.abs(center(g) - mid) < Math.abs(center(best) - mid) ? g : best, null)
-  return near ? center(near) : mid
+  start: Pt; w: number; h: number
 }
 
 /** переход со сменой состояния: создание (из ничего) либо меняет статус хотя бы из
@@ -87,118 +70,259 @@ function labelCenter(points: number[], labelW: number, toX: number, back: boolea
 export const changesState = (t: MachineTransition): boolean =>
   t.to !== null && (t.from.length === 0 || t.from.some((s) => s !== t.to))
 
-export function layoutMachine(machine: StateMachine): DiagramLayout {
-  const { w: W, nodeH, lineH, charW, pad, labelChars, srcDx, dstDx,
-          nodeGap, nodePad, nodeCharW } = DIAGRAM
-  const places = machine.places
-  const n = places.length
-  const pitch = n > 1 ? Math.min(270, 760 / (n - 1)) : 0
-  // узел — не шире питча минус зазор (сессия: 7 мест, питч 127 < 132); подпись узла
-  // переносится по ширине узла
-  const nodeW = pitch ? Math.min(DIAGRAM.nodeW, pitch - nodeGap) : DIAGRAM.nodeW
-  const nodeChars = Math.floor((nodeW - nodePad) / nodeCharW)
-  const start = n > 1 ? Math.max(168, (W - pitch * (n - 1)) / 2 + 40) : W / 2
-  const xs = places.map((_, i) => start + i * pitch)
-  const startX = r(xs[0] - nodeW / 2 - 46)
-  const indexOf = (name: string): number => places.findIndex((p) => p.name === name)
+const START = '__start'
+type Box = { x: number; y: number; w: number; h: number }
+type Side = 'left' | 'right' | 'top' | 'bottom'
+/** наружная нормаль грани */
+const OUT: Record<Side, Pt> = {
+  right: { x: 1, y: 0 }, left: { x: -1, y: 0 }, top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 },
+}
+const OPPOSITE: Record<Side, Side> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }
+/** сторона коробки, на которой лежит точка её границы */
+const sideOf = (b: Box, p: Pt): Side => {
+  const dx = (p.x - b.x) / (b.w / 2), dy = (p.y - b.y) / (b.h / 2)
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top')
+}
+const r = (v: number): number => Math.round(v)
+const f = (p: Pt): string => `${r(p.x)} ${r(p.y)}`
+const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
+/** коробки пересекаются (margin — требуемый зазор) */
+const hit = (a: Box, b: Box, margin: number): boolean =>
+  Math.abs(a.x - b.x) < (a.w + b.w) / 2 + margin && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + margin
+const within = (p: Pt, b: Box, margin: number): boolean =>
+  Math.abs(p.x - b.x) < b.w / 2 - margin && Math.abs(p.y - b.y) < b.h / 2 - margin
 
-  // группы линий: один набор источников + одна цель; без смены состояния — отдельно
-  const groups = new Map<string, { items: MachineTransition[]; srcIdx: number[]; toIdx: number }>()
+/** концы линий на одной грани узла — вразрядку: иначе несколько стрелок сходятся в одну
+ *  точку (заказчик 18.12). Порядок вдоль грани — по направлению линии: верхняя линия —
+ *  верхняя точка. Одиночный конец остаётся там, куда пришла линия. Возвращает сторону
+ *  входа каждой линии */
+function spreadPorts(edges: DiagramEdge[], boxOf: (name: string) => Box): Map<DiagramEdge, Side> {
+  type End = { e: DiagramEdge; box: Box; side: Side; along: number; isOut: boolean }
+  // положение вдоль грани — по соседней опорной точке линии (её разводка не трогает)
+  const end = (e: DiagramEdge, box: Box, p: Pt, next: Pt, isOut: boolean): End => {
+    const side = sideOf(box, p)
+    return { e, box, side, isOut, along: side === 'left' || side === 'right' ? next.y : next.x }
+  }
+  const ends = edges.flatMap((e) => [
+    ...(e.src === null ? [] : [end(e, boxOf(e.src), e.points[0]!, e.points[1]!, true)]),
+    end(e, boxOf(e.dst), e.points.at(-1)!, e.points.at(-2)!, false),
+  ])
+  const groups = new Map<string, End[]>()
+  for (const u of ends) {
+    const key = `${u.box.x}|${u.box.y}|${u.side}`
+    groups.set(key, [...(groups.get(key) ?? []), u])
+  }
+  for (const list of groups.values()) {
+    const { box, side } = list[0]!
+    const vertical = side === 'left' || side === 'right'
+    const axis = vertical ? 'y' : 'x'
+    const len = vertical ? box.h : box.w
+    // отступ от углов — радиус скругления: точка остаётся на прямой части грани
+    const inset = Math.min(14, len / 2 - 3)
+    const put = (u: End, c: number): void => {
+      const p: Pt = vertical
+        ? { x: side === 'left' ? box.x - box.w / 2 : box.x + box.w / 2, y: c }
+        : { x: c, y: side === 'top' ? box.y - box.h / 2 : box.y + box.h / 2 }
+      if (u.isOut) u.e.points[0] = p
+      else u.e.points[u.e.points.length - 1] = p
+    }
+    if (list.length === 1) {
+      const u = list[0]!
+      const at = (u.isOut ? u.e.points[0] : u.e.points.at(-1)!)[axis]
+      put(u, Math.max(box[axis] - len / 2 + inset, Math.min(box[axis] + len / 2 - inset, at)))
+      continue
+    }
+    const sorted = [...list].sort((a, b) => a.along - b.along)
+    const gap = Math.min(DIAGRAM.portGap, (len - 2 * inset) / (sorted.length - 1))
+    sorted.forEach((u, k) => put(u, box[axis] + (k - (sorted.length - 1) / 2) * gap))
+  }
+  return new Map(ends.filter((u) => !u.isOut).map((u) => [u.e, u.side]))
+}
+
+/** сглаженная линия — кубические участки [c1, c2, конец]: у узла выходит и входит
+ *  перпендикулярно грани, между опорными точками — сплайн (Catmull-Rom). Касательная у
+ *  конца — не длиннее половины хода вдоль нормали: длиннее — кривая заворачивает под
+ *  соседний узел */
+function curve(points: Pt[], out: Side, inn: Side): Pt[][] {
+  const reach = (from: Pt, to: Pt, dir: Pt): number =>
+    Math.max(0, Math.min(48, ((to.x - from.x) * dir.x + (to.y - from.y) * dir.y) / 2))
+  const tangents = points.map((p, i): Pt => {
+    if (i === 0) {
+      const k = reach(p, points[1]!, OUT[out])
+      return { x: OUT[out].x * k, y: OUT[out].y * k }
+    }
+    if (i === points.length - 1) {
+      const dir = OUT[OPPOSITE[inn]]
+      const k = reach(p, points[i - 1]!, dir)
+      return { x: dir.x * k, y: dir.y * k }
+    }
+    return { x: (points[i + 1]!.x - points[i - 1]!.x) / 6, y: (points[i + 1]!.y - points[i - 1]!.y) / 6 }
+  })
+  return points.slice(1).map((p, i) => [
+    { x: points[i]!.x + tangents[i]!.x, y: points[i]!.y + tangents[i]!.y },
+    { x: p.x - tangents[i + 1]!.x, y: p.y - tangents[i + 1]!.y },
+    p,
+  ])
+}
+const toPath = (points: Pt[], segs: Pt[][]): string =>
+  [`M ${f(points[0]!)}`, ...segs.map((s) => `C ${f(s[0]!)} ${f(s[1]!)} ${f(s[2]!)}`)].join(' ')
+
+/** точки линии с шагом 1/32 участка — для проверки наездов и поиска места плашки */
+function samples(points: Pt[], segs: Pt[][]): { p: Pt; normal: Pt }[] {
+  const out: { p: Pt; normal: Pt }[] = []
+  let from = points[0]!
+  for (const s of segs) {
+    for (let k = 1; k <= 32; k++) {
+      const t = k / 32, u = 1 - t
+      const p: Pt = {
+        x: u * u * u * from.x + 3 * u * u * t * s[0]!.x + 3 * u * t * t * s[1]!.x + t * t * t * s[2]!.x,
+        y: u * u * u * from.y + 3 * u * u * t * s[0]!.y + 3 * u * t * t * s[1]!.y + t * t * t * s[2]!.y,
+      }
+      const prev = out.at(-1)?.p ?? from
+      const len = dist(prev, p) || 1
+      out.push({ p, normal: { x: -(p.y - prev.y) / len, y: (p.x - prev.x) / len } })
+    }
+    from = s[2]!
+  }
+  return out
+}
+
+/** плашка подписи — на своей линии у места, которое отвела библиотека; если там её режет
+ *  чужая линия или она наезжает на узел — дальше по линии, в первом свободном месте
+ *  (крайний случай — рядом с линией). Большие плашки выбирают первыми */
+function placeLabel(e: DiagramEdge, preferred: Pt, own: { p: Pt; normal: Pt }[],
+                    lines: Map<DiagramEdge, { p: Pt; normal: Pt }[]>, nodes: Box[], placed: Box[]): void {
+  const { w, h } = e.label
+  const boxAt = (c: Pt): Box => ({ x: c.x, y: c.y, w, h })
+  const free = (box: Box): boolean =>
+    !nodes.some((n) => hit(box, n, DIAGRAM.labelGap)) && !placed.some((l) => hit(box, l, DIAGRAM.labelGap)) &&
+    ![...lines].some(([o, pts]) => o !== e && pts.some((q) => within(q.p, box, -DIAGRAM.labelGap)))
+  // опорная точка — ближайшая к месту библиотеки; от неё — в обе стороны
+  let start = 0
+  for (let i = 1; i < own.length; i++) if (dist(own[i]!.p, preferred) < dist(own[start]!.p, preferred)) start = i
+  const order = own.map((_, i) => i).sort((a, b) => Math.abs(a - start) - Math.abs(b - start))
+  // сначала — на линии и с запасом линии у узла (иначе от выхода до плашки — огрызок),
+  // затем — на линии вплотную к концам, в крайнем случае — рядом с линией
+  const tiers: [onLine: boolean, room: number][] = [[true, 28], [true, 16], [false, 16]]
+  for (const [onLine, room] of tiers) {
+    for (const i of order) {
+      const s = own[i]!
+      for (const sign of onLine ? [0] : [1, -1]) {
+        const off = sign * (h / 2 + 6)
+        const c: Pt = { x: s.p.x + s.normal.x * off, y: s.p.y + s.normal.y * off }
+        // не накрывать свой выход и свою стрелку
+        if (dist(c, e.points[0]!) < w / 2 + room || dist(c, e.points.at(-1)!) < w / 2 + room) continue
+        const box = boxAt(c)
+        if (!free(box)) continue
+        e.label.x = c.x; e.label.y = c.y
+        placed.push(box)
+        return
+      }
+    }
+  }
+  const s = own[start]!
+  e.label.x = s.p.x; e.label.y = s.p.y
+  placed.push(boxAt(s.p))
+}
+
+export function layoutMachine(machine: StateMachine): DiagramLayout {
+  const { nodeH, lineH, charW, nodeCharW, labelChars, nodeChars, nodePad, iconW,
+          nodeMinW, nodeMaxW, start: START_SIZE, pad } = DIAGRAM
+
+  // линии: одна пара «источник → цель»; без смены состояния — отдельно
+  const groups = new Map<string, DiagramEdge>()
   const noChange: MachineTransition[] = []
   for (const t of machine.transitions) {
     if (!changesState(t)) { noChange.push(t); continue }
     const src = t.from.filter((s) => s !== t.to) // «сам в себя» — смены состояния нет
-    const key = [...src].sort().join(',') + '>' + t.to
-    const g = groups.get(key)
-    if (g) g.items.push(t)
-    else groups.set(key, { items: [t], srcIdx: src.map(indexOf), toIdx: indexOf(t.to as string) })
-  }
-
-  const edges: DiagramEdge[] = []
-  for (const [key, g] of groups) {
-    // создание — из начальной точки (источников нет)
-    const srcXs = g.srcIdx.length ? g.srcIdx.map((i) => r(xs[i] + srcDx)) : [startX]
-    const toX = r(xs[g.toIdx] - dstDx)
-    const all = [...srcXs, toX]
-    // подпись (lines, labelW) и её место (midX) — ниже, когда известны ярусы и точки входа
-    edges.push({
-      key, title: g.items.map((t) => t.label).join(', '), items: g.items,
-      srcIdx: g.srcIdx, srcXs, toIdx: g.toIdx, toX,
-      min: Math.min(...all), max: Math.max(...all), midX: 0,
-      back: g.srcIdx.length > 0 && g.srcIdx.every((i) => i > g.toIdx),
-      lines: [], labelW: 0, level: 0, d: '', labelY: 0, infoX: 0, infoY: 0,
-    })
-  }
-
-  assignLevels(edges.filter((e) => !e.back))
-  assignLevels(edges.filter((e) => e.back))
-
-  // линии, приходящие в одно состояние с одной стороны ряда, входят в разных точках
-  // (иначе — одна стрелка на несколько переходов); нижний ярус — ближе к центру узла
-  const drops = new Map<string, number>()
-  for (const e of [...edges].sort((a, b) => a.level - b.level)) {
-    const key = `${e.back}${e.toIdx}`
-    const k = drops.get(key) ?? 0
-    drops.set(key, k + 1)
-    e.toX -= k * DIAGRAM.dstStep
-  }
-  for (const e of edges) {
-    e.min = Math.min(...e.srcXs, e.toX)
-    e.max = Math.max(...e.srcXs, e.toX)
-    // вертикали линий верхних ярусов того же направления проходят через эту линию —
-    // подпись обходит и их
-    const crossing = edges.filter((o) => o !== e && o.back === e.back && o.level > e.level)
-      .flatMap((o) => [...o.srcXs, o.toX]).filter((x) => x > e.min && x < e.max)
-    // подпись — не шире самого широкого свободного промежутка линии: у короткой линии
-    // (сессия: семь состояний, соседние — 87 единиц) длинная подпись ложилась на ствол и
-    // стрелку; слово длиннее предела переноса — строкой целиком
-    const ps = [...e.srcXs, e.toX, ...crossing].sort((a, b) => a - b)
-    const widest = Math.max(...ps.slice(1).map((b, i) => b - ps[i]!))
-    const chars = Math.max(6, Math.min(labelChars, Math.floor((widest - 24) / charW)))
-    e.lines = e.items.flatMap((t) => wrapText(t.label, chars))
-    e.labelW = Math.max(...e.lines.map((l) => l.length)) * charW
-    e.midX = r(labelCenter([...e.srcXs, e.toX], e.labelW, e.toX, e.back, crossing))
-  }
-  const topLines = laneLines(edges.filter((e) => !e.back))
-  const botLines = laneLines(edges.filter((e) => e.back))
-  const cum = (lines: number[], upTo: number): number =>
-    lines.slice(0, upTo + 1).reduce((s, l) => s + laneH(l), 0)
-  const half = nodeH / 2
-  const nodeTop = pad + topLines.reduce((s, l) => s + laneH(l), 0)
-  const nodeBot = nodeTop + nodeH
-
-  for (const e of edges) {
-    const y = e.back ? nodeBot + cum(botLines, e.level) : nodeTop - cum(topLines, e.level)
-    if (!e.back) {
-      e.d = [
-        // создание выходит из верха начальной точки
-        ...e.srcXs.map((x) => `M ${x} ${x === startX ? nodeTop + half - 8 : nodeTop} V ${y}`),
-        `M ${e.min} ${y} H ${e.max}`,
-        `M ${e.toX} ${y} V ${nodeTop - 5}`,
-      ].join(' ')
-      // подпись под линией — в пространстве своего уровня
-      e.labelY = y + lineH
-    } else {
-      e.d = [
-        ...e.srcXs.map((x) => `M ${x} ${nodeBot} V ${y}`),
-        `M ${e.min} ${y} H ${e.max}`,
-        `M ${e.toX} ${y} V ${nodeBot + 5}`,
-      ].join(' ')
-      // подпись над линией
-      e.labelY = y - 6 - lineH * (e.lines.length - 1)
+    for (const s of src.length ? src : [null]) {
+      const key = `${s}>${t.to}`
+      const e = groups.get(key) ?? {
+        key, title: '', items: [], src: s, dst: t.to as string, points: [], d: '', lines: [],
+        label: { x: 0, y: 0, w: 0, h: 0 }, back: false,
+      }
+      e.items.push(t)
+      groups.set(key, e)
     }
-    // значок i — на самой линии у конца подписи со стороны стрелки: над текстом ему в узких
-    // линиях нет места (сессия), а в пределах подписи вертикалей нет по построению
-    e.infoX = r(e.back ? e.midX - e.labelW / 2 + 6 : e.midX + e.labelW / 2 - 6)
-    e.infoY = y
+  }
+  const edges = [...groups.values()]
+  const nodes: DiagramNode[] = machine.places.map((p) => {
+    const lines = wrapText(p.label, nodeChars)
+    const w = Math.max(nodeMinW, Math.min(nodeMaxW,
+      Math.max(...lines.map((l) => l.length)) * nodeCharW + nodePad))
+    return { name: p.name, label: p.label, lines, x: 0, y: 0, w, final: !edges.some((e) => e.src === p.name) }
+  })
+
+  const g = new dagre.graphlib.Graph({ multigraph: true })
+  g.setGraph({ rankdir: 'LR', nodesep: 30, ranksep: 40 })
+  g.setNode(START, { width: START_SIZE, height: START_SIZE })
+  for (const n of nodes) g.setNode(n.name, { width: n.w, height: nodeH })
+  for (const e of edges) {
+    // несколько переходов на одной линии: название первого и число остальных — плашка
+    // со всеми названиями была размером с узел и перекрывала соседние линии
+    const [first, ...rest] = e.items
+    e.lines = wrapText(rest.length ? `${first!.label} +${rest.length}` : first!.label, labelChars)
+    e.label.w = Math.max(...e.lines.map((l) => l.length)) * charW + iconW
+    e.label.h = e.lines.length * lineH + 8
+    g.setEdge(e.src ?? START, e.dst, { width: e.label.w, height: e.label.h }, e.key)
+  }
+  dagre.layout(g)
+
+  const at = (name: string): Pt => {
+    const v = g.node(name) as { x: number; y: number }
+    return { x: v.x, y: v.y }
+  }
+  for (const n of nodes) Object.assign(n, at(n.name))
+  const start = at(START)
+  for (const e of edges) {
+    const { points } = g.edge(e.src ?? START, e.dst, e.key) as { points: Pt[]; x: number }
+    e.points = points.map((p) => ({ x: p.x, y: p.y }))
+    e.back = e.src !== null && at(e.src).x > at(e.dst).x
+    e.title = e.items.map((t) => t.label).join(', ')
   }
 
-  const belowH = botLines.reduce((s, l) => s + laneH(l), 0)
-  const nodes: DiagramNode[] = places.map((p, i) => ({
-    name: p.name, label: p.label, lines: wrapText(p.label, nodeChars), x: r(xs[i]), w: r(nodeW),
-    final: !edges.some((e) => e.srcIdx.includes(i)),
-  }))
-  return { nodes, edges, noChange, startX, rowY: nodeTop + half, h: nodeBot + belowH + pad }
+  const boxOf = (name: string): Box => {
+    if (name === START) return { ...start, w: START_SIZE, h: START_SIZE }
+    const n = nodes.find((x) => x.name === name)!
+    return { x: n.x, y: n.y, w: n.w, h: nodeH }
+  }
+  const ins = spreadPorts(edges, boxOf)
+  const out = (e: DiagramEdge): Side => (e.src === null ? 'right' : sideOf(boxOf(e.src), e.points[0]!))
+  const segs = new Map(edges.map((e) => [e, curve(e.points, out(e), ins.get(e)!)]))
+  const lines = new Map([...segs].map(([e, s]) => [e, samples(e.points, s)]))
+
+  // плашки подписей: сперва крупные — у них меньше свободных мест
+  const nodeBoxes = nodes.map((n) => boxOf(n.name))
+  const placed: Box[] = []
+  for (const e of [...edges].sort((a, b) => b.label.w * b.label.h - a.label.w * a.label.h || (a.key < b.key ? -1 : 1))) {
+    const { x } = g.edge(e.src ?? START, e.dst, e.key) as { x: number }
+    const preferred = e.points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best))
+    placeLabel(e, preferred, lines.get(e)!, lines, nodeBoxes, placed)
+  }
+
+  // границы схемы — по всему нарисованному (плашки и кривые выходят за сетку библиотеки)
+  const xs: number[] = [], ys: number[] = []
+  const add = (p: Pt): void => { xs.push(p.x); ys.push(p.y) }
+  for (const b of [...nodeBoxes, ...placed]) {
+    xs.push(b.x - b.w / 2, b.x + b.w / 2)
+    ys.push(b.y - b.h / 2, b.y + b.h / 2)
+  }
+  xs.push(start.x - 7, start.x + 7)
+  ys.push(start.y - 7, start.y + 7)
+  for (const s of segs.values()) for (const seg of s) seg.forEach(add)
+  const dx = pad - Math.min(...xs), dy = pad - Math.min(...ys)
+  const move = (p: Pt): void => { p.x += dx; p.y += dy }
+  for (const n of nodes) { n.x += dx; n.y += dy }
+  move(start)
+  for (const e of edges) {
+    e.points.forEach(move)
+    move(e.label)
+    e.d = toPath(e.points, curve(e.points, out(e), ins.get(e)!))
+  }
+  return {
+    nodes, edges, noChange, start,
+    w: r(Math.max(...xs) - Math.min(...xs) + 2 * pad), h: r(Math.max(...ys) - Math.min(...ys) + 2 * pad),
+  }
 }
 
 /** переходы со сменой состояния из состояния — для попапа состояния (создание — не из состояния) */

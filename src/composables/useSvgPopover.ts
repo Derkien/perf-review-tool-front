@@ -2,12 +2,14 @@
  *  PrimeVue Popover к SVG-элементам не привязывается (улетает «в потолок») — попап
  *  свой, абсолютный, в корне схемы; координаты viewBox пересчитываются в пиксели.
  *  Общая композиция для схемы цикла и графиков машин раздела. */
-import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
 
 export type SvgPopover<T> = T & { style: Record<string, string> }
 
+/** viewBoxWidth — ширина viewBox схемы в её единицах (число или геттер: у графика машины
+ *  она своя у каждой раскладки) */
 export function useSvgPopover<T extends object>(
-  hostEl: Ref<HTMLElement | null>, viewBoxWidth: number, popWidth = 400,
+  hostEl: Ref<HTMLElement | null>, viewBoxWidth: MaybeRefOrGetter<number>, popWidth = 400,
 ) {
   const pop = ref<SvgPopover<T> | null>(null)
 
@@ -28,7 +30,7 @@ export function useSvgPopover<T extends object>(
     if (!svg || !hostEl.value) return
     const rect = svg.getBoundingClientRect()
     const host = hostEl.value.getBoundingClientRect()
-    const scale = rect.width / viewBoxWidth
+    const scale = rect.width / toValue(viewBoxWidth)
     placeAtPx(svgX * scale + (rect.left - host.left), svgY * scale + (rect.top - host.top), body)
   }
 

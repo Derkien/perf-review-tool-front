@@ -162,14 +162,18 @@ export class StateMachinesPage extends AdminPage {
     return this.page.getByTestId(`sm-node-${name}`)
   }
 
-  /** линия перехода графика по именам переходов (параллельные — через «+») */
-  edge(names: string): Locator {
-    return this.page.getByTestId(`sm-edge-${names}`)
+  /** линия перехода графика по именам переходов (параллельные — через «+»); переход из
+   *  нескольких состояний — своя линия из каждого: from задаёт источник, иначе — первая */
+  edge(names: string, from?: string): Locator {
+    return this.page.locator(from
+      ? `[data-testid="sm-edge-${names}"][data-from="${from}"]`
+      : `[data-testid="sm-edge-${names}"]`).first()
   }
 
   /** значок «i» линии перехода */
-  edgeInfo(names: string): Locator {
-    return this.page.getByTestId(`sm-info-${names}`)
+  edgeInfo(names: string, from?: string): Locator {
+    return from ? this.edge(names, from).getByTestId(`sm-info-${names}`)
+      : this.page.getByTestId(`sm-info-${names}`).first()
   }
 
   /** значок «i» состояния */

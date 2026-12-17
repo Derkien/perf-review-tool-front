@@ -135,6 +135,11 @@ test('схемы: переключатель машин на одной стра
   }))
   expect(marks.arrows, 'у каждой линии — стрелка').toBeGreaterThan(0)
   expect(marks.dots, 'точки начала у линий с источниками').toBeGreaterThan(0)
+  // переход из нескольких состояний — своя линия из каждого; назад — линия возврата;
+  // параллельные переходы (отправить, отклонить правку) — одна линия
+  await expect(sm.edge('submit', 'draft')).toHaveAttribute('data-dir', 'fwd')
+  await expect(sm.edge('submit', 'edit-open')).toHaveAttribute('data-dir', 'back')
+  await expect(sm.edge('submit+decline_edit', 'edit-requested')).toHaveAttribute('data-dir', 'back')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02c-type-self-review-graph.png` })
   // «назад» браузера возвращает туда, откуда пришли в раздел, а не листает машины
   await page.goBack()
