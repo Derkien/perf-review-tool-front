@@ -477,10 +477,12 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const sm = new StateMachinesPage(page)
     const assignments = new AssignmentsPage(page)
     await sm.openType('review_cycle')
-    // значок ✓ на каждом переходе, создающем задания (на стенде их два) + info-строка
-    await expect(sm.assignmentBadge()).toBeVisible()
-    await sm.assignmentBadge().click()
-    await expect(sm.assignmentLine()).toContainText('Создаёт задания:')
+    // значок задания на каждом переходе, который их создаёт (на стенде таких два):
+    // старт сбора ачивок и старт оценок пиров; по значку — info со строкой заданий
+    await expect(sm.badge('assignments', 'start_self_review')).toBeVisible()
+    await expect(sm.badge('assignments', 'start_peer_review')).toBeVisible()
+    await sm.badge('assignments', 'start_self_review').click()
+    await expect(sm.pop).toContainText('Создаёт задания:')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/14-workflow-badges.png' })
     // вкладка «Задания» — тот же гайд сверху (14.1)
     await assignments.open()
