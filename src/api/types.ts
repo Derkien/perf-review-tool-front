@@ -128,27 +128,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/competencies/session-workflow": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Competency Session Workflow
-         * @description Каталог машины состояний сессии: места и переходы — данные для
-         *     «Матрицы переходов» в админке (design реш. D5).
-         */
-        get: operations["competency_session_workflow_api_v1_admin_competencies_session_workflow_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/competency-reassessment/draft": {
         parameters: {
             query?: never;
@@ -4131,6 +4110,8 @@ export interface components {
         TransitionOut: {
             /** Actors */
             actors: string;
+            /** Birth Places */
+            birth_places: string[];
             /** Effects */
             effects: string[];
             /** From */
@@ -4496,26 +4477,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    competency_session_workflow_api_v1_admin_competencies_session_workflow_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };

@@ -1,6 +1,6 @@
 <template>
   <!-- Матрица «действие × состояние → что будет» из каталога стейт-машины — одна
-       на все пять типов (openspec entity-state-transitions-journal, D8). Строка
+       на все машины (openspec entity-state-transitions-journal, D8). Строка
        раскрывается: кто вправе, условия, последствия, где в интерфейсе -->
   <div data-testid="sm-matrix">
     <div class="muted small" style="margin-bottom: 6px">
@@ -61,7 +61,12 @@ function placeLabel(place: string): string {
 function cell(t: StateMachine['transitions'][number], place: string | null): string {
   const applies = place === null ? t.from.length === 0 : t.from.includes(place)
   if (!applies) return '—'
-  return t.to === null ? 'без смены' : `→ ${placeLabel(t.to)}`
+  if (t.to === null) return 'без смены'
+  // переход создания, где стартовое состояние выбирает создатель (цикл: стадия):
+  // to — состояние по умолчанию, варианты — в birth_places
+  return t.birth_places.length > 1
+    ? `→ ${placeLabel(t.to)} или иное стартовое состояние`
+    : `→ ${placeLabel(t.to)}`
 }
 </script>
 

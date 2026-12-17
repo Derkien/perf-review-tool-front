@@ -13,9 +13,9 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(
                    places: { name: string; label: string; description: string }[],
                    transitions: { name: string; label: string; actors: string; from: string[];
                                   to: string | null; preconditions: string[]; effects: string[]
-                                  ui: string }[]) =>
-    ({ type, title, description, places, transitions })
-  // каталог сессии — прежняя форма матрицы (change assessment-session-admin-registry)
+                                  ui: string; birth_places?: string[] }[]) =>
+    ({ type, title, description, places,
+       transitions: transitions.map((t) => ({ birth_places: [], ...t })) })
   const SESSION = machine('assessment_session', 'Ассесмент-сессия',
     'Жизненный цикл сессии оценки компетенций',
     [
@@ -44,7 +44,10 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(
   const CYCLE = machine('review_cycle', 'Цикл ревью', 'Стадии цикла перф-ревью',
     [{ name: 'preparation', label: 'подготовка', description: 'состав цикла' },
      { name: 'closed', label: 'закрыт', description: 'итоги подведены' }],
-    [{ name: 'cancel', label: 'Отменить цикл', actors: 'админ', from: ['preparation'],
+    [{ name: 'create', label: 'Создать цикл', actors: 'админ', from: [], to: 'preparation',
+       birth_places: ['preparation', 'closed'],
+       preconditions: ['стартовую стадию выбирает создатель'], effects: [], ui: 'дашборд' },
+     { name: 'cancel', label: 'Отменить цикл', actors: 'админ', from: ['preparation'],
       to: 'closed', preconditions: [], effects: [], ui: 'дашборд' }])
   // все 13 машин каталога — в порядке реестра API (обзор строит пилюли из каталога)
   const MACHINES = { types: [
@@ -412,6 +415,15 @@ describe('страница типа', () => {
     // заголовок — название типа с крошкой назад к обзору; журнал — этого типа
     expect(current.find('h1').text()).toContain('Ассесмент-сессия')
     expect(current.find('[data-testid="sm-back"]').attributes('to')).toBe('/admin/state-machines')
+  })
+
+  it('переход создания с выбором стартового состояния: состояние по умолчанию и выбор названы в матрице', async () => {
+    setAuth(AUDIT)
+    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+    mountAdmin()
+    await settle()
+    const row = current.findAll('tr').find((r) => r.find('[data-testid="sm-row-create"]').exists())!
+    expect(row.text()).toContain('→ подготовка или иное стартовое состояние')
   })
 
   it('раскрытие строки: кто, условия, последствия, где в интерфейсе', async () => {

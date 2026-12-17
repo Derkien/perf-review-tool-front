@@ -1728,14 +1728,9 @@ export const reassessmentApi = {
   },
 }
 
-// ---- реестр сессий ассесмента в админке (change assessment-session-admin-registry)
+// ---- реестр сессий ассесмента в админке (change assessment-session-admin-registry) ----
+// Каталог машины сессии — единый каталог машин: statesApi.machines (StateMachinesSection).
 
-/** Каталог машины состояний: места и переходы — данные для «Матрицы переходов». */
-export type SessionWorkflow = {
-  places: { name: string; label: string; description: string }[]
-  transitions: { name: string; label: string; actors: string; from: string[]
-    to: string | null; preconditions: string[]; effects: string[]; ui: string }[]
-}
 /** Строка реестра сессий (GET /admin/competency-sessions). */
 export type AdminSessionRow = {
   id: number; employee: { id: number; full_name: string }
@@ -1862,11 +1857,6 @@ export type ResponsibleChange = {
 /** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
  *  и отметки — только администратор (403 бэка, кнопки скрыты не-админу). */
 export const adminSessionsApi = {
-  async workflow(): Promise<SessionWorkflow> {
-    const { data, error } = await client.GET('/admin/competencies/session-workflow')
-    if (error) raise(error, '/admin/competencies/session-workflow')
-    return data as never
-  },
   /** counts — числа плашек быстрых фильтров под остальными условиями (без статуса
    *  и без самих плашек); сортировка — sort_by из колонок: id, kind, assignee,
    *  subject, status, due_date, launch, updated */
