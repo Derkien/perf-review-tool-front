@@ -73,7 +73,7 @@
           <p class="wf-pop-desc"><b>{{ t.label }}</b>
             <span class="muted"> · {{ t.from.map(labelOf).join(', ') || 'нет' }} → {{ t.to ? labelOf(t.to) : 'без смены' }}</span>
           </p>
-          <TransitionDetails :transition="t" />
+          <TransitionDetails :transition="t" stacked />
         </div>
       </template>
     </div>

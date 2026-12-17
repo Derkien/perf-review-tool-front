@@ -57,12 +57,19 @@ test('журнал — отдельный раздел: показывает р�
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-journal.png` })
 })
 
-test('плавающая шапка: при прокрутке журнала фильтры прибиты к верху, заголовки колонок — под ними', async ({ page }) => {
+test('плавающая шапка: при прокрутке журнала фильтры прибиты к верху, заголовки колонок — под ними', async ({ page, request }) => {
+  // тест самодостаточен: журнал делает длинным сам (на «бедном» шарде сид даёт мало
+  // переходов, странице нечего прокручивать) — несколько циклов «сброс → запуск
+  // сессии», каждый пишет строки запуска, сторон, заданий и отмен
+  const eid = await employeeId(request, SUBJECT.email)
+  for (let i = 0; i < 4; i++) await freshSession(request, eid)
+
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.openJournal()
   await sm.journalTable.locator('tbody tr').first().waitFor()
-  // журнал длинный (страница 50 строк) — прокручиваем за шапку
+  expect(await sm.journalTable.locator('tbody tr').count(), 'журнал длинный — больше экрана').toBeGreaterThanOrEqual(20)
+  // прокручиваем за шапку
   await page.evaluate(() => window.scrollTo(0, 600))
   await page.waitForTimeout(200)
   const stuck = await sm.stickyGeometry()
