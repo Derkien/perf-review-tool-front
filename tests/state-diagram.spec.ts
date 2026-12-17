@@ -88,17 +88,23 @@ describe('раскладка графика: линии и состояния', 
     expect(relaunch.srcIdx).toEqual([1])  // только «на утверждении»
   })
 
-  it('линии одного уровня и направления не пересекаются по горизонтали; уровни пронумерованы с нуля', () => {
+  it('у каждой линии свой ярус (не сливаются), короче — ниже; в одно состояние — разные входы', () => {
+    const span = (e: { max: number; min: number }) => e.max - e.min
     for (const back of [false, true]) {
       const edges = layout.edges.filter((e) => e.back === back)
-      const levels = [...new Set(edges.map((e) => e.level))].sort()
-      expect(levels).toEqual(levels.map((_, i) => i))
-      for (const level of levels) {
-        const lane = edges.filter((e) => e.level === level)
-        for (const [i, a] of lane.entries()) for (const b of lane.slice(i + 1)) {
-          expect(a.min < b.max && b.min < a.max).toBe(false)
-        }
+      // ярусы с нуля без пропусков, по одной линии на ярус
+      expect(edges.map((e) => e.level).sort((a, b) => a - b)).toEqual(edges.map((_, i) => i))
+      for (const e of edges) for (const o of edges.filter((x) => x.level < e.level)) {
+        // допуск — шаг входа: линия, входящая в занятую точку, отступает левее
+        expect(span(e)).toBeGreaterThanOrEqual(span(o) - DIAGRAM.dstStep)
       }
+    }
+    // два возврата в «в работе» — две точки входа, а не одна стрелка на оба перехода
+    const toOpen = layout.edges.filter((e) => e.back && e.toIdx === 0)
+    expect(toOpen).toHaveLength(2)
+    expect(new Set(toOpen.map((e) => e.toX)).size).toBe(2)
+    for (const e of toOpen) {
+      expect((layout.nodes[0]!.x - DIAGRAM.dstDx - e.toX) % DIAGRAM.dstStep).toBe(0)
     }
   })
 
@@ -144,6 +150,27 @@ describe('раскладка графика: линии и состояния', 
     expect(dense.nodes[1]!.lines).toEqual(['на утверждении'])
     expect(dense.nodes.at(-1)!.lines.every((line) => line.length <= 14)).toBe(true)
   })
+
+  it('подпись короткой линии переносится по ширине линии: целиком между стволом и стрелкой', () => {
+    const dense = layoutMachine({
+      ...SESSION,
+      places: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => place(n, n)),
+      transitions: [
+        tr('create', 'Создать', [], 'a'),
+        tr('short', 'Завершить сторону', ['a'], 'b'),
+        // слово длиннее предела переноса — строкой целиком
+        tr('long', 'Принудительное закрытие', ['b'], 'c'),
+      ],
+    })
+    const byName = (name: string) => dense.edges.find((e) => e.items[0]!.name === name)!
+    expect(byName('short').lines).toEqual(['Завершить', 'сторону'])
+    expect(byName('long').lines).toEqual(['Принудительное', 'закрытие'])
+    for (const name of ['create', 'short', 'long']) {
+      const e = byName(name)
+      expect(e.midX - e.labelW / 2).toBeGreaterThanOrEqual(Math.min(...e.srcXs))
+      expect(e.midX + e.labelW / 2).toBeLessThanOrEqual(e.toX)
+    }
+  })
 })
 
 describe('попапы графика: значок у линии, у состояния, действие без смены', () => {
@@ -155,6 +182,14 @@ describe('попапы графика: значок у линии, у состо
       attachTo: document.body,
     })
   }
+
+  it('начало каждой линии — точка у источника; у конца — стрелка; создание выходит из начальной точки', () => {
+    const w = mountDiagram()
+    // источников, кроме создания: 1 + 2 + 1 + 2 + 3 + 1
+    expect(w.findAll('.sm-dot')).toHaveLength(10)
+    expect(w.findAll('[data-testid^="sm-edge-"] > path').every((p) => p.attributes('marker-end') === 'url(#sm-arrow)')).toBe(true)
+    w.unmount()
+  })
 
   it('значок линии с параллельными переходами: подробности каждого — кто, условия, последствия, где', async () => {
     const w = mountDiagram()

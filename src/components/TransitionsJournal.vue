@@ -13,8 +13,6 @@
           Смены статусов всех стейт-машин: время, сущность, переход, кто и причина.
         </p>
       </div>
-      <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
-              aria-label="Обновить" v-tooltip.top="'Обновить'" @click="reload" />
     </div>
     <!-- в окне одной сущности колонки «Сущность» нет — кто это, сказано строкой над таблицей -->
     <p v-if="embedded && items[0]" class="muted small journal-note" data-testid="sm-entity-caption">
@@ -68,6 +66,12 @@
                        { value: '7', label: 'За 7 дней', count: periodCounts['7'] },
                        { value: '30', label: 'За 30 дней', count: periodCounts['30'] }]"
                      @update:model-value="setPeriod($event.length ? Number($event[0]) : null)" />
+      </template>
+      <!-- «Обновить» — в прибитом блоке фильтров (слот #actions): на виду при любой прокрутке -->
+      <template #actions>
+        <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                aria-label="Обновить" data-testid="sm-journal-refresh" v-tooltip.top="'Обновить'"
+                @click="reload" />
       </template>
       <!-- коды строк подписываются из каталога (D10); from пуст — создание, «—».
            «Кто» — второй строкой под временем (как тип под сущностью): на 1280 журнал

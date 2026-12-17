@@ -1,7 +1,7 @@
 <template>
   <!-- Журнал — единый паттерн журналов (02-TABLES §«Журналы»): заголовок панели
-       слева, «Обновить» справа в том же ряду, описание под заголовком, ниже —
-       таблица со своим блоком фильтров. Одинокого ряда с иконкой и пустой полосы нет -->
+       слева, описание под заголовком, ниже — таблица со своим блоком фильтров;
+       «Обновить» — в прибитом блоке фильтров (слот #actions) -->
   <section class="journal">
     <div class="journal-head">
       <div>
@@ -10,8 +10,6 @@
           Все доставки уведомлений (in-app и email): канал, событие, адресат, статус, попытки, ошибка.
         </p>
       </div>
-      <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
-              aria-label="Обновить" v-tooltip.top="'Обновить'" @click="load" />
     </div>
     <AppTable :value="items" size="small" :loading="loading" table-testid="outbox-table"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
@@ -23,6 +21,10 @@
               class="f-field" data-testid="filter-channel" @change="reload" />
       <Select v-model="status" :options="STATUSES" placeholder="Статус" show-clear size="small"
               class="f-field" data-testid="filter-status" @change="reload" />
+    </template>
+    <template #actions>
+      <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+              aria-label="Обновить" v-tooltip.top="'Обновить'" @click="load" />
     </template>
     <Column field="at" header="Время" sortable>
       <template #body="{ data: m }">{{ m.created_at ? new Date(m.created_at).toLocaleString('ru') : '' }}</template>

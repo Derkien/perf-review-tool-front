@@ -15,9 +15,10 @@
         <template #title>{{ cycle.name }}</template>
         <template #content>
           <Tag :value="stageLabel" :severity="cycle.stage === 'cancelled' ? 'danger' : cycle.stage === 'closed' ? 'success' : 'info'" />
-          <!-- машина цикла — в разделе «Схемы переходов» (D9); история — окном
-               переходов, дашборд не уводит (D20) -->
-          <router-link v-if="auth.can('ROLE_R_AUDIT')" to="/admin/state-machines/review_cycle" class="ulink small"
+          <!-- машина цикла — в разделе «Схемы переходов» (D9), ссылка — управляющим циклами
+               (D26); история — окном переходов, дашборд не уводит (D20) -->
+          <router-link v-if="auth.canAny('ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE')"
+                       to="/admin/state-machines/review_cycle" class="ulink small"
                        data-testid="cycle-machine-link" style="margin-left: 8px">Стейт-машина →</router-link>
           <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px"
                                  testid="cycle-transitions-link"

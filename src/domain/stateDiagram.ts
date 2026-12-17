@@ -1,6 +1,7 @@
 /** Раскладка графика стейт-машины из каталога (openspec entity-state-transitions-journal,
  *  D21; компонент — StateMachineDiagram). Состояния — в ряд по порядку каталога, создание —
- *  из начальной точки слева; переходы вперёд — линиями над рядом, возвраты — под рядом.
+ *  из начальной точки слева; переходы вперёд — линиями над рядом, возвраты — под рядом,
+ *  каждая линия — на своём ярусе.
  *  Переходы с одним набором источников и одной целью — одна линия (подписи друг под
  *  другом); действия без смены состояния (`to` пуст или равен каждому источнику) —
  *  отдельным списком. Раскладки-библиотеки нет: одна детерминированная раскладка. */
@@ -19,10 +20,13 @@ export const DIAGRAM = {
   /** исходящие линии выходят из узла правее центра, входящие входят левее — у узла
    *  полного графа (номинация) стрелка «в» и линия «из» не сливаются */
   srcDx: 20, dstDx: 20,
+  /** шаг точек входа линий, приходящих в одно состояние */
+  dstStep: 12,
 } as const
 
 export type DiagramEdge = {
   key: string; title: string; items: MachineTransition[]; srcIdx: number[]; srcXs: number[]
+  toIdx: number
   toX: number; min: number; max: number; midX: number; back: boolean; lines: string[]; labelW: number
   level: number; d: string; labelY: number; infoX: number; infoY: number
 }
@@ -41,35 +45,41 @@ export type DiagramLayout = {
 const r = (v: number): number => Math.round(v)
 const laneH = (lines: number): number => 16 + DIAGRAM.lineH * lines
 
-/** уровни линий одного направления: линия занимает первый уровень, где её отрезок
- *  не пересекает отрезки уже поставленных; короткие ставятся первыми.
- *  Возвращает число строк подписи по уровням */
-function assignLevels(list: DiagramEdge[]): number[] {
-  const lanes: DiagramEdge[][] = []
-  ;[...list].sort((a, b) => (a.max - a.min) - (b.max - b.min)).forEach((e) => {
-    let l = 0
-    while (lanes[l]?.some((o) => e.min < o.max && o.min < e.max)) l++
-    ;(lanes[l] ??= []).push(e)
-    e.level = l
-  })
-  return lanes.map((lane) => Math.max(...lane.map((e) => e.lines.length)))
+/** Ярусы линий одного направления: у каждой линии свой ярус — на одном ярусе разные линии
+ *  читались как одна (заказчик 17.12); короткие ниже, длинные выше */
+function assignLevels(list: DiagramEdge[]): void {
+  ;[...list]
+    .sort((a, b) => (a.max - a.min) - (b.max - b.min) || a.min - b.min)
+    .forEach((e, level) => { e.level = level })
 }
 
-/** центр подписи линии: середина промежутка между точками входа/выхода, вмещающего
- *  подпись и ближайшего к середине линии, — вертикали соседних линий не режут текст;
- *  тесно (создание) — середина линии */
-function labelCenter(points: number[], labelW: number): number {
-  const ps = [...points].sort((a, b) => a - b)
-  const mid = (ps[0] + ps[ps.length - 1]) / 2
-  let best = mid
-  let bestDist = Infinity
-  for (let i = 0; i < ps.length - 1; i++) {
-    const gap = ps[i + 1] - ps[i]
-    if (gap < labelW + 24) continue
-    const c = ps[i] + gap / 2
-    if (Math.abs(c - mid) < bestDist) { best = c; bestDist = Math.abs(c - mid) }
-  }
-  return best
+/** число строк подписи по ярусам (высота яруса — по самой многострочной его линии) */
+function laneLines(list: DiagramEdge[]): number[] {
+  return list.reduce<number[]>((acc, e) => {
+    acc[e.level] = Math.max(acc[e.level] ?? 0, e.lines.length)
+    return acc
+  }, [])
+}
+
+/** центр подписи линии — в свободном промежутке вплотную к стрелке (вперёд линия приходит
+ *  к входу слева, возврат — справа): подпись читается как имя входа в состояние-цель, а не
+ *  как имя всей «шины» из нескольких источников; там тесно — ближайший к середине линии
+ *  вмещающий промежуток; нигде не влезает — середина линии. Препятствия — вертикали самой
+ *  линии (points) и линий верхних ярусов того же направления, проходящие через неё (obstacles) */
+function labelCenter(points: number[], labelW: number, toX: number, back: boolean,
+                     obstacles: number[] = []): number {
+  const ends = [...points].sort((a, b) => a - b)
+  const mid = (ends[0]! + ends[ends.length - 1]!) / 2
+  const ps = [...ends, ...obstacles].sort((a, b) => a - b)
+  const center = ([a, b]: readonly [number, number]) => (a + b) / 2
+  const gaps = (margin: number) => ps.slice(1)
+    .map((b, i): [number, number] => [ps[i]!, b])
+    .filter(([a, b]) => b - a >= labelW + margin)
+  const byArrow = gaps(24).find(([a, b]) => (back ? a : b) === toX)
+  if (byArrow) return center(byArrow)
+  const near = gaps(24).reduce<[number, number] | null>(
+    (best, g) => !best || Math.abs(center(g) - mid) < Math.abs(center(best) - mid) ? g : best, null)
+  return near ? center(near) : mid
 }
 
 /** переход со сменой состояния: создание (из ничего) либо меняет статус хотя бы из
@@ -110,19 +120,47 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
     const srcXs = g.srcIdx.length ? g.srcIdx.map((i) => r(xs[i] + srcDx)) : [startX]
     const toX = r(xs[g.toIdx] - dstDx)
     const all = [...srcXs, toX]
-    const lines = g.items.flatMap((t) => wrapText(t.label, labelChars))
-    const labelW = Math.max(...lines.map((l) => l.length)) * charW
+    // подпись (lines, labelW) и её место (midX) — ниже, когда известны ярусы и точки входа
     edges.push({
       key, title: g.items.map((t) => t.label).join(', '), items: g.items,
-      srcIdx: g.srcIdx, srcXs, toX,
-      min: Math.min(...all), max: Math.max(...all), midX: r(labelCenter(all, labelW)),
+      srcIdx: g.srcIdx, srcXs, toIdx: g.toIdx, toX,
+      min: Math.min(...all), max: Math.max(...all), midX: 0,
       back: g.srcIdx.length > 0 && g.srcIdx.every((i) => i > g.toIdx),
-      lines, labelW, level: 0, d: '', labelY: 0, infoX: 0, infoY: 0,
+      lines: [], labelW: 0, level: 0, d: '', labelY: 0, infoX: 0, infoY: 0,
     })
   }
 
-  const topLines = assignLevels(edges.filter((e) => !e.back))
-  const botLines = assignLevels(edges.filter((e) => e.back))
+  assignLevels(edges.filter((e) => !e.back))
+  assignLevels(edges.filter((e) => e.back))
+
+  // линии, приходящие в одно состояние с одной стороны ряда, входят в разных точках
+  // (иначе — одна стрелка на несколько переходов); нижний ярус — ближе к центру узла
+  const drops = new Map<string, number>()
+  for (const e of [...edges].sort((a, b) => a.level - b.level)) {
+    const key = `${e.back}${e.toIdx}`
+    const k = drops.get(key) ?? 0
+    drops.set(key, k + 1)
+    e.toX -= k * DIAGRAM.dstStep
+  }
+  for (const e of edges) {
+    e.min = Math.min(...e.srcXs, e.toX)
+    e.max = Math.max(...e.srcXs, e.toX)
+    // вертикали линий верхних ярусов того же направления проходят через эту линию —
+    // подпись обходит и их
+    const crossing = edges.filter((o) => o !== e && o.back === e.back && o.level > e.level)
+      .flatMap((o) => [...o.srcXs, o.toX]).filter((x) => x > e.min && x < e.max)
+    // подпись — не шире самого широкого свободного промежутка линии: у короткой линии
+    // (сессия: семь состояний, соседние — 87 единиц) длинная подпись ложилась на ствол и
+    // стрелку; слово длиннее предела переноса — строкой целиком
+    const ps = [...e.srcXs, e.toX, ...crossing].sort((a, b) => a - b)
+    const widest = Math.max(...ps.slice(1).map((b, i) => b - ps[i]!))
+    const chars = Math.max(6, Math.min(labelChars, Math.floor((widest - 24) / charW)))
+    e.lines = e.items.flatMap((t) => wrapText(t.label, chars))
+    e.labelW = Math.max(...e.lines.map((l) => l.length)) * charW
+    e.midX = r(labelCenter([...e.srcXs, e.toX], e.labelW, e.toX, e.back, crossing))
+  }
+  const topLines = laneLines(edges.filter((e) => !e.back))
+  const botLines = laneLines(edges.filter((e) => e.back))
   const cum = (lines: number[], upTo: number): number =>
     lines.slice(0, upTo + 1).reduce((s, l) => s + laneH(l), 0)
   const half = nodeH / 2
@@ -130,9 +168,8 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
   const nodeBot = nodeTop + nodeH
 
   for (const e of edges) {
-    e.infoX = r(e.midX + e.labelW / 2 + 11)
+    const y = e.back ? nodeBot + cum(botLines, e.level) : nodeTop - cum(topLines, e.level)
     if (!e.back) {
-      const y = nodeTop - cum(topLines, e.level)
       e.d = [
         // создание выходит из верха начальной точки
         ...e.srcXs.map((x) => `M ${x} ${x === startX ? nodeTop + half - 8 : nodeTop} V ${y}`),
@@ -141,9 +178,7 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
       ].join(' ')
       // подпись под линией — в пространстве своего уровня
       e.labelY = y + lineH
-      e.infoY = y + 9
     } else {
-      const y = nodeBot + cum(botLines, e.level)
       e.d = [
         ...e.srcXs.map((x) => `M ${x} ${nodeBot} V ${y}`),
         `M ${e.min} ${y} H ${e.max}`,
@@ -151,8 +186,11 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
       ].join(' ')
       // подпись над линией
       e.labelY = y - 6 - lineH * (e.lines.length - 1)
-      e.infoY = e.labelY - 3.5
     }
+    // значок i — на самой линии у конца подписи со стороны стрелки: над текстом ему в узких
+    // линиях нет места (сессия), а в пределах подписи вертикалей нет по построению
+    e.infoX = r(e.back ? e.midX - e.labelW / 2 + 6 : e.midX + e.labelW / 2 - 6)
+    e.infoY = y
   }
 
   const belowH = botLines.reduce((s, l) => s + laneH(l), 0)

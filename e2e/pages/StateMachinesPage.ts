@@ -3,15 +3,19 @@ import { AdminPage } from './AdminPage'
 
 /**
  * Разделы «Схемы переходов» и «Журнал переходов» (openspec
- * entity-state-transitions-journal, ред. 3): схемы — обзор с перечнем машин и
- * страница машины (график по умолчанию, таблица за переключателем; у цикла — схема
- * стадий); журнал — отдельная страница с фильтрами, за правом ROLE_R_AUDIT.
- * Страница машины — /admin/state-machines/<тип> (типов в меню нет: перечень —
- * плитками обзора из каталога), журнал — /admin/transitions-journal.
+ * entity-state-transitions-journal, ред. 3/4): схемы — одна страница с переключателем
+ * машин над схемой (пилюли из каталога, машина сменяется на месте; график по
+ * умолчанию, таблица за переключателем; у цикла — схема стадий); журнал — отдельная
+ * страница с фильтрами и «Обновить» в прибитом блоке фильтров, за правом ROLE_R_AUDIT.
+ * Страница машины — /admin/state-machines/<тип> (типов в меню нет), журнал —
+ * /admin/transitions-journal.
  * Окно переходов сущности (ссылка «Переходы» в карточках) — entityDialog.
  */
 export class StateMachinesPage extends AdminPage {
   readonly page: Page
+  /** переключатель машин — прибитая к верху полоса пилюль; заголовок машины под ней */
+  readonly strip: Locator
+  readonly title: Locator
   /** график машины (все, кроме цикла) и схема стадий цикла — вид «График» */
   readonly diagram: Locator
   readonly schema: Locator
@@ -24,6 +28,8 @@ export class StateMachinesPage extends AdminPage {
   readonly journal: Locator
   readonly journalFilters: Locator
   readonly journalTable: Locator
+  /** «Обновить» — в прибитом блоке фильтров */
+  readonly refresh: Locator
   readonly filterType: Locator
   readonly filterTransition: Locator
   readonly filterState: Locator
@@ -40,6 +46,8 @@ export class StateMachinesPage extends AdminPage {
   constructor(page: Page) {
     super(page)
     this.page = page
+    this.strip = page.locator('.sm-types')
+    this.title = page.locator('.sm-title')
     this.diagram = page.getByTestId('sm-diagram')
     this.schema = page.locator('.wf-schema')
     this.view = page.getByTestId('sm-view')
@@ -48,6 +56,7 @@ export class StateMachinesPage extends AdminPage {
     this.journal = page.getByTestId('sm-journal')
     this.journalFilters = this.journal.locator('.app-table-filters')
     this.journalTable = page.getByTestId('sm-journal-table')
+    this.refresh = this.journalFilters.getByTestId('sm-journal-refresh')
     this.filterType = page.getByTestId('sm-filter-type')
     this.filterTransition = page.getByTestId('sm-filter-transition')
     this.filterState = page.getByTestId('sm-filter-state')
@@ -59,7 +68,7 @@ export class StateMachinesPage extends AdminPage {
     this.pop = page.getByTestId('sm-pop')
   }
 
-  /** обзор схем: перечень машин из каталога */
+  /** раздел схем без машины в адресе: открыта первая машина каталога */
   async open() {
     await this.gotoSection('/admin/state-machines')
     await this.typeCard('review_cycle').waitFor()
@@ -71,12 +80,19 @@ export class StateMachinesPage extends AdminPage {
     await this.graph().waitFor()
   }
 
-  /** плитка обзора открывает страницу машины (как выбирает пользователь) */
-  async openViaTile(type: string) {
-    await this.gotoSection('/admin/state-machines')
+  /** пилюля переключателя меняет машину на месте (как выбирает пользователь) */
+  async pickMachine(type: string) {
     await this.typeCard(type).click()
     await this.page.waitForURL((u) => u.hash.includes(`/state-machines/${type}`))
     await this.graph().waitFor()
+  }
+
+  /** положение полосы переключателя после прокрутки: верх и низ в пикселях от окна */
+  async stripGeometry() {
+    return this.strip.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom) }
+    })
   }
 
   /** вид «График»: график машины, у цикла — схема стадий */
@@ -106,7 +122,7 @@ export class StateMachinesPage extends AdminPage {
     return this.journal.getByTestId(`sm-journal-row-${id}`)
   }
 
-  /** карточка машины на обзоре («Ассесмент-сессия», «Цикл ревью»…) */
+  /** пилюля машины в переключателе («Ассесмент-сессия», «Цикл ревью»…) */
   typeCard(type: string): Locator {
     return this.page.getByTestId(`sm-type-${type}`)
   }

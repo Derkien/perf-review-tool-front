@@ -1496,9 +1496,10 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
   })
 })
 
-describe('Раздел «Схемы переходов»: страница цикла (14.2, ред. 3)', () => {
+describe('Раздел «Схемы переходов»: страница цикла (14.2, ред. 3; право — ред. 4)', () => {
   it('по умолчанию график — у цикла прежняя схема стадий, матрицы на странице нет; значок только у переходов с assignments', async () => {
-    setAuth()
+    // схема цикла — только управляющим циклами (D26): права на смену стадий достаточно
+    setAuth(['ROLE_U_CYCLE_STAGE'])
     routeParams = { section: 'state-machines', id: 'review_cycle' }
     try {
       const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
@@ -1514,6 +1515,20 @@ describe('Раздел «Схемы переходов»: страница ци�
       await settle()
       expect(w.find('[data-testid="wf-assignment-line"]').text())
         .toContain('Создаёт задания: карточка селф-ревью + переоценка компетенций')
+    } finally {
+      routeParams = { id: '5' }
+    }
+  })
+
+  it('без права создавать циклы или переключать стадии машина цикла не открывается даже по прямой ссылке', async () => {
+    setAuth()
+    routeParams = { section: 'state-machines', id: 'review_cycle' }
+    try {
+      const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
+      await settle()
+      expect(w.find('[data-testid="sm-type-review_cycle"]').exists()).toBe(false)
+      expect(w.find('.wf-schema').exists()).toBe(false)
+      expect(reviewsApi.workflowSchema).not.toHaveBeenCalled()
     } finally {
       routeParams = { id: '5' }
     }

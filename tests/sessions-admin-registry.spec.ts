@@ -238,7 +238,7 @@ describe('вкладка админки (2.1)', () => {
     routeMock.params = {}
   })
 
-  it('журналы «Активность и аудит» — единая шапка: у каждой таблицы название, описание и свой «Обновить» (приёмка 16.12)', async () => {
+  it('журналы «Активность и аудит» — единая шапка (название, описание); «Обновить» каждой таблицы — в прибитом блоке фильтров', async () => {
     routeMock.params = { section: 'activity' }
     setAuth('admin', [])
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
@@ -246,21 +246,23 @@ describe('вкладка админки (2.1)', () => {
     expect(w.find('h1').text()).toBe('Активность и аудит')
     // неактивные TabPanel тоже рендерятся — скоуп на панель раздела
     const panel = w.find('[aria-label="Активность и аудит"]')
-    const heads = panel.findAll('.journal-head')
-    expect(heads.map((h) => h.find('h2').text()))
+    const journals = panel.findAll('.journal')
+    expect(journals.map((j) => j.find('.journal-head h2').text()))
       .toEqual(['Действия пользователей (навигация)', 'Аудит изменений (с diff)'])
-    // у каждой панели свой «Обновить» — иконка pi-refresh с подписью; дублей заголовков нет
-    for (const head of heads) {
-      const btn = head.find('button[aria-label="Обновить"]')
+    // у каждой таблицы свой «Обновить» (иконка pi-refresh) — в прибитом блоке фильтров;
+    // в шапке кнопок нет: там она пропадала при прокрутке (заказчик 17.12)
+    for (const j of journals) {
+      expect(j.find('.journal-head button').exists()).toBe(false)
+      expect(j.find('.journal-note').text()).not.toBe('')
+      const btn = j.find('.app-table-filters button[aria-label="Обновить"]')
       expect(btn.exists()).toBe(true)
       expect(btn.find('.pi-refresh').exists()).toBe(true)
-      expect(head.find('.journal-note').text()).not.toBe('')
     }
     expect(panel.findAll('h2').length).toBe(2)
     // «Обновить» панели перечитывает только свой журнал
     ;(adminApi.activity as ReturnType<typeof vi.fn>).mockClear()
     ;(adminApi.audit as ReturnType<typeof vi.fn>).mockClear()
-    await heads[1]!.find('button[aria-label="Обновить"]').trigger('click')
+    await journals[1]!.find('.app-table-filters button[aria-label="Обновить"]').trigger('click')
     await settle()
     expect(adminApi.audit).toHaveBeenCalledTimes(1)
     expect(adminApi.activity).not.toHaveBeenCalled()

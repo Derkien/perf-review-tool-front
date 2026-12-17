@@ -12,8 +12,6 @@
               aria-label="Выгрузить реестр" data-testid="sessions-export"
               v-tooltip.top="'Выгрузить строки реестра по текущему фильтру в xlsx'"
               @click="downloadExport" />
-      <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
-              v-tooltip.top="'Перезагрузить реестр'" @click="load" />
     </span>
   </div>
     <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
@@ -65,6 +63,11 @@
                      aria-label="На утверждении"
                      :options="[{ value: 'on-approval', label: 'На утверждении', count: counts.on_approval }]"
                      @update:model-value="setOnApproval($event.includes('on-approval'))" />
+      </template>
+      <!-- «Обновить» — в прибитом блоке фильтров (слот #actions): на виду при любой прокрутке -->
+      <template #actions>
+        <Button icon="pi pi-refresh" text rounded size="small" aria-label="Обновить"
+                v-tooltip.top="'Перезагрузить реестр'" @click="load" />
       </template>
       <!-- колонки — под экран без горизонтальной прокрутки: цель у номера сессии,
            подразделение — под сотрудником, причина — под статусом. Сортировка — серверная

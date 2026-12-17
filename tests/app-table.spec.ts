@@ -121,6 +121,36 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(withFilters.attributes('style')).toContain('--filters-h')
   })
 
+  // слот #actions (ui-design-system «Обновление таблицы — в прибитом блоке»): кнопка
+  // перечитывания живёт в блоке фильтров — в последнем его ряду, рядом со счётчиком
+  it('слот #actions — в последнем ряду блока фильтров, рядом со счётчиком строк', () => {
+    const col = () => h(Column, { field: 'name', header: 'N' })
+    const act = () => h('button', { 'aria-label': 'Обновить' }, 'r')
+    const withQuick = mount(AppTable, {
+      props: { value: rows(2), tableTestid: 'a1' },
+      slots: { default: col, filters: () => h('input'), quick: () => h('span', { class: 'chip' }, 'q'),
+               actions: act },
+    })
+    const rowsQ = withQuick.findAll('.app-table-row')
+    expect(rowsQ).toHaveLength(2)
+    expect(rowsQ[0]!.find('button').exists()).toBe(false)
+    expect(rowsQ[1]!.find('button[aria-label="Обновить"]').exists()).toBe(true)
+    expect(rowsQ[1]!.find('.app-table-count').text()).toBe('строк: 2')
+    // без быстрых фильтров последний ряд — ряд полей
+    const noQuick = mount(AppTable, {
+      props: { value: rows(2), tableTestid: 'a2' },
+      slots: { default: col, filters: () => h('input'), actions: act },
+    })
+    expect(noQuick.findAll('.app-table-row')).toHaveLength(1)
+    expect(noQuick.find('.app-table-row button[aria-label="Обновить"]').exists()).toBe(true)
+    // без слота кнопки нет
+    const bare = mount(AppTable, {
+      props: { value: rows(2), tableTestid: 'a3' },
+      slots: { default: col, filters: () => h('input') },
+    })
+    expect(bare.find('.app-table-filters button').exists()).toBe(false)
+  })
+
   it('выбор по ключам: чекбокс строки кликом, select-all с indeterminate', async () => {
     const selected = ref(new Set<string>(['2']))
     const toggle = (k: string) => {

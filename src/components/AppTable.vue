@@ -4,15 +4,19 @@
     <!-- --filters-h: высота блока фильтров замером — под неё прибиваются заголовки колонок;
          app-table-flow — таблица «течёт» со страницей: шапка прибита к странице (см. скрипт) -->
     <!-- фильтры — одним блоком над таблицей, и только здесь: поля первым рядом, быстрые
-         фильтры (плашки с числом, слот #quick) — вторым; счётчик строк — всегда -->
+         фильтры (плашки с числом, слот #quick) — вторым; счётчик строк — всегда; действия
+         над таблицей (слот #actions, например «Обновить») — рядом со счётчиком: прибиты
+         вместе с блоком, а не пропадают при прокрутке (заказчик 17.12) -->
     <div v-if="$slots.filters || $slots.quick" ref="filtersEl" class="app-table-filters">
       <div v-if="$slots.filters" class="app-table-row">
         <slot name="filters" />
         <span v-if="!$slots.quick" class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+        <slot v-if="!$slots.quick" name="actions" />
       </div>
       <div v-if="$slots.quick" class="app-table-row">
         <slot name="quick" />
         <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+        <slot name="actions" />
       </div>
     </div>
 

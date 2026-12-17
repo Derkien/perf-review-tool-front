@@ -4,10 +4,8 @@
          сохраняют раздел (единое правило навигации, приёмка 16.11);
          меню разделов — группы в боковой колонке (AppLayout) -->
     <!-- мастер запуска вместо заголовка раздела несёт хлебные крошки «Запуски › Черновик
-         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды.
-         Раздел «Схемы переходов» несёт свой заголовок: у страницы машины — название машины
-         с крошкой назад к обзору -->
-    <h1 v-if="launchEntity !== 'new' && activeSection !== 'state-machines'">{{ SECTION_LABELS[activeSection] }}</h1>
+         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды -->
+    <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
         <TabPanel value="users" aria-label="Пользователи и роли">
@@ -61,8 +59,9 @@
         </TabPanel>
         <TabPanel value="settings" aria-label="Настройки цикла">
           <!-- схема стадий переехала в раздел «Стейт-машины» (D9): здесь — ссылка на неё;
-               валидаторы переходов остаются настройками -->
-          <p style="margin:0 0 8px">
+               валидаторы переходов остаются настройками. Схема цикла — только управляющим
+               циклами (D26) -->
+          <p v-if="auth.canAny('ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE')" style="margin:0 0 8px">
             <router-link to="/admin/state-machines/review_cycle" class="ulink"
                          data-testid="cycle-state-machine-link">Стейт-машина цикла ревью — схема и переходы →</router-link>
           </p>
@@ -214,8 +213,8 @@
           <TransitionsJournalSection />
         </TabPanel>
         <TabPanel value="activity" aria-label="Активность и аудит">
-          <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы
-               своя шапка — название слева, «Обновить» справа, описание под ним -->
+          <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы своя шапка —
+               название и описание; «Обновить» — в прибитом блоке фильтров таблицы -->
           <section class="journal">
             <div class="journal-head">
               <div>
@@ -224,8 +223,6 @@
                   Переходы пользователей по разделам: время, кто, раздел, тип, детали.
                 </p>
               </div>
-              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
-                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadActivity" />
             </div>
             <AppTable :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="actTotal > JOURNAL_PAGE_SIZE"
@@ -245,6 +242,10 @@
                 <InputText v-model="actQ" placeholder="Поиск" size="small" class="w100" data-testid="filter-act-q"
                            @input="onActSearch" />
               </span>
+            </template>
+            <template #actions>
+              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadActivity" />
             </template>
             <Column field="at" header="Время" sortable>
               <template #body="{ data: a }">{{ a.at ? new Date(a.at).toLocaleString('ru') : '' }}</template>
@@ -274,8 +275,6 @@
                   Правки сущностей администрирования: время, кто, сущность, действие, diff.
                 </p>
               </div>
-              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
-                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadAudit" />
             </div>
             <AppTable :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="audTotal > JOURNAL_PAGE_SIZE"
@@ -295,6 +294,10 @@
                 <InputText v-model="audQ" placeholder="Поиск" size="small" class="w100" data-testid="filter-aud-q"
                            @input="onAudSearch" />
               </span>
+            </template>
+            <template #actions>
+              <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                      aria-label="Обновить" v-tooltip.top="'Обновить'" @click="loadAudit" />
             </template>
             <Column field="at" header="Время" sortable>
               <template #body="{ data: a }">{{ a.at ? new Date(a.at).toLocaleString('ru') : '' }}</template>
@@ -402,8 +405,10 @@ import { SECTION_LABELS, useAdminMenu } from '../layouts/adminMenu'
 import { errMsg } from '../api/errors'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
+import { useAuth } from '../stores/auth'
 
 const toast = useToast()
+const auth = useAuth()
 
 // --- URL-роутинг подразделов админки: раздел = параметр пути, рефреш сохраняет ---
 const { section: activeSection } = useAdminMenu()

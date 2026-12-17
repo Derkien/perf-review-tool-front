@@ -16,6 +16,10 @@
       <g v-for="e in layout.edges" :key="e.key" class="sm-edge" :data-dir="e.back ? 'back' : 'fwd'"
          :data-testid="`sm-edge-${e.items.map((t) => t.name).join('+')}`">
         <path :d="e.d" fill="none" stroke="#64748b" stroke-width="1.6" marker-end="url(#sm-arrow)" />
+        <!-- начало линии — точка у грани узла-источника (конец — стрелка); создание выходит
+             из начальной точки — там точка уже есть -->
+        <circle v-for="x in e.srcXs.filter((s) => s !== layout.startX)" :key="`dot-${x}`" :cx="x"
+                :cy="e.back ? nodeBot + 4 : nodeTop - 4" r="3.5" class="sm-dot" />
         <text v-for="(line, i) in e.lines" :key="i" :x="e.midX" :y="e.labelY + i * LINE_H"
               text-anchor="middle" class="sm-label sm-halo">{{ line }}</text>
         <g class="sm-info" role="button" tabindex="0" :aria-label="`О переходах: ${e.title}`"
@@ -93,6 +97,8 @@ const props = defineProps<{ machine: StateMachine }>()
 const { w: W, nodeH: NODE_H, lineH: LINE_H } = DIAGRAM
 
 const layout = computed(() => layoutMachine(props.machine))
+const nodeTop = computed(() => layout.value.rowY - NODE_H / 2)
+const nodeBot = computed(() => layout.value.rowY + NODE_H / 2)
 
 const labelOf = (name: string | null): string =>
   layout.value.nodes.find((n) => n.name === name)?.label || String(name)
@@ -122,6 +128,7 @@ function openTransition(ev: Event, items: MachineTransition[]) {
 .sm-node.final rect { stroke: #1d4ed8; stroke-width: 2.5; }
 .sm-node-label { font-size: 12px; fill: #1e293b; font-weight: 600; }
 .sm-start { fill: #334155; }
+.sm-dot { fill: #64748b; }
 .sm-info { cursor: pointer; }
 .sm-info circle { fill: #e2e8f0; stroke: #94a3b8; stroke-width: 1; }
 .sm-info:hover circle, .sm-info:focus circle { fill: #cbd5e1; }

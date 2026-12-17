@@ -7,9 +7,10 @@ import { StateMachinesPage } from './pages/StateMachinesPage'
 
 /**
  * Разделы «Схемы переходов» и «Журнал переходов» (openspec entity-state-transitions-journal,
- * ред. 3 — заказчик 17.12: журнал отдельно, схемы отдельно): журнал с фильтрами-запросами
- * и плавающей шапкой, страницы машин (график по умолчанию, таблица за переключателем,
- * у цикла — схема стадий), ссылки из интерфейсов и окно переходов сущности (D20).
+ * ред. 3/4 — заказчик 17.12: журнал отдельно, схемы отдельно; машины — переключателем на
+ * самой странице): журнал с фильтрами-запросами, плавающей шапкой и «Обновить» в прибитом
+ * блоке; страница машины (график по умолчанию, таблица за переключателем, у цикла — схема
+ * стадий), ссылки из интерфейсов и окно переходов сущности (D20).
  * Мир — сид scripts/seed_demo.py; переходы спек создаёт сам: свежая сессия Бэкендова
  * (backendov_b_b@itgri.ru, employee) даёт журналу реальный переход.
  */
@@ -54,6 +55,11 @@ test('журнал — отдельный раздел: показывает р�
   const periodResp = sm.waitForJournalParam('period_days', '7')
   await sm.chip('period-7').click()
   expect((await periodResp).status()).toBe(200)
+  // «Обновить» — в прибитом блоке фильтров: перечитывает выборку с теми же фильтрами
+  await expect(sm.refresh).toBeVisible()
+  const refreshResp = sm.waitForJournalParam('period_days', '7')
+  await sm.refresh.click()
+  expect((await refreshResp).status()).toBe(200)
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-journal.png` })
 })
 
@@ -67,8 +73,11 @@ test('плавающая шапка: при прокрутке журнала ф
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.openJournal()
-  await sm.journalTable.locator('tbody tr').first().waitFor()
-  expect(await sm.journalTable.locator('tbody tr').count(), 'журнал длинный — больше экрана').toBeGreaterThanOrEqual(20)
+  // строка данных — по тестиду ячейки: первая строка tbody успевает оказаться строкой
+  // «пусто» до прихода страницы (падение 17.12: счёт строк = 1 при 399 в ответе)
+  const rows = sm.journalTable.locator('[data-testid^="sm-journal-row-"]')
+  await rows.first().waitFor()
+  expect(await rows.count(), 'журнал длинный — больше экрана').toBeGreaterThanOrEqual(20)
   // прокручиваем за шапку
   await page.evaluate(() => window.scrollTo(0, 600))
   await page.waitForTimeout(200)
@@ -76,20 +85,29 @@ test('плавающая шапка: при прокрутке журнала ф
   expect(stuck.scrollY, 'страница прокрутилась').toBeGreaterThan(0)
   expect(stuck.filtersTop, 'блок фильтров — у верха рабочей области').toBe(0)
   expect(stuck.theadTop, 'заголовки колонок — сразу под блоком фильтров').toBe(stuck.filtersBottom)
+  // «Обновить» живёт в прибитом блоке — на прокрутке остаётся на виду
+  await expect(sm.refresh).toBeInViewport()
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01b-journal-sticky.png` })
 })
 
-test('схемы: обзор без журнала; страница машины — график по умолчанию, таблица за переключателем; у цикла — схема стадий', async ({ page }) => {
+test('схемы: переключатель машин на одной странице — график по умолчанию, таблица за переключателем; у цикла — схема стадий', async ({ page }) => {
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.open()
-  // обзор — тринадцать плиток из каталога; журнала на страницах схем нет
+  // без машины в адресе открыта первая машина каталога, она же выбрана в переключателе;
+  // машин — тринадцать; журнала на страницах схем нет
   await expect(page.locator('.sm-type')).toHaveCount(13)
   await expect(sm.journal).toHaveCount(0)
+  await expect(sm.title).toHaveText('Цикл ревью')
+  await expect(sm.typeCard('review_cycle')).toHaveAttribute('aria-selected', 'true')
 
-  // страница машины — плиткой обзора (машин в меню нет); открывается на графике
-  await sm.openViaTile('assessment_session')
+  // машина сменяется на месте: документ не перезагружается, адрес меняется заменой
+  await page.evaluate(() => { (window as unknown as { smMark: number }).smMark = 1 })
+  await sm.pickMachine('assessment_session')
   await expect(sm.matrix).toHaveCount(0)
+  await expect(sm.typeCard('assessment_session')).toHaveAttribute('aria-selected', 'true')
+  expect(await page.evaluate(() => (window as unknown as { smMark?: number }).smMark),
+    'страница не перезагружалась').toBe(1)
   await expect(sm.node('open')).toContainText('в работе')
   await expect(sm.edge('launch')).toBeVisible()
   // значок у линии — попап с подробностями перехода: кто, условия, последствия
@@ -98,9 +116,32 @@ test('схемы: обзор без журнала; страница машин�
   await expect(sm.pop).toContainText('Аннулировать сессию')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02-type-session-graph.png` })
   // клик вне попапа закрывает его
-  await page.locator('h1').click()
+  await sm.title.click()
   await expect(sm.pop).toHaveCount(0)
+
+  // полоса переключателя прибита к верху: и на прокрутке машина сменяется на месте
+  await page.evaluate(() => window.scrollTo(0, 500))
+  await page.waitForTimeout(200)
+  expect(await page.evaluate(() => window.scrollY), 'страница прокрутилась').toBeGreaterThan(0)
+  const strip = await sm.stripGeometry()
+  expect(strip.top, 'переключатель — у верха рабочей области').toBe(0)
+  await sm.pickMachine('self_review')
+  await expect(sm.title).toHaveText('Селф-ревью')
+  await page.evaluate(() => window.scrollTo(0, 0))
+  // начало и конец каждой линии отмечены: точки у источников, стрелки у целей
+  const marks = await sm.diagram.evaluate((el) => ({
+    dots: el.querySelectorAll('.sm-dot').length,
+    arrows: el.querySelectorAll('.sm-edge > path').length,
+  }))
+  expect(marks.arrows, 'у каждой линии — стрелка').toBeGreaterThan(0)
+  expect(marks.dots, 'точки начала у линий с источниками').toBeGreaterThan(0)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02c-type-self-review-graph.png` })
+  // «назад» браузера возвращает туда, откуда пришли в раздел, а не листает машины
+  await page.goBack()
+  await expect(page).not.toHaveURL(/state-machines/)
+
   // переключатель «Таблица» — матрица из каталога
+  await sm.openType('assessment_session')
   await sm.pickView('Таблица')
   await expect(sm.workflowRow('annul')).toContainText('Аннулировать сессию')
   await expect(sm.diagram).toHaveCount(0)
@@ -111,7 +152,7 @@ test('схемы: обзор без журнала; страница машин�
   await expect(sm.diagram).toBeVisible()
 
   // у цикла график — знакомая схема стадий со значками заданий
-  await sm.openViaTile('review_cycle')
+  await sm.pickMachine('review_cycle')
   await expect(sm.schema).toBeVisible()
   await expect(sm.matrix).toHaveCount(0)
   const badge = sm.assignmentBadge()
