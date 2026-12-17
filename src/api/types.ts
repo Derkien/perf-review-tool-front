@@ -727,8 +727,9 @@ export interface paths {
         };
         /**
          * State Machines
-         * @description Каталоги всех машин состояний (места и переходы с текстами). Любой
-         *     аутентифицированный (get_principal): справочные данные без PII.
+         * @description Каталоги всех машин состояний (места и переходы с текстами, гейты — с их
+         *     текущим состоянием). Любой аутентифицированный (get_principal): справочные
+         *     данные без PII.
          */
         get: operations["state_machines_api_v1_admin_state_machines_get"];
         put?: never;
@@ -2887,26 +2888,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/reviews/workflow-schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Workflow Schema
-         * @description Схема стейт-машины цикла: места (с описаниями) и переходы (с гейтами).
-         */
-        get: operations["workflow_schema_api_v1_reviews_workflow_schema_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/staff/amt/bands": {
         parameters: {
             query?: never;
@@ -4110,12 +4091,18 @@ export interface components {
         TransitionOut: {
             /** Actors */
             actors: string;
+            /** Assignments */
+            assignments?: string | null;
             /** Birth Places */
             birth_places: string[];
             /** Effects */
             effects: string[];
             /** From */
             from: string[];
+            /** Gate */
+            gate?: string | null;
+            /** Gate Enabled */
+            gate_enabled?: boolean | null;
             /** Label */
             label: string;
             /** Name */
@@ -9204,26 +9191,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    workflow_schema_api_v1_reviews_workflow_schema_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
         };

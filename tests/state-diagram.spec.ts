@@ -41,6 +41,26 @@ const SESSION: StateMachine = {
   ],
 }
 
+// цикл ревью (D28): цепочка семи стадий — слева направо шире панели, машина рисуется
+// сверху вниз; отмена — из каждой активной стадии, возврат — обратно в подготовку
+const STAGES = ['preparation', 'self-review', 'peer-review', 'leader-assessment',
+                'calibration', 'decision', 'closed']
+const STAGE_LABELS = ['подготовка', 'сбор ачивок', 'оценки пиров', 'предоценки руководителей',
+                      'калибровки', 'решения', 'закрыт']
+const NEXT = ['Начать сбор ачивок', 'Начать оценки пиров', 'Начать предоценки руководителей',
+              'Начать калибровки', 'Перейти к решениям', 'Закрыть цикл']
+const CYCLE: StateMachine = {
+  type: 'review_cycle', title: 'Цикл ревью', description: 'стадии цикла перф-ревью',
+  places: [...STAGES.map((s, i) => place(s, STAGE_LABELS[i]!)),
+           place('cancelled', 'отменён'), place('imported', 'импортирован')],
+  transitions: [
+    tr('create', 'Создать цикл', [], 'preparation'),
+    ...STAGES.slice(0, -1).map((s, i) => tr(`next${i}`, NEXT[i]!, [s], STAGES[i + 1]!)),
+    tr('cancel', 'Отменить цикл', STAGES.slice(0, -1), 'cancelled'),
+    tr('reopen', 'Вернуть в подготовку', ['cancelled'], 'preparation'),
+  ],
+}
+
 type Box = { x: number; y: number; w: number; h: number }
 const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y)
 /** коробка состояния */
@@ -78,6 +98,100 @@ const inside = (p: Pt, b: Box, tol = 0): boolean =>
   Math.abs(p.x - b.x) < b.w / 2 - tol && Math.abs(p.y - b.y) < b.h / 2 - tol
 const overlap = (a: Box, b: Box, tol = 0): boolean =>
   Math.abs(a.x - b.x) < (a.w + b.w) / 2 - tol && Math.abs(a.y - b.y) < (a.h + b.h) / 2 - tol
+
+// инварианты любой раскладки — слева направо и сверху вниз
+/** линия начинается на границе источника и заканчивается на границе цели */
+function bordersOnNodes(layout: DiagramLayout): void {
+  for (const e of layout.edges) {
+    if (e.src !== null) expect(onBorder(e.points[0]!, boxOf(layout, e.src)), `${e.key}: начало`).toBe(true)
+    expect(onBorder(e.points.at(-1)!, boxOf(layout, e.dst)), `${e.key}: конец`).toBe(true)
+  }
+}
+/** концы линий на одной грани узла — вразрядку, а не одна точка на несколько стрелок */
+function portsApart(layout: DiagramLayout): void {
+  const sides = new Map<string, Pt[]>()
+  const add = (name: string, p: Pt): void => {
+    const n = boxOf(layout, name)
+    const side = Math.abs(p.x - n.x) / (n.w / 2) > Math.abs(p.y - n.y) / (n.h / 2)
+      ? (p.x > n.x ? 'right' : 'left') : (p.y > n.y ? 'bottom' : 'top')
+    const key = `${name}:${side}`
+    sides.set(key, [...(sides.get(key) ?? []), p])
+  }
+  for (const e of layout.edges) {
+    if (e.src !== null) add(e.src, e.points[0]!)
+    add(e.dst, e.points.at(-1)!)
+  }
+  for (const [side, ps] of sides) {
+    const sorted = [...ps].sort((a, b) => (a.x - b.x) || (a.y - b.y))
+    for (let i = 1; i < sorted.length; i++) {
+      expect(dist(sorted[i - 1]!, sorted[i]!), side).toBeGreaterThanOrEqual(4)
+    }
+  }
+}
+/** плашка подписи — на своей линии и не наезжает на узлы, чужие плашки и чужие линии */
+function labelsClean(layout: DiagramLayout, curves: Map<DiagramEdge, Pt[]>): void {
+  const nodes = nodeBoxes(layout)
+  for (const e of layout.edges) {
+    const box = labelBox(e)
+    for (const n of nodes) expect(overlap(box, n, 1), `${e.key}: наезд на состояние`).toBe(false)
+    for (const o of layout.edges) {
+      if (o === e) continue
+      expect(overlap(box, labelBox(o), 1), `${e.key}: наезд на плашку ${o.key}`).toBe(false)
+      expect(curves.get(o)!.some((p) => inside(p, box, 1)), `${e.key}: линию ${o.key} закрывает`).toBe(false)
+    }
+    // своя линия проходит через плашку (плашка — на линии)…
+    expect(curves.get(e)!.some((p) => inside(p, box)), e.key).toBe(true)
+    // …и не накрыты ни точка старта, ни стрелка
+    expect(inside(e.points[0]!, box, -2), `${e.key}: плашка накрыла начало`).toBe(false)
+    expect(inside(e.points.at(-1)!, box, -2), `${e.key}: плашка накрыла конец`).toBe(false)
+  }
+}
+/** линии не сливаются: нет общего участка; линия не проходит сквозь состояния */
+function linesDistinct(layout: DiagramLayout, curves: Map<DiagramEdge, Pt[]>): void {
+  for (const a of layout.edges) {
+    const pa = curves.get(a)!
+    // чужие состояния — не пересекает; своё — покидает и не возвращается
+    for (const n of layout.nodes) {
+      if (n.name === a.src || n.name === a.dst) continue
+      expect(pa.some((p) => inside(p, boxOf(layout, n.name), 1.5)), `${a.key}: сквозь ${n.name}`).toBe(false)
+    }
+    if (a.src !== null) {
+      const own = boxOf(layout, a.src)
+      expect(pa.some((p) => dist(p, pa[0]!) > 6 && inside(p, own, 1.5)), `${a.key}: возвращается в источник`).toBe(false)
+    }
+    const target = boxOf(layout, a.dst)
+    expect(pa.some((p) => dist(p, pa.at(-1)!) > 8 && inside(p, target, 1.5)), `${a.key}: входит в цель сбоку`).toBe(false)
+    // с другой линией — общего участка нет (у общего конца и общего старта линии сходятся — это не слияние)
+    for (const b of layout.edges.filter((o) => o.key > a.key)) {
+      const pb = curves.get(b)!
+      let run = 0
+      for (const p of pa) {
+        const atEnds = [pa[0]!, pa.at(-1)!, pb[0]!, pb.at(-1)!].some((q) => dist(p, q) < 6)
+        run = !atEnds && pb.some((q) => dist(p, q) < 1.2) ? run + 1 : 0
+        expect(run, `${a.key} и ${b.key}: общий участок`).toBeLessThan(4)
+      }
+    }
+  }
+}
+/** схема вмещает всё нарисованное: линии, плашки, состояния, начальную точку */
+function fitsAll(layout: DiagramLayout): void {
+  const all: Pt[] = [layout.start]
+  for (const n of nodeBoxes(layout)) {
+    all.push({ x: n.x - n.w / 2, y: n.y - n.h / 2 }, { x: n.x + n.w / 2, y: n.y + n.h / 2 })
+  }
+  for (const e of layout.edges) {
+    const b = labelBox(e)
+    all.push({ x: b.x - b.w / 2, y: b.y - b.h / 2 }, { x: b.x + b.w / 2, y: b.y + b.h / 2 }, ...sample(e.d))
+  }
+  for (const p of all) {
+    expect(p.x).toBeGreaterThanOrEqual(0)
+    expect(p.y).toBeGreaterThanOrEqual(0)
+    expect(p.x).toBeLessThanOrEqual(layout.w)
+    expect(p.y).toBeLessThanOrEqual(layout.h)
+  }
+}
+const curvesOf = (layout: DiagramLayout): Map<DiagramEdge, Pt[]> =>
+  new Map(layout.edges.map((e) => [e, sample(e.d)]))
 
 describe('раскладка графика: линии и состояния', () => {
   const layout = layoutMachine(SESSION)
@@ -147,95 +261,23 @@ describe('раскладка графика: линии и состояния', 
   })
 
   it('линия начинается на границе источника и заканчивается на границе цели', () => {
-    for (const e of layout.edges) {
-      if (e.src !== null) expect(onBorder(e.points[0]!, boxOf(layout, e.src)), `${e.key}: начало`).toBe(true)
-      expect(onBorder(e.points.at(-1)!, boxOf(layout, e.dst)), `${e.key}: конец`).toBe(true)
-    }
+    bordersOnNodes(layout)
   })
 
   it('концы линий на одной грани узла — вразрядку, а не одна точка на несколько стрелок', () => {
-    const sides = new Map<string, Pt[]>()
-    const add = (name: string, p: Pt): void => {
-      const n = boxOf(layout, name)
-      const side = Math.abs(p.x - n.x) / (n.w / 2) > Math.abs(p.y - n.y) / (n.h / 2)
-        ? (p.x > n.x ? 'right' : 'left') : (p.y > n.y ? 'bottom' : 'top')
-      const key = `${name}:${side}`
-      sides.set(key, [...(sides.get(key) ?? []), p])
-    }
-    for (const e of layout.edges) {
-      if (e.src !== null) add(e.src, e.points[0]!)
-      add(e.dst, e.points.at(-1)!)
-    }
-    for (const [side, ps] of sides) {
-      const sorted = [...ps].sort((a, b) => (a.x - b.x) || (a.y - b.y))
-      for (let i = 1; i < sorted.length; i++) {
-        expect(dist(sorted[i - 1]!, sorted[i]!), side).toBeGreaterThanOrEqual(4)
-      }
-    }
+    portsApart(layout)
   })
 
   it('плашка подписи — на своей линии и не наезжает на узлы, чужие плашки и чужие линии', () => {
-    const nodes = nodeBoxes(layout)
-    const curves = new Map(layout.edges.map((e) => [e, sample(e.d)]))
-    for (const e of layout.edges) {
-      const box = labelBox(e)
-      for (const n of nodes) expect(overlap(box, n, 1), `${e.key}: наезд на состояние`).toBe(false)
-      for (const o of layout.edges) {
-        if (o === e) continue
-        expect(overlap(box, labelBox(o), 1), `${e.key}: наезд на плашку ${o.key}`).toBe(false)
-        expect(curves.get(o)!.some((p) => inside(p, box, 1)), `${e.key}: линию ${o.key} закрывает`).toBe(false)
-      }
-      // своя линия проходит через плашку (плашка — на линии)…
-      expect(curves.get(e)!.some((p) => inside(p, box)), e.key).toBe(true)
-      // …и не накрыты ни точка старта, ни стрелка
-      expect(dist(e.label, e.points[0]!)).toBeGreaterThan(e.label.w / 2)
-      expect(dist(e.label, e.points.at(-1)!)).toBeGreaterThan(e.label.w / 2)
-    }
+    labelsClean(layout, curvesOf(layout))
   })
 
   it('линии не сливаются: нет общего участка; линия не проходит сквозь состояния', () => {
-    const curves = new Map(layout.edges.map((e) => [e, sample(e.d)]))
-    for (const a of layout.edges) {
-      const pa = curves.get(a)!
-      // чужие состояния — не пересекает; своё — покидает и не возвращается
-      for (const n of layout.nodes) {
-        if (n.name === a.src || n.name === a.dst) continue
-        expect(pa.some((p) => inside(p, boxOf(layout, n.name), 1.5)), `${a.key}: сквозь ${n.name}`).toBe(false)
-      }
-      if (a.src !== null) {
-        const own = boxOf(layout, a.src)
-        expect(pa.some((p) => dist(p, pa[0]!) > 6 && inside(p, own, 1.5)), `${a.key}: возвращается в источник`).toBe(false)
-      }
-      const target = boxOf(layout, a.dst)
-      expect(pa.some((p) => dist(p, pa.at(-1)!) > 8 && inside(p, target, 1.5)), `${a.key}: входит в цель сбоку`).toBe(false)
-      // с другой линией — общего участка нет (у общего конца и общего старта линии сходятся — это не слияние)
-      for (const b of layout.edges.filter((o) => o.key > a.key)) {
-        const pb = curves.get(b)!
-        let run = 0
-        for (const p of pa) {
-          const atEnds = [pa[0]!, pa.at(-1)!, pb[0]!, pb.at(-1)!].some((q) => dist(p, q) < 6)
-          run = !atEnds && pb.some((q) => dist(p, q) < 1.2) ? run + 1 : 0
-          expect(run, `${a.key} и ${b.key}: общий участок`).toBeLessThan(4)
-        }
-      }
-    }
+    linesDistinct(layout, curvesOf(layout))
   })
 
   it('схема вмещает всё нарисованное: линии, плашки, состояния, начальную точку', () => {
-    const all: Pt[] = [layout.start]
-    for (const n of nodeBoxes(layout)) {
-      all.push({ x: n.x - n.w / 2, y: n.y - n.h / 2 }, { x: n.x + n.w / 2, y: n.y + n.h / 2 })
-    }
-    for (const e of layout.edges) {
-      const b = labelBox(e)
-      all.push({ x: b.x - b.w / 2, y: b.y - b.h / 2 }, { x: b.x + b.w / 2, y: b.y + b.h / 2 }, ...sample(e.d))
-    }
-    for (const p of all) {
-      expect(p.x).toBeGreaterThanOrEqual(0)
-      expect(p.y).toBeGreaterThanOrEqual(0)
-      expect(p.x).toBeLessThanOrEqual(layout.w)
-      expect(p.y).toBeLessThanOrEqual(layout.h)
-    }
+    fitsAll(layout)
   })
 
   it('конечные состояния — без выходов со сменой', () => {
@@ -257,6 +299,85 @@ describe('раскладка графика: линии и состояния', 
     const lines = (key: string): string[] => chain.edges.find((e) => e.key === key)!.lines
     expect(lines('a>b')).toEqual(['Завершить', 'сторону'])
     expect(lines('b>c')).toEqual(['Принудительное', 'закрытие'])
+  })
+})
+
+describe('длинная цепочка — сверху вниз (цикл ревью; заказчик 18.12: та же тулза)', () => {
+  const layout = layoutMachine(CYCLE)
+  const node = (name: string): Box => boxOf(layout, name)
+  const byName = (name: string): DiagramEdge =>
+    layout.edges.find((e) => e.items.some((t) => t.name === name))!
+  const chain = STAGES.map(node)
+
+  it('слева направо цепочка не влезает в панель — машина рисуется сверху вниз', () => {
+    // порог — между самой широкой машиной слева направо и этой
+    expect(layout.w).toBeLessThanOrEqual(DIAGRAM.wide)
+    expect(Math.max(...chain.map((n) => n.x)) - Math.min(...chain.map((n) => n.x))).toBeLessThan(1)
+    for (let i = 1; i < chain.length; i++) expect(chain[i]!.y).toBeGreaterThan(chain[i - 1]!.y)
+  })
+
+  it('основная цепочка — в один столбец: начальная точка над первым состоянием, боковые — левее', () => {
+    expect(Math.abs(layout.start.x - chain[0]!.x)).toBeLessThan(1)
+    expect(layout.start.y).toBeLessThan(chain[0]!.y)
+    expect(node('cancelled').x).toBeLessThan(chain[0]!.x)
+    // создание — вертикальная линия из начальной точки вниз, в первое состояние
+    const create = byName('create')
+    expect(create.points.every((p) => Math.abs(p.x - layout.start.x) < 0.6)).toBe(true)
+    expect(create.points.at(-1)!.y).toBeCloseTo(chain[0]!.y - DIAGRAM.nodeH / 2, 0)
+  })
+
+  it('возврат — назад по схеме (снизу вверх, пунктир); отмена из любой стадии — вперёд', () => {
+    for (const e of layout.edges) {
+      expect(e.back).toBe(e.src !== null && node(e.src).y > node(e.dst).y)
+    }
+    expect(layout.edges.filter((e) => e.back).map((e) => e.key)).toEqual(['cancelled>preparation'])
+  })
+
+  it('линии одной грани идут вдоль ряда узла вразрядку: отмена и возврат у первой стадии не сливаются', () => {
+    const cancel = byName('cancel')
+    const reopen = byName('reopen')
+    const face = node('preparation').x - node('preparation').w / 2
+    // обе — на левой грани; возврат входит выше выхода отмены, на шаг концов
+    expect(Math.abs(cancel.points[0]!.x - face)).toBeLessThan(0.6)
+    expect(Math.abs(reopen.points.at(-1)!.x - face)).toBeLessThan(0.6)
+    expect(cancel.points[0]!.y - reopen.points.at(-1)!.y).toBeGreaterThanOrEqual(DIAGRAM.portGap - 0.6)
+    // ноги — вдоль ряда (вторая точка на уровне порта) и поворачивают каждая в свою колонну:
+    // колонна отмены — ближе, колонна возврата — дальше
+    expect(cancel.points[1]!.y).toBeCloseTo(cancel.points[0]!.y, 0)
+    expect(reopen.points.at(-2)!.y).toBeCloseTo(reopen.points.at(-1)!.y, 0)
+    expect(cancel.points[1]!.x).toBeGreaterThan(reopen.points.at(-2)!.x)
+  })
+
+  it('отмена — отдельная линия из каждой активной стадии, все входят в «отменён» вразрядку', () => {
+    const cancels = layout.edges.filter((e) => e.items[0]!.name === 'cancel')
+    expect(cancels.map((e) => e.src)).toEqual(STAGES.slice(0, -1))
+    const ends = cancels.map((e) => e.points.at(-1)!)
+    for (let i = 1; i < ends.length; i++) {
+      expect(dist(ends[i - 1]!, ends[i]!)).toBeGreaterThanOrEqual(DIAGRAM.portGap / 2)
+    }
+  })
+
+  it('инварианты те же, что слева направо: границы, концы вразрядку, плашки, линии не сливаются, всё вмещается', () => {
+    const curves = curvesOf(layout)
+    bordersOnNodes(layout)
+    portsApart(layout)
+    labelsClean(layout, curves)
+    linesDistinct(layout, curves)
+    fitsAll(layout)
+  })
+
+  it('значки перехода: плашка шире на гейт и задания', () => {
+    const plain = layoutMachine(CYCLE).edges.find((e) => e.key === 'preparation>self-review')!
+    const marked = layoutMachine({
+      ...CYCLE,
+      transitions: CYCLE.transitions.map((t) => t.name === 'next0'
+        ? { ...t, gate: 'ачивки у всех', gate_enabled: false, assignments: 'карточка селф-ревью' } : t),
+    }).edges.find((e) => e.key === 'preparation>self-review')!
+    expect(plain.gate).toBeNull()
+    expect(plain.assignments).toBe(false)
+    expect(marked.gate).toBe(false)
+    expect(marked.assignments).toBe(true)
+    expect(marked.label.w - plain.label.w).toBeCloseTo(2 * DIAGRAM.badgeW, 0)
   })
 })
 
@@ -351,6 +472,35 @@ describe('попапы графика: значок у линии, у состо
     expect(list).toContain('(во всех состояниях)')
     await w.find('[data-testid="sm-nochange-extend_deadline"]').trigger('click')
     expect(w.find('[data-testid="sm-pop-extend_deadline"]').text()).toContain('без смены')
+    w.unmount()
+  })
+
+  it('значки перехода в плашке линии: гейт (включён — янтарный, выключен — серый) и задания; клик — попап с состоянием гейта', async () => {
+    const w = mount(StateMachineDiagram, {
+      props: { machine: { ...CYCLE, transitions: CYCLE.transitions.map((t) => {
+        if (t.name === 'next0') return { ...t, assignments: 'карточка селф-ревью' }
+        if (t.name === 'next1') return { ...t, gate: 'ачивки у всех', gate_enabled: false }
+        if (t.name === 'next2') return { ...t, gate: 'предоценки у всех', gate_enabled: true }
+        return t
+      }) } },
+      attachTo: document.body,
+    })
+    const badge = (kind: string, name: string) => w.find(`[data-testid="sm-badge-${kind}-${name}"]`)
+    // создание и отмена — без гейта и заданий: значков нет
+    expect(w.findAll('[data-testid^="sm-badge-"]')).toHaveLength(3)
+    expect(badge('assignments', 'next0').exists()).toBe(true)
+    expect(badge('gate', 'next1').attributes('data-on')).toBe('false')
+    expect(badge('gate', 'next2').attributes('data-on')).toBe('true')
+    expect(badge('gate', 'next0').exists()).toBe(false)
+    expect(badge('assignments', 'next1').exists()).toBe(false)
+    expect(badge('assignments', 'create').exists()).toBe(false)
+    // значок — как значок i: открывает попап перехода; в попапе — состояние гейта
+    await badge('gate', 'next1').trigger('click')
+    const pop = w.find('[data-testid="sm-pop-next1"]').text()
+    expect(pop).toContain('Гейт «ачивки у всех»')
+    expect(pop).toContain('выключен: условие не проверяется')
+    // у перехода без гейта строки о гейте нет
+    expect(w.find('[data-testid="sm-gate-next0"]').exists()).toBe(false)
     w.unmount()
   })
 })

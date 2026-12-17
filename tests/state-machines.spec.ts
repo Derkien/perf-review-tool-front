@@ -9,15 +9,17 @@ import { createPinia, setActivePinia } from 'pinia'
 // схема цикла — только управляющим циклами) и «Журнал переходов» (журнал отдельной страницей,
 // «Обновить» — в прибитом блоке фильтров); окна переходов — entity-transitions-dialog.spec.ts.
 // Мокается только API-слой: фильтры проверяются по уходящим запросам с точными аргументами.
-const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(() => {
+const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION, CYCLE } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const machine = (type: string, title: string, description: string,
                    places: { name: string; label: string; description: string }[],
                    transitions: { name: string; label: string; actors: string; from: string[];
                                   to: string | null; preconditions: string[]; effects: string[]
-                                  ui: string; birth_places?: string[] }[]) =>
+                                  ui: string; birth_places?: string[]; gate?: string | null
+                                  gate_enabled?: boolean | null; assignments?: string | null }[]) =>
     ({ type, title, description, places,
-       transitions: transitions.map((t) => ({ birth_places: [], ...t })) })
+       transitions: transitions.map((t) => ({
+         birth_places: [], gate: null, gate_enabled: null, assignments: null, ...t })) })
   const SESSION = machine('assessment_session', 'Ассесмент-сессия',
     'Жизненный цикл сессии оценки компетенций',
     [
@@ -50,7 +52,8 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(
        birth_places: ['preparation', 'closed'],
        preconditions: ['стартовую стадию выбирает создатель'], effects: [], ui: 'дашборд' },
      { name: 'cancel', label: 'Отменить цикл', actors: 'админ', from: ['preparation'],
-      to: 'closed', preconditions: [], effects: [], ui: 'дашборд' }])
+      to: 'closed', preconditions: [], effects: [], ui: 'дашборд',
+      gate: 'ачивки у всех', gate_enabled: true }])
   // все 13 машин каталога — в порядке реестра API (обзор строит пилюли из каталога)
   const MACHINES = { types: [
     CYCLE,
@@ -93,6 +96,7 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(
   }
   const adminMock = {
     users: vi.fn(async () => []),
+    putSettings: vi.fn(async () => ({})),
     settings: vi.fn(async () => ({
       autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
       workflow_gates: {}, delegation: {}, competency_reassessment: {},
@@ -101,7 +105,7 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(
     activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   }
-  return { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION }
+  return { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION, CYCLE }
 })
 
 // адрес — реактивный, как настоящий route: раздел слушает params.id и ?entity_id
@@ -119,15 +123,7 @@ const { routeState, pushMock, replaceMock } = await vi.hoisted(async () => {
 vi.mock('../src/api/endpoints', () => ({
   statesApi: statesMock,
   adminApi: adminMock,
-  reviewsApi: { workflowSchema: vi.fn(async () => ({
-    places: [{ name: 'preparation', label: 'Подготовка', description: '' }],
-    transitions: [
-      { name: 'start_self_review', from: ['preparation'], to: 'self-review',
-        label: 'старт ревью', permission: 'p', description: 'd', gate: null,
-        gate_label: null, gate_enabled: null,
-        assignments: 'карточка селф-ревью + переоценка компетенций' },
-    ],
-  })) },
+  reviewsApi: {},
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
   competenciesApi: {
     schemasCoverage: vi.fn(async () => []), schemas: vi.fn(async () => ({ groups: [], roles_without_schemas: [] })) },
@@ -372,6 +368,51 @@ describe('раздел «Схемы переходов»: переключате
     expect(current.find('[data-testid="sm-type-review_cycle"]').attributes('aria-selected')).toBe('true')
     expect(current.find('.sm-title').text()).toBe('Цикл ревью')
     expect(current.find('[data-testid="cycle-state-machine-link"]').exists()).toBe(true)
+  })
+
+  it('цикл ревью нарисован тем же графиком, что и остальные машины: состояния и линии — из каталога (заказчик 18.12: та же тулза)', async () => {
+    setAuth([...AUDIT, 'ROLE_U_CYCLE_STAGE'])
+    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+    mountAdmin()
+    await settle()
+    const diagram = current.find('[data-testid="sm-diagram"]')
+    expect(diagram.exists()).toBe(true)
+    for (const p of CYCLE.places) {
+      expect(diagram.find(`[data-testid="sm-node-${p.name}"]`).exists()).toBe(true)
+    }
+    // создание — из начальной точки, отмена — линией с точкой на источнике
+    expect(diagram.find('[data-testid="sm-edge-create"]').exists()).toBe(true)
+    expect(diagram.find('[data-testid="sm-edge-cancel"]').attributes('data-from')).toBe('preparation')
+    // переход за гейтом — значок в плашке линии с состоянием гейта; подсказка объясняет значки
+    expect(diagram.find('[data-testid="sm-badge-gate-cancel"]').attributes('data-on')).toBe('true')
+    expect(diagram.find('[data-testid="sm-badge-assignments-cancel"]').exists()).toBe(false)
+    expect(current.text()).toContain('замок — переход за гейтом')
+  })
+
+  it('каталог — один запрос на визит; после смены гейта в «Настройках цикла» перечитан, значок показывает новое состояние', async () => {
+    setAuth([...AUDIT, 'ROLE_C_CYCLE'])
+    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+    mountAdmin()
+    await settle()
+    expect(statesMock.catalog).toHaveBeenCalledTimes(1)
+    expect(current.find('[data-testid="sm-badge-gate-cancel"]').attributes('data-on')).toBe('true')
+    // валидатор выключили: настройка сохранена, каталог устарел
+    const off = { types: MACHINES.types.map((m) => m.type !== 'review_cycle' ? m : {
+      ...m, transitions: m.transitions.map((t) => t.name === 'cancel' ? { ...t, gate_enabled: false } : t) }) }
+    statesMock.catalog.mockResolvedValueOnce(off as never)
+    // валидатор «ачивки у всех → пиры» — переключатель в «Настройках цикла»
+    const toggle = current.findAll('label').find((l) => l.text().includes('Ачивки у всех'))!.find('input')
+    await toggle.setValue(true)
+    await settle()
+    expect(adminMock.putSettings).toHaveBeenCalledWith({ workflow_gates: {
+      self_review_gate: true, leader_assessment_gate: true, calibration_finished_gate: true } })
+    // уход и возврат в раздел — каталог перечитан, пока читался — прежний график на экране
+    routeState.params = { section: 'transitions-journal' }
+    await settle()
+    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+    await settle()
+    expect(statesMock.catalog).toHaveBeenCalledTimes(2)
+    expect(current.find('[data-testid="sm-badge-gate-cancel"]').attributes('data-on')).toBe('false')
   })
 })
 

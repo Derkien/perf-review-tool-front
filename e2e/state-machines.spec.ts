@@ -90,7 +90,7 @@ test('плавающая шапка: при прокрутке журнала ф
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01b-journal-sticky.png` })
 })
 
-test('схемы: переключатель машин на одной странице — график по умолчанию, таблица за переключателем; у цикла — схема стадий', async ({ page }) => {
+test('схемы: переключатель машин на одной странице — график по умолчанию, таблица за переключателем; у цикла — тот же график', async ({ page }) => {
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.open()
@@ -156,12 +156,23 @@ test('схемы: переключатель машин на одной стра
   await sm.pickView('График')
   await expect(sm.diagram).toBeVisible()
 
-  // у цикла график — знакомая схема стадий со значками заданий
+  // у цикла — тот же график, что у остальных машин (заказчик 18.12: та же тулза):
+  // цепочка стадий сверху вниз, отмена — линией из стадии, возврат — назад (пунктир);
+  // значки на плашке линии — гейт и задания, попап — состояние гейта
   await sm.pickMachine('review_cycle')
-  await expect(sm.schema).toBeVisible()
+  await expect(sm.diagram).toBeVisible()
   await expect(sm.matrix).toHaveCount(0)
-  const badge = sm.assignmentBadge()
-  await expect(badge).toBeVisible()
+  await expect(sm.node('preparation')).toContainText('подготовка')
+  await expect(sm.edge('create')).toBeVisible()
+  await expect(sm.edge('cancel', 'preparation')).toBeVisible()
+  await expect(sm.edge('reopen')).toHaveAttribute('data-dir', 'back')
+  await expect(sm.badge('assignments', 'start_self_review')).toBeVisible()
+  const gate = sm.badge('gate', 'start_peer_review')
+  await gate.click()
+  await expect(sm.pop).toContainText('Гейт «ачивки у всех»')
+  // info-пояснение перехода с заданиями перечисляет их (canon assignments-guide)
+  await sm.badge('assignments', 'start_self_review').click()
+  await expect(sm.pop).toContainText('Создаёт задания: карточка селф-ревью')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-type-cycle.png` })
 })
 
@@ -182,7 +193,7 @@ test('ссылки из интерфейсов: реестр и настройк
   const settings = new CycleSettingsPage(page)
   await settings.open()
   await page.getByTestId('cycle-state-machine-link').click()
-  await sm.schema.waitFor()
+  await sm.diagram.waitFor()
   expect(page.url()).toContain('/admin/state-machines/review_cycle')
 
   // из карточки сотрудника — «Переходы» открывает окно над карточкой, не страницу:

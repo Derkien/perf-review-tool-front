@@ -110,9 +110,6 @@ vi.mock('../src/api/endpoints', () => ({
     create: vi.fn(async () => ({ code: 'product', title: 'Продуктовые', order_no: 3 })),
     patch: vi.fn(async () => ({ code: 'soft', title: 'Софты', order_no: 2, is_active: false })),
   },
-  reviewsApi: {
-    workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })),
-  },
   notificationsApi: {
     unreadCount: vi.fn(async () => ({ count: 0 })),
   },

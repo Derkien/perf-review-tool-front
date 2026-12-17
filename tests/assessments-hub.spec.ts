@@ -108,18 +108,6 @@ vi.mock('../src/api/endpoints', () => ({
     submitPeerReview: vi.fn(async () => ({ ok: true })),
     // варианты уровней для диалога разбора (change assessment-review-correction)
     publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Основной 2'] })),
-    workflowSchema: vi.fn(async () => ({
-      places: [{ name: 'preparation', label: 'Подготовка', description: '' }],
-      transitions: [
-        { name: 'start_self_review', from: ['preparation'], to: 'self-review',
-          label: 'старт ревью', permission: 'p', description: 'd', gate: null,
-          gate_label: null, gate_enabled: null,
-          assignments: 'карточка селф-ревью + переоценка компетенций' },
-        { name: 'start_leader_assessment', from: ['peer-review'], to: 'leader-assessment',
-          label: 'предоценки', permission: 'p', description: 'd2', gate: null,
-          gate_label: null, gate_enabled: null, assignments: null },
-      ],
-    })),
   },
   notificationsApi: {
     mine: vi.fn(async () => ({
@@ -228,14 +216,26 @@ vi.mock('../src/api/endpoints', () => ({
   },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
-  // раздел «Стейт-машины» (entity-state-transitions-journal): каталог с машиной цикла
+  // раздел «Стейт-машины» (entity-state-transitions-journal): каталог с машиной цикла —
+  // гейты переходов с их состоянием и задания в самом каталоге
   statesApi: {
     catalog: vi.fn(async () => ({ types: [
       { type: 'review_cycle', title: 'Цикл ревью', description: '',
-        places: [{ name: 'preparation', label: 'Подготовка', description: '' }],
-        transitions: [{ name: 'start_self_review', label: 'старт ревью', actors: '',
-          from: ['preparation'], to: 'self-review', birth_places: [],
-          preconditions: [], effects: [], ui: '' }] },
+        places: [
+          { name: 'preparation', label: 'Подготовка', description: '' },
+          { name: 'active', label: 'Сбор ачивок', description: '' },
+          { name: 'closed', label: 'Закрыт', description: '' }],
+        transitions: [
+          { name: 'create', label: 'Создать цикл', actors: '', from: [], to: 'preparation',
+            birth_places: [], preconditions: [], effects: [], ui: '',
+            gate: null, gate_enabled: null, assignments: null },
+          { name: 'start', label: 'старт ревью', actors: '', from: ['preparation'], to: 'active',
+            birth_places: [], preconditions: [], effects: [], ui: '',
+            gate: 'ачивки у всех', gate_enabled: false,
+            assignments: 'карточка селф-ревью + переоценка компетенций' },
+          { name: 'cancel', label: 'Отменить цикл', actors: '', from: ['preparation'], to: 'closed',
+            birth_places: [], preconditions: [], effects: [], ui: '',
+            gate: 'предоценки у всех', gate_enabled: true, assignments: null }] },
     ] })),
     transitions: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 50, facets: {} })),
   },
@@ -1496,25 +1496,35 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
   })
 })
 
-describe('Раздел «Схемы переходов»: страница цикла (14.2, ред. 3; право — ред. 4)', () => {
-  it('по умолчанию график — у цикла прежняя схема стадий, матрицы на странице нет; значок только у переходов с assignments', async () => {
+describe('Раздел «Схемы переходов»: страница цикла (14.2, ред. 3; право — ред. 4; та же тулза — ред. 6)', () => {
+  it('по умолчанию график — у цикла тот же график, что у остальных машин; значки — у переходов за гейтом и с заданиями, попап — состояние гейта', async () => {
     // схема цикла — только управляющим циклами (D26): права на смену стадий достаточно
     setAuth(['ROLE_U_CYCLE_STAGE'])
     routeParams = { section: 'state-machines', id: 'review_cycle' }
     try {
       const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
       await settle()
-      expect(reviewsApi.workflowSchema).toHaveBeenCalled()
-      // график по умолчанию (заказчик 17.12): у цикла — знакомая схема стадий; таблица — за переключателем
-      expect(w.find('.wf-schema').exists()).toBe(true)
+      // график по умолчанию (заказчик 17.12); цикл — та же тулза, что и остальные машины
+      // (заказчик 18.12); таблица — за переключателем
+      expect(w.find('[data-testid="sm-diagram"]').exists()).toBe(true)
+      expect(w.find('[data-testid="sm-node-preparation"]').exists()).toBe(true)
       expect(w.find('[data-testid="sm-matrix"]').exists()).toBe(false)
-      const badges = w.findAll('[data-testid="wf-assignment-badge"]')
-      expect(badges.length).toBe(1)  // только start_self_review
-      // значок открывает info с строкой заданий
-      await badges[0].trigger('click')
+      // значки в плашке линии: задания — янтарная галочка, гейт — замок (серый — выключен)
+      const badge = (kind: string, name: string) =>
+        w.find(`[data-testid="sm-badge-${kind}-${name}"]`)
+      expect(badge('assignments', 'start').exists()).toBe(true)
+      expect(badge('gate', 'start').attributes('data-on')).toBe('false')
+      expect(badge('gate', 'cancel').attributes('data-on')).toBe('true')
+      // без гейта и заданий — без значков
+      expect(badge('assignments', 'cancel').exists()).toBe(false)
+      expect(badge('gate', 'create').exists()).toBe(false)
+      // подсказка объясняет значки
+      expect(w.text()).toContain('замок — переход за гейтом')
+      // значок открывает попап перехода — с состоянием гейта
+      await badge('gate', 'start').trigger('click')
       await settle()
-      expect(w.find('[data-testid="wf-assignment-line"]').text())
-        .toContain('Создаёт задания: карточка селф-ревью + переоценка компетенций')
+      expect(w.find('[data-testid="sm-pop-start"]').text()).toContain('Гейт «ачивки у всех»')
+      expect(w.find('[data-testid="sm-pop-start"]').text()).toContain('выключен: условие не проверяется')
     } finally {
       routeParams = { id: '5' }
     }
@@ -1527,8 +1537,7 @@ describe('Раздел «Схемы переходов»: страница ци�
       const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
       await settle()
       expect(w.find('[data-testid="sm-type-review_cycle"]').exists()).toBe(false)
-      expect(w.find('.wf-schema').exists()).toBe(false)
-      expect(reviewsApi.workflowSchema).not.toHaveBeenCalled()
+      expect(w.find('[data-testid="sm-node-preparation"]').exists()).toBe(false)
     } finally {
       routeParams = { id: '5' }
     }

@@ -136,7 +136,6 @@ vi.mock('../src/api/endpoints', () => ({
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0, open_assignments: 0 })) },
-  reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
   competenciesApi: {
     schemasCoverage: vi.fn(async () => []),},
   trackAction: vi.fn(),

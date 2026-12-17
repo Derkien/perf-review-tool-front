@@ -1,13 +1,15 @@
 /** Раскладка графика стейт-машины из каталога (openspec entity-state-transitions-journal,
- *  D27; компонент — StateMachineDiagram). Колонки состояний и маршруты линий считает
- *  библиотека dagre (`@dagrejs/dagre`, слева направо): линия — одна пара «источник →
- *  цель», переходы одной пары — одна линия (подпись — первый переход и «+N», подробности
- *  всех — по значку); создание — из начальной точки; возврат (цель левее источника) —
- *  пунктиром. Поверх раскладки: концы линий разведены по граням узлов (у каждой свой
- *  выход и свой вход), линия сглажена, плашка подписи стоит на своей линии и не
- *  перекрывается чужими линиями и узлами. Действия без смены состояния (`to` пуст или
- *  равен каждому источнику) — отдельным списком. */
+ *  D27, D28; компонент — StateMachineDiagram). Колонки состояний и маршруты линий считает
+ *  библиотека dagre (`@dagrejs/dagre`): слева направо, а длинная цепочка — сверху вниз
+ *  (иначе схема не влезает в панель). Линия — одна пара «источник → цель», переходы
+ *  одной пары — одна линия (подпись — первый переход и «+N», подробности всех — по
+ *  значку); создание — из начальной точки; возврат (цель назад по оси схемы) — пунктиром.
+ *  Поверх раскладки: концы линий разведены по граням узлов (у каждой свой выход и свой
+ *  вход), линия сглажена, плашка подписи стоит на своей линии и не перекрывается чужими
+ *  линиями и узлами. Действия без смены состояния (`to` пуст или равен каждому
+ *  источнику) — отдельным списком. */
 import * as dagre from '@dagrejs/dagre'
+import type { GraphLabel } from '@dagrejs/dagre'
 import type { StateMachine } from '../api/endpoints'
 import { wrapText } from './text'
 
@@ -23,8 +25,9 @@ export const DIAGRAM = {
   charW: 6.8, nodeCharW: 7.5,
   /** перенос по словам (слово длиннее — строкой целиком): подпись линии, подпись узла */
   labelChars: 12, nodeChars: 18,
-  /** поле узла вокруг подписи; место значка i в плашке подписи линии */
-  nodePad: 26, iconW: 26,
+  /** поле узла вокруг подписи; место значка i и одного значка перехода (гейт, задания)
+   *  в плашке подписи линии */
+  nodePad: 26, iconW: 26, badgeW: 16,
   nodeMinW: 92, nodeMaxW: 150,
   /** начальная точка (сущности ещё нет) */
   start: 14,
@@ -34,6 +37,11 @@ export const DIAGRAM = {
   labelGap: 6,
   /** поле схемы вокруг всего нарисованного */
   pad: 8,
+  /** шире — сверху вниз: слева направо схема не влезает в панель без нечитаемого масштаба */
+  wide: 1500,
+  /** касательная в изломе линии (сверху вниз): длиннее — сплайн вылезает за маршрут
+   *  и угол выходит «вялым» */
+  turnReach: 10,
 } as const
 
 export type DiagramEdge = {
@@ -52,8 +60,12 @@ export type DiagramEdge = {
   lines: string[]
   /** плашка подписи на линии: центр и размер */
   label: { x: number; y: number; w: number; h: number }
-  /** возврат: цель левее источника (пунктир) */
+  /** возврат: цель назад по оси схемы (пунктир) */
   back: boolean
+  /** значки в плашке: переход линии за гейтом (включён ли он — по настройкам домена;
+   *  гейта нет — null) и создаёт задания */
+  gate: boolean | null
+  assignments: boolean
 }
 export type DiagramNode = {
   name: string; label: string; lines: string[]; x: number; y: number; w: number
@@ -94,14 +106,22 @@ const within = (p: Pt, b: Box, margin: number): boolean =>
 
 /** концы линий на одной грани узла — вразрядку: иначе несколько стрелок сходятся в одну
  *  точку (заказчик 18.12). Порядок вдоль грани — по направлению линии: верхняя линия —
- *  верхняя точка. Одиночный конец остаётся там, куда пришла линия. Возвращает сторону
- *  входа каждой линии */
-function spreadPorts(edges: DiagramEdge[], boxOf: (name: string) => Box): Map<DiagramEdge, Side> {
+ *  верхняя точка. Сверху вниз (`turned`) нога линии у узла идёт вдоль ряда узла, и у
+ *  линий одной грани координаты соседних точек совпадают — тогда направление — угол
+ *  от нормали грани: линия, идущая дальше вдоль ряда, — выше. Одиночный конец остаётся
+ *  там, куда пришла линия. Возвращает сторону входа каждой линии */
+function spreadPorts(edges: DiagramEdge[], boxOf: (name: string) => Box,
+                     turned: boolean): Map<DiagramEdge, Side> {
   type End = { e: DiagramEdge; box: Box; side: Side; along: number; isOut: boolean }
-  // положение вдоль грани — по соседней опорной точке линии (её разводка не трогает)
+  // соседняя опорная точка линии (её разводка не трогает) задаёт направление от узла
   const end = (e: DiagramEdge, box: Box, p: Pt, next: Pt, isOut: boolean): End => {
     const side = sideOf(box, p)
-    return { e, box, side, isOut, along: side === 'left' || side === 'right' ? next.y : next.x }
+    const vertical = side === 'left' || side === 'right'
+    return {
+      e, box, side, isOut,
+      along: vertical ? (turned ? Math.atan2(next.y - box.y, Math.abs(next.x - box.x)) : next.y)
+                      : next.x,
+    }
   }
   const ends = edges.flatMap((e) => [
     ...(e.src === null ? [] : [end(e, boxOf(e.src), e.points[0]!, e.points[1]!, true)]),
@@ -142,8 +162,9 @@ function spreadPorts(edges: DiagramEdge[], boxOf: (name: string) => Box): Map<Di
 /** сглаженная линия — кубические участки [c1, c2, конец]: у узла выходит и входит
  *  перпендикулярно грани, между опорными точками — сплайн (Catmull-Rom). Касательная у
  *  конца — не длиннее половины хода вдоль нормали: длиннее — кривая заворачивает под
- *  соседний узел */
-function curve(points: Pt[], out: Side, inn: Side): Pt[][] {
+ *  соседний узел. Сверху вниз (`turned`) в изломе — не длиннее turnReach и половины
+ *  соседних участков: у длинной ноги сплайн вылезает за маршрут */
+function curve(points: Pt[], out: Side, inn: Side, turned: boolean): Pt[][] {
   const reach = (from: Pt, to: Pt, dir: Pt): number =>
     Math.max(0, Math.min(48, ((to.x - from.x) * dir.x + (to.y - from.y) * dir.y) / 2))
   const tangents = points.map((p, i): Pt => {
@@ -156,7 +177,12 @@ function curve(points: Pt[], out: Side, inn: Side): Pt[][] {
       const k = reach(p, points[i - 1]!, dir)
       return { x: dir.x * k, y: dir.y * k }
     }
-    return { x: (points[i + 1]!.x - points[i - 1]!.x) / 6, y: (points[i + 1]!.y - points[i - 1]!.y) / 6 }
+    const v = { x: (points[i + 1]!.x - points[i - 1]!.x) / 6, y: (points[i + 1]!.y - points[i - 1]!.y) / 6 }
+    const len = Math.hypot(v.x, v.y)
+    const k = !turned || !len ? 1
+      : Math.min(1, Math.min(DIAGRAM.turnReach, dist(points[i - 1]!, p) / 2,
+                             dist(p, points[i + 1]!) / 2) / len)
+    return { x: v.x * k, y: v.y * k }
   })
   return points.slice(1).map((p, i) => [
     { x: points[i]!.x + tangents[i]!.x, y: points[i]!.y + tangents[i]!.y },
@@ -210,8 +236,10 @@ function placeLabel(e: DiagramEdge, preferred: Pt, own: { p: Pt; normal: Pt }[],
       for (const sign of onLine ? [0] : [1, -1]) {
         const off = sign * (h / 2 + 6)
         const c: Pt = { x: s.p.x + s.normal.x * off, y: s.p.y + s.normal.y * off }
-        // не накрывать свой выход и свою стрелку
-        if (dist(c, e.points[0]!) < w / 2 + room || dist(c, e.points.at(-1)!) < w / 2 + room) continue
+        // не накрывать свой выход и свою стрелку: половина протяжённости плашки вдоль
+        // линии (у вертикальной линии — высота, у горизонтальной — ширина)
+        const reach = Math.abs(s.normal.y) * w / 2 + Math.abs(s.normal.x) * h / 2
+        if (dist(c, e.points[0]!) < reach + room || dist(c, e.points.at(-1)!) < reach + room) continue
         const box = boxAt(c)
         if (!free(box)) continue
         e.label.x = c.x; e.label.y = c.y
@@ -226,8 +254,18 @@ function placeLabel(e: DiagramEdge, preferred: Pt, own: { p: Pt; normal: Pt }[],
 }
 
 export function layoutMachine(machine: StateMachine): DiagramLayout {
-  const { nodeH, lineH, charW, nodeCharW, labelChars, nodeChars, nodePad, iconW,
+  // слева направо — как читается цепочка; длинная цепочка — сверху вниз (иначе схема
+  // шире панели и мелкая)
+  const lr = build(machine, 'LR')
+  return lr.w > DIAGRAM.wide ? build(machine, 'TB') : lr
+}
+
+function build(machine: StateMachine, dir: 'LR' | 'TB'): DiagramLayout {
+  const { nodeH, lineH, charW, nodeCharW, labelChars, nodeChars, nodePad, iconW, badgeW,
           nodeMinW, nodeMaxW, start: START_SIZE, pad } = DIAGRAM
+  const turned = dir === 'TB'
+  // координата вдоль схемы: возврат — цель назад по ней
+  const axis = dir === 'LR' ? 'x' : 'y'
 
   // линии: одна пара «источник → цель»; без смены состояния — отдельно
   const groups = new Map<string, DiagramEdge>()
@@ -239,7 +277,7 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
       const key = `${s}>${t.to}`
       const e = groups.get(key) ?? {
         key, title: '', items: [], src: s, dst: t.to as string, points: [], d: '', lines: [],
-        label: { x: 0, y: 0, w: 0, h: 0 }, back: false,
+        label: { x: 0, y: 0, w: 0, h: 0 }, back: false, gate: null, assignments: false,
       }
       e.items.push(t)
       groups.set(key, e)
@@ -254,7 +292,11 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
   })
 
   const g = new dagre.graphlib.Graph({ multigraph: true })
-  g.setGraph({ rankdir: 'LR', nodesep: 30, ranksep: 40 })
+  const graph: GraphLabel = { rankdir: dir, nodesep: 30, ranksep: 40 }
+  // сверху вниз — с перевесом вправо (align UR): основная цепочка — в один столбец,
+  // боковые линии левее; без перевеса библиотека кладёт цепочку лесенкой
+  if (turned) graph.align = 'UR'
+  g.setGraph(graph)
   g.setNode(START, { width: START_SIZE, height: START_SIZE })
   for (const n of nodes) g.setNode(n.name, { width: n.w, height: nodeH })
   for (const e of edges) {
@@ -262,7 +304,12 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
     // со всеми названиями была размером с узел и перекрывала соседние линии
     const [first, ...rest] = e.items
     e.lines = wrapText(rest.length ? `${first!.label} +${rest.length}` : first!.label, labelChars)
+    // значки в плашке: гейт (включён ли — по настройкам домена) и задания — какие есть
+    // у переходов линии
+    e.gate = e.items.find((t) => t.gate)?.gate_enabled ?? null
+    e.assignments = e.items.some((t) => t.assignments)
     e.label.w = Math.max(...e.lines.map((l) => l.length)) * charW + iconW
+      + badgeW * (Number(e.gate !== null) + Number(e.assignments))
     e.label.h = e.lines.length * lineH + 8
     g.setEdge(e.src ?? START, e.dst, { width: e.label.w, height: e.label.h }, e.key)
   }
@@ -277,7 +324,7 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
   for (const e of edges) {
     const { points } = g.edge(e.src ?? START, e.dst, e.key) as { points: Pt[]; x: number }
     e.points = points.map((p) => ({ x: p.x, y: p.y }))
-    e.back = e.src !== null && at(e.src).x > at(e.dst).x
+    e.back = e.src !== null && at(e.src)[axis] > at(e.dst)[axis]
     e.title = e.items.map((t) => t.label).join(', ')
   }
 
@@ -286,17 +333,28 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
     const n = nodes.find((x) => x.name === name)!
     return { x: n.x, y: n.y, w: n.w, h: nodeH }
   }
-  const ins = spreadPorts(edges, boxOf)
-  const out = (e: DiagramEdge): Side => (e.src === null ? 'right' : sideOf(boxOf(e.src), e.points[0]!))
-  const segs = new Map(edges.map((e) => [e, curve(e.points, out(e), ins.get(e)!)]))
+  const ins = spreadPorts(edges, boxOf, turned)
+  // сверху вниз: нога линии у узла идёт вдоль ряда узла и заворачивает в свою колонну —
+  // иначе линии одной грани (отмена и возврат у первого состояния) веером сливаются
+  if (turned) for (const e of edges) {
+    const [first, second] = e.points
+    if (Math.abs(first!.x - second!.x) >= 1) e.points.splice(1, 0, { x: second!.x, y: first!.y })
+    const last = e.points.at(-1)!, prev = e.points.at(-2)!
+    if (Math.abs(last.x - prev.x) >= 1) e.points.splice(e.points.length - 1, 0, { x: prev.x, y: last.y })
+  }
+  // создание выходит из начальной точки вперёд по схеме
+  const out = (e: DiagramEdge): Side => (e.src === null ? (turned ? 'bottom' : 'right')
+    : sideOf(boxOf(e.src), e.points[0]!))
+  const segs = new Map(edges.map((e) => [e, curve(e.points, out(e), ins.get(e)!, turned)]))
   const lines = new Map([...segs].map(([e, s]) => [e, samples(e.points, s)]))
 
   // плашки подписей: сперва крупные — у них меньше свободных мест
   const nodeBoxes = nodes.map((n) => boxOf(n.name))
   const placed: Box[] = []
   for (const e of [...edges].sort((a, b) => b.label.w * b.label.h - a.label.w * a.label.h || (a.key < b.key ? -1 : 1))) {
-    const { x } = g.edge(e.src ?? START, e.dst, e.key) as { x: number }
-    const preferred = e.points.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best))
+    const { x, y } = g.edge(e.src ?? START, e.dst, e.key) as { x: number; y: number }
+    const along = axis === 'x' ? x : y
+    const preferred = e.points.reduce((best, p) => Math.abs(p[axis] - along) < Math.abs(best[axis] - along) ? p : best)
     placeLabel(e, preferred, lines.get(e)!, lines, nodeBoxes, placed)
   }
 
@@ -317,7 +375,7 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
   for (const e of edges) {
     e.points.forEach(move)
     move(e.label)
-    e.d = toPath(e.points, curve(e.points, out(e), ins.get(e)!))
+    e.d = toPath(e.points, curve(e.points, out(e), ins.get(e)!, turned))
   }
   return {
     nodes, edges, noChange, start,

@@ -401,6 +401,7 @@ import OutboxLogTab from '../components/OutboxLogTab.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
+import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { SECTION_LABELS, useAdminMenu } from '../layouts/adminMenu'
 import { errMsg } from '../api/errors'
 import { useRoute, useRouter } from 'vue-router'
@@ -653,6 +654,9 @@ async function saveLeaderAssessment() {
 }
 async function saveGates() {
   await adminApi.putSettings({ workflow_gates: gates.value })
+  // состояние гейтов — в каталоге машин (значки на графике): при следующем входе в раздел
+  // «Схемы переходов» каталог перечитается
+  useMachinesCatalog().invalidate()
 }
 async function saveDelegation() {
   await adminApi.putSettings({ delegation: delegation.value })

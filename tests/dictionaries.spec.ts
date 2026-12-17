@@ -57,7 +57,6 @@ vi.mock('../src/api/endpoints', () => ({
     activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
-  reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
   // соседние вкладки админки (реестры) монтируются вместе со всей страницей
   adminAssignmentsApi: {

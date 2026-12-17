@@ -150,7 +150,7 @@ vi.mock('../src/api/endpoints', () => ({
   dictionariesApi: { list: vi.fn(async () => []),
     items: vi.fn(async (slug: string) => REASONS.map((value) => ({ value, slug, order_no: 1 }))) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0, open_assignments: 0 })) },
-  reviewsApi: { workflowSchema: vi.fn(async () => ({ places: [], transitions: [] })),
+  reviewsApi: {
     // варианты уровней для диалога разбора (change assessment-review-correction)
     publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Основной 2'] })) },
   trackAction: vi.fn(),

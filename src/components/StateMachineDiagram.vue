@@ -1,8 +1,9 @@
 <template>
-  <!-- График стейт-машины из каталога (openspec entity-state-transitions-journal, D27):
-       раскладка — domain/stateDiagram на библиотеке dagre (линия — «источник → цель»,
-       возвраты — пунктиром, «без смены состояния» — списком); здесь только SVG и попапы.
-       Значок i — попап с пояснением; попап общий для схем раздела (useSvgPopover) -->
+  <!-- График стейт-машины из каталога (openspec entity-state-transitions-journal, D27,
+       D28): раскладка — domain/stateDiagram на библиотеке dagre (линия — «источник →
+       цель», возвраты — пунктиром, длинная цепочка — сверху вниз, «без смены состояния» —
+       списком); здесь только SVG и попапы. Значок i — попап с пояснением; попап общий для
+       схем раздела (useSvgPopover) -->
   <div ref="hostEl" class="sm-diagram" data-testid="sm-diagram">
     <!-- натуральный размер (единица viewBox = px); уже только когда схема шире панели -->
     <svg :viewBox="`0 0 ${layout.w} ${layout.h}`" :style="{ maxWidth: `${layout.w}px` }" class="sm-svg"
@@ -21,12 +22,25 @@
         <!-- начало линии — точка на грани узла-источника (конец — стрелка); создание выходит
              из начальной точки — там точка уже есть -->
         <circle v-if="e.src !== null" :cx="e.points[0]!.x" :cy="e.points[0]!.y" r="3.5" class="sm-dot" />
-        <!-- плашка подписи под линией; значок i — у её правого края -->
+        <!-- плашка подписи на линии: текст, значки перехода, значок i у правого края -->
         <rect :x="e.label.x - e.label.w / 2" :y="e.label.y - e.label.h / 2" :width="e.label.w"
               :height="e.label.h" rx="8" class="sm-label-bg" />
-        <text v-for="(line, i) in e.lines" :key="i" :x="e.label.x - ICON_W / 2"
+        <text v-for="(line, i) in e.lines" :key="i" :x="e.label.x - ICON_W / 2 - BADGE_W * badges(e).length / 2"
               :y="e.label.y - (e.lines.length - 1) * LINE_H / 2 + i * LINE_H + 3.5"
               text-anchor="middle" class="sm-label">{{ line }}</text>
+        <!-- значки перехода (подробности — по значку i): замок — переход за гейтом, янтарный
+             замок — гейт включён, серый — выключен; галочка — переход создаёт задания -->
+        <g v-for="(b, i) in badges(e)" :key="b.kind" class="sm-badge" :class="b.kind"
+           :data-on="b.on" :data-testid="`sm-badge-${b.kind}-${e.items.map((t) => t.name).join('+')}`"
+           :transform="`translate(${badgeX(e, i)} ${e.label.y})`" aria-hidden="true"
+           @click.stop="openEdge($event, e)">
+          <circle r="6" />
+          <template v-if="b.kind === 'gate'">
+            <rect x="-3.2" y="-1.2" width="6.4" height="5.2" rx="1" class="sm-badge-body" />
+            <path d="M -2 -1.2 v -1.6 a 2 2 0 0 1 4 0 v 1.6" class="sm-badge-shackle" />
+          </template>
+          <text v-else y="3" text-anchor="middle" class="sm-badge-i">✓</text>
+        </g>
         <g class="sm-info" role="button" tabindex="0" :aria-label="`О переходах: ${e.title}`"
            :data-testid="`sm-info-${e.items.map((t) => t.name).join('+')}`"
            @click.stop="openEdge($event, e)" @keydown.enter.space.prevent="openEdge($event, e)">
@@ -99,12 +113,20 @@ import { useSvgPopover } from '../composables/useSvgPopover'
 
 const props = defineProps<{ machine: StateMachine }>()
 
-const { nodeH: NODE_H, lineH: LINE_H, iconW: ICON_W } = DIAGRAM
+const { nodeH: NODE_H, lineH: LINE_H, iconW: ICON_W, badgeW: BADGE_W } = DIAGRAM
 
 const layout = computed(() => layoutMachine(props.machine))
 
 const labelOf = (name: string | null): string =>
   layout.value.nodes.find((n) => n.name === name)?.label || String(name)
+
+/** значки переходов в плашке линии — справа налево от i: гейт, задания */
+const badges = (e: DiagramEdge): { kind: 'gate' | 'assignments'; on: boolean }[] => [
+  ...(e.gate === null ? [] : [{ kind: 'gate' as const, on: e.gate }]),
+  ...(e.assignments ? [{ kind: 'assignments' as const, on: true }] : []),
+]
+const badgeX = (e: DiagramEdge, i: number): number =>
+  e.label.x + e.label.w / 2 - 13 - BADGE_W * (i + 1)
 
 // --- попап: общий для схем раздела (позиция — в пикселях корня схемы) ---
 type PopBody = { kind: 'place'; place: MachinePlace } | { kind: 'transition'; items: MachineTransition[] }
@@ -139,6 +161,15 @@ function openTransition(ev: Event, items: MachineTransition[]) {
 .sm-info circle { fill: #e2e8f0; stroke: #94a3b8; stroke-width: 1; }
 .sm-info:hover circle, .sm-info:focus circle { fill: #cbd5e1; }
 .sm-info-i { font-size: 9px; font-weight: 700; fill: #334155; font-family: Georgia, serif; font-style: italic; }
+/* значки перехода: янтарные — гейт включён и задания; серый замок — гейт выключен */
+.sm-badge { cursor: pointer; }
+.sm-badge circle { fill: #fef3c7; stroke: #d97706; stroke-width: 1; }
+.sm-badge-body { fill: #92400e; }
+.sm-badge-shackle { fill: none; stroke: #92400e; stroke-width: 1.3; }
+.sm-badge-i { font-size: 8px; font-weight: 700; fill: #92400e; }
+.sm-badge.gate[data-on="false"] circle { fill: #f1f5f9; stroke: #94a3b8; }
+.sm-badge.gate[data-on="false"] .sm-badge-body { fill: #64748b; }
+.sm-badge.gate[data-on="false"] .sm-badge-shackle { stroke: #64748b; }
 /* Vue выкидывает пробелы между элементами по переводу строки — отбивки отступами */
 .sm-nochange { margin-top: 6px; font-size: 0.82rem; line-height: 1.9; }
 .sm-nochange > .muted { margin-right: 8px; }

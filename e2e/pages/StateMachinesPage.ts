@@ -16,9 +16,8 @@ export class StateMachinesPage extends AdminPage {
   /** переключатель машин — прибитая к верху полоса пилюль; заголовок машины под ней */
   readonly strip: Locator
   readonly title: Locator
-  /** график машины (все, кроме цикла) и схема стадий цикла — вид «График» */
+  /** график машины — любой, включая цикл (вид «График») */
   readonly diagram: Locator
-  readonly schema: Locator
   /** переключатель «График / Таблица» страницы машины */
   readonly view: Locator
   /** матрица «действие × состояние» страницы машины — вид «Таблица» */
@@ -49,7 +48,6 @@ export class StateMachinesPage extends AdminPage {
     this.strip = page.locator('.sm-types')
     this.title = page.locator('.sm-title')
     this.diagram = page.getByTestId('sm-diagram')
-    this.schema = page.locator('.wf-schema')
     this.view = page.getByTestId('sm-view')
     this.matrix = page.getByTestId('sm-matrix')
     this.matrixTable = page.getByTestId('sm-matrix-table')
@@ -95,9 +93,9 @@ export class StateMachinesPage extends AdminPage {
     })
   }
 
-  /** вид «График»: график машины, у цикла — схема стадий */
+  /** вид «График»: график машины — любой, включая цикл */
   graph(): Locator {
-    return this.diagram.or(this.schema)
+    return this.diagram
   }
 
   /** переключить вид страницы машины кнопкой, как делает пользователь */
@@ -147,14 +145,10 @@ export class StateMachinesPage extends AdminPage {
     })
   }
 
-  /** значок «создаёт задания» на схеме цикла — первый (на стенде переход с заданиями один) */
-  assignmentBadge(): Locator {
-    return this.page.getByTestId('wf-assignment-badge').first()
-  }
-
-  /** строка «Создаёт задания: …» в info-попапе значка */
-  assignmentLine(): Locator {
-    return this.page.getByTestId('wf-assignment-line')
+  /** значок перехода в плашке линии: gate — переход за гейтом (data-on — включён ли),
+   *  assignments — создаёт задания; names — имена переходов линии (параллельные — через «+») */
+  badge(kind: 'gate' | 'assignments', names: string): Locator {
+    return this.page.getByTestId(`sm-badge-${kind}-${names}`)
   }
 
   /** узел состояния графика по коду */
