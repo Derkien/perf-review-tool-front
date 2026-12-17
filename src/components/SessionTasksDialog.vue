@@ -9,6 +9,11 @@
     <p v-if="sessionId" class="muted small head" data-testid="session-tasks-caption">
       Сессия #{{ sessionId }} — задания по этапам: кому назначены и в каком состоянии.
       Этап — ссылка на задание в реестре заданий.
+      <!-- все задания сессии — в реестре заданий, суженные до неё (заказчик 17.12:
+           из запуска такой выход был, из сессии — нет); переход закрывает окно -->
+      <router-link :to="`/admin/assignments?session_ids=${sessionId}`" class="ulink"
+                   data-testid="session-tasks-all-link"
+                   @click="visible = false">Все задания сессии →</router-link>
     </p>
     <AppTable :value="tasks" size="small" :rows="50" table-testid="session-tasks"
               empty-text="Заданий нет">

@@ -28,6 +28,12 @@ export class SessionTasksDialog {
     return this.stage(label).getByTestId(/^task-link-\d+$/)
   }
 
+  /** «Все задания сессии →» — реестр заданий, суженный до этой сессии
+   *  (?session_ids=N); переход закрывает окно (заказчик 17.12). */
+  allLink(): Locator {
+    return this.dialog.getByTestId('session-tasks-all-link')
+  }
+
   /** Номер задания строки этапа (из тестида ссылки). */
   async stageTaskId(label: string): Promise<number> {
     const testid = await this.stageLink(label).getAttribute('data-testid')

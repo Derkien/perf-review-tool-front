@@ -4,8 +4,9 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
-// change entity-state-transitions-journal: раздел «Стейт-машины» — меню, обзор,
-// страницы типов (матрица из каталога, у цикла — схема), журнал переходов.
+// change entity-state-transitions-journal (ред. 3): разделы «Схемы переходов» (обзор машин,
+// страница машины — график по умолчанию, таблица за переключателем) и «Журнал переходов»
+// (журнал отдельной страницей); окна переходов — entity-transitions-dialog.spec.ts.
 // Мокается только API-слой: фильтры проверяются по уходящим запросам с точными аргументами.
 const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(() => {
   const toastAdd = vi.fn()
@@ -165,6 +166,7 @@ import AdminView from '../src/views/AdminView.vue'
 import AppLayout from '../src/layouts/AppLayout.vue'
 import Select from 'primevue/select'
 import { useAuth } from '../src/stores/auth'
+import { _resetMachinesCatalog } from '../src/composables/useMachinesCatalog'
 
 async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
@@ -183,10 +185,12 @@ function setAuth(perms: string[]) {
 const AUDIT = ['ROLE_U_SETTINGS', 'ROLE_R_AUDIT']
 
 // изоляция (01-TESTING): панель админки слушает общий реактивный routeState —
-// непогашенный монтирующий реагировал бы на смену адреса уже после конца теста
+// непогашенный монтирующий реагировал бы на смену адреса уже после конца теста;
+// каталог машин кэшируется на уровне модуля — каждый тест начинает с чистым кэшем
 const live: ReturnType<typeof mount>[] = []
 beforeEach(() => {
   for (const w of live.splice(0)) w.unmount()
+  _resetMachinesCatalog()
 })
 
 function mountAdmin() {
@@ -206,7 +210,15 @@ async function pick(testid: string, value: string | null) {
 /** последняя смонтированная страница (mountAdmin назначает) — доступ в тестах раздела */
 let current!: ReturnType<typeof mountAdmin>
 
-describe('меню: шестая группа «Стейт-машины»', () => {
+import SelectButton from 'primevue/selectbutton'
+
+/** переключатель вида страницы машины — кнопкой, как делает пользователь */
+async function pickView(label: 'График' | 'Таблица') {
+  await current!.findAll('[data-testid="sm-view"] button').find((b) => b.text() === label)!.trigger('click')
+  await settle()
+}
+
+describe('меню: шестая группа «Стейт-машины» — два раздела', () => {
   const ALL_PERMS = ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
                      'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG', 'ROLE_R_AUDIT']
 
@@ -229,42 +241,55 @@ describe('меню: шестая группа «Стейт-машины»', () =
     routeState.query = {}
   })
 
-  it('в группе ровно один пункт «Журнал переходов» — типы в меню не дублируются; клик ведёт на обзор', async () => {
+  it('в группе два пункта — «Журнал переходов» и «Схемы переходов»; клик ведёт на свой раздел; пунктов машин нет', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
     expect(titles).toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
     const items = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
-    // один пункт на весь раздел: перечень типов — плитками обзора, не пунктами меню
-    expect(items.slice(items.indexOf('Журнал переходов'), items.indexOf('Журнал переходов') + 1))
-      .toEqual(['Журнал переходов'])
-    expect(items.filter((t) => t === 'Журнал переходов')).toHaveLength(1)
-    await w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === 'Журнал переходов')!
-      .find('.p-panelmenu-item-content').trigger('click')
+    const from = items.indexOf('Журнал переходов')
+    // журнал — отдельной страницей, схемы — отдельной (заказчик 17.12); машин в меню нет
+    expect(items.slice(from, from + 2)).toEqual(['Журнал переходов', 'Схемы переходов'])
+    expect(items.filter((t) => MACHINES.types.some((m) => m.title === t))).toHaveLength(0)
+    const item = (label: string) =>
+      w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
+    await item('Журнал переходов').find('.p-panelmenu-item-content').trigger('click')
     await settle()
-    expect(pushMock).toHaveBeenCalledWith('/admin/state-machines')
+    expect(pushMock).toHaveBeenLastCalledWith('/admin/transitions-journal')
+    await item('Схемы переходов').find('.p-panelmenu-item-content').trigger('click')
+    await settle()
+    expect(pushMock).toHaveBeenLastCalledWith('/admin/state-machines')
   })
 
-  it('пункт подсвечен на всех страницах раздела: обзор, страница типа, журнал сущности', async () => {
+  it('подсветка: страницы машин — «Схемы переходов», журнал — «Журнал переходов»', async () => {
     routeState.params = { section: 'state-machines' }
     const w = mountLayout(ALL_PERMS)
     await settle()
-    expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Журнал переходов'])
+    const currentLabels = (x: ReturnType<typeof mountLayout>) =>
+      x.findAll('.p-panelmenu-item.is-current').map((t) => t.text())
+    expect(currentLabels(w)).toEqual(['Схемы переходов'])
     w.unmount()
     routeState.params = { section: 'state-machines', id: 'review_cycle' }
     const w2 = mountLayout(ALL_PERMS)
     await settle()
-    expect(w2.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Журнал переходов'])
+    expect(currentLabels(w2)).toEqual(['Схемы переходов'])
     w2.unmount()
-    routeState.params = { section: 'state-machines', id: 'self_review' }
-    routeState.query = { entity_id: '5' }
+    routeState.params = { section: 'transitions-journal' }
     const w3 = mountLayout(ALL_PERMS)
     await settle()
-    expect(w3.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Журнал переходов'])
+    expect(currentLabels(w3)).toEqual(['Журнал переходов'])
+  })
+
+  it('без права чтения журнала пункта «Журнал переходов» нет, «Схемы переходов» — на месте (право раньше списка)', async () => {
+    const w = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_AUDIT'))
+    await settle()
+    const items = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
+    expect(items).not.toContain('Журнал переходов')
+    expect(items).toContain('Схемы переходов')
   })
 })
 
-describe('раздел «Стейт-машины»: обзор', () => {
+describe('раздел «Схемы переходов»: обзор', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeState.path = '/admin'
@@ -276,7 +301,7 @@ describe('раздел «Стейт-машины»: обзор', () => {
     setAuth(AUDIT)
     mountAdmin()
     await settle()
-    expect(current.find('h1').text()).toBe('Стейт-машины')
+    expect(current.find('h1').text()).toBe('Схемы переходов')
     expect(statesMock.catalog).toHaveBeenCalledTimes(1)
     const cards = MACHINES.types.map((t) => current!.find(`[data-testid="sm-type-${t.type}"]`))
     for (const [i, t] of MACHINES.types.entries()) {
@@ -292,9 +317,23 @@ describe('раздел «Стейт-машины»: обзор', () => {
     // порядок пилюль — порядок каталога (реестр API)
     expect(current.findAll('.sm-type').map((c) => c.attributes('data-testid')))
       .toEqual(MACHINES.types.map((t) => `sm-type-${t.type}`))
-    // журнал — сразу за пилюлями: «самое главное» (заказчик 17.12) не уезжает вниз
-    expect(journalBefore(current!, '[data-testid="sm-matrix"]')).toBe(false)
-    expect(current.findAll('[data-testid="sm-journal"]')).toHaveLength(1)
+  })
+
+  it('журнала на страницах схем нет — ни таблицы, ни запроса (журнал — свой раздел)', async () => {
+    setAuth(AUDIT)
+    mountAdmin()
+    await settle()
+    expect(current.find('[data-testid="sm-journal"]').exists()).toBe(false)
+    expect(statesMock.transitions).not.toHaveBeenCalled()
+  })
+})
+
+describe('раздел «Журнал переходов»', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.path = '/admin'
+    routeState.params = { section: 'transitions-journal' }
+    routeState.query = {}
   })
 
   it('журнал: первый запрос — страница 50, новые первыми; коды строк подписаны из каталога', async () => {
@@ -303,6 +342,9 @@ describe('раздел «Стейт-машины»: обзор', () => {
     await settle()
     expect(statesMock.transitions).toHaveBeenCalledWith(expect.objectContaining({
       page: 1, page_size: 50, sort_by: 'created_at', sort_order: 'desc' }))
+    // заголовок несёт страница админки — в панели журнала второго такого же нет
+    expect(current.find('h1').text()).toBe('Журнал переходов')
+    expect(current.find('[data-testid="sm-journal"] .journal-title').exists()).toBe(false)
     const text = current.find('[data-testid="sm-journal"]').text()
     // подписи кодов — из каталога; создание — «—» вместо исходного состояния
     expect(text).toContain('Запустить сессию')
@@ -371,17 +413,44 @@ describe('раздел «Стейт-машины»: обзор', () => {
     expect(statesMock.transitions).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Дзюба' }))
   })
 
-  it('без права чтения аудита: ни журнала, ни запроса — схема остаётся доступной', async () => {
+  it('адрес с типом и номером сущности (ссылка из окна переходов): журнал сужен; снятие чипа возвращает журнал типа', async () => {
+    setAuth(AUDIT)
+    routeState.query = { entity_type: 'assessment_session', entity_id: '21' }
+    mountAdmin()
+    await settle()
+    expect(statesMock.transitions).toHaveBeenCalledWith(expect.objectContaining({
+      entity_type: 'assessment_session', entity_id: 21 }))
+    expect(current.find('[data-testid="sm-entity-chip"]').text()).toContain('Сущность #21')
+    await current.find('[data-testid="sm-entity-chip-clear"]').trigger('click')
+    expect(replaceMock).toHaveBeenCalledWith(expect.objectContaining({
+      query: expect.objectContaining({ entity_type: undefined, entity_id: undefined }) }))
+    // адрес сменился — сущности в нём нет; тип остаётся выбранным фильтром
+    routeState.query = {}
+    await settle()
+    expect(statesMock.transitions).toHaveBeenLastCalledWith(expect.objectContaining({
+      entity_type: 'assessment_session', entity_id: undefined }))
+    expect(current.find('[data-testid="sm-entity-chip"]').exists()).toBe(false)
+  })
+
+  it('номер сущности без типа в адресе фильтр не задаёт (номера разных сущностей пересекаются)', async () => {
+    setAuth(AUDIT)
+    routeState.query = { entity_id: '21' }
+    mountAdmin()
+    await settle()
+    expect(statesMock.transitions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entity_id: undefined, entity_type: undefined }))
+  })
+
+  it('без права чтения аудита: раздел не показывается, журнала нет — схемы остаются доступными', async () => {
     setAuth(['ROLE_U_SETTINGS'])
     mountAdmin()
     await settle()
     expect(statesMock.transitions).not.toHaveBeenCalled()
     expect(current.find('[data-testid="sm-journal"]').exists()).toBe(false)
-    expect(current.find('[data-testid="sm-type-assessment_session"]').exists()).toBe(true)
   })
 })
 
-describe('страница типа', () => {
+describe('страница машины', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeState.path = '/admin'
@@ -389,14 +458,33 @@ describe('страница типа', () => {
     routeState.query = {}
   })
 
-  it('матрица из каталога: все переходы и состояния, «без смены», псевдоколонка создания', async () => {
+  it('по умолчанию график из каталога: каждое состояние — узел, таблицы нет; журнал не запрашивается', async () => {
     setAuth(AUDIT)
     routeState.params = { section: 'state-machines', id: 'assessment_session' }
     mountAdmin()
     await settle()
     expect(statesMock.catalog).toHaveBeenCalledTimes(1)
-    expect(statesMock.transitions).toHaveBeenCalledWith(expect.objectContaining({
-      entity_type: 'assessment_session', page: 1, page_size: 50 }))
+    expect(statesMock.transitions).not.toHaveBeenCalled()
+    expect(current.find('h1').text()).toContain('Ассесмент-сессия')
+    expect(current.find('[data-testid="sm-back"]').attributes('to')).toBe('/admin/state-machines')
+    expect(current.find('[data-testid="sm-diagram"]').exists()).toBe(true)
+    for (const p of SESSION.places) {
+      expect(current.find(`[data-testid="sm-node-${p.name}"]`).text()).toContain(p.label)
+    }
+    // линии — по переходам со сменой состояния; действие без смены — списком
+    expect(current.find('[data-testid="sm-edge-launch"]').exists()).toBe(true)
+    expect(current.find('[data-testid="sm-edge-annul"]').exists()).toBe(true)
+    expect(current.find('[data-testid="sm-nochange-edit_draft_marks"]').text()).toContain('Черновик: отметка')
+    expect(current.find('[data-testid="sm-matrix"]').exists()).toBe(false)
+  })
+
+  it('переключатель «Таблица»: матрица из каталога — все переходы и состояния, «без смены», псевдоколонка создания', async () => {
+    setAuth(AUDIT)
+    routeState.params = { section: 'state-machines', id: 'assessment_session' }
+    mountAdmin()
+    await settle()
+    await pickView('Таблица')
+    expect(current.find('[data-testid="sm-diagram"]').exists()).toBe(false)
     const matrix = current.find('[data-testid="sm-matrix"]')
     const text = matrix.text()
     for (const p of SESSION.places) expect(text).toContain(p.label)
@@ -412,9 +500,25 @@ describe('страница типа', () => {
     expect(row('annul').text().split('→ аннулирована').length - 1).toBe(3)
     // edit_draft_marks: to=null → «без смены»
     expect(row('edit_draft_marks').text()).toContain('без смены')
-    // заголовок — название типа с крошкой назад к обзору; журнал — этого типа
-    expect(current.find('h1').text()).toContain('Ассесмент-сессия')
-    expect(current.find('[data-testid="sm-back"]').attributes('to')).toBe('/admin/state-machines')
+    // журнала и в таблице нет: страница машины — только схема
+    expect(statesMock.transitions).not.toHaveBeenCalled()
+    await pickView('График')
+    expect(current.find('[data-testid="sm-diagram"]').exists()).toBe(true)
+  })
+
+  it('выбор вида переходит с машины на машину; каталог не перечитывается', async () => {
+    setAuth(AUDIT)
+    routeState.params = { section: 'state-machines', id: 'assessment_session' }
+    mountAdmin()
+    await settle()
+    await pickView('Таблица')
+    // URL сменился, компонент не перемонтировался (панель админки переиспользуется)
+    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+    await settle()
+    expect(current.find('h1').text()).toContain('Цикл ревью')
+    expect(current.find('[data-testid="sm-matrix"]').exists()).toBe(true)
+    expect(current.find('[data-testid="sm-row-create"]').exists()).toBe(true)
+    expect(statesMock.catalog).toHaveBeenCalledTimes(1)
   })
 
   it('переход создания с выбором стартового состояния: состояние по умолчанию и выбор названы в матрице', async () => {
@@ -422,7 +526,8 @@ describe('страница типа', () => {
     routeState.params = { section: 'state-machines', id: 'review_cycle' }
     mountAdmin()
     await settle()
-    const row = current.findAll('tr').find((r) => r.find('[data-testid="sm-row-create"]').exists())!
+    await pickView('Таблица')
+    const row = current.findAll('tr').find((r) => r.find(`[data-testid="sm-row-create"]`).exists())!
     expect(row.text()).toContain('→ подготовка или иное стартовое состояние')
   })
 
@@ -431,6 +536,7 @@ describe('страница типа', () => {
     routeState.params = { section: 'state-machines', id: 'assessment_session' }
     mountAdmin()
     await settle()
+    await pickView('Таблица')
     await current.find('.p-datatable-row-toggle-button').trigger('click')
     await settle()
     const text = current.find('[data-testid="sm-matrix"]').text()
@@ -442,82 +548,13 @@ describe('страница типа', () => {
     expect(text).toContain('карточка сотрудника')
   })
 
-  it('у цикла схема стадий стоит над матрицей; значок заданий открывает строку заданий', async () => {
-    setAuth(AUDIT)
-    routeState.params = { section: 'state-machines', id: 'review_cycle' }
+  it('график другой машины — тот же компонент: у «Задания» свои узлы и линия создания', async () => {
+    setAuth(['ROLE_U_SETTINGS'])
+    routeState.params = { section: 'state-machines', id: 'assignment' }
     mountAdmin()
     await settle()
-    const schema = current.find('.wf-schema')
-    expect(schema.exists()).toBe(true)
-    const matrix = current.find('[data-testid="sm-matrix"]')
-    expect(matrix.exists()).toBe(true)
-    // порядок: схема раньше матрицы
-    expect(schema.element.compareDocumentPosition(matrix.element)
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // значок «создаёт задания» — на переходе с assignments; клик открывает info со строкой
-    expect(statesMock.transitions).toHaveBeenCalledWith(expect.objectContaining({
-      entity_type: 'review_cycle' }))
-    const badges = current.findAll('[data-testid="wf-assignment-badge"]')
-    expect(badges.length).toBe(1)
-    await badges[0].trigger('click')
-    await settle()
-    expect(current.find('[data-testid="wf-assignment-line"]').text())
-      .toContain('Создаёт задания: карточка селф-ревью + переоценка компетенций')
-  })
-
-  it('?entity_id: журнал сужен до сущности, чип снимает фильтр из адреса', async () => {
-    setAuth(AUDIT)
-    routeState.params = { section: 'state-machines', id: 'assessment_session' }
-    routeState.query = { entity_id: '21' }
-    mountAdmin()
-    await settle()
-    expect(statesMock.transitions).toHaveBeenCalledWith(expect.objectContaining({
-      entity_type: 'assessment_session', entity_id: 21 }))
-    expect(current.find('[data-testid="sm-entity-chip"]').text()).toContain('Сущность #21')
-    // по ссылке «Переходы» пришли за журналом: он выше схемы, а не под ней
-    expect(journalBefore(current!, '[data-testid="sm-matrix"]')).toBe(true)
-    expect(current.findAll('[data-testid="sm-journal"]')).toHaveLength(1)
-    await current.find('[data-testid="sm-entity-chip-clear"]').trigger('click')
-    expect(replaceMock).toHaveBeenCalledWith(expect.objectContaining({
-      query: expect.objectContaining({ entity_id: undefined }) }))
-  })
-
-  it('страница типа без сущности: журнал под схемой', async () => {
-    setAuth(AUDIT)
-    routeState.params = { section: 'state-machines', id: 'assessment_session' }
-    mountAdmin()
-    await settle()
-    expect(journalBefore(current!, '[data-testid="sm-matrix"]')).toBe(false)
-    expect(current.findAll('[data-testid="sm-journal"]')).toHaveLength(1)
-  })
-
-  it('смена типа внутри раздела перерисовывает страницу и журнал; каталог не перечитывается', async () => {
-    setAuth(AUDIT)
-    routeState.params = { section: 'state-machines', id: 'assessment_session' }
-    mountAdmin()
-    await settle()
-    expect(current.find('h1').text()).toContain('Ассесмент-сессия')
-    // фильтры страницы типа…
-    await current.find('[data-testid="sm-filter-q"]').setValue('Дзюба')
-    await current.find('[data-testid="sm-chip-actor-system"]').trigger('click')
-    expect(statesMock.transitions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ q: 'Дзюба', actor: 'system' }))
-    // URL сменился, компонент не перемонтировался (панель админки переиспользуется)
-    routeState.params = { section: 'state-machines', id: 'review_cycle' }
-    await settle()
-    expect(current.find('h1').text()).toContain('Цикл ревью')
-    // …на другой странице типа не переносятся: иначе журнал пуст, а причина не видна
-    expect(statesMock.transitions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ entity_type: 'review_cycle', q: undefined, actor: undefined }))
-    expect((current.find('[data-testid="sm-filter-q"]').element as HTMLInputElement).value).toBe('')
-    expect(statesMock.catalog).toHaveBeenCalledTimes(1)
+    // схемы доступны и без права чтения журнала
+    expect(current.find('[data-testid="sm-node-initial"]').text()).toContain('открыто')
+    expect(current.find('[data-testid="sm-edge-start"]').exists()).toBe(true)
   })
 })
-
-/** журнал в DOM раньше другого элемента раздела */
-function journalBefore(w: ReturnType<typeof mountAdmin>, selector: string): boolean {
-  const journal = w.find('[data-testid="sm-journal"]').element
-  const other = w.find(selector)
-  return other.exists() &&
-    Boolean(journal.compareDocumentPosition(other.element) & Node.DOCUMENT_POSITION_FOLLOWING)
-}

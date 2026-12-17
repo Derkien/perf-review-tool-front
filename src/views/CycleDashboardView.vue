@@ -15,13 +15,13 @@
         <template #title>{{ cycle.name }}</template>
         <template #content>
           <Tag :value="stageLabel" :severity="cycle.stage === 'cancelled' ? 'danger' : cycle.stage === 'closed' ? 'success' : 'info'" />
-          <!-- машина цикла и его история — в разделе «Стейт-машины» (D9) -->
-          <template v-if="auth.can('ROLE_R_AUDIT')">
-            <router-link to="/admin/state-machines/review_cycle" class="ulink small"
-                         data-testid="cycle-machine-link" style="margin-left: 8px">Стейт-машина →</router-link>
-            <router-link :to="`/admin/state-machines/review_cycle?entity_id=${cycle.id}`" class="ulink small"
-                         data-testid="cycle-transitions-link" style="margin-left: 8px">Переходы цикла →</router-link>
-          </template>
+          <!-- машина цикла — в разделе «Схемы переходов» (D9); история — окном
+               переходов, дашборд не уводит (D20) -->
+          <router-link v-if="auth.can('ROLE_R_AUDIT')" to="/admin/state-machines/review_cycle" class="ulink small"
+                       data-testid="cycle-machine-link" style="margin-left: 8px">Стейт-машина →</router-link>
+          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px"
+                                 testid="cycle-transitions-link"
+                                 :to="{ entityType: 'review_cycle', entityId: cycle.id }" />
           <div v-for="(d, s) in cycle.stage_deadlines" :key="s" class="muted" style="margin-top:4px">
             {{ CYCLE_STAGE_NAMES[s] || s }}: до {{ String(d).slice(0, 10) }}
           </div>
@@ -223,6 +223,7 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'

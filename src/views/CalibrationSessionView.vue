@@ -4,10 +4,9 @@
     <div class="head">
       <h1 style="margin:0">{{ session.title }}</h1>
       <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[session.status] || session.status" />
-      <!-- история сессии — в разделе «Стейт-машины» (D9), не в карточке -->
-      <router-link v-if="auth.can('ROLE_R_AUDIT')"
-                   :to="`/admin/state-machines/calibration_session?entity_id=${session.id}`"
-                   class="ulink small" data-testid="calibration-session-transitions-link">Переходы →</router-link>
+      <!-- история сессии — окном переходов, страницу не уводит (D20) -->
+      <EntityTransitionsLink small testid="calibration-session-transitions-link"
+                             :to="{ entityType: 'calibration_session', entityId: session.id }" />
       <div style="flex:1"></div>
       <Select v-if="isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')" v-model="newHost" :options="participants" option-label="full_name"
                 option-value="id" placeholder="Передать ведущему" size="small" @change="transferHost" />
@@ -190,6 +189,7 @@ import Tag from 'primevue/tag'
 import AppTable from '../components/AppTable.vue'
 import Column from 'primevue/column'
 import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
+import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import RadarChart from '../components/RadarChart.vue'
 import SparkLine from '../components/SparkLine.vue'
 import { calibrationApi } from '../api/endpoints'

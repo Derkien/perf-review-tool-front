@@ -34,10 +34,9 @@
                          :data-testid="`session-launch-${activeSession.id}`"
                          v-tooltip.top="'Сессия создана запуском — открыть карточку запуска: состав, прогресс, действия'">
               · запуск #{{ activeSession.launch_id }}</router-link>
-            <!-- история сессии — в разделе «Стейт-машины» (D9), не в карточке -->
-            <router-link v-if="auth.can('ROLE_R_AUDIT')"
-                         :to="`/admin/state-machines/assessment_session?entity_id=${activeSession.id}`"
-                         class="ulink small" data-testid="session-transitions-link">· Переходы →</router-link>
+            <!-- история сессии — окном переходов, карточку не уводит (D20) -->
+            <EntityTransitionsLink small label="· Переходы →" testid="session-transitions-link"
+                                   :to="{ entityType: 'assessment_session', entityId: activeSession.id }" />
             <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
             <span v-if="activeSession.deadline_history?.length" class="muted small"
                   :data-testid="`session-extended-${activeSession.id}`"
@@ -556,6 +555,7 @@ import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
+import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'

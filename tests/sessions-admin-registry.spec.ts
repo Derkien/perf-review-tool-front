@@ -374,8 +374,12 @@ describe('реестр сессий (2.3)', () => {
     expect(w.find('[data-testid="task-link-12"]').attributes('to'))
       .toBe('/admin/assignments?assignment_id=12')
     expect(w.find('[data-testid="task-assignee"]').attributes('to')).toBe('/staff/5')
+    // из окна — ко всем заданиям сессии (заказчик 17.12): реестр заданий, суженный до неё
+    const all = w.find('[data-testid="session-tasks-all-link"]')
+    expect(all.text()).toBe('Все задания сессии →')
+    expect(all.attributes('to')).toBe('/admin/assignments?session_ids=21')
     // переход по ссылке закрывает окно: реестр открывается поверх без диалога
-    await stage.trigger('click')
+    await all.trigger('click')
     await settle()
     expect(w.find('[data-testid="session-tasks-dialog"]').exists()).toBe(false)
   })

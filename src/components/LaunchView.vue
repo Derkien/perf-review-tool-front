@@ -36,11 +36,11 @@
         Запустил: {{ launch.created_by?.name || 'не записан' }} · {{ when(launch.created_at) }}
         · {{ LAUNCH_SOURCE_LABELS[launch.source] || launch.source }}<template v-if="launch.cycle_id"> · цикл #{{ launch.cycle_id }}</template>
         · Дедлайн: {{ launch.due_date || 'не задан' }}
-        <!-- история запуска — в разделе «Стейт-машины»; ссылка «Переходы» — только
-             с правом чтения аудита (D9), иначе страница обещает журнал, которого нет -->
-        <template v-if="auth.can('ROLE_R_AUDIT')"> · <router-link
-                       :to="`/admin/state-machines/assignment_launch?entity_id=${launch.id}`"
-                       class="ulink" data-testid="launch-transitions-link">Переходы →</router-link></template>
+        <!-- история запуска — окном переходов, карточку не уводит (D20); ссылка — только
+             с правом чтения аудита, иначе окно обещает журнал, которого нет -->
+        <template v-if="auth.can('ROLE_R_AUDIT')"> · <EntityTransitionsLink
+                       :to="{ entityType: 'assignment_launch', entityId: launch.id }"
+                       testid="launch-transitions-link" /></template>
       </p>
 
       <!-- сводка запуска: только цифры; сужение состава — плашками в строке фильтров
@@ -70,6 +70,7 @@
 import AssessmentSessionsTab from './AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from './AdminAssignmentsTab.vue'
 import LaunchBlockInfo from './LaunchBlockInfo.vue'
+import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'

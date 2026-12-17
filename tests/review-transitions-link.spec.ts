@@ -35,6 +35,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import ReviewTab from '../src/components/ReviewTab.vue'
 import { useAuth } from '../src/stores/auth'
+import { useEntityTransitions } from '../src/composables/useEntityTransitions'
 
 async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
 
@@ -55,9 +56,9 @@ function mountTab(perms: string[]) {
 }
 
 describe('ReviewTab: «Переходы» селф-ревью — за правом ROLE_R_AUDIT', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => { vi.clearAllMocks(); useEntityTransitions().state.value = null })
 
-  it('с правом — ссылка на журнал этого селф-ревью (entity_id), без права — ссылки нет', async () => {
+  it('с правом — клик открывает окно переходов этого селф-ревью (не страницу), без права — ссылки нет', async () => {
     result.self_review = { id: 42, achievements: [], status: 'submitted',
                            edit_log: [], can_edit: false, can_request_edit: true }
     const no = mountTab(['ROLE_V_REVIEW_RESULT'])
@@ -66,9 +67,9 @@ describe('ReviewTab: «Переходы» селф-ревью — за прав�
     no.unmount()
     const yes = mountTab(['ROLE_V_REVIEW_RESULT', 'ROLE_R_AUDIT'])
     await settle()
-    const link = yes.findAllComponents(RouterLinkStub)
-      .find((c) => c.attributes('data-testid') === 'self-review-transitions-link')!
-    expect(link.props('to')).toBe('/admin/state-machines/self_review?entity_id=42')
+    await yes.find('[data-testid="self-review-transitions-link"]').trigger('click')
+    // синглтон окна получил именно это селф-ревью
+    expect(useEntityTransitions().state.value).toEqual({ entityType: 'self_review', entityId: 42 })
   })
 
   it('селф-ревью не отправлялось — ссылки нет даже с правом (сущности нет)', async () => {

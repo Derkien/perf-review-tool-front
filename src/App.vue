@@ -24,6 +24,22 @@ h2 { font-size: 1.05rem; margin: 16px 0 8px; }
   gap: 12px; margin-bottom: 8px; }
 .journal-title { margin: 0; }
 .journal-note { margin: 2px 0 0; }
+/* попап у значка схем стейт-машин (схема цикла, графики машин): попап свой,
+   абсолютный, в корне схемы — PrimeVue Popover к SVG-элементам не привязывается */
+.wf-pop {
+  position: absolute; z-index: 20; background: #fff; border: 1px solid #e2e8f0;
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.wf-pop-x {
+  position: absolute; top: 6px; right: 8px; border: none; background: none;
+  font-size: 18px; line-height: 1; color: #94a3b8; cursor: pointer;
+}
+.wf-pop-x:hover { color: #475569; }
+.wf-pop-head { display: flex; align-items: center; gap: 8px; padding-right: 20px; flex-wrap: wrap; }
+.wf-pop-desc { margin: 0; font-size: 0.85rem; white-space: pre-wrap; }
+.wf-pop-tr { display: flex; gap: 8px; font-size: 0.84rem; align-items: flex-start; }
+.wf-pop-tr > i { color: #2563eb; margin-top: 3px; }
 </style>
 
 <script setup lang="ts">

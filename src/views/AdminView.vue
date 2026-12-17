@@ -5,7 +5,7 @@
          меню разделов — группы в боковой колонке (AppLayout) -->
     <!-- мастер запуска вместо заголовка раздела несёт хлебные крошки «Запуски › Черновик
          #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды.
-         Раздел «Стейт-машины» несёт свой заголовок: у страницы типа — название типа
+         Раздел «Схемы переходов» несёт свой заголовок: у страницы машины — название машины
          с крошкой назад к обзору -->
     <h1 v-if="launchEntity !== 'new' && activeSection !== 'state-machines'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
@@ -204,10 +204,14 @@
         <TabPanel value="assignments" aria-label="Задания">
           <AdminAssignmentsTab />
         </TabPanel>
-        <!-- схемы стейт-машин и журнал переходов — отдельный раздел (D7); заголовок
-             несёт сам раздел (страница типа — с крошкой назад) -->
-        <TabPanel value="state-machines" aria-label="Стейт-машины">
+        <!-- схемы стейт-машин и журнал переходов — два раздела (D7, D19): схемы несут
+             свой заголовок (страница машины — с крошкой назад); заголовок журнала —
+             как у всех разделов -->
+        <TabPanel value="state-machines" aria-label="Схемы переходов">
           <StateMachinesSection />
+        </TabPanel>
+        <TabPanel value="transitions-journal" aria-label="Журнал переходов">
+          <TransitionsJournalSection />
         </TabPanel>
         <TabPanel value="activity" aria-label="Активность и аудит">
           <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы
@@ -379,6 +383,7 @@ import Tag from 'primevue/tag'
 import MultiSelect from 'primevue/multiselect'
 import ToggleSwitch from 'primevue/toggleswitch'
 import StateMachinesSection from '../components/StateMachinesSection.vue'
+import TransitionsJournalSection from '../components/TransitionsJournalSection.vue'
 import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
 import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
 import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'

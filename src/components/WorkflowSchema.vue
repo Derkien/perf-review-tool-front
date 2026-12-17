@@ -123,9 +123,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import Tag from 'primevue/tag'
 import { reviewsApi } from '../api/endpoints'
+import { wrapText } from '../domain/text'
+import { useSvgPopover } from '../composables/useSvgPopover'
 
 defineProps<{ current?: string }>()
 
@@ -160,23 +162,6 @@ const LAYOUT: { name: string; x: number; y: number; kind?: string }[] = [
   { name: 'closed', x: 373, y: ROW2, kind: 'final' },
   { name: 'cancelled', x: R_NODE_X, y: CANC_Y, kind: 'cancelled' },
 ]
-
-/** Перенос по словам: строки не длиннее maxChars. */
-function wrapText(text: string, maxChars: number): string[] {
-  const words = text.split(' ')
-  const lines: string[] = []
-  let cur = ''
-  for (const w of words) {
-    if (cur && (cur + ' ' + w).length > maxChars) {
-      lines.push(cur)
-      cur = w
-    } else {
-      cur = cur ? `${cur} ${w}` : w
-    }
-  }
-  if (cur) lines.push(cur)
-  return lines
-}
 
 const labelOf = (name: string): string =>
   places.value.find((p) => p.name === name)?.label || name
@@ -236,40 +221,16 @@ function transitionsFrom(place: string): Transition[] {
   return transitions.value.filter((t) => t.from.includes(place))
 }
 
-// --- поповер: позиция точно у значка (координаты схемы → пиксели контейнера) ---
-type PopState = {
-  kind: 'place' | 'transition'
-  style: Record<string, string>
-  place?: Place
-  transition?: Transition
-}
+// --- поповер: общий для схем раздела (координаты viewBox → пиксели контейнера);
+// клик вне закрывает, клики по значкам не всплывают ---
+type PopBody = { kind: 'place' | 'transition'; place?: Place; transition?: Transition }
 const hostEl = ref<HTMLElement | null>(null)
-const pop = ref<PopState | null>(null)
-
-function closeOnOutside() { pop.value = null }
-
-function placePop(ev: Event, svgX: number, svgY: number, body: Omit<PopState, 'style'>) {
-  if (!hostEl.value) return
-  const svg = (ev.currentTarget as Element).closest('svg')
-  if (!svg) return
-  const rect = svg.getBoundingClientRect()
-  const host = hostEl.value.getBoundingClientRect()
-  const scale = rect.width / W
-  const px = svgX * scale + (rect.left - host.left)
-  const py = svgY * scale + (rect.top - host.top)
-  const POP_W = 400
-  const left = svgX > W * 0.6
-    ? Math.max(8, px - POP_W - 14)
-    : Math.min(host.width - POP_W - 8, px + 14)
-  const top = Math.max(4, Math.min(host.height - 240, py - 40))
-  pop.value = { ...body, style: { left: `${left}px`, top: `${top}px`, width: `${POP_W}px` } }
-}
+const { pop, placeAtSvg } = useSvgPopover<PopBody>(hostEl, W)
 
 function openInfo(ev: Event, n: { name: string; x: number; y: number }) {
   const place = places.value.find((p) => p.name === n.name)
   if (!place) return
-  placePop(ev, n.x + NODE_W / 2 - 11, n.y - NODE_H / 2 + 11,
-           { kind: 'place', place })
+  placeAtSvg(ev, n.x + NODE_W / 2 - 11, n.y - NODE_H / 2 + 11, { kind: 'place', place })
 }
 
 function openTransition(
@@ -281,11 +242,8 @@ function openTransition(
   const tr = transitions.value.find((t) => t.from.includes(from) && t.to === to
     && !['cancel', 'reopen'].includes(t.name))
   if (!tr) return
-  placePop(ev, e.infoX, e.infoY, { kind: 'transition', transition: tr })
+  placeAtSvg(ev, e.infoX, e.infoY, { kind: 'transition', transition: tr })
 }
-
-onMounted(() => window.addEventListener('click', closeOnOutside))
-onBeforeUnmount(() => window.removeEventListener('click', closeOnOutside))
 
 reviewsApi.workflowSchema().then((s) => {
   places.value = s.places
@@ -313,21 +271,7 @@ reviewsApi.workflowSchema().then((s) => {
 .wf-cancel-label { fill: #b45309; }
 /* белая обводка текста: читается поверх линий и узлов */
 .wf-halo { paint-order: stroke; stroke: #ffffff; stroke-width: 3px; stroke-linejoin: round; }
-/* поповер у значка */
-.wf-pop {
-  position: absolute; z-index: 20; background: #fff; border: 1px solid #e2e8f0;
-  border-radius: 10px; box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
-  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
-}
-.wf-pop-x {
-  position: absolute; top: 6px; right: 8px; border: none; background: none;
-  font-size: 18px; line-height: 1; color: #94a3b8; cursor: pointer;
-}
-.wf-pop-x:hover { color: #475569; }
-.wf-pop-head { display: flex; align-items: center; gap: 8px; padding-right: 20px; flex-wrap: wrap; }
-.wf-pop-desc { margin: 0; font-size: 0.85rem; white-space: pre-wrap; }
-.wf-pop-tr { display: flex; gap: 8px; font-size: 0.84rem; align-items: flex-start; }
-.wf-pop-tr > i { color: #2563eb; margin-top: 3px; }
+/* попап у значка — глобальные классы .wf-pop* (App.vue), общие для схем раздела */
 .gate-on { color: #b45309; }
 .gate-off { color: #64748b; }
 .small { font-size: 0.78rem; }

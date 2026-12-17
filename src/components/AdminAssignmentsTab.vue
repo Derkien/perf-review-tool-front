@@ -6,7 +6,11 @@
             v-tooltip.top="'Перезагрузить реестр'" @click="load" />
   </div>
 
+  <!-- scrollable: на 1280 таблица шире панели — прокрутка внутри контейнера, как у реестров
+       запусков и сессий; прежде её давал инлайн overflow контейнера PrimeVue, снятый
+       ради плавающей шапки таблиц без прокрутки (AppTable) -->
   <AppTable :value="items" size="small" stripedRows row-key="id" table-testid="assignments"
+             scrollable
              :selected-keys="selectedKeys" :loading="loading"
              @toggle-key="toggleKey" @toggle-all="toggleAll"
              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"

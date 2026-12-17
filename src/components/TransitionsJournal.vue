@@ -1,11 +1,14 @@
 <template>
-  <!-- Журнал переходов стейт-машин (openspec entity-state-transitions-journal, D8):
-       единая таблица на разделе, шапка — единый вид журналов (02-TABLES §«Журналы»).
-       Рендерится только с правом чтения аудита (ROLE_R_AUDIT) — иначе ни строки -->
+  <!-- Журнал переходов стейт-машин (openspec entity-state-transitions-journal, D8/D19/D20):
+       одна таблица в трёх местах — раздел «Журнал переходов» (title — null: заголовок
+       несёт страница админки), окно переходов сущности (embedded: без шапки панели,
+       колонки «Сущность», фильтра типа и чипа) и раньше на страницах машин.
+       Шапка — единый вид журналов (02-TABLES §«Журналы»). Рендерится только с правом
+       чтения аудита (ROLE_R_AUDIT) — иначе ни строки -->
   <section class="journal" :data-testid="testid">
-    <div class="journal-head">
+    <div v-if="!embedded" class="journal-head">
       <div>
-        <h2 class="journal-title">Журнал переходов</h2>
+        <h2 v-if="title" class="journal-title">{{ title }}</h2>
         <p class="muted small journal-note">
           Смены статусов всех стейт-машин: время, сущность, переход, кто и причина.
         </p>
@@ -13,6 +16,10 @@
       <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
               aria-label="Обновить" v-tooltip.top="'Обновить'" @click="reload" />
     </div>
+    <!-- в окне одной сущности колонки «Сущность» нет — кто это, сказано строкой над таблицей -->
+    <p v-if="embedded && items[0]" class="muted small journal-note" data-testid="sm-entity-caption">
+      {{ items[0].entity_title }} · #{{ items[0].entity_id }}
+    </p>
     <AppTable :value="items" size="small" row-key="id" :table-testid="`${testid}-table`" :loading="loading"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
              :total-records="total" :total="total" :first="(page - 1) * PAGE_SIZE"
@@ -38,11 +45,12 @@
           <InputText v-model="fQ" placeholder="Поиск: название или номер" size="small" class="w100"
                      data-testid="sm-filter-q" @input="debounced" />
         </span>
-        <!-- сущность из ссылки «Переходы» карточки — чипом со снятием (адрес честный) -->
-        <span v-if="entityId" class="value-chip" data-testid="sm-entity-chip">
+        <!-- сущность из адреса раздела (окно переходов даёт такую ссылку) — чипом
+             со снятием; в окне одной сущности чипа нет: сущность — суть окна -->
+        <span v-if="entityId && !embedded" class="value-chip" data-testid="sm-entity-chip">
           Сущность #{{ entityId }}
           <i class="pi pi-times" aria-label="Снять фильтр по сущности" role="button"
-             data-testid="sm-entity-chip-clear" @click="$emit('clear-entity')" />
+                 data-testid="sm-entity-chip-clear" @click="clearEntity" />
         </span>
       </template>
       <!-- быстрые фильтры: кто и когда — одной плашкой каждая -->
@@ -70,7 +78,7 @@
           <div class="muted small">{{ r.actor_name || 'система' }}</div>
         </template>
       </Column>
-      <Column field="entity_title" header="Сущность" sortable style="min-width: 240px">
+      <Column v-if="!embedded" field="entity_title" header="Сущность" sortable style="min-width: 240px">
         <template #body="{ data: r }">
           <div class="muted small">{{ typeLabel(r.entity_type) }}</div>
           <span>{{ r.entity_title }} · #{{ r.entity_id }}</span>
@@ -99,21 +107,27 @@ import FilterChips from './FilterChips.vue'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { computed, onMounted, ref, watch } from 'vue'
-import { statesApi, type StateMachinesCatalog, type StateTransitionPage, type StateTransitionRow,
-         type StateMachine } from '../api/endpoints'
+import { statesApi, type StateTransitionPage, type StateTransitionRow } from '../api/endpoints'
+import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { useServerSort } from '../composables/useServerSort'
 
 const props = withDefaults(defineProps<{
-  /** каталог всех типов — подписи кодов строк и варианты фильтров */
-  types: StateMachine[]
-  /** тип, заданный страницей типа; нет — выбирается фильтром «Тип» на обзоре */
+  /** заголовок панели; null — несёт страница раздела (без второго такого же) */
+  title?: string | null
+  /** тип, заданный страницей или ссылкой; нет — выбирается фильтром «Тип» */
   entityType?: string
-  /** сущность из ссылки «Переходы» (?entity_id=N) — журнал сужен до неё */
+  /** сущность из адреса раздела (?entity_id=N) — журнал сужен до неё */
   entityId?: number | null
+  /** окно переходов одной сущности: без шапки панели, колонки «Сущность», фильтра типа и чипа */
+  embedded?: boolean
   testid?: string
-}>(), { entityType: undefined, entityId: null, testid: 'sm-journal' })
+}>(), { title: 'Журнал переходов', entityType: undefined, entityId: null, embedded: false,
+  testid: 'sm-journal' })
 
-defineEmits<{ (e: 'clear-entity'): void }>()
+const emit = defineEmits<{ (e: 'clear-entity'): void }>()
+
+// подписи кодов строк и варианты фильтров — общий каталог машин (один запрос на визит)
+const { types, ensure } = useMachinesCatalog()
 
 const PAGE_SIZE = 50
 const items = ref<StateTransitionRow[]>([])
@@ -135,7 +149,7 @@ const fQ = ref('')
 
 /** тип, заданный страницей или выбранный фильтром: источник вариантов переходов и состояний */
 const typeMachine = computed(() =>
-  props.types.find((t) => t.type === (props.entityType || fType.value || '')))
+  types.value.find((t) => t.type === (props.entityType || fType.value || '')))
 
 const typeOptions = computed(() =>
   Object.entries(facets.value.entity_type || {}).map(([value, count]) =>
@@ -152,14 +166,14 @@ const periodCounts = computed(() =>
 
 /** подписи кодов — из каталога; неизвестный код — как есть (строки не рендерятся пустотой) */
 function typeLabel(code: string): string {
-  return props.types.find((t) => t.type === code)?.title || code
+  return types.value.find((t) => t.type === code)?.title || code
 }
 function stateLabel(typeCode: string, state: string): string {
-  return props.types.find((t) => t.type === typeCode)?.places.find((p) => p.name === state)?.label
+  return types.value.find((t) => t.type === typeCode)?.places.find((p) => p.name === state)?.label
     || state
 }
 function transitionLabel(r: StateTransitionRow): string {
-  return props.types.find((t) => t.type === r.entity_type)
+  return types.value.find((t) => t.type === r.entity_type)
     ?.transitions.find((t) => t.name === r.transition)?.label || r.transition
 }
 function fromLabel(r: StateTransitionRow): string {
@@ -214,12 +228,18 @@ function debounced() {
   debounce = setTimeout(reload, 300)
 }
 
-// страница типа сменилась или сняли «Сущность #N» — журнал перечитывается под новый скоуп;
-// смена страницы типа — ещё и с чистыми фильтрами
-watch(() => props.entityType, () => { resetScoped(); reload() })
+// страница сменила сущность — журнал перечитывается под новый скоуп
 watch(() => props.entityId, reload)
 
-onMounted(load)
+/** снять чип «Сущность #N»: сущность уходит из адреса раздела, её тип остаётся
+ *  выбранным фильтром — снятие возвращает журнал типа, а не всех типов */
+function clearEntity() {
+  if (props.entityType) fType.value = props.entityType
+  emit('clear-entity')
+}
+
+// каталог (подписи кодов) и первая страница — вместе; подписи дорисуются с каталогом
+onMounted(() => { void ensure(); void load() })
 </script>
 
 <style scoped>

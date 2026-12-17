@@ -1,7 +1,8 @@
 <template>
   <!-- Матрица «действие × состояние → что будет» из каталога стейт-машины — одна
-       на все машины (openspec entity-state-transitions-journal, D8). Строка
-       раскрывается: кто вправе, условия, последствия, где в интерфейсе -->
+       на все машины (openspec entity-state-transitions-journal, D8); на странице машины
+       — за переключателем «Таблица». Строка раскрывается: кто вправе, условия,
+       последствия, где в интерфейсе -->
   <div data-testid="sm-matrix">
     <div class="muted small" style="margin-bottom: 6px">
       Места машины: <template v-for="(p, i) in machine.places" :key="p.name">
@@ -30,12 +31,7 @@
         </template>
       </Column>
       <template #expansion="{ data: t }">
-        <div class="tr-details">
-          <div><b>Кто</b><ul><li>{{ t.actors }}</li></ul></div>
-          <div><b>Условия</b><ul><li v-for="c in t.preconditions" :key="c">{{ c }}</li></ul></div>
-          <div><b>Что произойдёт</b><ul><li v-for="e in t.effects" :key="e">{{ e }}</li></ul></div>
-          <div><b>Где в интерфейсе</b><ul><li>{{ t.ui }}</li></ul></div>
-        </div>
+        <TransitionDetails :transition="t" />
       </template>
     </AppTable>
   </div>
@@ -45,6 +41,7 @@
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
+import TransitionDetails from './TransitionDetails.vue'
 import { computed, ref } from 'vue'
 import type { StateMachine } from '../api/endpoints'
 
@@ -74,6 +71,4 @@ function cell(t: StateMachine['transitions'][number], place: string | null): str
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
 .cell-nochange { color: #64748b; font-style: italic; }
-.tr-details { display: grid; grid-template-columns: 1fr 1.3fr 1.6fr 1.2fr; gap: 14px; font-size: .82rem; }
-.tr-details ul { margin: 4px 0 0; padding-left: 16px; }
 </style>

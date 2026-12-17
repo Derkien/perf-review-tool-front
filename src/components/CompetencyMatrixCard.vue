@@ -76,12 +76,12 @@
               <Button icon="pi pi-list" text rounded size="small" aria-label="Пункты"
                       v-tooltip.top="'Пункты версии: категория, название, описания по грейдам'"
                       data-testid="version-items" @click="openPanel(v)" />
-              <!-- история версии — в разделе «Стейт-машины»; только с правом чтения
-                   аудита (D9), иначе страница обещает журнал, которого нет -->
+              <!-- история версии — окном переходов (D20); только с правом чтения
+                   аудита, иначе окно обещает журнал, которого нет -->
               <Button v-if="auth.can('ROLE_R_AUDIT')" icon="pi pi-list" text rounded size="small"
                       aria-label="Переходы" v-tooltip.top="'Переходы версии'"
                       :data-testid="`version-transitions-${v.id}`"
-                      @click="router.push(`/admin/state-machines/schema_version?entity_id=${v.id}`)" />
+                      @click="openTransitions({ entityType: 'schema_version', entityId: v.id })" />
               <!-- реестр открыт у версии любого статуса: у активной — заменить
                    «требует замены» и дозначать ответственных; архивная — на чтение -->
               <Button icon="pi pi-users" text rounded size="small"
@@ -319,6 +319,7 @@ import { competenciesApi, trackAction, type RadarData, type RegistryEffects,
          type SchemaGroup, type SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
 import { sessionsWord } from '../domain/plural'
 import { useToast } from 'primevue/usetoast'
@@ -327,6 +328,7 @@ const props = defineProps<{ matrixId: number }>()
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const { open: openTransitions } = useEntityTransitions()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()

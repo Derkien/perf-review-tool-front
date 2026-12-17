@@ -101,6 +101,26 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(bare.find('.app-table-filters').exists()).toBe(false)
   })
 
+  // плавающая шапка (ui-design-system «Шапка таблицы — плавающая»): «текущая» таблица
+  // (app-table-flow) держит фильтры и заголовки прибитыми к странице; со scroll-height
+  // не течёт — своя прокрутка, шапку прибивает PrimeVue; объявленная scrollable течёт,
+  // пока вписывается в панель (в jsdom ширины нет — вписывается; замер ширины — e2e)
+  it('плавающая шапка: flow у таблицы со страницей; без flow — только при своей прокрутке по высоте', () => {
+    const col = () => h(Column, { field: 'name', header: 'N' })
+    const table = (attrs: Record<string, unknown>, testid: string) =>
+      mount(AppTable, { attrs, props: { value: rows(2), tableTestid: testid }, slots: { default: col } })
+    expect(table({}, 'f1').classes()).toContain('app-table-flow')
+    expect(table({ scrollable: true }, 'f2').classes()).toContain('app-table-flow')
+    expect(table({ scrollable: true, 'scroll-height': '560px' }, 'f3').classes())
+      .not.toContain('app-table-flow')
+    // высота блока фильтров — переменной корня (под неё прибиваются заголовки)
+    const withFilters = mount(AppTable, {
+      props: { value: rows(2), tableTestid: 'f4' },
+      slots: { default: col, filters: () => h('input') },
+    })
+    expect(withFilters.attributes('style')).toContain('--filters-h')
+  })
+
   it('выбор по ключам: чекбокс строки кликом, select-all с indeterminate', async () => {
     const selected = ref(new Set<string>(['2']))
     const toggle = (k: string) => {

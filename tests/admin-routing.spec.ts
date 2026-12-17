@@ -117,8 +117,9 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
 })
 
 describe('AppLayout: меню админки — группы в боковой колонке (приёмка 16.12)', () => {
+  // ROLE_R_AUDIT — пункт «Журнал переходов» (ред. 3: журнал за правом чтения аудита)
   const ALL_PERMS = ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
-                     'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG']
+                     'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG', 'ROLE_R_AUDIT']
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -149,7 +150,8 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
       .toEqual(['Пользователи и роли', 'Права доступа', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
-                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Активность и аудит', 'Лог рассылки'])
+                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Активность и аудит',
+                'Лог рассылки'])
     expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()

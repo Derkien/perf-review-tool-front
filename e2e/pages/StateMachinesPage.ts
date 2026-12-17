@@ -2,57 +2,98 @@ import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
 /**
- * Раздел «Стейт-машины» (openspec entity-state-transitions-journal): обзор с
- * перечнем типов и журналом переходов, страницы типов с матрицей каталога
- * (у цикла — схема стадий над матрицей). Журнал — за правом ROLE_R_AUDIT;
- * в меню группы один пункт «Журнал переходов», страница типа — /admin/state-machines/<тип>
- * (в меню типов нет: перечень — плитками обзора из каталога).
+ * Разделы «Схемы переходов» и «Журнал переходов» (openspec
+ * entity-state-transitions-journal, ред. 3): схемы — обзор с перечнем машин и
+ * страница машины (график по умолчанию, таблица за переключателем; у цикла — схема
+ * стадий); журнал — отдельная страница с фильтрами, за правом ROLE_R_AUDIT.
+ * Страница машины — /admin/state-machines/<тип> (типов в меню нет: перечень —
+ * плитками обзора из каталога), журнал — /admin/transitions-journal.
+ * Окно переходов сущности (ссылка «Переходы» в карточках) — entityDialog.
  */
 export class StateMachinesPage extends AdminPage {
   readonly page: Page
-  /** матрица «действие × состояние» страницы типа */
+  /** график машины (все, кроме цикла) и схема стадий цикла — вид «График» */
+  readonly diagram: Locator
+  readonly schema: Locator
+  /** переключатель «График / Таблица» страницы машины */
+  readonly view: Locator
+  /** матрица «действие × состояние» страницы машины — вид «Таблица» */
   readonly matrix: Locator
   readonly matrixTable: Locator
-  /** журнал переходов (таблица и блок фильтров) */
+  /** журнал переходов раздела «Журнал переходов» (таблица и блок фильтров) */
   readonly journal: Locator
+  readonly journalFilters: Locator
+  readonly journalTable: Locator
   readonly filterType: Locator
   readonly filterTransition: Locator
   readonly filterState: Locator
   readonly filterQ: Locator
-  /** чип «Сущность #N» — журнал сужен до сущности из ссылки «Переходы» */
+  /** чип «Сущность #N» — журнал сужен до сущности из адреса (ссылка из окна переходов) */
   readonly entityChip: Locator
+  /** окно переходов сущности — журнал одной сущности поверх страницы */
+  readonly entityDialog: Locator
+  readonly entityJournal: Locator
+  readonly entityJournalLink: Locator
+  /** попап у значка графика */
+  readonly pop: Locator
 
   constructor(page: Page) {
     super(page)
     this.page = page
+    this.diagram = page.getByTestId('sm-diagram')
+    this.schema = page.locator('.wf-schema')
+    this.view = page.getByTestId('sm-view')
     this.matrix = page.getByTestId('sm-matrix')
     this.matrixTable = page.getByTestId('sm-matrix-table')
     this.journal = page.getByTestId('sm-journal')
+    this.journalFilters = this.journal.locator('.app-table-filters')
+    this.journalTable = page.getByTestId('sm-journal-table')
     this.filterType = page.getByTestId('sm-filter-type')
     this.filterTransition = page.getByTestId('sm-filter-transition')
     this.filterState = page.getByTestId('sm-filter-state')
     this.filterQ = page.getByTestId('sm-filter-q')
     this.entityChip = page.getByTestId('sm-entity-chip')
+    this.entityDialog = page.getByTestId('entity-transitions-dialog')
+    this.entityJournal = page.getByTestId('entity-journal')
+    this.entityJournalLink = page.getByTestId('entity-journal-link')
+    this.pop = page.getByTestId('sm-pop')
   }
 
-  /** обзор раздела: перечень типов + журнал */
+  /** обзор схем: перечень машин из каталога */
   async open() {
     await this.gotoSection('/admin/state-machines')
-    await this.journal.waitFor()
+    await this.typeCard('review_cycle').waitFor()
   }
 
-  /** страница типа — по URL-роуту */
+  /** страница машины — по URL-роуту; открывается на графике */
   async openType(type: string) {
     await this.gotoSection(`/admin/state-machines/${type}`)
-    await this.matrix.waitFor()
+    await this.graph().waitFor()
   }
 
-  /** плитка обзора открывает страницу типа (как выбирает пользователь) */
+  /** плитка обзора открывает страницу машины (как выбирает пользователь) */
   async openViaTile(type: string) {
     await this.gotoSection('/admin/state-machines')
     await this.typeCard(type).click()
     await this.page.waitForURL((u) => u.hash.includes(`/state-machines/${type}`))
-    await this.matrix.waitFor()
+    await this.graph().waitFor()
+  }
+
+  /** вид «График»: график машины, у цикла — схема стадий */
+  graph(): Locator {
+    return this.diagram.or(this.schema)
+  }
+
+  /** переключить вид страницы машины кнопкой, как делает пользователь */
+  async pickView(label: 'График' | 'Таблица') {
+    await this.view.getByRole('button', { name: label, exact: true }).click()
+    await (label === 'Таблица' ? this.matrix : this.graph()).waitFor()
+  }
+
+  /** журнал переходов — отдельный раздел */
+  async openJournal(query = '') {
+    await this.gotoSection(`/admin/transitions-journal${query}`)
+    await this.journal.waitFor()
   }
 
   /** строка матрицы по имени перехода (тестид живёт в первой ячейке строки) */
@@ -65,7 +106,7 @@ export class StateMachinesPage extends AdminPage {
     return this.journal.getByTestId(`sm-journal-row-${id}`)
   }
 
-  /** карточка типа на обзоре («Ассесмент-сессия», «Цикл ревью»…) */
+  /** карточка машины на обзоре («Ассесмент-сессия», «Цикл ревью»…) */
   typeCard(type: string): Locator {
     return this.page.getByTestId(`sm-type-${type}`)
   }
@@ -98,5 +139,41 @@ export class StateMachinesPage extends AdminPage {
   /** строка «Создаёт задания: …» в info-попапе значка */
   assignmentLine(): Locator {
     return this.page.getByTestId('wf-assignment-line')
+  }
+
+  /** узел состояния графика по коду */
+  node(name: string): Locator {
+    return this.page.getByTestId(`sm-node-${name}`)
+  }
+
+  /** линия перехода графика по именам переходов (параллельные — через «+») */
+  edge(names: string): Locator {
+    return this.page.getByTestId(`sm-edge-${names}`)
+  }
+
+  /** значок «i» линии перехода */
+  edgeInfo(names: string): Locator {
+    return this.page.getByTestId(`sm-info-${names}`)
+  }
+
+  /** значок «i» состояния */
+  nodeInfo(name: string): Locator {
+    return this.page.getByTestId(`sm-node-info-${name}`)
+  }
+
+  /** положение плавающей шапки журнала после прокрутки: верхи в пикселях от окна */
+  async stickyGeometry() {
+    return this.page.evaluate(() => {
+      const top = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().top) : null)
+      const table = document.querySelector('[data-testid="sm-journal-table"]')!
+      const filters = table.querySelector('.app-table-filters')
+      const thead = table.querySelector('thead')
+      return {
+        scrollY: Math.round(window.scrollY),
+        filtersTop: top(filters),
+        filtersBottom: filters ? Math.round(filters.getBoundingClientRect().bottom) : null,
+        theadTop: top(thead),
+      }
+    })
   }
 }

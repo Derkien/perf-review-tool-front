@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 // все пункты финализированы — карточка пака не грузится, страница лёгкая
 const session = {
-  id: '5', title: 'Сессия бэкенд', status: 'voting', host_user_id: 99,
+  id: 5, title: 'Сессия бэкенд', status: 'voting', host_user_id: 99,
   participant_ids: [1, 2], closed_at: null, close_summary: '',
   items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'Основной 1',
             status: 'final', final_letter: 'B', borderline_flag: null, comment: 'ок' }],
@@ -38,6 +38,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import CalibrationSessionView from '../src/views/CalibrationSessionView.vue'
 import { calibrationApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
+import { useEntityTransitions } from '../src/composables/useEntityTransitions'
 
 async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
 
@@ -71,19 +72,19 @@ describe('CalibrationSessionView: «Аналитика голосований» 
   })
 })
 
-// «Переходы» — история сессии в разделе «Стейт-машины» (D9): за правом чтения аудита
+// «Переходы» — история сессии окном переходов поверх страницы (D20): за правом аудита
 describe('CalibrationSessionView: «Переходы» в шапке — за правом ROLE_R_AUDIT', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => { vi.clearAllMocks(); useEntityTransitions().state.value = null })
 
-  it('с правом — ссылка на журнал этой сессии (entity_id), без права — ссылки нет', async () => {
+  it('с правом — клик открывает окно переходов этой сессии (не страницу), без права — ссылки нет', async () => {
     const no = mountPage(['ROLE_U_CALIBRATION_HOST_ANY'])
     await settle()
     expect(no.find('[data-testid="calibration-session-transitions-link"]').exists()).toBe(false)
     no.unmount()
     const yes = mountPage(['ROLE_U_CALIBRATION_HOST_ANY', 'ROLE_R_AUDIT'])
     await settle()
-    const link = yes.findAllComponents(RouterLinkStub)
-      .find((c) => c.attributes('data-testid') === 'calibration-session-transitions-link')!
-    expect(link.props('to')).toBe('/admin/state-machines/calibration_session?entity_id=5')
+    await yes.find('[data-testid="calibration-session-transitions-link"]').trigger('click')
+    // синглтон окна получил именно эту сессию; адрес страницы не менялся
+    expect(useEntityTransitions().state.value).toEqual({ entityType: 'calibration_session', entityId: 5 })
   })
 })

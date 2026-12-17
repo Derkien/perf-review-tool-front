@@ -55,9 +55,11 @@ async function sessionStatus(r: APIRequestContext, sessionId: number): Promise<s
 
 test('матрица переходов: аннулирование — одно действие из пяти состояний, строки «результаты» нет', async ({ page }) => {
   await login(page, USERS.admin)
-  // матрица переехала в раздел «Стейт-машины» — страница типа сессии
+  // матрица — на странице машины раздела «Схемы переходов», за переключателем «Таблица»
+  // (по умолчанию страница открывается на графике)
   const sm = new StateMachinesPage(page)
   await sm.openType('assessment_session')
+  await sm.pickView('Таблица')
 
   const annulRow = sm.workflowRow('annul')
   await expect(annulRow).toContainText('Аннулировать сессию')

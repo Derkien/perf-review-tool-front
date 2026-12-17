@@ -1496,18 +1496,17 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
   })
 })
 
-describe('Раздел «Стейт-машины»: значок заданий перехода (14.2)', () => {
-  it('на странице цикла схема над матрицей; значок только у переходов с assignments', async () => {
+describe('Раздел «Схемы переходов»: страница цикла (14.2, ред. 3)', () => {
+  it('по умолчанию график — у цикла прежняя схема стадий, матрицы на странице нет; значок только у переходов с assignments', async () => {
     setAuth()
     routeParams = { section: 'state-machines', id: 'review_cycle' }
     try {
       const w = mount(StateMachinesSection, { global: { stubs: { teleport: true } } })
       await settle()
       expect(reviewsApi.workflowSchema).toHaveBeenCalled()
-      // схема переехала из «Настроек цикла» на страницу цикла — стоит над матрицей
-      const schema = w.find('.wf-schema').element
-      const matrix = w.find('[data-testid="sm-matrix"]').element
-      expect(schema.compareDocumentPosition(matrix) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      // график по умолчанию (заказчик 17.12): у цикла — знакомая схема стадий; таблица — за переключателем
+      expect(w.find('.wf-schema').exists()).toBe(true)
+      expect(w.find('[data-testid="sm-matrix"]').exists()).toBe(false)
       const badges = w.findAll('[data-testid="wf-assignment-badge"]')
       expect(badges.length).toBe(1)  // только start_self_review
       // значок открывает info с строкой заданий

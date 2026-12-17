@@ -1,8 +1,11 @@
 <template>
-  <div class="app-table" :class="{ 'app-table-compact': compact }" :data-testid="tableTestid">
+  <div class="app-table" :class="{ 'app-table-compact': compact, 'app-table-flow': flows }"
+       :style="{ '--filters-h': `${filtersH}px` }" :data-testid="tableTestid">
+    <!-- --filters-h: высота блока фильтров замером — под неё прибиваются заголовки колонок;
+         app-table-flow — таблица «течёт» со страницей: шапка прибита к странице (см. скрипт) -->
     <!-- фильтры — одним блоком над таблицей, и только здесь: поля первым рядом, быстрые
          фильтры (плашки с числом, слот #quick) — вторым; счётчик строк — всегда -->
-    <div v-if="$slots.filters || $slots.quick" class="app-table-filters">
+    <div v-if="$slots.filters || $slots.quick" ref="filtersEl" class="app-table-filters">
       <div v-if="$slots.filters" class="app-table-row">
         <slot name="filters" />
         <span v-if="!$slots.quick" class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
@@ -59,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch } from 'vue'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
@@ -69,7 +72,7 @@ import DataTable from 'primevue/datatable'
  * Внутри — готовый PrimeVue DataTable; обёртка фиксирует поведение системы:
  * авто-пагинация (>rows — показ, ≤rows — скрыта), выбор по ключам (переживает
  * фильтр/страницу), блок фильтров со счётчиком (поля — слот #filters, быстрые
- * фильтры плашками — слот #quick), пустое состояние, loading.
+ * фильтры плашками — слот #quick), пустое состояние, loading, плавающая шапка.
  * Колонки передаются слотом; сортировка —sortable у колонок; прочие пропсы
  * DataTable — через v-bind="$attrs".
  */
@@ -115,11 +118,66 @@ function keyOf(row: object): string {
 
 const someChecked = computed(() =>
   [...keys.value].some((k) => props.selectedKeys?.has(k)) && !allChecked.value)
+
+// --- плавающая шапка (заказчик 17.12): высота блока фильтров — замером, поля
+// переносятся рядом и на узкой панели блок выше; заголовки колонок прибиты под ним ---
+const filtersEl = ref<HTMLElement | null>(null)
+const filtersH = ref(0)
+const resizeObserve = new ResizeObserver(() => {
+  filtersH.value = filtersEl.value?.offsetHeight ?? 0
+})
+watch(filtersEl, (el, prev) => {
+  if (prev) resizeObserve.unobserve(prev)
+  if (el) resizeObserve.observe(el)
+}, { flush: 'post' })
+onBeforeUnmount(() => resizeObserve.disconnect())
+
+// --- «течёт» со страницей: шапка прибита к странице. Таблица без своей прокрутки —
+// всегда; объявленная scrollable — пока вписывается в панель (замер: таблица шире
+// контейнера — прокрутка внутри, шапку прибивает уже нечего прибивать к странице);
+// со scroll-height — никогда: у неё свой вертикальный скролл, шапку прибивает PrimeVue ---
+const attrs = useAttrs()
+/** атрибут может прийти кебабом (шаблон) или верблюжьей (h () в тестах) */
+const hasAttr = (kebab: string, camel: string): boolean => kebab in attrs || camel in attrs
+const scrollable = hasAttr('scrollable', 'scrollable')
+const wide = ref(false)
+const flows = computed(() => !hasAttr('scroll-height', 'scrollHeight') && (!scrollable || !wide.value))
+
+const dt = ref<{ $el: HTMLElement | null } | null>(null)
+function measureWide() {
+  const c = dt.value?.$el?.querySelector('.p-datatable-table-container')
+  wide.value = !!c && scrollable && c.scrollWidth > c.clientWidth + 1
+}
+const widthObserve = new ResizeObserver(measureWide)
+// панель меняет ширину — корень; содержимое шире — сама таблица
+watch(dt, (el, prev) => {
+  if (prev?.$el) widthObserve.unobserve(prev.$el)
+  if (el?.$el) widthObserve.observe(el.$el)
+}, { flush: 'post' })
+onMounted(() => nextTick(() => {
+  measureWide()
+  const table = dt.value?.$el?.querySelector('.p-datatable-table')
+  if (table) widthObserve.observe(table)
+}))
+watch(() => [props.value, props.loading], () => nextTick(measureWide))
+onBeforeUnmount(() => widthObserve.disconnect())
 </script>
 
 <style scoped>
+/* плавающая шапка (ui-design-system «Шапка таблицы — плавающая»): блок фильтров и
+   заголовки колонок прибиты к верху прокручиваемой области — страницы или
+   содержимого окна. PrimeVue ставит контейнеру таблицы overflow: auto инлайн-стилем
+   (и у таблиц без прокрутки) — sticky цеплялся бы за него, а не за страницу, поэтому
+   перебиваем важно; заголовки прибивает сам thead (его же PrimeVue объявляет
+   position: sticky инлайн — для th он содержащий блок, th из своей строки не выедет).
+   Правило — только «текущим» таблицам (app-table-flow, см. скрипт): у таблиц с
+   прокруткой внутри заголовки прибиты самим PrimeVue */
 .app-table-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
-  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; }
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px;
+  position: sticky; top: 0; z-index: 5; }
+.app-table-flow :deep(.p-datatable > .p-datatable-table-container) { overflow: visible !important; }
+.app-table-flow :deep(.p-datatable-thead) {
+  position: sticky; top: var(--filters-h, 0px); z-index: 2; }
 .app-table-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .app-table-count { margin-left: auto; white-space: nowrap; }
 .app-table-empty { padding: 18px 4px; text-align: left; }

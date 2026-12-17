@@ -6,10 +6,12 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { StateMachinesPage } from './pages/StateMachinesPage'
 
 /**
- * Раздел «Стейт-машины» (openspec entity-state-transitions-journal): журнал переходов
- * с фильтрами-запросами, страницы типов с матрицей каталога (у цикла — схема стадий),
- * ссылки из интерфейсов (D9). Мир — сид scripts/seed_demo.py; переходы спек создаёт сам:
- * свежая сессия Бэкендова (backendov_b_b@itgri.ru, employee) даёт журнал реальный переход.
+ * Разделы «Схемы переходов» и «Журнал переходов» (openspec entity-state-transitions-journal,
+ * ред. 3 — заказчик 17.12: журнал отдельно, схемы отдельно): журнал с фильтрами-запросами
+ * и плавающей шапкой, страницы машин (график по умолчанию, таблица за переключателем,
+ * у цикла — схема стадий), ссылки из интерфейсов и окно переходов сущности (D20).
+ * Мир — сид scripts/seed_demo.py; переходы спек создаёт сам: свежая сессия Бэкендова
+ * (backendov_b_b@itgri.ru, employee) даёт журналу реальный переход.
  */
 
 const SHOTS = 'e2e/screenshots/state-machines'
@@ -26,16 +28,19 @@ async function freshSession(r: APIRequestContext, employeeIdNum: number): Promis
   return ((await resp.json()) as { id: number }).id
 }
 
-test('журнал показывает реальные переходы; фильтр по типу, поиск и плашки уходят запросами', async ({ page, request }) => {
+test('журнал — отдельный раздел: показывает реальные переходы; фильтр по типу, поиск и плашки уходят запросами', async ({ page, request }) => {
   const eid = await employeeId(request, SUBJECT.email)
   await freshSession(request, eid)
 
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
-  await sm.open()
-  // переход запуска сессии: сущность названа и действие подписано из каталога
+  await sm.openJournal()
+  expect(page.url()).toContain('/admin/transitions-journal')
+  // на странице журнала — только журнал: схем и матриц здесь нет
   await expect(sm.journal).toContainText(SUBJECT.name)
   await expect(sm.journal).toContainText('Запустить сессию')
+  await expect(sm.matrix).toHaveCount(0)
+  await expect(sm.diagram).toHaveCount(0)
 
   // фильтр по типу — уходящий запрос entity_type=assessment_session
   const typeResp = sm.waitForJournalParam('entity_type', 'assessment_session')
@@ -52,52 +57,116 @@ test('журнал показывает реальные переходы; фи�
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-journal.png` })
 })
 
-test('страница типа: матрица из каталога и журнал типа; у цикла — схема над матрицей', async ({ page }) => {
+test('плавающая шапка: при прокрутке журнала фильтры прибиты к верху, заголовки колонок — под ними', async ({ page }) => {
+  await login(page, USERS.admin)
+  const sm = new StateMachinesPage(page)
+  await sm.openJournal()
+  await sm.journalTable.locator('tbody tr').first().waitFor()
+  // журнал длинный (страница 50 строк) — прокручиваем за шапку
+  await page.evaluate(() => window.scrollTo(0, 600))
+  await page.waitForTimeout(200)
+  const stuck = await sm.stickyGeometry()
+  expect(stuck.scrollY, 'страница прокрутилась').toBeGreaterThan(0)
+  expect(stuck.filtersTop, 'блок фильтров — у верха рабочей области').toBe(0)
+  expect(stuck.theadTop, 'заголовки колонок — сразу под блоком фильтров').toBe(stuck.filtersBottom)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01b-journal-sticky.png` })
+})
+
+test('схемы: обзор без журнала; страница машины — график по умолчанию, таблица за переключателем; у цикла — схема стадий', async ({ page }) => {
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.open()
-  // страница типа — плиткой обзора (типов в меню нет)
-  await sm.openViaTile('assessment_session')
-  await expect(sm.matrix).toBeVisible()
-  await expect(sm.workflowRow('annul')).toContainText('Аннулировать сессию')
-  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02-type-session.png` })
+  // обзор — тринадцать плиток из каталога; журнала на страницах схем нет
+  await expect(page.locator('.sm-type')).toHaveCount(13)
+  await expect(sm.journal).toHaveCount(0)
 
+  // страница машины — плиткой обзора (машин в меню нет); открывается на графике
+  await sm.openViaTile('assessment_session')
+  await expect(sm.matrix).toHaveCount(0)
+  await expect(sm.node('open')).toContainText('в работе')
+  await expect(sm.edge('launch')).toBeVisible()
+  // значок у линии — попап с подробностями перехода: кто, условия, последствия
+  await sm.edgeInfo('annul').click()
+  await expect(sm.pop).toContainText('Кто')
+  await expect(sm.pop).toContainText('Аннулировать сессию')
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02-type-session-graph.png` })
+  // клик вне попапа закрывает его
+  await page.locator('h1').click()
+  await expect(sm.pop).toHaveCount(0)
+  // переключатель «Таблица» — матрица из каталога
+  await sm.pickView('Таблица')
+  await expect(sm.workflowRow('annul')).toContainText('Аннулировать сессию')
+  await expect(sm.diagram).toHaveCount(0)
+  await expect(sm.journal).toHaveCount(0)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02b-type-session-table.png` })
+  // назад к графику — тем же переключателем
+  await sm.pickView('График')
+  await expect(sm.diagram).toBeVisible()
+
+  // у цикла график — знакомая схема стадий со значками заданий
   await sm.openViaTile('review_cycle')
-  await expect(sm.matrix).toBeVisible()
-  // у цикла над матрицей — знакомая схема стадий со значками заданий
+  await expect(sm.schema).toBeVisible()
+  await expect(sm.matrix).toHaveCount(0)
   const badge = sm.assignmentBadge()
   await expect(badge).toBeVisible()
-  const schemaBox = await page.locator('.wf-schema').boundingBox()
-  const matrixBox = await sm.matrix.boundingBox()
-  expect(schemaBox!.y, 'схема стоит выше матрицы').toBeLessThan(matrixBox!.y)
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-type-cycle.png` })
 })
 
-test('ссылки из интерфейсов ведут в раздел; «Переходы» сужает журнал до сущности', async ({ page, request }) => {
+test('ссылки из интерфейсов: реестр и настройки — в раздел схем; «Переходы» из карточки — окно переходов над страницей', async ({ page, request }) => {
   const eid = await employeeId(request, SUBJECT.email)
   const sessionId = await freshSession(request, eid)
 
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   const sessionsPage = new AssessmentSessionsPage(page)
-  // из реестра сессий — на страницу типа сессии
+  // из реестра сессий — на страницу машины сессии (открывается на графике)
   await sessionsPage.open()
   await sessionsPage.scope.getByTestId('sessions-state-machine-link').click()
-  await sm.matrix.waitFor()
+  await sm.diagram.waitFor()
   expect(page.url()).toContain('/admin/state-machines/assessment_session')
 
   // из настроек цикла — на страницу цикла (схема переехала из настроек)
   const settings = new CycleSettingsPage(page)
   await settings.open()
   await page.getByTestId('cycle-state-machine-link').click()
-  await sm.matrix.waitFor()
+  await sm.schema.waitFor()
   expect(page.url()).toContain('/admin/state-machines/review_cycle')
 
-  // из карточки сотрудника — «Переходы» с чипом «Сущность #N»
+  // из карточки сотрудника — «Переходы» открывает окно над карточкой, не страницу:
+  // запрос журнала — с типом и номером именно этой сессии
   const card = new EmployeeCardPage(page)
   await card.openComp(eid)
+  const cardUrl = page.url()
+  const resp = page.waitForResponse((r) => {
+    if (!r.url().includes('/admin/state-transitions')) return false
+    const q = new URL(r.url()).searchParams
+    return q.get('entity_type') === 'assessment_session' && q.get('entity_id') === String(sessionId)
+  })
   await card.sessionCard.getByTestId('session-transitions-link').click()
-  await sm.matrix.waitFor()
-  expect(page.url()).toContain(`entity_id=${sessionId}`)
+  expect((await resp).status()).toBe(200)
+  await sm.entityDialog.waitFor()
+  await expect(sm.entityDialog).toContainText(`Переходы · Ассесмент-сессия #${sessionId}`)
+  await expect(sm.entityJournal).toContainText(SUBJECT.name)
+  // карточка не закрыта: адрес тот же, окно поверх неё; закрыл — там же, где был
+  expect(page.url(), 'ссылка не уводит из карточки').toBe(cardUrl)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-entity-dialog.png` })
+  // ссылка «изучить» — на раздел журнала с этой сущностью, в соседней вкладке
+  await expect(sm.entityJournalLink).toHaveAttribute('target', '_blank')
+  await expect(sm.entityJournalLink).toHaveAttribute('href',
+    new RegExp(`#/admin/transitions-journal\\?entity_type=assessment_session&entity_id=${sessionId}$`))
+  await sm.entityDialog.locator('.p-dialog-close-button').click()
+  await sm.entityDialog.waitFor({ state: 'hidden' })
+  expect(page.url()).toBe(cardUrl)
+
+  // раздел журнала по адресу из окна — журнал сужен до сущности; снятие чипа возвращает тип
+  const entityResp = sm.waitForJournalParam('entity_id', String(sessionId))
+  await sm.openJournal(`?entity_type=assessment_session&entity_id=${sessionId}`)
+  expect((await entityResp).status()).toBe(200)
   await expect(sm.entityChip).toContainText(`Сущность #${sessionId}`)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-journal-entity.png` })
+  const typeResp = sm.waitForJournalParam('entity_type', 'assessment_session')
+  await page.getByTestId('sm-entity-chip-clear').click()
+  expect((await typeResp).status()).toBe(200)
+  await expect(sm.entityChip).toHaveCount(0)
+  await expect(page).not.toHaveURL(/entity_id=/)
 })

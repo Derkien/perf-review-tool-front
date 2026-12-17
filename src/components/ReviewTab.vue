@@ -95,10 +95,10 @@
           <Message v-if="result.self_review?.status === 'edit-requested'" severity="info">
             Запрос на редактирование отправлен — ждём руководителя.
           </Message>
-          <!-- история селф-ревью (правки, решение рукля) — в разделе «Стейт-машины» (D9) -->
-          <router-link v-if="result.self_review && auth.can('ROLE_R_AUDIT')"
-                       :to="`/admin/state-machines/self_review?entity_id=${result.self_review.id}`"
-                       class="ulink small" data-testid="self-review-transitions-link">Переходы →</router-link>
+          <!-- история селф-ревью (правки, решение рукля) — окном переходов, карточку не уводит (D20) -->
+          <EntityTransitionsLink v-if="result.self_review" small
+                                 :to="{ entityType: 'self_review', entityId: result.self_review.id }"
+                                 testid="self-review-transitions-link" />
         </template>
       </Card>
 
@@ -136,6 +136,7 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import AchievementEditor from './AchievementEditor.vue'
+import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import RadarChart from './RadarChart.vue'
 import { competenciesApi, reviewsApi } from '../api/endpoints'
 import type { Cycle, CycleResult, PublicSettings } from '../api/endpoints'

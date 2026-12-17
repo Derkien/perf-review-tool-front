@@ -45,6 +45,8 @@
     </main>
     <!-- глобальная модалка подтверждений действий (fixes9) -->
     <AppConfirmDialog />
+    <!-- окно переходов сущности: ссылка «Переходы» в карточках открывает его, не страницу -->
+    <EntityTransitionsDialog />
 
     <Dialog v-model:visible="errorLogVisible" modal header="Журнал ошибок (сессия)" style="width: 780px">
       <p class="muted" style="font-size:.85rem">
@@ -79,6 +81,7 @@ import { useAdminMenu } from './adminMenu'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
+import EntityTransitionsDialog from '../components/EntityTransitionsDialog.vue'
 
 const auth = useAuth()
 const router = useRouter()

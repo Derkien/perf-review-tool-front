@@ -223,7 +223,18 @@ test('из заданий сессии — в реестр заданий на �
   await sessions.rowTasks(sessionId).click()
   const tasks = new SessionTasksDialog(page)
   await tasks.dialog.waitFor()
+  // из окна — ко всем заданиям сессии (заказчик 17.12: из запуска такой выход был,
+  // из сессии — нет): реестр, суженный до неё, фильтр виден и снимается
+  await tasks.allLink().click()
+  await tasks.dialog.waitFor({ state: 'hidden' })
+  await expect(page).toHaveURL(new RegExp(`/admin/assignments\\?session_ids=${sessionId}`))
+  await expect(page.getByTestId('filter-sessions-chip')).toContainText(`сессия #${sessionId}`)
+  await page.getByTestId('filter-sessions-clear').click()
+  await expect(page.getByTestId('filter-sessions-chip')).toHaveCount(0)
   // этап — ссылкой ровно на задание этой сессии (заказчик 16.12: перекрёстные ссылки)
+  await sessions.open()
+  await sessions.rowTasks(sessionId).click()
+  await tasks.dialog.waitFor()
   expect(await tasks.stageTaskId('Самооценка'), 'ссылка этапа — на задание самооценки').toBe(selfTask.id)
   await tasks.stageLink('Самооценка').click()
   await tasks.dialog.waitFor({ state: 'hidden' })

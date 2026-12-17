@@ -4,8 +4,8 @@ import { useAuth } from '../stores/auth'
 
 /**
  * Раздел админки: адрес — /admin/<key>; страницы с подразделами в адресе
- * («Стейт-машины»: /admin/state-machines/<тип>) подсвечены пунктом своего раздела —
- * совпадением раздела URL с ключом.
+ * («Схемы переходов»: /admin/state-machines/<машина>) подсвечены пунктом своего
+ * раздела — совпадением раздела URL с ключом.
  */
 export type MenuSection = {
   key: string
@@ -17,14 +17,16 @@ export type MenuSection = {
 const section = (key: string, label: string, perm?: string): MenuSection => ({ key, label, perm })
 
 /** подпись раздела на странице (AdminView); пункты меню — label в группах ниже.
- *  У «Стейт-машин» заголовок несёт сам раздел (страница типа — с крошкой назад) */
+ *  Заголовок страницы админки не печатают разделы, несущие свой: «Схемы переходов»
+ *  (страница машины — с крошкой назад) и мастер запуска */
 export const SECTION_LABELS: Record<string, string> = {
   users: 'Пользователи и роли', rights: 'Права доступа',
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
   'schemas-coverage': 'Покрытие схем',
   reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
-  'state-machines': 'Стейт-машины',
+  'state-machines': 'Схемы переходов',
+  'transitions-journal': 'Журнал переходов',
   activity: 'Активность и аудит', outbox: 'Лог рассылки',
 }
 
@@ -43,11 +45,13 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     section('reassessment', 'Запуски', 'ROLE_U_COMPETENCY_REASSESSMENT'),
     section('assessment-sessions', 'Ассесмент-сессии', 'ROLE_U_COMPETENCY_REASSESSMENT'),
     section('assignments', 'Задания', 'ROLE_U_ASSIGNMENTS')] },
-  // стейт-машины — один пункт: перечень типов — плитками обзора из каталога
-  // (меню при росте числа машин не меняется), журнал — за правом аудита, схемы — всем.
+  // стейт-машины — два раздела (заказчик 17.12: журнал отдельно, схемы отдельно):
+  // журнал — за правом аудита (право раньше списка), схемы — всем, кто входит в админку;
+  // машины — плитками обзора из каталога, меню при росте числа машин не меняется.
   // Пункт подсвечен на всех страницах раздела: стандартный матч «раздел URL = ключ»
-  { key: 'state-machines', title: 'Стейт-машины', icon: 'pi pi-share-alt',
-    sections: [section('state-machines', 'Журнал переходов')] },
+  { key: 'state-machines', title: 'Стейт-машины', icon: 'pi pi-share-alt', sections: [
+    section('transitions-journal', 'Журнал переходов', 'ROLE_R_AUDIT'),
+    section('state-machines', 'Схемы переходов')] },
   { key: 'control', title: 'Контроль', icon: 'pi pi-history',
     sections: [section('activity', 'Активность и аудит'), section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
 ]
