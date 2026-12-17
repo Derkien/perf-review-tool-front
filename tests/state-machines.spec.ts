@@ -7,7 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 // change entity-state-transitions-journal: раздел «Стейт-машины» — меню, обзор,
 // страницы типов (матрица из каталога, у цикла — схема), журнал переходов.
 // Мокается только API-слой: фильтры проверяются по уходящим запросам с точными аргументами.
-const { toastAdd, statesMock, adminMock, MACHINES, PAGE } = vi.hoisted(() => {
+const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION } = vi.hoisted(() => {
   const toastAdd = vi.fn()
   const machine = (type: string, title: string, description: string,
                    places: { name: string; label: string; description: string }[],
@@ -46,9 +46,18 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE } = vi.hoisted(() => {
      { name: 'closed', label: 'закрыт', description: 'итоги подведены' }],
     [{ name: 'cancel', label: 'Отменить цикл', actors: 'админ', from: ['preparation'],
       to: 'closed', preconditions: [], effects: [], ui: 'дашборд' }])
+  // все 13 машин каталога — в порядке реестра API (обзор строит пилюли из каталога)
   const MACHINES = { types: [
-    SESSION,
     CYCLE,
+    mini('cycle_participant', 'Участник цикла', 'Жизненный цикл участника цикла', 'приглашён', 'Включить'),
+    mini('self_review', 'Селф-ревью', 'Жизненный цикл селф-ревью', 'черновик', 'Отправить'),
+    mini('leader_assessment', 'Предоценка руководителя', 'Жизненный цикл предоценки', 'черновик', 'Отправить'),
+    mini('calibration_session', 'Калибровочная сессия', 'Жизненный цикл калибровочной сессии', 'голосование', 'Закрыть'),
+    mini('calibration_item', 'Пункт калибровки', 'Жизненный цикл пункта калибровки', 'ожидает', 'Согласовать'),
+    mini('decision', 'Решение', 'Жизненный цикл решения', 'черновик', 'Утвердить'),
+    mini('raise_nomination', 'Номинация на повышение', 'Жизненный цикл номинации', 'предложена', 'Согласовать'),
+    SESSION,
+    mini('assessment_session_side', 'Сторона сессии', 'Жизненный цикл стороны сессии', 'в работе', 'Закрыть'),
     mini('schema_version', 'Версия схемы', 'Жизненный цикл версии схемы', 'черновик', 'Активировать'),
     mini('assignment_launch', 'Запуск', 'Жизненный цикл запуска', 'составлен', 'Запустить'),
     mini('assignment', 'Задание', 'Жизненный цикл задания', 'открыто', 'Отметить'),
@@ -87,7 +96,7 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE } = vi.hoisted(() => {
     activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   }
-  return { toastAdd, statesMock, adminMock, MACHINES, PAGE }
+  return { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION }
 })
 
 // адрес — реактивный, как настоящий route: раздел слушает params.id и ?entity_id
@@ -217,26 +226,23 @@ describe('меню: шестая группа «Стейт-машины»', () =
     routeState.query = {}
   })
 
-  it('группа между «Оценками» и «Контролем»: журнал и пять типов, клик ведёт на свой адрес', async () => {
+  it('в группе ровно один пункт «Журнал переходов» — типы в меню не дублируются; клик ведёт на обзор', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
     expect(titles).toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
     const items = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(items.slice(items.indexOf('Журнал переходов'), items.indexOf('Журнал переходов') + 6))
-      .toEqual(['Журнал переходов', 'Ассесмент-сессия', 'Цикл ревью', 'Версия схемы', 'Запуск', 'Задание'])
-    // журнал — на обзор, тип — на свою страницу
-    await w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === 'Цикл ревью')!
-      .find('.p-panelmenu-item-content').trigger('click')
-    await settle()
-    expect(pushMock).toHaveBeenCalledWith('/admin/state-machines/review_cycle')
+    // один пункт на весь раздел: перечень типов — плитками обзора, не пунктами меню
+    expect(items.slice(items.indexOf('Журнал переходов'), items.indexOf('Журнал переходов') + 1))
+      .toEqual(['Журнал переходов'])
+    expect(items.filter((t) => t === 'Журнал переходов')).toHaveLength(1)
     await w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === 'Журнал переходов')!
       .find('.p-panelmenu-item-content').trigger('click')
     await settle()
     expect(pushMock).toHaveBeenCalledWith('/admin/state-machines')
   })
 
-  it('текущий пункт: обзор подсвечивает «Журнал переходов», страница типа — свой пункт', async () => {
+  it('пункт подсвечен на всех страницах раздела: обзор, страница типа, журнал сущности', async () => {
     routeState.params = { section: 'state-machines' }
     const w = mountLayout(ALL_PERMS)
     await settle()
@@ -245,7 +251,13 @@ describe('меню: шестая группа «Стейт-машины»', () =
     routeState.params = { section: 'state-machines', id: 'review_cycle' }
     const w2 = mountLayout(ALL_PERMS)
     await settle()
-    expect(w2.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Цикл ревью'])
+    expect(w2.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Журнал переходов'])
+    w2.unmount()
+    routeState.params = { section: 'state-machines', id: 'self_review' }
+    routeState.query = { entity_id: '5' }
+    const w3 = mountLayout(ALL_PERMS)
+    await settle()
+    expect(w3.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Журнал переходов'])
   })
 })
 
@@ -257,7 +269,7 @@ describe('раздел «Стейт-машины»: обзор', () => {
     routeState.query = {}
   })
 
-  it('перечень пяти типов с числом мест и переходов; каталог запрошен один раз', async () => {
+  it('перечень 13 типов пилюлями в порядке каталога; счётчики — в подсказке; каталог запрошен один раз', async () => {
     setAuth(AUDIT)
     mountAdmin()
     await settle()
@@ -269,9 +281,15 @@ describe('раздел «Стейт-машины»: обзор', () => {
       expect(cards[i].text()).toContain(t.title)
       // плитка компактная: пояснение машины — на её странице, не на плитке
       expect(cards[i].text()).not.toContain(t.description)
-      expect(cards[i].text()).toContain(`${t.places.length} состояний · ${t.transitions.length} переходов`)
+      // счётчики «N состояний · M переходов» — подсказкой (title), не текстом плитки
+      expect(cards[i].attributes('title'))
+        .toBe(`${t.places.length} состояний · ${t.transitions.length} переходов`)
+      expect(cards[i].attributes('to')).toBe(`/admin/state-machines/${t.type}`)
     }
-    // журнал — сразу за плитками: «самое главное» (заказчик 17.12) не уезжает вниз
+    // порядок пилюль — порядок каталога (реестр API)
+    expect(current.findAll('.sm-type').map((c) => c.attributes('data-testid')))
+      .toEqual(MACHINES.types.map((t) => `sm-type-${t.type}`))
+    // журнал — сразу за пилюлями: «самое главное» (заказчик 17.12) не уезжает вниз
     expect(journalBefore(current!, '[data-testid="sm-matrix"]')).toBe(false)
     expect(current.findAll('[data-testid="sm-journal"]')).toHaveLength(1)
   })
@@ -378,9 +396,9 @@ describe('страница типа', () => {
       entity_type: 'assessment_session', page: 1, page_size: 50 }))
     const matrix = current.find('[data-testid="sm-matrix"]')
     const text = matrix.text()
-    for (const p of MACHINES.types[0].places) expect(text).toContain(p.label)
+    for (const p of SESSION.places) expect(text).toContain(p.label)
     expect(text).toContain('нет сессии')
-    for (const t of MACHINES.types[0].transitions) {
+    for (const t of SESSION.transitions) {
       expect(current.find(`[data-testid="sm-row-${t.name}"]`).exists()).toBe(true)
     }
     const row = (name: string) =>

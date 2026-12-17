@@ -4,6 +4,10 @@
     <div class="head">
       <h1 style="margin:0">{{ session.title }}</h1>
       <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[session.status] || session.status" />
+      <!-- история сессии — в разделе «Стейт-машины» (D9), не в карточке -->
+      <router-link v-if="auth.can('ROLE_R_AUDIT')"
+                   :to="`/admin/state-machines/calibration_session?entity_id=${session.id}`"
+                   class="ulink small" data-testid="calibration-session-transitions-link">Переходы →</router-link>
       <div style="flex:1"></div>
       <Select v-if="isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')" v-model="newHost" :options="participants" option-label="full_name"
                 option-value="id" placeholder="Передать ведущему" size="small" @change="transferHost" />
@@ -336,6 +340,9 @@ async function transferHost() {
 
 <style scoped>
 .head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
+.small { font-size: .85rem; }
 .grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
 .queue-row { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 6px; cursor: pointer; justify-content: space-between; }
 .queue-row:hover, .queue-row.active { background: #f1f5f9; }

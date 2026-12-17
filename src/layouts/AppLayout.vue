@@ -132,9 +132,9 @@ const adminMenu = computed(() => adminGroups.value.map((g) => ({
   key: g.key, label: g.title, icon: g.icon,
   items: g.sections.map((sec) => ({
     key: sec.key, label: sec.label,
-    // «текущий» — свой матчер (страницы типов «Стейт-машин») либо совпадение раздела
-    class: { 'is-current': sec.current ? sec.current(route.params) : sec.key === adminSection.value },
-    command: () => void router.push(sec.path ?? `/admin/${sec.key}`),
+    // «текущий» — совпадение раздела URL с ключом (страницы типа «Стейт-машин» — тот же раздел)
+    class: { 'is-current': sec.key === adminSection.value },
+    command: () => void router.push(`/admin/${sec.key}`),
   })),
 })))
 const adminExpanded = ref<Record<string, boolean>>({})

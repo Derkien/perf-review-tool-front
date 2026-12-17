@@ -5,7 +5,8 @@ import { AdminPage } from './AdminPage'
  * Раздел «Стейт-машины» (openspec entity-state-transitions-journal): обзор с
  * перечнем типов и журналом переходов, страницы типов с матрицей каталога
  * (у цикла — схема стадий над матрицей). Журнал — за правом ROLE_R_AUDIT;
- * пункты группы «Стейт-машины» — в боковом меню, страница типа — /admin/state-machines/<тип>.
+ * в меню группы один пункт «Журнал переходов», страница типа — /admin/state-machines/<тип>
+ * (в меню типов нет: перечень — плитками обзора из каталога).
  */
 export class StateMachinesPage extends AdminPage {
   readonly page: Page
@@ -34,27 +35,22 @@ export class StateMachinesPage extends AdminPage {
     this.entityChip = page.getByTestId('sm-entity-chip')
   }
 
-  /** пункт группы «Стейт-машины» в боковом меню («Журнал переходов», «Цикл ревью»…) */
-  menuItem(name: string): Locator {
-    return this.page.getByRole('treeitem', { name, exact: true })
-  }
-
   /** обзор раздела: перечень типов + журнал */
   async open() {
     await this.gotoSection('/admin/state-machines')
     await this.journal.waitFor()
   }
 
-  /** страница типа — по URL-роуту или через пункт меню */
+  /** страница типа — по URL-роуту */
   async openType(type: string) {
     await this.gotoSection(`/admin/state-machines/${type}`)
     await this.matrix.waitFor()
   }
 
-  /** пункт меню раскрывает страницу типа (как выбирает пользователь); тип —
-   *  для ожидания адреса: матрица обоих типов несёт один тестид */
-  async openViaMenu(item: string, type: string) {
-    await this.menuItem(item).locator('.p-panelmenu-item-content').click()
+  /** плитка обзора открывает страницу типа (как выбирает пользователь) */
+  async openViaTile(type: string) {
+    await this.gotoSection('/admin/state-machines')
+    await this.typeCard(type).click()
     await this.page.waitForURL((u) => u.hash.includes(`/state-machines/${type}`))
     await this.matrix.waitFor()
   }

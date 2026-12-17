@@ -3,29 +3,18 @@ import { useRoute } from 'vue-router'
 import { useAuth } from '../stores/auth'
 
 /**
- * Раздел админки: обычный раздел — /admin/<key>; страницы внутри раздела
- * («Стейт-машины»: журнал и пять типов, openspec entity-state-transitions-journal)
- * несут явный адрес и свой матчер «текущего» пункта.
+ * Раздел админки: адрес — /admin/<key>; страницы с подразделами в адресе
+ * («Стейт-машины»: /admin/state-machines/<тип>) подсвечены пунктом своего раздела —
+ * совпадением раздела URL с ключом.
  */
 export type MenuSection = {
   key: string
   label: string
   /** право пункта; нет — любому, кто входит в админку */
   perm?: string
-  /** явный адрес пункта; нет — /admin/<key> */
-  path?: string
-  /** свой матчер «текущий» (страница типа); нет — совпадение раздела URL с ключом */
-  current?: (params: { section?: string | string[]; id?: string | string[] }) => boolean
 }
 
 const section = (key: string, label: string, perm?: string): MenuSection => ({ key, label, perm })
-
-/** страница типа «Стейт-машин»: /admin/state-machines/<type>, текущая — когда этот тип в адресе */
-const machinePage = (label: string, type: string): MenuSection => ({
-  key: `sm-${type}`, label,
-  path: `/admin/state-machines/${type}`,
-  current: (p) => p.section === 'state-machines' && p.id === type,
-})
 
 /** подпись раздела на странице (AdminView); пункты меню — label в группах ниже.
  *  У «Стейт-машин» заголовок несёт сам раздел (страница типа — с крошкой назад) */
@@ -54,16 +43,11 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     section('reassessment', 'Запуски', 'ROLE_U_COMPETENCY_REASSESSMENT'),
     section('assessment-sessions', 'Ассесмент-сессии', 'ROLE_U_COMPETENCY_REASSESSMENT'),
     section('assignments', 'Задания', 'ROLE_U_ASSIGNMENTS')] },
-  // схемы стейт-машин живут только в этом разделе; журнал — за правом аудита,
-  // схема — всем, кто входит в админку (пункт раздела без права)
-  { key: 'state-machines', title: 'Стейт-машины', icon: 'pi pi-share-alt', sections: [
-    { key: 'state-machines', label: 'Журнал переходов',
-      current: (p) => p.section === 'state-machines' && !p.id },
-    machinePage('Ассесмент-сессия', 'assessment_session'),
-    machinePage('Цикл ревью', 'review_cycle'),
-    machinePage('Версия схемы', 'schema_version'),
-    machinePage('Запуск', 'assignment_launch'),
-    machinePage('Задание', 'assignment')] },
+  // стейт-машины — один пункт: перечень типов — плитками обзора из каталога
+  // (меню при росте числа машин не меняется), журнал — за правом аудита, схемы — всем.
+  // Пункт подсвечен на всех страницах раздела: стандартный матч «раздел URL = ключ»
+  { key: 'state-machines', title: 'Стейт-машины', icon: 'pi pi-share-alt',
+    sections: [section('state-machines', 'Журнал переходов')] },
   { key: 'control', title: 'Контроль', icon: 'pi pi-history',
     sections: [section('activity', 'Активность и аудит'), section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
 ]

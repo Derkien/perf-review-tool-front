@@ -19,13 +19,13 @@
         Как статусы сущностей меняются в системе: у каждой машины — свои места
         и переходы. История смен — в журнале ниже.
       </p>
-      <!-- машины — компактной полосой: журнал («самое главное», заказчик 17.12)
-           остаётся в первой трети экрана; пояснение машины — на её странице -->
+      <!-- машины — пилюли в одну-две строки: журнал («самое главное», заказчик 17.12)
+           остаётся в первой трети экрана; счётчики и пояснение машины — на её странице -->
       <div class="sm-types">
         <router-link v-for="t in types" :key="t.type" :to="`/admin/state-machines/${t.type}`"
-                     class="sm-type" :data-testid="`sm-type-${t.type}`">
-          <b>{{ t.title }}</b>
-          <span class="muted small">{{ t.places.length }} состояний · {{ t.transitions.length }} переходов</span>
+                     class="sm-type" :data-testid="`sm-type-${t.type}`"
+                     :title="`${t.places.length} состояний · ${t.transitions.length} переходов`">
+          {{ t.title }}
         </router-link>
       </div>
     </template>
@@ -113,10 +113,9 @@ function clearEntity() {
 .sm-desc { font-size: .85rem; margin: 0 0 10px; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.sm-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;
-  margin-bottom: 16px; }
-.sm-type { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px;
-  border: 1px solid #e2e8f0; border-radius: 10px; text-decoration: none; background: #fff; }
-.sm-type:hover { border-color: #94a3b8; }
-.sm-type b { color: #1e293b; }
+/* пилюли типов — компактный указатель: журнал не уезжает за пределы первого экрана */
+.sm-types { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 14px; }
+.sm-type { padding: 3px 12px; border: 1px solid #e2e8f0; border-radius: 999px; text-decoration: none;
+  background: #fff; font-size: .82rem; color: #1e293b; }
+.sm-type:hover { border-color: #94a3b8; background: #f8fafc; }
 </style>

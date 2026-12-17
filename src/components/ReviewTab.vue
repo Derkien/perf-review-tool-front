@@ -95,6 +95,10 @@
           <Message v-if="result.self_review?.status === 'edit-requested'" severity="info">
             Запрос на редактирование отправлен — ждём руководителя.
           </Message>
+          <!-- история селф-ревью (правки, решение рукля) — в разделе «Стейт-машины» (D9) -->
+          <router-link v-if="result.self_review && auth.can('ROLE_R_AUDIT')"
+                       :to="`/admin/state-machines/self_review?entity_id=${result.self_review.id}`"
+                       class="ulink small" data-testid="self-review-transitions-link">Переходы →</router-link>
         </template>
       </Card>
 
@@ -137,6 +141,7 @@ import { competenciesApi, reviewsApi } from '../api/endpoints'
 import type { Cycle, CycleResult, PublicSettings } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { stageLabel } from '../domain/cycle'
+import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ employeeId: string | number; limits: PublicSettings }>()
@@ -145,6 +150,7 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
+const auth = useAuth()
 const cycles = ref<Cycle[]>([])
 const selectedCycle = ref<number | null>(null)
 const result = ref<CycleResult | null>(null)
@@ -226,6 +232,8 @@ onMounted(async () => {
 .kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; }
 .kv span { color: #64748b; flex-shrink: 0; }
 .edit-line { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.ulink { color: #2563eb; text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .w100 { width: 100%; box-sizing: border-box; }
 .small { font-size: 0.78rem; }
 </style>

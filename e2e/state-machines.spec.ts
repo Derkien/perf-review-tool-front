@@ -56,13 +56,13 @@ test('страница типа: матрица из каталога и жур�
   await login(page, USERS.admin)
   const sm = new StateMachinesPage(page)
   await sm.open()
-  // страница типа через пункт меню группы «Стейт-машины»
-  await sm.openViaMenu('Ассесмент-сессия', 'assessment_session')
+  // страница типа — плиткой обзора (типов в меню нет)
+  await sm.openViaTile('assessment_session')
   await expect(sm.matrix).toBeVisible()
   await expect(sm.workflowRow('annul')).toContainText('Аннулировать сессию')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02-type-session.png` })
 
-  await sm.openViaMenu('Цикл ревью', 'review_cycle')
+  await sm.openViaTile('review_cycle')
   await expect(sm.matrix).toBeVisible()
   // у цикла над матрицей — знакомая схема стадий со значками заданий
   const badge = sm.assignmentBadge()

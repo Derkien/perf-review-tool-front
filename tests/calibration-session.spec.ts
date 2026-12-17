@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { mount, config, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
@@ -37,12 +37,21 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CalibrationSessionView from '../src/views/CalibrationSessionView.vue'
 import { calibrationApi } from '../src/api/endpoints'
+import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
 
-function mountPage() {
+function mountPage(perms?: string[]) {
   setActivePinia(createPinia())
-  return mount(CalibrationSessionView, { global: { stubs: { teleport: true } } })
+  if (perms) {
+    const auth = useAuth()
+    auth.me = {
+      id: 1, email: 'a@x.ru', full_name: 'A', role: 'admin', roles: ['admin'],
+      permissions: perms, has_subordinates: true,
+    } as never
+  }
+  return mount(CalibrationSessionView, {
+    global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
 }
 
 describe('CalibrationSessionView: «Аналитика голосований» (02-TABLES)', () => {
@@ -59,5 +68,22 @@ describe('CalibrationSessionView: «Аналитика голосований» 
       .map((c) => c.text().trim()))
       .toEqual(['Голосующий', 'Направление', 'Голосов', 'Смен после вскрытия',
                 'Средняя «своим»', 'Средняя «чужим»', 'Перекос'])
+  })
+})
+
+// «Переходы» — история сессии в разделе «Стейт-машины» (D9): за правом чтения аудита
+describe('CalibrationSessionView: «Переходы» в шапке — за правом ROLE_R_AUDIT', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('с правом — ссылка на журнал этой сессии (entity_id), без права — ссылки нет', async () => {
+    const no = mountPage(['ROLE_U_CALIBRATION_HOST_ANY'])
+    await settle()
+    expect(no.find('[data-testid="calibration-session-transitions-link"]').exists()).toBe(false)
+    no.unmount()
+    const yes = mountPage(['ROLE_U_CALIBRATION_HOST_ANY', 'ROLE_R_AUDIT'])
+    await settle()
+    const link = yes.findAllComponents(RouterLinkStub)
+      .find((c) => c.attributes('data-testid') === 'calibration-session-transitions-link')!
+    expect(link.props('to')).toBe('/admin/state-machines/calibration_session?entity_id=5')
   })
 })

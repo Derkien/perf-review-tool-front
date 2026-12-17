@@ -59,8 +59,11 @@ export class DictionariesPage extends AdminPage {
   }
 
   async applyImport() {
+    const toasts = this.page.getByText(/Справочники обновлены/)
+    const shown = await toasts.count()  // тост прежнего импорта мог ещё не уйти
     await this.dialog().getByRole('button', { name: 'Применить импорт' }).click()
-    await this.page.getByText(/Справочники обновлены/).waitFor()
+    // новый тост встаёт после прежних: ждём именно его, а не «любой видим»
+    await toasts.nth(shown).waitFor()
   }
 
   async cancelImport() {
