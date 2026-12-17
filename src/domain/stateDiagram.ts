@@ -13,6 +13,9 @@ export type MachinePlace = StateMachine['places'][number]
 /** размеры в единицах viewBox (ширина схемы фиксирована, масштаб — шириной контейнера) */
 export const DIAGRAM = {
   w: 1000, nodeW: 132, nodeH: 56, lineH: 13, charW: 5.8, pad: 10, labelChars: 22,
+  /** минимальный зазор между узлами ряда; подпись узла (12px, полужирная) —
+   *  ширина узла минус поля, по nodeCharW за символ */
+  nodeGap: 10, nodePad: 12, nodeCharW: 7.4,
   /** исходящие линии выходят из узла правее центра, входящие входят левее — у узла
    *  полного графа (номинация) стрелка «в» и линия «из» не сливаются */
   srcDx: 20, dstDx: 20,
@@ -25,6 +28,8 @@ export type DiagramEdge = {
 }
 export type DiagramNode = {
   name: string; label: string; lines: string[]; x: number
+  /** ширина коробки: уже питча (у плотного ряда узел по максимуму наезжал на соседа) */
+  w: number
   /** состояние без выходов со сменой — конечное (жирная рамка) */
   final: boolean
 }
@@ -73,10 +78,15 @@ export const changesState = (t: MachineTransition): boolean =>
   t.to !== null && (t.from.length === 0 || t.from.some((s) => s !== t.to))
 
 export function layoutMachine(machine: StateMachine): DiagramLayout {
-  const { w: W, nodeW, nodeH, lineH, charW, pad, labelChars, srcDx, dstDx } = DIAGRAM
+  const { w: W, nodeH, lineH, charW, pad, labelChars, srcDx, dstDx,
+          nodeGap, nodePad, nodeCharW } = DIAGRAM
   const places = machine.places
   const n = places.length
   const pitch = n > 1 ? Math.min(270, 760 / (n - 1)) : 0
+  // узел — не шире питча минус зазор (сессия: 7 мест, питч 127 < 132); подпись узла
+  // переносится по ширине узла
+  const nodeW = pitch ? Math.min(DIAGRAM.nodeW, pitch - nodeGap) : DIAGRAM.nodeW
+  const nodeChars = Math.floor((nodeW - nodePad) / nodeCharW)
   const start = n > 1 ? Math.max(168, (W - pitch * (n - 1)) / 2 + 40) : W / 2
   const xs = places.map((_, i) => start + i * pitch)
   const startX = r(xs[0] - nodeW / 2 - 46)
@@ -147,7 +157,7 @@ export function layoutMachine(machine: StateMachine): DiagramLayout {
 
   const belowH = botLines.reduce((s, l) => s + laneH(l), 0)
   const nodes: DiagramNode[] = places.map((p, i) => ({
-    name: p.name, label: p.label, lines: wrapText(p.label, 15), x: r(xs[i]),
+    name: p.name, label: p.label, lines: wrapText(p.label, nodeChars), x: r(xs[i]), w: r(nodeW),
     final: !edges.some((e) => e.srcIdx.includes(i)),
   }))
   return { nodes, edges, noChange, startX, rowY: nodeTop + half, h: nodeBot + belowH + pad }

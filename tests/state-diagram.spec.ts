@@ -120,6 +120,30 @@ describe('раскладка графика: линии и состояния', 
     expect(final).toEqual(['annulled', 'completed'])
     for (const e of layout.edges) for (const y of vYs(e.d)) expect(y).toBeLessThan(layout.h)
   })
+
+  it('плотный ряд (7 состояний): узлы уже питча и не наезжают друг на друга, подпись — по ширине узла', () => {
+    const dense = layoutMachine({
+      ...SESSION,
+      places: [...SESSION.places, place('draft', 'черновик'), place('fix', 'запрошена правка сторонами')],
+    })
+    // питч ряда 760/6 ≈ 127 — уже узла по умолчанию (132): узел сжимается, ряд — нет
+    expect(dense.nodes[0]!.w).toBeLessThan(DIAGRAM.nodeW)
+    expect(layout.nodes[0]!.w).toBe(DIAGRAM.nodeW)
+    for (const l of [layout, dense]) {
+      for (const [i, n] of l.nodes.entries()) {
+        // сосед: левый край правее правого края предыдущего + зазор (координаты округлены — допуск 1)
+        const next = l.nodes[i + 1]
+        if (next) expect(next.x - next.w / 2).toBeGreaterThanOrEqual(n.x + n.w / 2 + DIAGRAM.nodeGap - 1)
+        for (const line of n.lines) expect(line.length * DIAGRAM.nodeCharW).toBeLessThanOrEqual(n.w - DIAGRAM.nodePad)
+      }
+      const last = l.nodes.at(-1)!
+      expect(last.x + last.w / 2).toBeLessThanOrEqual(DIAGRAM.w)
+      expect(l.startX).toBeGreaterThan(0)
+    }
+    // «на утверждении» в сузившемся узле — одной строкой; длинная — переносится
+    expect(dense.nodes[1]!.lines).toEqual(['на утверждении'])
+    expect(dense.nodes.at(-1)!.lines.every((line) => line.length <= 14)).toBe(true)
+  })
 })
 
 describe('попапы графика: значок у линии, у состояния, действие без смены', () => {

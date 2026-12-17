@@ -31,7 +31,7 @@
 
       <g v-for="n in layout.nodes" :key="n.name" class="sm-node" :class="{ final: n.final }"
          :data-testid="`sm-node-${n.name}`">
-        <rect :x="n.x - NODE_W / 2" :y="layout.rowY - NODE_H / 2" :width="NODE_W" :height="NODE_H"
+        <rect :x="n.x - n.w / 2" :y="layout.rowY - NODE_H / 2" :width="n.w" :height="NODE_H"
               rx="14" />
         <text v-for="(line, i) in n.lines" :key="i" :x="n.x"
               :y="layout.rowY - (n.lines.length - 1) * 7 + i * 14 + 4" text-anchor="middle"
@@ -39,8 +39,8 @@
         <g class="sm-info" role="button" tabindex="0" :aria-label="`О состоянии: ${n.label}`"
            :data-testid="`sm-node-info-${n.name}`"
            @click.stop="openPlace($event, n)" @keydown.enter.space.prevent="openPlace($event, n)">
-          <circle :cx="n.x + NODE_W / 2 - 11" :cy="layout.rowY - NODE_H / 2 + 11" r="6" />
-          <text :x="n.x + NODE_W / 2 - 11" :y="layout.rowY - NODE_H / 2 + 14" text-anchor="middle"
+          <circle :cx="n.x + n.w / 2 - 11" :cy="layout.rowY - NODE_H / 2 + 11" r="6" />
+          <text :x="n.x + n.w / 2 - 11" :y="layout.rowY - NODE_H / 2 + 14" text-anchor="middle"
                 class="sm-info-i">i</text>
         </g>
       </g>
@@ -90,7 +90,7 @@ import { useSvgPopover } from '../composables/useSvgPopover'
 
 const props = defineProps<{ machine: StateMachine }>()
 
-const { w: W, nodeW: NODE_W, nodeH: NODE_H, lineH: LINE_H } = DIAGRAM
+const { w: W, nodeH: NODE_H, lineH: LINE_H } = DIAGRAM
 
 const layout = computed(() => layoutMachine(props.machine))
 
@@ -104,7 +104,7 @@ const { pop, placeAtSvg, placeAtEl, close } = useSvgPopover<PopBody>(hostEl, W)
 
 function openPlace(ev: Event, n: DiagramNode) {
   const place = props.machine.places.find((p) => p.name === n.name)
-  if (place) placeAtSvg(ev, n.x + NODE_W / 2 - 11, layout.value.rowY - NODE_H / 2 + 11,
+  if (place) placeAtSvg(ev, n.x + n.w / 2 - 11, layout.value.rowY - NODE_H / 2 + 11,
                         { kind: 'place', place })
 }
 function openEdge(ev: Event, e: DiagramEdge) {

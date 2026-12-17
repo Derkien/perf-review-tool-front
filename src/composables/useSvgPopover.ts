@@ -16,9 +16,8 @@ export function useSvgPopover<T extends object>(
     if (!hostEl.value) return
     const hostW = hostEl.value.clientWidth
     const width = Math.min(popWidth, hostW - 16)
-    const left = px > hostW / 2
-      ? Math.max(8, px - width - 14)
-      : Math.min(hostW - width - 8, px + 14)
+    // вправо от значка, если там влезает, иначе влево
+    const left = px + 14 + width <= hostW - 8 ? px + 14 : Math.max(8, px - width - 14)
     const top = Math.max(4, Math.min(hostEl.value.clientHeight - 240, py - 40))
     pop.value = { ...body, style: { left: `${left}px`, top: `${top}px`, width: `${width}px` } }
   }
@@ -36,7 +35,8 @@ export function useSvgPopover<T extends object>(
   /** кнопка вне SVG внутри корня схемы: центр её нижнего края */
   function placeAtEl(ev: Event, body: T) {
     const el = ev.currentTarget as HTMLElement
-    const host = hostEl.value!.getBoundingClientRect()
+    const host = hostEl.value?.getBoundingClientRect()
+    if (!host) return
     const r = el.getBoundingClientRect()
     placeAtPx(r.left - host.left + r.width / 2, r.top - host.top + r.height, body)
   }
