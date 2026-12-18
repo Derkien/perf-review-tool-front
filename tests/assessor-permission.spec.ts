@@ -459,7 +459,7 @@ describe('SessionResponsiblesDialog: памятка в шапке (4.1)', () => 
   })
 })
 
-describe('AssessmentsView: метка «по разрешению администратора» (3.5)', () => {
+describe('AssessmentsView: метка «по разрешению» у задания (3.5)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mineRows = []
@@ -485,7 +485,9 @@ describe('AssessmentsView: метка «по разрешению админис
     await settle()
     const marks = w.findAll('[data-testid="task-by-permission"]')
     expect(marks).toHaveLength(1)
-    expect(marks[0]!.text()).toBe('по разрешению администратора')
+    // тег короткий и одной строкой — «по разрешению администратора» — в подсказке
+    expect(marks[0]!.text()).toBe('по разрешению')
+    expect(marks[0]!.classes()).toContain('nowrap')
     const row = marks[0]!.element.closest('tr')!
     expect(row.textContent).toContain('Смирнов С.С.')
     expect(row.textContent).not.toContain('Кузнецов')

@@ -56,8 +56,10 @@
           <template #body="{ data: r }">
             {{ r.typeTitle }}
             <!-- задание выполняется по разрешению администратора (change
-                 competency-assessor-exception): право роли снято, только эта сессия -->
-            <Tag v-if="r.byPermission" value="по разрешению администратора" severity="info" class="nowrap"
+                 competency-assessor-exception): право роли снято, только эта сессия;
+                 тег короткий и одной строкой — полный текст в подсказке: длинный
+                 распирал колонку на 1280 и ломил соседние заголовки -->
+            <Tag v-if="r.byPermission" value="по разрешению" severity="info" class="nowrap"
                  data-testid="task-by-permission"
                  v-tooltip.top="'Право роли снято — задание выполняется по разрешению администратора только на эту сессию'" />
             <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
