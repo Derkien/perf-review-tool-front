@@ -1,5 +1,6 @@
 import { expect, Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
+import { pickOrgUnit } from './OrgUnitPicker'
 
 /**
  * Админка → «Ассесмент-сессии»: реестр сессий (фильтры, точечные и массовые
@@ -88,12 +89,10 @@ export class AssessmentSessionsPage extends AdminPage {
     this.reviewEditOk = this.reviewEditDialog.getByTestId('review-edit-ok')
   }
 
-  /** Фильтр «Подразделение» (PrimeVue Select): охватывает подчинённые группы.
-   *  Точное имя — иначе «IT» ловил бы и группы с этим куском в названии. */
+  /** Фильтр «Подразделение» — общее дерево любой глубины: узел означает узел вместе
+   *  со всеми вложенными. */
   async pickOrgUnit(name: string) {
-    await this.filterOrgUnit.click()
-    await this.page.getByRole('option', { name, exact: true }).click()
-    await this.page.waitForTimeout(600)
+    await pickOrgUnit(this.page, this.filterOrgUnit, name)
   }
 
   rowExtend(id: number): Locator {

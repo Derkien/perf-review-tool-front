@@ -201,7 +201,7 @@ vi.mock('../src/api/endpoints', () => ({
     preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => []), cancelLaunch: vi.fn(),
   },
   staffApi: { card: vi.fn(async () => ({ full_name: 'Иванов И.И.', grade: 'Старший 1' })),
-    listEmployees: vi.fn(async () => []) },
+    listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   // модалка ответственных сессии (change assessment-session-responsibles);
   // marks/reviewed — диалог разбора (change assessment-review-correction)
   adminSessionsApi: {
@@ -261,6 +261,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import AssessmentsView from '../src/views/AssessmentsView.vue'
 import AssignmentGuide from '../src/components/AssignmentGuide.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import NotificationsView from '../src/views/NotificationsView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
@@ -439,6 +440,31 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     const text = w.text()
     expect(text).toContain('Сидоров')
     expect(text).not.toContain('Петров')
+  })
+
+  it('фильтр «Подразделение» — узел вместе с вложенными (строка несёт название команды)', async () => {
+    setAuth()
+    ;(staffApi.orgUnits as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 1, parent_id: null, name: 'Разработка', kind: 'dept', path: 'Разработка',
+      level: 1, employees: 0, employees_total: 2 },
+      { id: 2, parent_id: 1, name: 'Backend', kind: 'group', path: 'Разработка / Backend',
+      level: 2, employees: 1, employees_total: 1 },
+      { id: 3, parent_id: 1, name: 'Android', kind: 'group', path: 'Разработка / Android',
+      level: 2, employees: 1, employees_total: 1 },
+    ])
+    const w = await mountHub()
+    const table = () => w.find('[data-testid="assignments-table"]').text()
+    expect(table()).toContain('Иванов И.И.')
+    const pick = async (id: number) => {
+      w.findComponent(OrgUnitTreeSelect).vm.$emit('update:modelValue', id)
+      await settle()
+    }
+    await pick(3) // Android: субъекты заданий — в Backend
+    expect(table()).not.toContain('Иванов И.И.')
+    await pick(1) // направление: Backend внутри
+    expect(table()).toContain('Иванов И.И.')
+    ;(staffApi.orgUnits as ReturnType<typeof vi.fn>).mockResolvedValue([]) // мок общий на файл
+    w.unmount()
   })
 
   it('очередь утверждения: «Утвердить» — с подтверждением, «Вернуть на доработку» — стороны с комментарием', async () => {

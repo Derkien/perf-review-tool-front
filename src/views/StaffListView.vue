@@ -62,7 +62,7 @@
         </template>
       </Column>
       <Column field="grade" header="Грейд" sortable />
-      <Column field="org_unit" header="Команда" sortable />
+      <Column field="org_unit" header="Подразделение" sortable />
       <Column field="manager" header="Рукль" sortable />
       <Column header="Действия" style="width: 190px">
         <template #body="{ data: e }">
@@ -96,8 +96,6 @@
         <!-- подразделение — дерево любой глубины; узел означает узел со всеми вложенными -->
         <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="staff-unit-filter"
                            @update:model-value="load" />
-        <Select v-model="team" :options="teamOptions" placeholder="Команда" size="small"
-                show-clear class="f-field" data-testid="anketa-team-filter" />
         <Select v-model="anketaState" :options="anketaStateOptions" option-label="label"
                 option-value="value" size="small" class="f-field" data-testid="anketa-state" />
       </template>
@@ -115,7 +113,7 @@
       <Column header="Грейд" sortable sort-field="employee.grade">
         <template #body="{ data: r }">{{ r.employee.grade || '—' }}</template>
       </Column>
-      <Column header="Команда" sortable sort-field="employee.org_unit">
+      <Column header="Подразделение" sortable sort-field="employee.org_unit">
         <template #body="{ data: r }">{{ r.employee.org_unit || '—' }}</template>
       </Column>
       <Column header="Ассесмент" sortable sort-field="session_id">
@@ -212,6 +210,7 @@ import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
 import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
@@ -367,7 +366,6 @@ const viewOptions = [{ label: 'Сотрудники', value: 'staff' },
 const canSeeQuestionnaires = computed(() =>
   !!auth.me?.has_subordinates || auth.can('ROLE_U_COMPETENCY_REASSESSMENT'))
 const anketas = ref<QuestionnaireRow[]>([])
-const team = ref<string | null>(null)
 const anketaState = ref<'todo' | 'approval' | 'all'>('all')
 const anketaStateOptions = [
   { label: 'Требует действий', value: 'todo' },
@@ -389,15 +387,17 @@ const anketaTypes = computed(() => {
   }
   return out
 })
-const teamOptions = computed(() =>
-  [...new Set(anketas.value.map((r) => r.employee.org_unit).filter(Boolean) as string[])])
+/** анкеты приходят без id подразделения — выбранный узел действует по названиям
+ *  поддерева (строка любой командой внутри него) */
+const { units } = useOrgUnits()
+const unitNames = computed(() => orgSubtreeNames(units.value, unitId.value))
 const anketaRows = computed(() => {
   const needle = q.value.trim().toLowerCase()
   return anketas.value.filter((r) => {
     if (needle && !r.employee.name.toLowerCase().includes(needle)) return false
     if (group.value && r.employee.functional_group !== group.value) return false
     if (grade.value && r.employee.grade !== grade.value) return false
-    if (team.value && r.employee.org_unit !== team.value) return false
+    if (unitNames.value && !unitNames.value.has(r.employee.org_unit || '')) return false
     if (anketaState.value === 'todo' && r.status !== 'open') return false
     if (anketaState.value === 'approval' && r.status !== 'pending_approval') return false
     return true

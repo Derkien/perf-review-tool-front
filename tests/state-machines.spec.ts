@@ -97,7 +97,7 @@ const { toastAdd, statesMock, adminMock, MACHINES, PAGE, SESSION, CYCLE } = vi.h
   const adminMock = {
     users: vi.fn(async () => []),
     putSettings: vi.fn(async () => ({})),
-    settings: vi.fn(async () => ({
+    settings: vi.fn(async () => ({ org_levels: ['Отдел', 'Команда'],
       autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
       workflow_gates: {}, delegation: {}, competency_reassessment: {},
     })),

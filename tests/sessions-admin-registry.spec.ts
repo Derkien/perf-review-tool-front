@@ -112,7 +112,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
   const assignmentsMock = { mine: vi.fn(async () => []) }
   const adminMock = {
     users: vi.fn(async () => []),
-    settings: vi.fn(async () => ({ autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
+    settings: vi.fn(async () => ({ org_levels: ['Отдел', 'Команда'], autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
       workflow_gates: {}, delegation: {}, competency_reassessment: {} })),
     putSettings: vi.fn(async () => ({})),
     permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),

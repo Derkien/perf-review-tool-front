@@ -1,7 +1,7 @@
 <template>
   <TreeSelect v-model="selection" v-model:expanded-keys="expandedKeys" :options="tree"
-              selection-mode="single" :placeholder="placeholder" show-clear filter
-              :filter-placeholder="placeholder" :filter-by="searchText" :loading="loading"
+              selection-mode="single" :placeholder="hint" show-clear filter
+              :filter-placeholder="hint" :filter-by="searchText" :loading="loading"
               :disabled="disabled" :size="size" :data-testid="testid" />
 </template>
 
@@ -27,6 +27,9 @@ const props = defineProps<{
   size?: 'small' | 'large'
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
+
+/** пустое поле называет себя — как соседние фильтры ряда */
+const hint = computed(() => props.placeholder ?? 'Подразделение')
 
 const { units, loading } = useOrgUnits()
 const tree = computed(() => orgUnitTree(units.value))

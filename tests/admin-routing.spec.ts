@@ -24,6 +24,7 @@ vi.mock('../src/api/endpoints', () => ({
   adminApi: {
     users: vi.fn(async () => []),
     settings: vi.fn(async () => ({
+      org_levels: ['Отдел', 'Команда'],
       autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
       workflow_gates: {}, delegation: {}, competency_reassessment: {},
     })),
@@ -65,6 +66,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import AdminView from '../src/views/AdminView.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import AppLayout from '../src/layouts/AppLayout.vue'
 import Select from 'primevue/select'
 import { useAuth } from '../src/stores/auth'
@@ -224,7 +226,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
     await settle()
     // фильтры — внутри блока фильтров своей таблицы; отдельного блока над таблицей нет
     const filters = w.find('.app-table-filters')
-    for (const id of ['filter-user-role', 'filter-user-team', 'filter-user-q']) {
+    for (const id of ['filter-user-role', 'filter-user-unit', 'filter-user-q']) {
       expect(filters.find(`[data-testid="${id}"]`).exists(), id).toBe(true)
     }
     // роли — подписями; поиск — по ФИО/email/должности
@@ -236,6 +238,35 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
     await w.find('[data-testid="filter-user-q"]').setValue('Петров')
     expect(w.findAll('[data-testid="users"] tbody tr').length).toBe(1)
     expect(w.find('[data-testid="users"]').text()).toContain('Петров П.')
+  })
+
+  it('«Пользователи и роли»: фильтр «Подразделение» — общее дерево, узел вместе с вложенными', async () => {
+    const { adminApi, staffApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.users).mockResolvedValueOnce([
+      { id: 1, email: 'a@example.com', full_name: 'Иванов И.', role: 'admin', is_active: true,
+        has_logged_in: true, employee_id: null, position: 'Разработчик', team: 'Платформа' },
+      { id: 2, email: 'b@example.com', full_name: 'Петров П.', role: 'employee', is_active: true,
+        has_logged_in: false, employee_id: null, position: 'Аналитик', team: 'Данные' },
+    ] as never)
+    vi.mocked(staffApi.orgUnits).mockResolvedValue([
+      { id: 1, parent_id: null, name: 'Разработка', kind: 'dept', path: 'Разработка',
+        level: 1, employees: 0, employees_total: 1 },
+      { id: 2, parent_id: 1, name: 'Платформа', kind: 'group', path: 'Разработка / Платформа',
+        level: 2, employees: 1, employees_total: 1 },
+    ] as never)
+    setAuth(['ROLE_U_SETTINGS'])
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    const rows = () => w.findAll('[data-testid="users"] tbody tr').map((r) => r.text())
+    expect(rows().length).toBe(2)
+    // строка пользователя несёт название подразделения — узел действует по названиям поддерева
+    w.find('[data-testid="users"]').findComponent(OrgUnitTreeSelect)
+      .vm.$emit('update:modelValue', 1)
+    await settle()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toContain('Иванов И.')
+    vi.mocked(staffApi.orgUnits).mockResolvedValue([]) // мок общий на файл
+    w.unmount()
   })
 
   it('активность: lazy-страница page_size 50, фильтры из facets «значение · N», детали — «ключ: значение»', async () => {

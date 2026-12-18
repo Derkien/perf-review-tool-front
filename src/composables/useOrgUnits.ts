@@ -42,6 +42,14 @@ export function orgSubtreeIds(units: OrgUnit[], rootId: number): Set<number> {
   return out
 }
 
+/** Названия узлов поддерева — для строк, где подразделение пришло только названием
+ *  (хаб, анкеты, пользователи); null — фильтр не задан. */
+export function orgSubtreeNames(units: OrgUnit[], rootId: number | null): Set<string> | null {
+  if (rootId == null) return null
+  const inside = orgSubtreeIds(units, rootId)
+  return new Set(units.filter((u) => inside.has(u.id)).map((u) => u.name))
+}
+
 /** Подразделения читаются при монтировании — по запросу на потребителя; reload —
  *  после правки уровней или кадровой книги. */
 export function useOrgUnits() {

@@ -28,7 +28,7 @@
             <template #content>
               <div class="kv"><span>Должность</span><b>{{ emp.position || '—' }}</b></div>
               <div class="kv"><span>Грейд</span><Tag :value="emp.grade" /></div>
-              <div class="kv"><span>Команда</span><b>{{ emp.org_unit || '—' }}</b></div>
+              <div class="kv"><span>Подразделение</span><b>{{ emp.org_unit || '—' }}</b></div>
               <div class="kv">
                 <span>Лин. рукль</span>
                 <b>

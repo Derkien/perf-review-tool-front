@@ -21,6 +21,7 @@ vi.mock('../src/api/endpoints', () => ({
   },
   trackAction: vi.fn(),
   staffApi: {
+    orgUnits: vi.fn(async () => []),
     listEmployees: vi.fn(async () => [
       { id: 1, full_name: 'Алёшин Алёша', functional_group: 'backend', grade: 'Основной 1',
         org_unit: 'Группа X', manager: 'Лидеров Лид', can_view_profile: true },
@@ -58,6 +59,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import StaffRowActions from '../src/components/StaffRowActions.vue'
 import MassActionBar from '../src/components/MassActionBar.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import StaffListView from '../src/views/StaffListView.vue'
 import { competenciesApi, reviewsApi, staffApi, trackAction } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
@@ -258,12 +260,12 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     expect(w.find('.mass-bar').exists()).toBe(false)
   })
 
-  it('колонки с данными sortable: ФИО, Специализация, Грейд, Команда, Рукль', async () => {
+  it('колонки с данными sortable: ФИО, Специализация, Грейд, Подразделение, Рукль', async () => {
     const w = mountPage()
     await new Promise((r) => setTimeout(r, 20))
     const sortable = w.findAll('[data-testid="staff"] th[data-p-sortable-column="true"]')
       .map((c) => c.text().trim())
-    expect(sortable).toEqual(['ФИО', 'Специализация', 'Грейд', 'Команда', 'Рукль'])
+    expect(sortable).toEqual(['ФИО', 'Специализация', 'Грейд', 'Подразделение', 'Рукль'])
   })
 
   it('переход в профиль — иконкой из «Действий», не кликом по строке', async () => {
@@ -533,12 +535,75 @@ describe('StaffListView: анкеты ассесментов (перенесен
     expect(table.text().match(/Подтверждена/g)?.length).toBe(2)  // hard Дзюбы + самооценка Бэкендова
     // все колонки с данными sortable, включая динамические «Оценка · тип»
     expect(table.findAll('th[data-p-sortable-column="true"]').map((c) => c.text().trim())).toEqual([
-      'ФИО', 'Специализация', 'Грейд', 'Команда', 'Ассесмент', 'Самооценка',
+      'ФИО', 'Специализация', 'Грейд', 'Подразделение', 'Ассесмент', 'Самооценка',
       'Оценка · hard', 'Оценка · soft',
     ])
     ;(w.vm as any).anketaState = 'approval'  // состояние: только «на утверждении»
     await nextTick()
     expect(table.text()).toContain('Бэкендов Борис')
     expect(table.text()).not.toContain('Дзюба Владимир')
+  })
+})
+
+
+describe('StaffListView: фильтр «Подразделение» — узел вместе со всеми вложенными', () => {
+  // демо-мир: направление → отдел → команды
+  const UNITS = [
+    { id: 1, parent_id: null, name: 'Разработка', kind: 'dept', path: 'Разработка',
+      level: 1, employees: 0, employees_total: 3 },
+    { id: 2, parent_id: 1, name: 'IT', kind: 'dept', path: 'Разработка / IT',
+      level: 2, employees: 0, employees_total: 3 },
+    { id: 3, parent_id: 2, name: 'Backend', kind: 'group', path: 'Разработка / IT / Backend',
+      level: 3, employees: 2, employees_total: 2 },
+    { id: 4, parent_id: 2, name: 'Android', kind: 'group', path: 'Разработка / IT / Android',
+      level: 3, employees: 1, employees_total: 1 },
+  ]
+  const wait = () => new Promise((r) => setTimeout(r, 20))
+  /** выбрать узел дерева — как выбор в поле: наружу id, страница перечитывает список */
+  const pick = async (w: ReturnType<typeof mount>, id: number | null) => {
+    w.findComponent(OrgUnitTreeSelect).vm.$emit('update:modelValue', id)
+    await wait()
+  }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ;(staffApi.orgUnits as ReturnType<typeof vi.fn>).mockResolvedValue(UNITS)
+  })
+
+  it('сотрудники: выбранный узел уходит в запрос — поддерево считает сервер', async () => {
+    setAdmin()
+    const w = mountPage()
+    await wait()
+    await pick(w, 3)
+    expect(staffApi.listEmployees).toHaveBeenLastCalledWith(
+      expect.objectContaining({ org_unit_id: 3 }))
+    w.unmount()
+  })
+
+  it('анкеты: остаются строки команд внутри узла (в анкете — только название); корень — все', async () => {
+    setManager()
+    const side = { role: 'self', type_code: null, status: 'draft', covered: 0, total: 1, returned: false }
+    ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { session_id: 4, goal: 'baseline', deadline: '2026-12-23', status: 'open',
+        employee: { id: 6, name: 'Дзюба Владимир', grade: 'Основной 1',
+                    functional_group: 'android', org_unit: 'Android' },
+        sides: [side] },
+      { session_id: 5, goal: 'regular', deadline: '2026-12-23', status: 'open',
+        employee: { id: 7, name: 'Бэкендов Борис', grade: 'Старший 1',
+                    functional_group: 'backend', org_unit: 'Backend' },
+        sides: [side] },
+    ])
+    const w = mountPage()
+    await wait()
+    await w.findAll('button').find((b) => b.text() === 'Анкеты ассесментов')!.trigger('click')
+    await nextTick()
+    const table = () => w.find('[data-testid="questionnaires"]').text()
+    expect(table()).toContain('Дзюба Владимир')
+    expect(table()).toContain('Бэкендов Борис')
+    await pick(w, 4) // Android
+    expect(table()).toContain('Дзюба Владимир')
+    expect(table()).not.toContain('Бэкендов Борис')
+    await pick(w, 1) // направление — обе команды внутри
+    expect(table()).toContain('Бэкендов Борис')
+    w.unmount()
   })
 })

@@ -115,7 +115,7 @@ vi.mock('../src/api/endpoints', () => ({
   },
   adminApi: {
     users: vi.fn(async () => []),
-    settings: vi.fn(async () => ({
+    settings: vi.fn(async () => ({ org_levels: ['Отдел', 'Команда'],
       autocalibration_weights: { peers: 0.3, line: 0.3, functional: 0.2, matrix: 0.1, efficiency: 0.1 },
       raise_rules: {}, leader_assessment: {}, workflow_gates: {}, delegation: {},
     })),

@@ -172,7 +172,7 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
-import { orgSubtreeIds, useOrgUnits } from '../composables/useOrgUnits'
+import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
 import FilterChips from '../components/FilterChips.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
 import SessionReviewDialog from '../components/SessionReviewDialog.vue'
@@ -484,11 +484,7 @@ const employeeOptions = computed(() => {
 })
 /** выбранный узел — вместе со всеми вложенными: строка любой командой внутри него */
 const { units } = useOrgUnits()
-const unitNames = computed(() => {
-  if (!unitId.value) return null
-  const inside = orgSubtreeIds(units.value, unitId.value)
-  return new Set(units.value.filter((u) => inside.has(u.id)).map((u) => u.name))
-})
+const unitNames = computed(() => orgSubtreeNames(units.value, unitId.value))
 
 /** ссылка «← К моим заданиям» из блока сессии карточки (?employee=N): хаб
  *  открывается на заданиях этого сотрудника во всех состояниях; параметр расходуется */

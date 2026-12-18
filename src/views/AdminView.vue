@@ -21,8 +21,8 @@
             <template #filters>
               <Select v-model="userRole" :options="roleOptions" option-label="label" option-value="value"
                       placeholder="Роль" size="small" show-clear class="f-field" data-testid="filter-user-role" />
-              <Select v-model="userTeam" :options="teamOptions" placeholder="Команда" size="small"
-                      show-clear class="f-field" data-testid="filter-user-team" />
+              <OrgUnitTreeSelect v-model="userUnitId" size="small" class="f-field"
+                                 testid="filter-user-unit" />
               <span class="f-search">
                 <i class="pi pi-search" />
                 <InputText v-model="userQ" placeholder="Поиск: ФИО, email, должность" size="small" class="w100"
@@ -37,7 +37,7 @@
             </Column>
             <Column field="email" header="Email" sortable />
             <Column field="position" header="Должность" sortable />
-            <Column field="team" header="Команда" sortable />
+            <Column field="team" header="Подразделение" sortable />
             <Column field="has_logged_in" header="Входил" sortable>
               <template #body="{ data: u }">
                 <Tag :value="u.has_logged_in ? 'да' : 'ещё нет'"
@@ -395,6 +395,7 @@ import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
 import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
 import OrgStructureTab from '../components/OrgStructureTab.vue'
+import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
 import LaunchView from '../components/LaunchView.vue'
@@ -406,6 +407,7 @@ import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
+import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
 import { SECTION_LABELS, useAdminMenu } from '../layouts/adminMenu'
 import { errMsg } from '../api/errors'
 import { useRoute, useRouter } from 'vue-router'
@@ -444,14 +446,15 @@ const roleLabels: Record<string, string> = {
 // --- фильтры «Пользователей и ролей»: список приходит целиком — фильтруем на клиенте ---
 const userQ = ref('')
 const userRole = ref<string | null>(null)
-const userTeam = ref<string | null>(null)
+const userUnitId = ref<number | null>(null)
 const roleOptions = roles.map((role) => ({ label: roleLabels[role] || role, value: role }))
-const teamOptions = computed(() =>
-  [...new Set(users.value.map((u: any) => u.team).filter(Boolean))]
-    .sort((a: string, b: string) => a.localeCompare(b, 'ru')))
+// строка пользователя несёт только название подразделения — узел дерева действует
+// по названиям поддерева
+const { units } = useOrgUnits()
+const userUnitNames = computed(() => orgSubtreeNames(units.value, userUnitId.value))
 const filteredUsers = computed(() => users.value.filter((u: any) => {
   if (userRole.value && u.role !== userRole.value) return false
-  if (userTeam.value && u.team !== userTeam.value) return false
+  if (userUnitNames.value && !userUnitNames.value.has(u.team || '')) return false
   const q = userQ.value.trim().toLowerCase()
   return !q || [u.full_name, u.email, u.position, u.team]
     .some((v: string) => v && v.toLowerCase().includes(q))

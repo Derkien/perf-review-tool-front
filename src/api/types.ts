@@ -37,7 +37,8 @@ export interface paths {
          * Assignments Registry
          * @description Реестр всех заданий: страница — типовой обвязкой (сортировка по колонкам);
          *     фильтры — по каждой колонке: тип, статус, исполнитель, объект, запуск, задание,
-         *     просроченность, задания выбранных сессий (session_ids — через запятую); поиск — по
+         *     просроченность, задания выбранных сессий (session_ids — через запятую), подразделение
+         *     объекта — узел со всеми вложенными (единое правило выбора подразделения); поиск — по
          *     исполнителю и объекту; человекочитаемые типы из реестра kinds. counts.overdue — число
          *     для плашки «Просрочено» под остальными фильтрами (openspec: tables-unified-format).
          */
@@ -4375,6 +4376,7 @@ export interface operations {
                 overdue?: boolean;
                 q?: string | null;
                 session_ids?: string | null;
+                org_unit_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
