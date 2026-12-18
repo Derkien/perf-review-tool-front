@@ -231,9 +231,17 @@
                   :disabled="!assessorsPick.length" data-testid="assessors-assign"
                   @click="assignPicked" />
         </div>
+        <!-- кандидатов нет по одной из двух причин — называем настоящую: способные по типу
+             есть, но все уже в реестре (так бывает, когда один из них потерял право роли),
+             или права роли по типу нет ни у кого -->
         <p v-if="!assessorsReadonly && !candidateOptions.length" class="muted small"
            data-testid="assessors-no-candidates">
-          По типу «{{ assessorsType }}» нет сотрудников с правом роли — назначьте роль в «Пользователи и роли».
+          <template v-if="assessorRows.some((a) => !a.no_right && !a.needs_replacement)">
+            Все сотрудники с правом роли по типу «{{ assessorsType }}» уже в реестре.
+          </template>
+          <template v-else>
+            По типу «{{ assessorsType }}» нет сотрудников с правом роли — назначьте роль в «Пользователи и роли».
+          </template>
         </p>
         <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
              первый способный станет действующим в новых сессиях, остальные — запасные -->

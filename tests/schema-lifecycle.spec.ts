@@ -574,6 +574,25 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       .toContain('нет сотрудников с правом роли — назначьте роль в «Пользователи и роли»')
   })
 
+  it('кандидатов нет, но способные уже в реестре — текст про это, а не «права роли нет ни у кого»',
+    async () => {
+      // сцена потери роли: единственный способный уже назначен, второй в реестре без права
+      const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+      const w = await mountCard()
+      readiness.mockResolvedValueOnce({ ...readyAll, candidates: {}, assessors: { soft: [
+        { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
+          no_right: false, removable: false, stuck_sessions: 2 },
+        { employee_id: 6, name: 'Ковалёв Тимур', email: 'k@itgri.ru', needs_replacement: false,
+          no_right: true, removable: true, stuck_sessions: 0 }] } })
+      ;(w.vm as any).assessorsVisible = false
+      await settle()
+      await versionRow(w, 'готова').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      expect((w.vm as any).candidateOptions).toEqual([])
+      expect(w.find('[data-testid="assessors-no-candidates"]').text())
+        .toContain('Все сотрудники с правом роли по типу «soft» уже в реестре')
+    })
+
   it('пока реестр грузится — загрузка, не «Нет данных»; ошибка запроса — явное состояние', async () => {
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     let fail!: (e: unknown) => void
