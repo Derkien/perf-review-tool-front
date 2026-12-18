@@ -255,7 +255,10 @@ function placeLabel(e: DiagramEdge, preferred: Pt, own: { p: Pt; normal: Pt }[],
 
 export function layoutMachine(machine: StateMachine): DiagramLayout {
   // слева направо — как читается цепочка; длинная цепочка — сверху вниз (иначе схема
-  // шире панели и мелкая)
+  // шире панели и мелкая).
+  // shortcut: режим «сверху вниз» выверен по формам реального каталога (цепочка с боковыми
+  // линиями); синтетика с переходами «через один» и хабом из многих обратных лучей даёт
+  // наезды линий и плашек — править, когда в каталоге появится машина такой формы
   const lr = build(machine, 'LR')
   return lr.w > DIAGRAM.wide ? build(machine, 'TB') : lr
 }
