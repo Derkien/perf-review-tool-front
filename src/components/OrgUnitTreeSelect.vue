@@ -2,7 +2,8 @@
   <TreeSelect v-model="selection" v-model:expanded-keys="expandedKeys" :options="tree"
               selection-mode="single" :placeholder="hint" show-clear filter
               :filter-placeholder="hint" :filter-by="searchText" :loading="loading"
-              :disabled="disabled" :size="size" :data-testid="testid" />
+              :disabled="disabled" :size="size" :data-testid="testid"
+              :pt="{ panel: { onKeydown: panelKeydown } }" />
 </template>
 
 <script setup lang="ts">
@@ -54,5 +55,12 @@ watch(units, (list) => {
 function searchText(node: TreeNode): string {
   const path = (node.data as { path?: string } | undefined)?.path || ''
   return `${node.label || ''} ${path}`
+}
+
+/** Escape закрывает только дерево, событие не доходит до document: иначе закрывалась
+ *  и модалка, в которой поле открыто (она слушает Escape на document; готовый Select
+ *  событие останавливает — TreeSelect нет) */
+function panelKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') event.stopPropagation()
 }
 </script>

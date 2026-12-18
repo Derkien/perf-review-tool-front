@@ -306,6 +306,13 @@ test.describe('Оргструктура любой глубины (change org-st
     const unitCol = await columnIndex(table, 'Подразделение')
     await countIs(table, launchable(outside).length)
 
+    // Escape при открытом дереве закрывает только дерево — окно остаётся (как с готовым Select)
+    await field.click()
+    await expect(orgUnitLabels(page)).toHaveCount(all.length)
+    await page.keyboard.press('Escape')
+    await expect(orgUnitPanel(page)).toBeHidden()
+    await expect(wizard.addDialog).toBeVisible()
+
     // дерево — все три уровня с числом сотрудников с вложенными
     await field.click()
     await expect(orgUnitLabels(page)).toHaveText(all.map(label))

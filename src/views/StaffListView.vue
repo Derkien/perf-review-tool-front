@@ -80,8 +80,10 @@
       </Column>
     </AppTable>
 
-    <!-- анкеты ассесментов: по сессии — полнота и подтверждение сторон по типам -->
-    <AppTable v-else :value="anketaRows" size="small" row-key="session_id" stripedRows
+    <!-- анкеты ассесментов: по сессии — полнота и подтверждение сторон по типам.
+         scrollable: колонки по типам оценок нарастают — на 1280 таблица шире панели,
+         прокрутка внутри контейнера, страница не едет вбок -->
+    <AppTable v-else :value="anketaRows" size="small" row-key="session_id" stripedRows scrollable
               table-testid="questionnaires" data-testid="questionnaires-table">
       <template #filters>
         <span class="f-search">

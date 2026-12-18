@@ -117,4 +117,26 @@ describe('OrgUnitTreeSelect: один выбор подразделения ве
     expect(shown).not.toContain('Android (1)')
     w.unmount()
   })
+
+  it('Escape при открытом дереве закрывает только дерево: событие не доходит до document — модалка с полем остаётся', async () => {
+    // поле в документе (модалка — как в окне добавления сотрудников); она закрывается
+    // по Escape, слушая document, — как готовый Select, дерево не должно доносить до неё
+    const w = mount(OrgUnitTreeSelect, {
+      props: { modelValue: null, testid: 'unit' }, attachTo: document.body,
+      global: { stubs: { teleport: true } },
+    })
+    await flushPromises()
+    const panel = await openPanel(w)
+    const reached = vi.fn()
+    document.addEventListener('keydown', reached)
+    try {
+      await panel.find('.p-tree-filter-input').trigger('keydown', { key: 'Escape', code: 'Escape' })
+      await flushPromises()
+      expect(w.find('[data-pc-section="panel"]').exists(), 'дерево закрылось').toBe(false)
+      expect(reached, 'модалку Escape не закрывал').not.toHaveBeenCalled()
+    } finally {
+      document.removeEventListener('keydown', reached)
+    }
+    w.unmount()
+  })
 })
