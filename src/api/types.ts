@@ -640,6 +640,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notifications Registry
+         * @description Реестр уведомлений системы (change notifications-admin-registry): in-app
+         *     уведомления всех пользователей, только чтение — получатель (ФИО из кадров), вид,
+         *     тема, время, прочтение, ссылка. Доступ — право журнала рассылки.
+         */
+        get: operations["notifications_registry_api_v1_admin_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/notifications/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notification Kinds Catalog
+         * @description Каталог видов уведомлений (change notifications-admin-registry): единое описание
+         *     из реестра — им же работает рассылка; здесь — название, когда возникает, кому уходит,
+         *     куда ведёт ссылка, стейт-машина и состояние вида (для выключенного — кто и когда).
+         */
+        get: operations["notification_kinds_catalog_api_v1_admin_notifications_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/notifications/outbox": {
         parameters: {
             query?: never;
@@ -653,6 +697,27 @@ export interface paths {
          *     статус, попытки, ошибка. Без PII в логах — e-mail только в строке доставки.
          */
         get: operations["delivery_log_api_v1_admin_notifications_outbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/notifications/recipients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notification Recipients
+         * @description Значения фильтра «Получатель» реестра уведомлений: кто получал уведомления —
+         *     так, как его называет реестр (ФИО из кадров, без записи — имя учётной записи).
+         */
+        get: operations["notification_recipients_api_v1_admin_notifications_recipients_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5373,11 +5438,14 @@ export interface operations {
             };
         };
     };
-    delivery_log_api_v1_admin_notifications_outbox_get: {
+    notifications_registry_api_v1_admin_notifications_get: {
         parameters: {
             query?: {
-                channel?: string | null;
-                status?: string | null;
+                event?: string | null;
+                user_id?: number | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                unread?: boolean | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -5405,6 +5473,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_kinds_catalog_api_v1_admin_notifications_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    delivery_log_api_v1_admin_notifications_outbox_get: {
+        parameters: {
+            query?: {
+                channel?: string | null;
+                status?: string | null;
+                event?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notification_recipients_api_v1_admin_notifications_recipients_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
