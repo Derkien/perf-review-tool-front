@@ -64,6 +64,11 @@ export class AssignmentsPage extends AdminPage {
     return this.page.locator('[data-testid="row-cancel"]').first()
   }
 
+  /** «Переходы» первой строки реестра — история задания окном переходов (testid несёт id). */
+  firstRowTransitions(): Locator {
+    return this.table.locator('[data-testid^="assignment-transitions-link-"]').first()
+  }
+
   /** Кнопки принудительного закрытия по строкам сотрудника — по одной на
    *  незакрытую схему (change assessment-launch-linkage: действие строки
    *  реестра вместо кнопок в карточке запуска). */

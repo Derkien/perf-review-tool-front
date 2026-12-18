@@ -165,6 +165,7 @@ import Select from 'primevue/select'
 import InputNumber from 'primevue/inputnumber'
 import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
+import { useEntityTransitions } from '../src/composables/useEntityTransitions'
 
 async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
@@ -276,6 +277,25 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await pick(w, 'filter-kind', 'competency-self')
     expect(adminAssignmentsApi.list).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'competency-self' }))
+  })
+
+  it('«Переходы» строки задания — за правом ROLE_R_AUDIT; клик открывает окно переходов этого задания', async () => {
+    useEntityTransitions().state.value = null
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const no = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(no.find('[data-testid^="assignment-transitions-link-"]').exists()).toBe(false)
+    no.unmount()
+    setAuth(['ROLE_U_ASSIGNMENTS', 'ROLE_R_AUDIT'])
+    const yes = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    // у каждой строки — своя ссылка (и у открытого задания, и у закрытого)
+    expect(yes.findAll('[data-testid^="assignment-transitions-link-"]')
+      .map((l) => l.attributes('data-testid')))
+      .toEqual(['assignment-transitions-link-21', 'assignment-transitions-link-22'])
+    await yes.find('[data-testid="assignment-transitions-link-21"]').trigger('click')
+    // синглтон окна получил именно это задание — реестр не уходит со своей страницы
+    expect(useEntityTransitions().state.value).toEqual({ entityType: 'assignment', entityId: 21 })
   })
 
   it('отмена из строки: подтверждение → запрос с точным id', async () => {

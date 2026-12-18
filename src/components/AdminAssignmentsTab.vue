@@ -117,11 +117,14 @@
       </template>
     </Column>
     <Column header="Действия" style="width: 200px">
-      <!-- shortcut: ссылка «Переходы →» на /admin/state-machines/assignment?entity_id=<id>
-           — в этой итерации не заказана (entity-state-transitions-journal D9) -->
       <template #body="{ data: a }">
         <AssignmentRowActions :assignment="a" @cancel="cancelOne(a)" @remind="remindOne(a)"
                               @force-close="(m) => forceClose(a, m)" />
+        <!-- история задания — окном переходов, реестр не уводит (D20); за правом ROLE_R_AUDIT.
+             Колонка узкая (ширина таблицей не применяется): ссылка — своей строкой, без переносов -->
+        <EntityTransitionsLink class="row-transitions" label="· Переходы →"
+                               :testid="`assignment-transitions-link-${a.id}`"
+                               :to="{ entityType: 'assignment', entityId: a.id }" />
       </template>
     </Column>
   </AppTable>
@@ -157,6 +160,7 @@ import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from './AssignmentGuide.vue'
 import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
+import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -454,4 +458,5 @@ onMounted(() => {
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
 .ulink { color: #2563eb; cursor: pointer; }
 .ulink:hover { text-decoration: underline; }
+.row-transitions { display: block; white-space: nowrap; margin-top: 2px; }
 </style>

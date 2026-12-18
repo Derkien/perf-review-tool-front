@@ -238,7 +238,9 @@ async function submit() {
     toast.add({ severity: 'success', life: 5000,
       summary: `Аннулировано: ${res.annulled.length} · пропущено: ${res.skipped.length}`
         + (res.relaunched.length ? ` · перезапущено: ${res.relaunched.length}` : '') })
-    // shortcut: отказы перезапуска перечислены целиком — на массовой выборке тост длинный; сворачивать списком, когда начнёт мешать
+    // shortcut: отказы перезапуска перечислены в тосте целиком — на массовой выборке тост длинный;
+    // причины больше нигде не сохраняются, свернуть — потерять их. Апгрейд (первые три + «ещё N»,
+    // полный список — в реестре или аудите), когда массовая аннуляция станет регулярной операцией
     if (res.relaunch_failed.length) {
       toast.add({ severity: 'info', life: 9000, summary: 'Перезапуск не прошёл',
         detail: res.relaunch_failed.map((f) => `сотр. #${f.employee_id}: ${f.detail}`).join('; ') })

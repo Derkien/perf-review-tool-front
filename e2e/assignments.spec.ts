@@ -460,6 +460,26 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(page.getByText('отменено').first()).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/13-registry.png' })
 
+    // история задания — окном переходов поверх реестра (ссылка не уводит со страницы):
+    // запрос журнала — именно этого задания, в окне — его отмена
+    const link = assignments.firstRowTransitions()
+    const assignmentId = (await link.getAttribute('data-testid'))!.split('-').at(-1)!
+    const registryUrl = page.url()
+    const history = page.waitForResponse((r) => {
+      if (!r.url().includes('/admin/state-transitions')) return false
+      const q = new URL(r.url()).searchParams
+      return q.get('entity_type') === 'assignment' && q.get('entity_id') === assignmentId
+    })
+    await link.click()
+    expect((await history).status()).toBe(200)
+    const transitions = page.getByTestId('entity-transitions-dialog')
+    await expect(transitions).toContainText(`Переходы · Задание #${assignmentId}`)
+    await expect(transitions).toContainText('отмен')
+    expect(page.url(), 'ссылка не уводит из реестра').toBe(registryUrl)
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/13b-registry-transitions.png' })
+    await transitions.locator('.p-dialog-close-button').click()
+    await expect(transitions).toBeHidden()
+
     // сброс и отмена открытого задания из строки через модалку
     await assignments.selectStatus('открыто (уведомлено)')
     const rowCancel = assignments.rowCancel()
