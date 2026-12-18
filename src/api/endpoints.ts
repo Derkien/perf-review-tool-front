@@ -705,6 +705,29 @@ export const competenciesApi = {
     if (error) raise(error, 'POST /competencies/assessment-sessions/confirm')
     return data as never
   },
+  /** «Оставить на этой сессии» (change competency-assessor-exception): разрешение
+   *  действующему без права роли — одна сторона, до закрытия сессии; причина
+   *  обязательна (422), отказы 409/403 — тексты бэка показывает глобальный тост. */
+  async grantPermission(sessionId: number, typeCode: string, reason: string):
+    Promise<{ side: SessionSide | null; created: boolean }> {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/permission', {
+      params: { path: { session_id: sessionId } },
+      body: { type_code: typeCode, reason } as never,
+    })
+    if (error) raise(error, '/competencies/assessment-sessions/{session_id}/permission')
+    return data as never
+  },
+  /** Отмена разрешения: сторона снова «под угрозой срыва», задание исполнителя
+   *  отменяется; 409 — действующего разрешения нет. */
+  async revokePermission(sessionId: number, typeCode: string):
+    Promise<{ side: SessionSide | null; cancelled: boolean }> {
+    const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/permission/revoke', {
+      params: { path: { session_id: sessionId } },
+      body: { type_code: typeCode } as never,
+    })
+    if (error) raise(error, '/competencies/assessment-sessions/{session_id}/permission/revoke')
+    return data as never
+  },
   /** Комментарий оценивающего к этапу стороны: 1–500 символов, пустой — снять
    *  (допустимо в черновике); обязателен к завершению стороны. */
   async saveSideComment(sessionId: number, role: string, typeCode: string, comment: string) {
@@ -791,6 +814,10 @@ export const competenciesApi = {
       active: boolean; needs_replacement: boolean
       /** активен, но роль учётной записи не позволяет оценивать тип */
       no_right?: boolean
+      /** открытые сессии, где он действует без права роли и без решения (change
+       *  competency-assessor-exception): ссылки на блок сессии сотрудника */
+      awaiting_decision?: { session_id: number; employee_id: number
+        employee_name: string | null }[]
       /** можно убрать из реестра: он не последний способный, чью оценку ждут открытые
        *  сессии версии; stuck_sessions — сколько таких сессий ждут */
       removable: boolean; stuck_sessions: number }[]>
@@ -798,7 +825,9 @@ export const competenciesApi = {
     unfinished_assignments: number
     /** открытые сессии версии с действующим стороны этого типа — правка реестра затрагивает их */
     open_sessions: { session_id: number; employee_id: number; employee_name: string | null
-      acting_employee_id: number | null; acting_name: string | null; at_risk: boolean }[]
+      acting_employee_id: number | null; acting_name: string | null; at_risk: boolean
+      /** сторона ждёт решения администратора (change competency-assessor-exception) */
+      awaiting_decision: boolean }[]
     /** способные и не входящие в реестр типа — только они предлагаются к назначению */
     candidates: Record<string, { employee_id: number; full_name: string }[]>
   }> {
@@ -1334,6 +1363,12 @@ export type ResponsibleRef = {
   /** роль учётной записи позволяет оценивать этот тип */
   can_assess: boolean
 }
+/** Действующее разрешение «оставить на этой сессии» (change
+ *  competency-assessor-exception): кто и когда разрешил; приходит всем зрителям. */
+export type SidePermission = {
+  employee_id: number; granted_by_user_id: number
+  granted_by_name: string; granted_at: string
+}
 /** Сторона-анкета сессии ассесмента (change 3): статус подтверждения, атрибуция;
  *  can_confirm — вердикт бэка, кто вправе подтвердить сторону (отдаётся только
  *  для открытой сессии и авторизованного зрителя); responsibles/acting_employee_id/
@@ -1345,8 +1380,18 @@ export type SessionSide = {
   responsibles?: ResponsibleRef[]
   /** действующий — первый в списке responsibles */
   acting_employee_id?: number | null
+  /** имя действующего — держателям права матриц (не-админам responsibles не приходит) */
+  acting_name?: string | null
   /** «под угрозой срыва»: действующий не может оценивать тип */
   at_risk?: boolean
+  /** действующее разрешение администратора (change competency-assessor-exception) */
+  permission?: SidePermission | null
+  /** сторона ждёт решения: исполнитель активен, но право роли потерял и разрешения
+   *  нет (только держателям ROLE_U_COMPETENCY_MATRIX) */
+  awaiting_decision?: boolean
+  /** история разрешений стороны с причинами и отменами (только суперюзеру) */
+  permissions?: { employee_id: number; granted_by_user_id: number; granted_at: string
+    reason: string; revoked_by_user_id?: number; revoked_at?: string }[]
   can_confirm?: boolean
   /** отказ не по роли: смотрящий — держатель права, но не действующий
    *  (запасной или вне списка); причина — вердикт бэка, не вывод фронта */
@@ -1424,6 +1469,9 @@ export type AssignmentDto = {
   /** сторона задания возвращена на доработку: подтверждённое прежде задание
    *  устарело (исполнителю выдано новое активное) — не «моя часть готова» */
   side_returned?: boolean
+  /** задание выполняется по разрешению администратора (change
+   *  competency-assessor-exception): право роли снято, только эта сессия */
+  by_permission?: boolean
   assignee: { id: number; name: string | null }
   subject: { id: number; name: string | null; grade: string | null
              functional_group: string | null; org_unit: string | null
@@ -1831,6 +1879,10 @@ export type SessionResponsibleSide = {
   responsibles: ResponsibleRef[]
   acting_employee_id: number | null
   at_risk: boolean
+  /** действующее разрешение и признак «ждёт решения» (change
+   *  competency-assessor-exception) — те же поля, что у стороны в сессии */
+  permission?: SidePermission | null
+  awaiting_decision?: boolean
 }
 export type SessionResponsibles = { sides: SessionResponsibleSide[] }
 export type ResponsibleAction = 'act'

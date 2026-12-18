@@ -243,26 +243,51 @@
               <span class="ord">{{ orderOf(a) }}.</span>
             </template>
           </Column>
-          <Column header="Оценщик">
+          <!-- заголовок — слотом (с памяткой): проп header не дублируем, иначе «Оценщик Оценщик» -->
+          <Column>
+            <template #header>
+              <span class="col-head">Оценщик
+                <!-- правило исключения из ролевого права (change
+                     competency-assessor-exception): ждущие решения сессии — ниже -->
+                <i class="pi pi-info-circle muted" data-testid="registry-permission-info"
+                   v-tooltip.top="{ value: RULE, class: 'tip-wide' }" />
+              </span>
+            </template>
             <template #body="{ data: a }">
               {{ a.name }}
               <div v-if="actingId === a.employee_id" class="ord-role acting"
                    data-testid="assessor-acting">
                 действующий в новых сессиях</div>
               <div v-else class="ord-role">запасной</div>
+              <!-- открытые сессии, где он действует без права роли и без решения
+                   (change competency-assessor-exception): ссылки на блок сессии
+                   сотрудника — решение принимается там; дальше пяти — в «Сотрудники» -->
+              <div v-if="a.awaiting_decision?.length" class="awaiting"
+                   :data-testid="`assessor-awaiting-${a.employee_id}`">
+                Сессий ждут решения: {{ a.awaiting_decision.length }}
+                <div v-for="s in a.awaiting_decision.slice(0, 5)" :key="s.session_id">
+                  <router-link :to="`/staff/${s.employee_id}/comp?decision=${assessorsType}`">
+                    {{ s.employee_name }}</router-link>
+                </div>
+                <div v-if="a.awaiting_decision.length > 5">
+                  <router-link to="/staff">ещё {{ a.awaiting_decision.length - 5 }} в «Сотрудники»</router-link>
+                </div>
+              </div>
             </template>
           </Column>
           <Column field="email" header="Email" />
+          <!-- статусы — одной строкой: блок «сессий ждут решения» у оценки расширил
+               первую колонку, тег «нет права разметки» ломился на две -->
           <Column header="Статус">
             <template #body="{ data: a }">
-              <Tag v-if="a.needs_replacement" value="требует замены" severity="danger"
+              <Tag v-if="a.needs_replacement" value="требует замены" severity="danger" class="tag-nowrap"
                    v-tooltip.top="'Уволен/деактивирован — замените до активации'" />
               <!-- единое правило исполнителя: роль учётной записи не позволяет
                    оценивать этот тип — задания оценки ему не назначаются -->
-              <Tag v-else-if="a.no_right" value="нет права разметки" severity="warn"
+              <Tag v-else-if="a.no_right" value="нет права разметки" severity="warn" class="tag-nowrap"
                    data-testid="assessor-no-right"
                    v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип: задания оценки ему не назначаются, сессии по типу не запускаются'" />
-              <Tag v-else value="активен" severity="success" />
+              <Tag v-else value="активен" severity="success" class="tag-nowrap" />
             </template>
           </Column>
           <!-- недоступное действие не показывается: последнего способного, чью оценку
@@ -318,6 +343,7 @@ import Tag from 'primevue/tag'
 import { competenciesApi, trackAction, type RadarData, type RegistryEffects,
          type SchemaGroup, type SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
@@ -777,6 +803,12 @@ async function markReady() {
 .assign-row .grow { flex: 1; min-width: 180px; }
 .ord-role { font-size: 0.78rem; color: #64748b; }
 .ord-role.acting { color: #0f172a; font-weight: 600; }
+.col-head { display: inline-flex; align-items: center; gap: 6px; }
+.tag-nowrap { white-space: nowrap; }
+.awaiting { margin-top: 4px; font-size: 0.8rem; color: #b45309;
+  display: flex; flex-direction: column; gap: 2px; }
+.awaiting a { color: #2563eb; text-decoration: none; }
+.awaiting a:hover { text-decoration: underline; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }

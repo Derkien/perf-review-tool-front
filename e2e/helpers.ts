@@ -235,3 +235,50 @@ export async function confirmSide(r: APIRequestContext, who: { email: string; ro
     headers: await userAuth(r, who), data: { role, type_code: typeCode } })
   return resp.status()
 }
+
+// — реестр ответственных версии и синхронизация роли (общее спеков ответственных) —
+
+export type Auth = { Authorization: string }
+export type Who = { email: string; role: string }
+
+/** Активная soft-версия Backend: снапшот новых сессий берёт её реестр. */
+export async function activeSoftMatrix(r: APIRequestContext, auth: Auth): Promise<number> {
+  const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth }))
+    .json()) as { groups: { type_code: string
+      versions: { id: number; version: number; status: string }[] }[] }).groups
+  const g = groups.find((x) => x.type_code === 'soft')!
+  return g.versions.find((v) => v.status === 'active')!.id
+}
+
+/** Реестр soft-версии — точно заданный состав и порядок (приоритет).
+ *  Сначала назначаем недостающих, потом убираем лишних: гейт бэка «последнего
+ *  способного не убрать, пока сессии ждут оценку» не должен ловить промежуточное
+ *  пустое состояние. */
+export async function setSoftRegistry(r: APIRequestContext, auth: Auth,
+                                      matrixId: number, ids: number[]) {
+  const path = `/api/v1/competencies/schemas/${matrixId}/assessors`
+  const reg = (await (await r.get(`/api/v1/competencies/schemas/${matrixId}/readiness`,
+    { headers: auth })).json()) as { assessors?: Record<string, { employee_id: number }[]> }
+  const current = (reg.assessors?.soft ?? []).map((a) => a.employee_id)
+  const missing = ids.filter((id) => !current.includes(id))
+  if (missing.length) {
+    const add = await r.post(path, { headers: auth, data: { type_code: 'soft', employee_ids: missing } })
+    expect(add.status(), `реестр soft ← ${missing}: ${await add.text()}`).toBeLessThan(300)
+  }
+  for (const id of current.filter((id) => !ids.includes(id))) {
+    const del = await r.delete(`${path}/soft/${id}`, { headers: auth })
+    expect(del.status(), `убрать ${id} из реестра soft: ${await del.text()}`).toBeLessThan(300)
+  }
+}
+
+/** Роль учётки синхронизируется первым запросом с dev-токеном: роль в токене —
+ *  роль в users (для спеков — и «смена роли извне»: вход с другой ролью). */
+export async function syncRole(r: APIRequestContext, who: Who) {
+  await r.get('/api/v1/auth/me', { headers: await userAuth(r, who) })
+}
+
+/** Уведомления пользователя (in-app) — событие, текст, ссылка. */
+export async function notifications(r: APIRequestContext, who: Who) {
+  const resp = await r.get('/api/v1/notifications/mine?limit=100', { headers: await userAuth(r, who) })
+  return (await resp.json()) as { items: { event: string; body: string; url: string }[] }
+}

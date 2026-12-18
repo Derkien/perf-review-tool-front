@@ -7,8 +7,16 @@
        Состояние — из ответа админ-эндпоинта (имена отдаются только администратору).
        Результат — строкой в окне; ошибки 409/422 — инлайн (глобальный тост уже
        показал endpoints — вторым каналом не дублируем). -->
-  <Dialog v-model:visible="visible" modal :header="header"
-          :style="{ width: '640px', maxWidth: '94vw' }" data-testid="responsibles-dialog">
+  <Dialog v-model:visible="visible" modal :style="{ width: '640px', maxWidth: '94vw' }"
+          data-testid="responsibles-dialog">
+    <template #header>
+      <span class="dlg-head">{{ header }}
+        <!-- правило исключения из ролевого права (change competency-assessor-exception):
+             что будет, если право пропадёт после запуска -->
+        <i class="pi pi-info-circle muted" data-testid="responsibles-permission-info"
+           v-tooltip.top="{ value: RULE, class: 'tip-wide' }" />
+      </span>
+    </template>
     <p v-if="loading" class="state muted" data-testid="responsibles-loading">Загрузка состава…</p>
 
     <p v-else-if="loadError" class="state state-error" data-testid="responsibles-error">
@@ -105,6 +113,7 @@ import Textarea from 'primevue/textarea'
 import { adminSessionsApi, type ResponsibleRef, type SessionResponsibleSide,
   type SessionResponsibles } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 
 const props = defineProps<{
   sessionId: number
@@ -202,6 +211,7 @@ async function submitAct() {
 </script>
 
 <style scoped>
+.dlg-head { display: inline-flex; align-items: center; gap: 6px; }
 .resp-body { display: flex; flex-direction: column; gap: 16px; }
 .side { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
   display: flex; flex-direction: column; gap: 8px; }

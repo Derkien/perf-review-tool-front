@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { adminAuth, allAssignments, employeeId, login, markAll, resetFreshSessions, sessions, userAuth } from './helpers'
+import { activeSoftMatrix, adminAuth, allAssignments, employeeId, login, markAll,
+  notifications, resetFreshSessions, sessions, setSoftRegistry, syncRole, userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { ImportsPage } from './pages/ImportsPage'
@@ -29,39 +30,6 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const SHOT_DIR = 'e2e/screenshots/session-responsibles'
 const REASON = 'E2E: действующий уходит на другой проект'
 
-type Group = { type_code: string; specialty: string
-               versions: { id: number; version: number; status: string }[] }
-/** активная soft-версия Backend: снапшот новых сессий берёт её реестр */
-async function activeSoftMatrix(r: APIRequestContext, auth: { Authorization: string }): Promise<number> {
-  const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth }))
-    .json()) as { groups: Group[] }).groups
-  const g = groups.find((x) => x.type_code === 'soft')!
-  return g.versions.find((v) => v.status === 'active')!.id
-}
-
-/** реестр soft-версии — точно заданный состав и порядок (приоритет).
- *  Сначала назначаем недостающих, потом убираем лишних: гейт бэка «последнего
- *  способного не убрать, пока сессии ждут оценку» не должен ловить промежуточное
- *  пустое состояние. */
-async function setSoftRegistry(r: APIRequestContext, auth: { Authorization: string },
-                               matrixId: number, ids: number[]) {
-  const path = `/api/v1/competencies/schemas/${matrixId}/assessors`
-  // состав читается из readiness (список assessors там же, где его берёт диалог)
-  const reg = (await (await r.get(`/api/v1/competencies/schemas/${matrixId}/readiness`,
-    { headers: auth })).json()) as { assessors?: Record<string, { employee_id: number }[]> }
-  const current = (reg.assessors?.soft ?? []).map((a) => a.employee_id)
-  const missing = ids.filter((id) => !current.includes(id))
-  if (missing.length) {
-    const add = await r.post(path, { headers: auth,
-      data: { type_code: 'soft', employee_ids: missing } })
-    expect(add.status(), `реестр soft ← ${missing}: ${await add.text()}`).toBeLessThan(300)
-  }
-  for (const id of current.filter((id) => !ids.includes(id))) {
-    const del = await r.delete(`${path}/soft/${id}`, { headers: auth })
-    expect(del.status(), `убрать ${id} из реестра soft: ${await del.text()}`).toBeLessThan(300)
-  }
-}
-
 /** открытые задания оценки сотрудника у пользователя (acting даёт задания) */
 async function openManagerTasks(r: APIRequestContext, who: { email: string; role: string },
                                 subjectId: number) {
@@ -70,12 +38,6 @@ async function openManagerTasks(r: APIRequestContext, who: { email: string; role
     { kind: string; status: string; subject?: { id: number }; session_goal?: string | null }[]
   return mine.filter((a) => a.kind === 'competency-manager' && a.subject?.id === subjectId
     && ['pending', 'notified'].includes(a.status))
-}
-
-async function notifications(r: APIRequestContext, who: { email: string; role: string }) {
-  const resp = await r.get('/api/v1/notifications/mine?limit=100', {
-    headers: await userAuth(r, who) })
-  return (await resp.json()) as { items: { event: string; body: string; url: string }[] }
 }
 
 /** Открытые задания оценки сотрудника — по админскому реестру (с фильтром
@@ -99,12 +61,6 @@ async function importStaff(r: APIRequestContext, auth: { Authorization: string }
   const applied = await r.post(`/api/v1/imports/${batch_id}/apply`,
     { headers: auth, params: { deactivate_missing: deactivateMissing } })
   expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
-}
-
-/** Роль учётки синхронизируется первым запросом с dev-токеном — до назначения
- *  в реестр (состав исполнителей считается по ней, приёмка zz). */
-async function syncRole(r: APIRequestContext, who: { email: string; role: string }) {
-  await r.get('/api/v1/auth/me', { headers: await userAuth(r, who) })
 }
 
 /** Мир теста: пара [Логинов, Ванков] в реестре активной soft-версии, чистая

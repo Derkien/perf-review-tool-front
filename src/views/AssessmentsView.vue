@@ -55,6 +55,11 @@
         <Column header="Тип задания" sortable sort-field="typeTitle">
           <template #body="{ data: r }">
             {{ r.typeTitle }}
+            <!-- задание выполняется по разрешению администратора (change
+                 competency-assessor-exception): право роли снято, только эта сессия -->
+            <Tag v-if="r.byPermission" value="по разрешению администратора" severity="info" class="nowrap"
+                 data-testid="task-by-permission"
+                 v-tooltip.top="'Право роли снято — задание выполняется по разрешению администратора только на эту сессию'" />
             <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
             <span v-if="r.typeNote" data-testid="session-goal" class="muted small session-goal">{{ r.typeNote }}</span>
             <!-- комментарий утверждающего к возврату — в карточке задания -->
@@ -275,6 +280,9 @@ type HubRow = {
   employeeId: number | null
   name: string; spec: string; grade: string; unit: string
   typeKey: string; typeTitle: string
+  /** задание исполняется по разрешению администратора (change
+   *  competency-assessor-exception): право роли снято, только эта сессия */
+  byPermission: boolean
   /** строка под типом задания: цель и срок сессии */
   typeNote: string
   returnComment: string | null
@@ -330,6 +338,7 @@ function taskRow(a: AssignmentDto): HubRow {
     name: a.subject?.name || a.assignee?.name || '—',
     spec: a.subject?.functional_group || '', grade: a.subject?.grade || '', unit: a.subject?.org_unit || '',
     typeKey: typeKey(a), typeTitle: typeTitle(a),
+    byPermission: a.by_permission === true,
     typeNote: a.session_goal
       ? `цель: ${goalLabel(a.session_goal)}${a.session_deadline ? ` · до ${sessionDeadline(a.session_deadline)}` : ''}`
       : '',
@@ -357,6 +366,7 @@ function approvalRow(r: ApprovalQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'approval', typeTitle: 'Утверждение сессии',
+    byPermission: false,
     typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · до ${r.deadline}`,
     returnComment: null,
     stateTag: 'требует действия', stateSeverity: 'warn', stateNote: '',
@@ -383,6 +393,7 @@ function reviewRow(r: ReviewQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'review', typeTitle: 'Разбор сессии',
+    byPermission: false,
     typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · ${sessionStatusLabel(r.status)}`,
     returnComment: null,
     stateTag: 'требует разбора', stateSeverity: 'warn', stateNote: '', marks,

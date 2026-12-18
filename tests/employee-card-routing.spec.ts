@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
+import { staffApi } from '../src/api/endpoints'
 import EmployeeCardView from '../src/views/EmployeeCardView.vue'
 
 // адрес — реактивный, как настоящий route: компонент карточки реиспользуется
@@ -46,6 +47,8 @@ function openAt(path: string) {
       // тултип — глобальная директив приложения (main.ts); здесь не нужна
       directives: { tooltip: {} },
       stubs: { RouterLink: true, teleport: true },
+      // стабы рисуют слоты: вкладки-стабы внутри стаба TabList видны тестам прав
+      renderStubDefaultSlot: true,
     },
   })
 }
@@ -78,4 +81,28 @@ describe('карточка сотрудника: ссылка на сессию 
       await nextTick()
       expect(replaceMock).toHaveBeenCalledWith('/staff/5/comp?session=5')
     })
+})
+
+/** вкладки карточки — по value компонентов Tab (в shallowMount они стабы) */
+function tabValues(): (string | undefined)[] {
+  return wrapper!.findAll('tab-stub').map((t) => t.attributes('value'))
+}
+
+describe('вкладка «Ревью» — по праву на результат ревью (permissions.review)', () => {
+  it('без права (исполнитель по разрешению с ролью employee) вкладки нет — результат и не запрашивается',
+    async () => {
+      vi.mocked(staffApi.card).mockResolvedValueOnce(
+        { full_name: 'Тестов Т.Т.', permissions: { review: false } } as never)
+      openAt('/staff/5/comp')
+      await flushPromises()
+      expect(tabValues()).toEqual(['overview', 'comp'])
+    })
+
+  it('с правом (свой профиль или держатель права на результаты) — вкладка на месте', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { full_name: 'Тестов Т.Т.', permissions: { review: true } } as never)
+    openAt('/staff/5/comp')
+    await flushPromises()
+    expect(tabValues()).toContain('review')
+  })
 })

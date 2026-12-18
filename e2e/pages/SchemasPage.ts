@@ -196,6 +196,12 @@ export class SchemasPage extends AdminPage {
     return this.assessorsDialog.getByRole('row').filter({ hasText: name }).first()
   }
 
+  /** Блок строки реестра «Сессий ждут решения: N» со ссылками на сессии
+   *  (change competency-assessor-exception). */
+  assessorAwaiting(employeeId: number): Locator {
+    return this.assessorsDialog.getByTestId(`assessor-awaiting-${employeeId}`)
+  }
+
   /** Назначить сотрудника ответственным версии. Диалог после назначения остаётся
    *  открытым (результат виден сразу) — закрывает сценарий. */
   async assignAssessor(name: string) {

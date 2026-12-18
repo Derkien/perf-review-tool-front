@@ -47,13 +47,18 @@
                           : activeSession.status === 'approved' ? 'success' : 'info'"
                  data-testid="session-status-tag" />
             <!-- действующий не может оценивать тип (change assessment-session-responsibles):
-                 замена — на сессии, админом; в теге только типы, без имён -->
+                 замена — на сессии, админом; в теге только типы, без имён. Сторона без
+                 права роли ждёт решения (change competency-assessor-exception) -->
             <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
-                 :value="`под угрозой срыва: замените ответственного — ${atRiskTitles}`"
+                 :value="`под угрозой срыва: ${awaitingOnly ? 'нужно решение' : 'замените ответственного'} — ${atRiskTitles}`"
                  data-testid="session-at-risk"
-                 v-tooltip.top="'Действующий ответственный не может оценивать тип — администратору: назначьте другого действующим'" />
+                 v-tooltip.top="'Действующий ответственный не может оценивать тип — администратору: оставьте его на этой сессии или назначьте другого действующим'" />
+            <!-- головная «Заменить…» — только когда решение ещё не ждёт ни одна сторона
+                 (change competency-assessor-exception): иначе выбор в блоке решения,
+                 чтобы две «Заменить…» не показывались вместе -->
             <Button v-if="isAdmin && activeSession.status === 'open'
-                          && activeSession.needs_replacement_types?.length"
+                          && activeSession.needs_replacement_types?.length
+                          && !decisionSides.length"
                     label="Заменить…" severity="warn" size="small" outlined
                     data-testid="replace-responsible-btn" @click="openResponsibles" />
             <!-- утверждающий определён всегда (None — утверждает администратор):
@@ -128,10 +133,46 @@
                 <span class="mgr-role">{{ i === 0 ? 'действующий' : 'запасной' }}</span>
                 <Tag v-if="!r.is_active" value="деактивирован" severity="danger"
                      v-tooltip.top="'Деактивирован в кадрах — работать со стороной не может'" />
-                <Tag v-else-if="!r.can_assess" value="нет права разметки" severity="warn"
+                <!-- у стороны с разрешением «нет права разметки» не повторяем:
+                     рядом стоит метка «на эту сессию» с именем разрешившего -->
+                <Tag v-else-if="!r.can_assess && !(i === 0 && sd.permission)"
+                     value="нет права разметки" severity="warn"
                      v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип'" />
               </router-link>
+              <!-- работает по разрешению администратора (change
+                   competency-assessor-exception): кто и когда разрешил — после имени
+                   исполнителя; отменить — держателю права матриц у открытой сессии -->
+              <template v-if="sd.permission">
+                <Tag severity="warn"
+                     :value="`без права роли — на эту сессию (${sd.permission.granted_by_name}, ${permDate(sd.permission.granted_at)})`"
+                     :data-testid="`permission-mark-${sd.type_code}`"
+                     v-tooltip.top="`Право роли снято: разрешение администратора ${sd.permission.granted_by_name} на эту сессию · ${permDate(sd.permission.granted_at)}`" />
+                <Button v-if="canDecide && activeSession.status === 'open'"
+                        label="Отменить разрешение…" size="small" text
+                        :data-testid="`revoke-permission-btn-${sd.type_code}`" @click="openRevoke(sd)" />
+              </template>
             </span>
+          </div>
+
+          <!-- решение по стороне под угрозой (change competency-assessor-exception):
+               исполнитель без права роли, разрешения нет — оставить или заменить;
+               показывается держателю права матриц у открытой сессии -->
+          <div v-if="canDecide && activeSession.status === 'open' && decisionSides.length"
+               class="sc-row decision-block" data-testid="decision-block">
+            <div v-for="sd in decisionSides" :key="sd.type_code || '—'" class="decision-row"
+                 :class="{ 'decision-highlight': route.query.decision === sd.type_code }"
+                 :data-testid="`decision-row-${sd.type_code}`">
+              <i class="pi pi-exclamation-triangle" />
+              <span>Оценка «{{ typeTitle(sd.type_code || '') }}»: исполнитель
+                {{ actingNameOf(sd) }} остался без права роли — сторона под угрозой
+                срыва. Оставить его на этой сессии или заменить?</span>
+              <Button label="Оставить на этой сессии…" severity="warn" size="small"
+                      :data-testid="`keep-on-session-btn-${sd.type_code}`" @click="openGrant(sd)" />
+              <Button v-if="isAdmin" label="Заменить…" severity="warn" size="small" outlined
+                      :data-testid="`replace-responsible-btn-${sd.type_code}`" @click="openResponsibles" />
+              <i class="pi pi-info-circle muted" data-testid="decision-info"
+                 v-tooltip.top="{ value: RULE, class: 'tip-wide' }" />
+            </div>
           </div>
 
           <!-- уведомление о роли — внутри блока сессии -->
@@ -193,6 +234,17 @@
               «Завершить» — подтверждает сторону окончательно.
             </span>
           </div>
+          <!-- исполнитель работает по разрешению администратора (change
+               competency-assessor-exception): что это значит — до начала разметки -->
+          <Message v-if="mySide?.permission" severity="info" :sticky="true"
+                   data-testid="permission-banner">
+            Право роли снято — вы работаете по разрешению администратора
+            ({{ mySide.permission.granted_by_name }},
+            {{ permDate(mySide.permission.granted_at) }}) и только на эту сессию.
+            Отметки и подтверждение стороны засчитываются как обычные.
+            <i class="pi pi-info-circle muted" data-testid="permission-banner-info"
+               v-tooltip.top="{ value: RULE, class: 'tip-wide' }" />
+          </Message>
           <div class="mark-table">
             <!-- после смены вкладки типа здесь до ответа матрицы строки прежнего типа:
                  под новой вкладкой они не показываются и не сохраняются -->
@@ -352,6 +404,13 @@
         <p class="muted small" style="margin: 0">
           Дедлайн: {{ goalDeadlineHint }}. Исполнителям уйдут задания парой:
           самооценка сотруднику, оценки руководителям по типам схем.
+        </p>
+        <!-- памятка о правиле (change competency-assessor-exception, 4.1):
+             исполнители обязаны иметь право роли на весь срок оценки -->
+        <p class="muted small" style="margin: 0" data-testid="launch-permission-info">
+          Исполнители обязаны иметь право роли на весь срок оценки; если право пропадёт
+          после запуска — сессия под угрозой срыва, администратор решает по каждой сессии
+          <i class="pi pi-info-circle muted" v-tooltip.top="{ value: RULE, class: 'tip-wide' }" />
         </p>
         <Button label="Запустить" severity="primary" size="small" :loading="busy"
                 :disabled="launchBlocked" v-tooltip.top="launchBlocked ? launchBlock?.message : ''"
@@ -544,6 +603,17 @@
                                :employee-name="props.empName"
                                :editable="activeSession?.status === 'open'"
                                @changed="onResponsiblesChanged" />
+    <!-- решение «Оставить на этой сессии» / отмена разрешения (change
+         competency-assessor-exception) — одна модалка в двух режимах -->
+    <SidePermissionDialog v-model:visible="permVisible" :mode="permMode"
+                          :session-id="activeSession?.id || 0"
+                          :type-code="permSide?.type_code || ''"
+                          :type-title="typeTitle(permSide?.type_code || '')"
+                          :acting-name="actingNameOf(permSide)"
+                          :employee-name="props.empName || 'сотрудник'"
+                          :granted-by-name="permSide?.permission?.granted_by_name"
+                          :granted-at="permSide?.permission?.granted_at"
+                          @decided="onPermissionDecided" />
   </div>
 </template>
 
@@ -565,10 +635,12 @@ import SessionReturnDialog from './SessionReturnDialog.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import SessionResponsiblesDialog from './SessionResponsiblesDialog.vue'
+import SidePermissionDialog from './SidePermissionDialog.vue'
 import { competenciesApi, assignmentsApi, reassessmentApi, staffApi } from '../api/endpoints'
 import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarData, RadarVersion,
   ResponsibleRef, SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { ASSESSOR_PERMISSION_RULE as RULE, permDate } from '../domain/assessorPermission'
 import { timesWord } from '../domain/plural'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -975,6 +1047,39 @@ async function onResponsiblesChanged() {
   await Promise.all([loadActiveSession(), load()])
 }
 
+/** решение по стороне под угрозой (change competency-assessor-exception): право —
+ *  управление матрицами (шире роли админа); awaiting_decision приходит только
+ *  держателю этого права — исполнитель активен, но право роли потерял, разрешения нет */
+const canDecide = computed(() => auth.can('ROLE_U_COMPETENCY_MATRIX'))
+const decisionSides = computed<SessionSide[]>(() =>
+  managerSides.value.filter((sd) => sd.awaiting_decision === true))
+/** все стороны под угрозой ждут решения — тег называет решение, а не замену */
+const awaitingOnly = computed(() =>
+  decisionSides.value.length > 0
+  && decisionSides.value.length === (activeSession.value?.needs_replacement_types?.length || 0))
+/** имя исполнителя стороны: держателю права матриц приходит acting_name, админу
+ *  дублируем из responsibles (первый — действующий) */
+function actingNameOf(sd: SessionSide | null): string {
+  return sd?.acting_name || sd?.responsibles?.[0]?.full_name || '—'
+}
+const permVisible = ref(false)
+const permMode = ref<'grant' | 'revoke'>('grant')
+const permSide = ref<SessionSide | null>(null)
+function openGrant(sd: SessionSide) {
+  permMode.value = 'grant'
+  permSide.value = sd
+  permVisible.value = true
+}
+function openRevoke(sd: SessionSide) {
+  permMode.value = 'revoke'
+  permSide.value = sd
+  permVisible.value = true
+}
+async function onPermissionDecided() {
+  await Promise.all([loadActiveSession(), load()])
+  window.dispatchEvent(new Event('prtool:refresh-unread'))
+}
+
 /** история продлений в подсказке плашки: запись — дата → дата, причина, кто и когда;
  *  короткие строки — даты не рвутся посередине */
 function extensionTip(): string {
@@ -1220,8 +1325,10 @@ const route = useRoute()
 loadActiveSession()
 onMounted(async () => {
   try { types.value = await competenciesApi.types() } catch { types.value = [] }
-  // диплинк из задания/уведомления: ?type=<этап> выбирает вкладку типа
-  const deep = String(route.query.type || '')
+  // диплинк из задания/уведомления: ?type=<этап> выбирает вкладку типа;
+  // уведомление об угрозе приходит с ?decision=<этап> (change
+  // competency-assessor-exception) — им же и предвыбираем
+  const deep = String(route.query.type || route.query.decision || '')
   kind.value = types.value.some((t) => t.code === deep) ? deep : (types.value[0]?.code || '')
   if (kind.value) await load()
   await applyRouteEdit()
@@ -1546,6 +1653,17 @@ async function deleteSessionRow(s: any) {
 .sc-click:hover { border-color: #2563eb; }
 .sc-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sc-note { font-size: 0.82rem; color: #b45309; }
+/* блок решения (change competency-assessor-exception): строка на каждую сторону
+   под угрозой; подсветка по диплинку из уведомления — вспышка и лёгкий тёплый фон */
+.decision-block { flex-direction: column; align-items: stretch; gap: 6px; }
+.decision-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 4px 8px; border-radius: 8px; }
+.decision-highlight { animation: decision-flash 2.5s ease-out; background: #fef3c7; }
+@keyframes decision-flash {
+  0% { background: #fde68a; }
+  55% { background: #fde68a; }
+  100% { background: #fef3c7; }
+}
 /* форма разметки — внутри блока сессии */
 .mark-form { border-top: 1px solid #e2e8f0; margin-top: 4px; padding: 10px 12px;
   background: #fff; border-radius: 8px; }

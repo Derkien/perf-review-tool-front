@@ -28,6 +28,9 @@ export class EmployeeCardPage {
   readonly responsiblesBtn: Locator
   readonly replaceResponsibleBtn: Locator
   readonly atRiskTag: Locator
+  // решение по исполнителю без права роли (change competency-assessor-exception)
+  readonly decisionBlock: Locator
+  readonly permissionBanner: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -51,8 +54,28 @@ export class EmployeeCardPage {
     this.responsiblesBtn = page.getByTestId('session-responsibles-btn')
     this.replaceResponsibleBtn = page.getByTestId('replace-responsible-btn')
     this.atRiskTag = page.getByTestId('session-at-risk')
+    this.decisionBlock = page.getByTestId('decision-block')
+    this.permissionBanner = page.getByTestId('permission-banner')
     this.completenessDialog = page.getByTestId('completeness-dialog')
     this.markForm = page.getByTestId('mark-form')
+  }
+
+  /** Строка решения по стороне («Оставить на этой сессии…» / «Заменить…»). */
+  decisionRow(typeCode: string): Locator {
+    return this.page.getByTestId(`decision-row-${typeCode}`)
+  }
+
+  keepOnSessionBtn(typeCode: string): Locator {
+    return this.page.getByTestId(`keep-on-session-btn-${typeCode}`)
+  }
+
+  /** Пометка «без права роли — на эту сессию» у исполнителя стороны. */
+  permissionMark(typeCode: string): Locator {
+    return this.page.getByTestId(`permission-mark-${typeCode}`)
+  }
+
+  revokePermissionBtn(typeCode: string): Locator {
+    return this.page.getByTestId(`revoke-permission-btn-${typeCode}`)
   }
 
   /** Состав стороны оценки на плашке (действующий и запасные) — блок типа схемы. */

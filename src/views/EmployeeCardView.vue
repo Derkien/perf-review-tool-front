@@ -11,7 +11,10 @@
                  data-testid="comp-tab-badge" /></Tab>
         <Tab v-if="perms.pay" value="pay"><i class="pi pi-wallet" />&nbsp; Проплачен­ность</Tab>
         <Tab v-if="perms.efficiency" value="eff"><i class="pi pi-chart-line" />&nbsp; Эффективность</Tab>
-        <Tab value="review"><i class="pi pi-history" />&nbsp; Ревью</Tab>
+        <!-- «Ревью» — себе и держателям права на результаты (бэк: permissions.review):
+             исполнителю по разрешению с ролью employee итог ревью закрыт, вкладка
+             не предлагается и результата не запрашивает (change competency-assessor-exception) -->
+        <Tab v-if="perms.review" value="review"><i class="pi pi-history" />&nbsp; Ревью</Tab>
       </TabList>
       <TabPanels>
         <!-- ОБЗОР -->
@@ -71,7 +74,7 @@
           <EfficiencyTab :card="emp" :perms="perms" :eff-labels="effLabels" />
         </TabPanel>
 
-        <TabPanel value="review">
+        <TabPanel v-if="perms.review" value="review">
           <ReviewTab :employee-id="String(route.params.id)" :limits="limits"
                      @save-self-edit="saveSelfEdit" />
         </TabPanel>

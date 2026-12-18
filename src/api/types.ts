@@ -1370,6 +1370,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/permission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Grant Session Permission
+         * @description «Оставить на этой сессии» (change competency-assessor-exception): разрешение
+         *     действующему без права роли — одна сторона, до закрытия сессии; причина
+         *     обязательна, деактивированному отказ; аудит. Право — управление матрицами.
+         */
+        post: operations["grant_session_permission_api_v1_competencies_assessment_sessions__session_id__permission_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/assessment-sessions/{session_id}/permission/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Session Permission
+         * @description Отмена разрешения: исполнитель теряет возможность действовать по стороне,
+         *     сторона снова «под угрозой срыва»; исполнитель уведомлён; аудит.
+         */
+        post: operations["revoke_session_permission_api_v1_competencies_assessment_sessions__session_id__permission_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}/restore": {
         parameters: {
             query?: never;
@@ -3805,6 +3848,16 @@ export interface components {
             cycle_id: number;
             /** Peer Ids */
             peer_ids: number[];
+        };
+        /** PermissionIn */
+        PermissionIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Type Code */
+            type_code: string;
         };
         /** PlaceOut */
         PlaceOut: {
@@ -6516,6 +6569,76 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SideRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_session_permission_api_v1_competencies_assessment_sessions__session_id__permission_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermissionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_session_permission_api_v1_competencies_assessment_sessions__session_id__permission_revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermissionIn"];
             };
         };
         responses: {
