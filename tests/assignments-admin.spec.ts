@@ -114,7 +114,12 @@ vi.mock('../src/api/endpoints', () => ({
         subject: 'Переоценка', status: 'failed', attempts: 3, last_error: 'smtp timeout',
         created_at: '2026-11-10T09:00:00', sent_at: null },
     ],
-  })) },
+  })),
+  // раздел «Уведомления» и фильтр вида журнала (notifications-admin-registry)
+  kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+  notificationRecipients: vi.fn(async () => []),
+  notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+},
   staffApi: {
     listEmployees: vi.fn(async () => [
       { id: 5, full_name: 'Иванов И.И.', functional_group: 'backend' },

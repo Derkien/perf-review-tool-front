@@ -148,7 +148,13 @@ vi.mock('../src/api/endpoints', () => ({
     preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => []), cancelLaunch: vi.fn(),
     forceClose: vi.fn(),
   },
-  deliveryApi: { outbox: vi.fn(async () => ({ total: 0, items: [] })) },
+  // раздел «Уведомления» и фильтр вида журнала (notifications-admin-registry)
+  deliveryApi: {
+    outbox: vi.fn(async () => ({ total: 0, items: [] })),
+    kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+    notificationRecipients: vi.fn(async () => []),
+    notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+  },
   dictionariesApi: { list: vi.fn(async () => []),
     items: vi.fn(async (slug: string) => REASONS.map((value) => ({ value, slug, order_no: 1 }))) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0, open_assignments: 0 })) },

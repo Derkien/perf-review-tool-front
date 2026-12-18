@@ -19,6 +19,10 @@
     <template #filters>
       <Select v-model="channel" :options="CHANNELS" placeholder="Канал" show-clear size="small"
               class="f-field" data-testid="filter-channel" @change="reload" />
+      <!-- вид — из каталога видов (тот же источник, что рассылка): название вида, код — в строке -->
+      <Select v-model="event" :options="kindOptions" option-label="label" option-value="value"
+              placeholder="Вид" show-clear filter size="small" class="f-field"
+              data-testid="filter-event" @change="reload" />
       <Select v-model="status" :options="STATUSES" placeholder="Статус" show-clear size="small"
               class="f-field" data-testid="filter-status" @change="reload" />
     </template>
@@ -35,7 +39,12 @@
              :severity="m.channel === 'email' || m.channel === 'mattermost' ? 'warn' : 'info'" />
       </template>
     </Column>
-    <Column field="event" header="Событие" sortable />
+    <Column field="event" header="Событие" sortable>
+      <template #body="{ data: m }">
+        <div>{{ kindTitle(m.event) }}</div>
+        <div class="muted small">{{ m.event }}</div>
+      </template>
+    </Column>
     <Column field="recipient" header="Адресат" sortable />
     <Column field="status" header="Статус" sortable>
       <template #body="{ data: m }">
@@ -55,12 +64,13 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { deliveryApi } from '../api/endpoints'
+import type { NotificationKind } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
 
 const CHANNELS = ['inapp', 'log', 'email', 'mattermost']
@@ -72,6 +82,11 @@ const STATUS_SEVERITY: Record<string, string> = {
 const PAGE_SIZE = 50
 const channel = ref<string | null>(null)
 const status = ref<string | null>(null)
+const event = ref<string | null>(null)
+const kinds = ref<NotificationKind[]>([])
+const kindOptions = computed(() => kinds.value.map((k) => ({ value: k.code, label: k.title })))
+/** событие в строке — названием вида; вида нет в каталоге (не бывает) — кодом */
+const kindTitle = (code: string) => kinds.value.find((k) => k.code === code)?.title ?? code
 const items = ref<Awaited<ReturnType<typeof deliveryApi.outbox>>['items']>([])
 const total = ref(0)
 const page = ref(1)
@@ -95,6 +110,7 @@ async function load() {
   try {
     const res = await deliveryApi.outbox({ channel: channel.value || undefined,
                                             status: status.value || undefined,
+                                            event: event.value || undefined,
                                             page: page.value, page_size: PAGE_SIZE,
                                             ...sort.query() })
     items.value = res.items
@@ -104,5 +120,8 @@ async function load() {
   }
 }
 
-onMounted(() => { load().catch(() => undefined) })
+onMounted(() => {
+  deliveryApi.kinds().then((r) => { kinds.value = r.kinds }).catch(() => undefined)
+  load().catch(() => undefined)
+})
 </script>

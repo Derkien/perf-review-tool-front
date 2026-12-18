@@ -7,6 +7,14 @@ import { defineComponent, h } from 'vue'
 
 // мок API-слоя: ответы схем матриц + кадровые сводки
 vi.mock('../src/api/endpoints', () => ({
+  // разделы «Уведомления» и «Лог рассылки» смонтированы вместе со страницей
+  // (notifications-admin-registry): пустые страницы, фильтры — без значений
+  deliveryApi: {
+    outbox: vi.fn(async () => ({ total: 0, items: [] })),
+    kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+    notificationRecipients: vi.fn(async () => []),
+    notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+  },
   competenciesApi: {
     types: vi.fn(async () => [
       { code: 'hard', title: 'Харды', order_no: 1 },

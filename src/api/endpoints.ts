@@ -2007,8 +2007,46 @@ export const adminSessionsApi = {
   },
 }
 
+/** Вид уведомления — строка каталога админки (change notifications-admin-registry):
+ *  описание из единого реестра видов + состояние (для выключенного — кто и когда). */
+export type NotificationKind = {
+  code: string; title: string; trigger: string; audience: string; link: string
+  machine: string | null; machine_title: string | null
+  enabled: boolean; disabled_by: string | null; disabled_at: string | null
+}
+/** строка реестра уведомлений (in-app, все пользователи) */
+export type NotificationRow = {
+  id: number; user_id: number; recipient: string; event: string; title: string
+  url: string | null; is_read: boolean; created_at: string | null
+}
+
 export const deliveryApi = {
-  async outbox(params: { channel?: string; status?: string; page?: number; page_size?: number;
+  /** Каталог видов: описание и состояние каждого; channels — каналы, включённые
+   *  в окружении сервера (одни на все виды) */
+  async kinds(): Promise<{ channels: string[]; kinds: NotificationKind[] }> {
+    const { data, error } = await client.GET('/admin/notifications/kinds')
+    if (error) raise(error, '/admin/notifications/kinds')
+    return data as never
+  },
+  /** Значения фильтра «Получатель» реестра — кто получал уведомления */
+  async notificationRecipients(): Promise<{ user_id: number; name: string }[]> {
+    const { data, error } = await client.GET('/admin/notifications/recipients')
+    if (error) raise(error, '/admin/notifications/recipients')
+    return data as never
+  },
+  /** Реестр уведомлений системы — только чтение; counts.unread — под фильтрами */
+  async notifications(params: {
+    event?: string; user_id?: number; date_from?: string; date_to?: string; unread?: boolean
+    page?: number; page_size?: number; sort_by?: string; sort_order?: 'asc' | 'desc'
+  } = {}): Promise<{ total: number; items: NotificationRow[]; counts: { unread: number } }> {
+    const { data, error } = await client.GET('/admin/notifications', {
+      params: { query: params as never },
+    })
+    if (error) raise(error, '/admin/notifications')
+    return data as never
+  },
+  async outbox(params: { channel?: string; status?: string; event?: string;
+                         page?: number; page_size?: number;
                          sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<{
     total: number
     items: {

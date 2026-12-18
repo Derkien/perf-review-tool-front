@@ -322,6 +322,9 @@
           </AppTable>
           </section>
         </TabPanel>
+        <TabPanel value="notifications" aria-label="Уведомления">
+          <NotificationsTab />
+        </TabPanel>
         <TabPanel value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
         </TabPanel>
@@ -403,6 +406,7 @@ import LaunchWizardView from '../components/LaunchWizardView.vue'
 import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
+import NotificationsTab from '../components/NotificationsTab.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'

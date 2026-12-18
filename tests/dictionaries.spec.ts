@@ -6,6 +6,14 @@ import { createPinia, setActivePinia } from 'pinia'
 
 // мок API-слоя: справочники (грейды + категории/пункты), реестр типов, админка
 vi.mock('../src/api/endpoints', () => ({
+  // разделы «Уведомления» и «Лог рассылки» смонтированы вместе со страницей
+  // (notifications-admin-registry): пустые страницы, фильтры — без значений
+  deliveryApi: {
+    outbox: vi.fn(async () => ({ total: 0, items: [] })),
+    kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+    notificationRecipients: vi.fn(async () => []),
+    notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+  },
   competenciesApi: { schemasCoverage: vi.fn(async () => []) },
   dictionariesApi: {
     list: vi.fn(async () => [

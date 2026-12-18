@@ -33,6 +33,14 @@ vi.mock('../src/api/endpoints', () => ({
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
+  // разделы «Уведомления» и «Лог рассылки» смонтированы вместе со страницей
+  // (notifications-admin-registry): пустые страницы, фильтры — без значений
+  deliveryApi: {
+    outbox: vi.fn(async () => ({ total: 0, items: [] })),
+    kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+    notificationRecipients: vi.fn(async () => []),
+    notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+  },
   competenciesApi: {
     schemasCoverage: vi.fn(async () => []), schemas: vi.fn(async () => ({ groups: [], roles_without_schemas: [] })) },
   competencyTypesApi: { all: vi.fn(async () => []) },
@@ -152,7 +160,7 @@ describe('AppLayout: меню админки — группы в боковой 
       .toEqual(['Пользователи и роли', 'Права доступа', 'Оргструктура', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
                 'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Активность и аудит',
-                'Лог рассылки'])
+                'Уведомления', 'Лог рассылки'])
     expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
@@ -166,6 +174,19 @@ describe('AppLayout: меню админки — группы в боковой 
     const labels = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
     expect(labels).not.toContain('Оргструктура')
     expect(labels).toContain('Пользователи и роли')
+  })
+
+  it('«Уведомления» и «Лог рассылки» — за правом журнала рассылки: без права пунктов нет, одним правом — оба', async () => {
+    // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право
+    const noRight = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_DELIVERY_LOG'))
+    await settle()
+    const labels = noRight.findAll('.p-panelmenu-item-label').map((t) => t.text())
+    expect(labels).not.toContain('Уведомления')
+    expect(labels).not.toContain('Лог рассылки')
+    // разделы без права в меню (настройки, схемы переходов, активность) — всем, кто входит в админку
+    const only = mountLayout(['ROLE_R_DELIVERY_LOG']).findAll('.p-panelmenu-item-label').map((t) => t.text())
+    expect(only).toContain('Уведомления')
+    expect(only).toContain('Лог рассылки')
   })
 
   it('заголовок группы сворачивает её разделы и разворачивает обратно; соседние группы не трогает', async () => {

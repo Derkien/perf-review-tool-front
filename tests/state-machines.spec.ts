@@ -145,7 +145,13 @@ vi.mock('../src/api/endpoints', () => ({
   },
   reassessmentApi: { launches: vi.fn(async () => []) },
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
-  deliveryApi: { outbox: vi.fn(async () => ({ total: 0, items: [] })) },
+  // раздел «Уведомления» и фильтр вида журнала (notifications-admin-registry)
+  deliveryApi: {
+    outbox: vi.fn(async () => ({ total: 0, items: [] })),
+    kinds: vi.fn(async () => ({ channels: ['inapp'], kinds: [] })),
+    notificationRecipients: vi.fn(async () => []),
+    notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
+  },
   trackAction: vi.fn(),
   postActivity: vi.fn(async () => undefined),
   errMsg: (e: unknown) => String(e),
