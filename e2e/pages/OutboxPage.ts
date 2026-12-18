@@ -1,7 +1,7 @@
 import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
-/** Вкладка «Лог рассылки»: журнал уведомлений с фильтром по каналу. */
+/** Вкладка «Лог рассылки»: журнал доставок уведомлений — фильтры по каналу, статусу и виду. */
 export class OutboxPage extends AdminPage {
   readonly table: Locator
 
@@ -23,5 +23,11 @@ export class OutboxPage extends AdminPage {
   async selectChannel(name: string) {
     await this.page.getByTestId('filter-channel').click()
     await this.page.getByRole('option', { name }).click()
+  }
+
+  /** фильтр «Вид» — названием вида из каталога (change notifications-admin-registry) */
+  async selectKind(title: string) {
+    await this.page.getByTestId('filter-event').click()
+    await this.page.getByRole('option', { name: title, exact: true }).click()
   }
 }
