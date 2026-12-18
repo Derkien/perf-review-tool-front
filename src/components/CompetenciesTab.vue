@@ -295,7 +295,7 @@
           </div>
         </div>
       </template>
-      <div v-else class="sc-row sc-head">
+      <div v-else-if="sessionsLoaded" class="sc-row sc-head">
         <span class="muted">Сессии ассесмента нет</span>
         <span class="sc-actions">
           <!-- разметка — только внутри сессии (change 3) -->
@@ -1237,6 +1237,9 @@ const matrixRows = ref<MatrixRow[]>([])
 const matrixType = ref('')
 /** история — сессии-пары (v2) */
 const sessions = ref<any[]>([])
+/** сессии прочитаны хотя бы раз: до этого пустое состояние не рисуется — иначе при
+ *  открытии карточки мелькает «Сессии ассесмента нет» с кнопкой запуска */
+const sessionsLoaded = ref(false)
 const markMode = ref(false)
 const markDraft = ref<Record<number, string>>({})
 const radarBig = ref(false)
@@ -1448,6 +1451,7 @@ async function load() {
   try {
     sessions.value = await competenciesApi.sessions(props.employeeId)
   } catch { sessions.value = [] }
+  sessionsLoaded.value = true
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]

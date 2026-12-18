@@ -25,8 +25,9 @@ import { SidePermissionDialog } from './pages/SidePermissionDialog'
  * подтверждение стороны → возврат стороны и отмена разрешения → сторона снова под
  * угрозой, исполнителю уведомление.
  * 5.3 (assessment-deep-links-scope): исполнителю открыта только работа по его
- * сессии — карточка без «Обзора», ссылка уведомления и ссылки админских реестров
- * ведут на сессию, в «Сотрудниках» чужой профиль не предлагается.
+ * сессии — карточка без «Обзора», в «Сотрудниках» чужой профиль не предлагается;
+ * ссылки админских реестров и уведомления о назначении (смена действующего на
+ * одной сессии) ведут в карточку на сессию.
  * 5.2: «Заменить…» из блока решения открывает ответственные стороны, назначение
  * запасного снимает угрозу; строка реестра версии называет сессии, ждущие решения.
  *
@@ -266,16 +267,16 @@ test.describe('Исполнитель по разрешению админист
     await expect(dzubaLink()).toHaveCount(0)
     await shot(page, '13-registry-after-replace')
   })
-  test('5.3 исполнителю без права роли открыта только работа по его сессии: ссылки ведут на сессию, обзор профиля закрыт (assessment-deep-links-scope)', async ({ page, request }) => {
+  test('5.3 исполнителю по разрешению открыта только работа по его сессии: ссылки ведут на сессию, обзор профиля закрыт (assessment-deep-links-scope)', async ({ page, request }) => {
     const auth = await adminAuth(request)
     const subject = await employeeId(request, SUBJECT)
-    const sessionId = await world(request, auth, subject, 'solo')
-
-    // назначение пришло до снятия роли: ссылка уведомления — карточка с этой сессией
+    const vankov = await employeeId(request, VANKOV.email)
+    const sessionId = await world(request, auth, subject, 'pair')
     const target = `/staff/${subject}?session=${sessionId}`
-    const notes = (await notifications(request, NO_RIGHT)).items
-    expect(notes.some((n) => n.event === 'assessment-responsible-assigned' && n.url === target),
-      'уведомление о назначении ведёт на сессию').toBe(true)
+    // до решения администратора карточка исполнителю закрыта (403) — даём разрешение
+    const granted = await request.post(`/api/v1/competencies/assessment-sessions/${sessionId}/permission`,
+      { headers: auth, data: { type_code: 'soft', reason: REASON } })
+    expect(granted.status(), `разрешение: ${await granted.text()}`).toBe(200)
     const noRight = await userAuth(request, NO_RIGHT)
     const mine = (await (await request.get('/api/v1/assignments/mine', { headers: noRight })).json()) as
       { id: number; kind: string; status: string; subject?: { id: number } }[]
@@ -290,19 +291,29 @@ test.describe('Исполнитель по разрешению админист
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp$`))
     await expect(page.getByRole('tab', { name: /Обзор/ })).toHaveCount(0)
     await expect(page.getByRole('tab', { name: /Компетенции/ })).toBeVisible()
+    // его сессия на месте, «Обзора» и «Ревью» нет
+    await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
     await shot(page, '14-executor-card-without-overview')
 
-    // ссылка уведомления — в карточку на его сессию
+    // ссылка с сессией — в карточку на его сессию
     await page.goto(`/#${target}`)
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
-    await expect(card.sessionCard).toBeVisible()
-    await shot(page, '15-executor-notification-target')
+    await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
+    await shot(page, '15-executor-session-link')
 
-    // «Сотрудники»: чужой профиль не предлагается, свой — на месте
+    // «Сотрудники»: у чужой строки (подчинённый по оргструктуре) профиля нет, у своей — есть
     const staff = new StaffListPage(page)
     await staff.open()
-    await expect(staff.rows('Дзюба').getByTestId('staff-act-profile')).toHaveCount(0)
-    await expect(staff.rows('Логинов').getByTestId('staff-act-profile')).toBeVisible()
+    const dataRows = staff.table.locator('tbody tr')
+    await expect(dataRows).toHaveCount(2)
+    // чужая строка (рукль — он сам): другие действия на месте, профиля нет
+    const foreign = staff.rows('Бэкендов')
+    await expect(foreign).toHaveCount(1)
+    await expect(foreign.getByTestId('staff-act-peers')).toBeVisible()
+    await expect(foreign.getByTestId('staff-act-profile')).toHaveCount(0)
+    // свой профиль — единственное действие «Профиль» в таблице, и оно в другой строке
+    await expect(staff.table.getByTestId('staff-act-profile')).toHaveCount(1)
+    await expect(dataRows.filter({ hasNotText: 'Бэкендов' }).getByTestId('staff-act-profile')).toBeVisible()
     await shot(page, '16-executor-staff-list')
 
     // администратор: ссылки реестров — в карточку на сессию строки, не на обзор
@@ -312,14 +323,34 @@ test.describe('Исполнитель по разрешению админист
     await registry.open()
     await registry.row(`#${sessionId}`).locator('[aria-label="Открыть карточку"]').click()
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
-    await expect(card.sessionCard).toBeVisible()
+    await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
     await shot(page, '17-sessions-registry-card-link')
 
     const assignments = new AssignmentsPage(page)
     await assignments.openAssignment(taskId)
     await assignments.table.getByTestId('subject-link').click()
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
-    await expect(card.sessionCard).toBeVisible()
+    await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
     await shot(page, '18-assignments-registry-card-link')
+
+    // смена действующего на одной сессии: новому — уведомление со ссылкой на сессию
+    await card.openComp(subject)
+    await card.openResponsibles()
+    const dlg = new SessionResponsiblesDialog(page)
+    await dlg.replaceActing(vankov, REASON)
+    await expect(dlg.notice).toContainText('Действующим назначен: Ванков Сергей')
+    await page.keyboard.press('Escape')
+    await expect(dlg.root).toBeHidden()
+    const fresh = (await notifications(request, VANKOV)).items[0]!
+    expect(fresh.event === 'assessment-responsible-assigned' && fresh.url === target,
+      `уведомление новому действующему: ${fresh.event} → ${fresh.url}`).toBe(true)
+    await login(page, VANKOV)
+    await page.goto('about:blank')
+    const notes = new NotificationsPage(page)
+    await notes.open()
+    await notes.item('Вы — действующий ответственный за оценку сотрудника').click()
+    await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
+    await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
+    await shot(page, '19-assigned-notification-target')
   })
 })

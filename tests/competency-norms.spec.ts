@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { flushPromises, mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import ToastService from 'primevue/toastservice'
@@ -260,5 +260,21 @@ describe('CompetenciesTab: категории и следующая степен
     })
     await settle()
     expect(w.find('[data-testid="norm-grade-toggle"]').exists()).toBe(false)
+  })
+})
+
+describe('CompetenciesTab: пустое состояние сессии — после чтения, не до', () => {
+  it('пока сессии грузятся, «Сессии ассесмента нет» не рисуется; после чтения — рисуется', async () => {
+    // вкладка перечитывает сессии при монтировании — держим все вызовы незавершёнными
+    const sessions = competenciesApi.sessions as ReturnType<typeof vi.fn>
+    sessions.mockImplementation(() => new Promise(() => {}))
+    const w = mountTab()
+    await flushPromises()
+    expect(w.text()).not.toContain('Сессии ассесмента нет')
+    w.unmount()
+    sessions.mockImplementation(async () => [])
+    const done = mountTab()
+    await flushPromises()
+    expect(done.text()).toContain('Сессии ассесмента нет')
   })
 })
