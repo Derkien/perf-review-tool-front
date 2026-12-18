@@ -73,7 +73,7 @@ vi.mock('../src/api/endpoints', () => ({
     assignAssessors: vi.fn(async () => ({ added: 1, ...noEffects })),
     removeAssessor: vi.fn(async () => ({ removed: true, ...noEffects })),
     assessorImpact: vi.fn(async () => emptyImpact()),
-    restoreConfirmations: vi.fn(async () => ({ restored: [], not_restorable: [] })),
+    restoreConfirmations: vi.fn(async () => ({ restored: [], not_restored: [] })),
     copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2, skipped_no_right: 0 })),
     matrixItems: vi.fn(async () => []), schemaDemo: vi.fn(), schemaTemplate: vi.fn(),
     schemaExport: vi.fn(), previewSchemaImport: vi.fn(), applySchemaImport: vi.fn(),
@@ -616,6 +616,36 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
     } finally { readiness.mockImplementation(baseImpl) }
   })
 
+  it('снятие подтвердившего: строка результата называет и смену действующего, и повторное подтверждение', async () => {
+    // поймано e2e: фраза о повторном подтверждении была только у ответа без смены
+    // действующего — а снимают обычно именно его
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
+        removable: true, stuck_sessions: 0 }] } }))
+    ;(competenciesApi.removeAssessor as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      removed: true, assignments_created: 1, assignments_cancelled: 1, spares_added: 0,
+      acting_changed: [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
+        type_code: 'soft', former_employee_id: 5, former_employee_name: 'Логинов Пётр',
+        acting_employee_id: 6, acting_employee_name: 'Смирнов Сергей' }],
+      reconfirmed_sides: [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
+        type_code: 'soft', status: 'draft' }] })
+    try {
+      const w = await mountCard()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      ask.mockResolvedValueOnce('' as unknown as boolean)
+      await dialog(w).find('button[aria-label="Убрать"]').trigger('click')
+      await settle()
+      expect(competenciesApi.removeAssessor).toHaveBeenCalledWith(35, 'soft', 5)
+      expect(notice(w).text()).toBe('Действующий сменился: сессия #2 (Бэкендов Борис), soft: '
+        + 'Логинов Пётр → Смирнов Сергей. Задания пересозданы, уведомления отправлены. '
+        + 'Подтверждённые им стороны ушли на повторное подтверждение: 1.')
+      expect((w.vm as any).registryNotice.severity).toBe('warn')
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
+
   it('назначение: без возвращаемых сторон запрос уходит сразу, без вопроса', async () => {
     const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
@@ -638,7 +668,7 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
         not_restorable: [{ session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор',
           reason: 'изменена преемником' }] } } })
     ;(competenciesApi.restoreConfirmations as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      restored: restorable, not_restorable: [] })
+      restored: restorable, not_restored: [] })
     const w = await mountCard()
     await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
     await settle()
@@ -702,6 +732,11 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
           { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' },
           { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор' }] } } })
     ;(competenciesApi.restoreConfirmations as ReturnType<typeof vi.fn>).mockClear()
+    ;(competenciesApi.restoreConfirmations as ReturnType<typeof vi.fn>).mockResolvedValue({
+      restored: [
+        { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' },
+        { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор' }],
+      not_restored: [] })
     try {
       const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
@@ -725,7 +760,9 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       await action.trigger('click')
       await settle()
       expect(competenciesApi.restoreConfirmations).toHaveBeenCalledWith(35, 'soft', 5)
-      expect(notice(w).text()).toContain('Возвращено подтверждений: 0')
+      // результат — строкой в окне (поле ответа not_restored; регрессия e2e: строка
+      // молчала — читалось поле превью, а мок был под него подогнан)
+      expect(notice(w).text()).toBe('Возвращено подтверждений: 2')
     } finally {
       readiness.mockImplementation(baseImpl)
       ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockImplementation(async () => emptyImpact())

@@ -113,7 +113,7 @@ describe('Импорт данных — деактивация отсутств�
     await settle()
     const question = ask.mock.calls[0]![0]
     expect(question.message).toContain('Ответственные за оценку: Логинов Пётр — '
-      + 'подтверждённые ими стороны (2) уйдут на повторное подтверждение, оценки сохранены; '
+      + 'подтверждённые им стороны (2) уйдут на повторное подтверждение, оценки сохранены; '
       + 'открытые задания оценки (1) отменятся.')
     expect(question.details).toEqual([
       { label: 'Деактивируются (2):', allTo: '/staff?ids=4,6',
@@ -125,6 +125,23 @@ describe('Импорт данных — деактивация отсутств�
         items: [{ label: 'открыть этих сотрудников →', to: '/staff?ids=7,8,9' }] },
     ])
     expect(importsMock.apply).toHaveBeenCalledWith(5, { deactivate_missing: true })
+  })
+
+  it('несколько ответственных — «ими»; без сторон и заданий — сказано прямо, «у них нет»', async () => {
+    importsMock.preview.mockResolvedValueOnce({ batch_id: 5, type: 'staff', rows_total: 6,
+      conflicts: [], preview: [], to_deactivate: [
+        { id: 4, full_name: 'Ковалёв Тимур', assessor: { types: ['hard'], confirmed_sides: 0,
+          confirmed_sides_employees: [], open_assignments: 0, open_assignments_employees: [] } },
+        { id: 6, full_name: 'Логинов Пётр', assessor: { types: ['soft'], confirmed_sides: 0,
+          confirmed_sides_employees: [], open_assignments: 0, open_assignments_employees: [] } }] })
+    const w = await importScreen()
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    await tickDeactivation(w)
+    await button(w, 'Применить').trigger('click')
+    await settle()
+    expect(ask.mock.calls[0]![0].message).toContain('Ответственные за оценку: Ковалёв Тимур, Логинов Пётр — '
+      + 'подтверждённых ими сторон в открытых сессиях нет; открытых заданий оценки у них нет.')
   })
 
   it('отмена в модалке — импорт не применяется', async () => {

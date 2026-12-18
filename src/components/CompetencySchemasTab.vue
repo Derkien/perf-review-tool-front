@@ -301,8 +301,6 @@ async function load() {
 .schemas-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .wf-nowrap { white-space: nowrap; }
-/* строка матрицы с проблемным реестром — подсвечена (сюда ведёт ?attention=1) */
-:deep(tr.row-attention > td) { background: #fff7ed; }
 .resp-more { margin-left: 6px; }
 .muted { color: #64748b; }
 .small { font-size: 0.78rem; }

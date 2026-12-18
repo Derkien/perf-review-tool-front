@@ -937,7 +937,7 @@ export const competenciesApi = {
   /** Вернуть ответственному прежние подтверждения: только стороны, которые с момента
    *  исключения никто не менял; изменённые и подтверждённые преемником остаются за ним. */
   async restoreConfirmations(matrixId: number, typeCode: string, employeeId: number): Promise<{
-    restored: ImpactRef[]; not_restorable: RestoreRef[] }> {
+    restored: ImpactRef[]; not_restored: RestoreRef[] }> {
     const { data, error } = await client.POST(
       '/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}/restore-confirmations',
       { params: { path: { matrix_id: matrixId, type_code: typeCode, employee_id: employeeId } } })

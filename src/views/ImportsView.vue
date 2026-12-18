@@ -150,6 +150,7 @@ async function apply() {
     const assessors = assessorImpact.value
     const sides = assessors.reduce((n, x) => n + x.assessor!.confirmed_sides, 0)
     const tasks = assessors.reduce((n, x) => n + x.assessor!.open_assignments, 0)
+    const them = assessors.length === 1 ? 'им' : 'ими'  // один ответственный — «им»
     const touched = [...new Set(assessors.flatMap((x) => [
       ...x.assessor!.confirmed_sides_employees, ...x.assessor!.open_assignments_employees]))]
     const ok = await confirmDialog.ask({
@@ -157,9 +158,10 @@ async function apply() {
       message: (assessors.length
         ? `Ответственные за оценку: ${assessors.map((x) => x.full_name).join(', ')} — `
           + (sides
-            ? `подтверждённые ими стороны (${sides}) уйдут на повторное подтверждение, оценки сохранены; `
-            : 'подтверждённых им сторон в открытых сессиях нет; ')
-          + (tasks ? `открытые задания оценки (${tasks}) отменятся.` : 'открытых заданий оценки у них нет.')
+            ? `подтверждённые ${them} стороны (${sides}) уйдут на повторное подтверждение, оценки сохранены; `
+            : `подтверждённых ${them} сторон в открытых сессиях нет; `)
+          + (tasks ? `открытые задания оценки (${tasks}) отменятся.`
+            : `открытых заданий оценки ${assessors.length === 1 ? 'у него' : 'у них'} нет.`)
           + '\n\n'
         : '')
         + 'Доступ к системе приостанавливается, открытые задания отменяются. '

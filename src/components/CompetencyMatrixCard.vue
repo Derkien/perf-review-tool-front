@@ -696,14 +696,16 @@ function showEffects(r: RegistryEffects): void {
 }
 
 function effectsText(r: RegistryEffects): string {
+  // повторное подтверждение — следствие и при смене действующего (снимают обычно
+  // его): фраза шла только веткой «не менялись», поймано e2e
+  const reconfirmed = r.reconfirmed_sides?.length
+    ? ` Подтверждённые им стороны ушли на повторное подтверждение: ${r.reconfirmed_sides.length}.` : ''
   if (r.acting_changed.length) {
     return 'Действующий сменился: ' + r.acting_changed.map((c) =>
       `сессия #${c.session_id} (${c.employee_name}), ${c.type_code}: `
       + `${c.former_employee_name ?? '—'} → ${c.acting_employee_name}`).join('; ')
-      + '. Задания пересозданы, уведомления отправлены.'
+      + '. Задания пересозданы, уведомления отправлены.' + reconfirmed
   }
-  const reconfirmed = r.reconfirmed_sides?.length
-    ? ` Подтверждённые им стороны ушли на повторное подтверждение: ${r.reconfirmed_sides.length}.` : ''
   return (r.spares_added
     ? 'Действующие не менялись: новые ответственные вошли запасными '
       + `(открытых сессий: ${r.spares_added}).`
@@ -869,9 +871,11 @@ async function restoreAssessorRow(a: AssessorRow) {
     const r = await competenciesApi.restoreConfirmations(v.id, type, a.employee_id)
     await refreshAssessors()
     await load()
+    // поле ответа — not_restored (не not_restorable, как в превью): чтение не того
+    // поля роняло строку результата молча — поймано e2e, мок vitest был «подогнан»
     registryNotice.value = { severity: 'success',
       text: `Возвращено подтверждений: ${r.restored.length}`
-        + (r.not_restorable.length ? ` · осталось за преемником: ${r.not_restorable.length}` : '') }
+        + (r.not_restored.length ? ` · осталось за преемником: ${r.not_restored.length}` : '') }
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
@@ -965,7 +969,4 @@ async function markReady() {
 .ulink:hover { text-decoration: underline; }
 .muted { color: #64748b; }
 .small { font-size: 0.78rem; }
-/* строка, требующая внимания (реестр версии / строки реестра): подсветка —
-   сюда ведут значок админки и ссылка «требует замены» */
-.matrix-card :deep(tr.row-attention > td) { background: #fff7ed; }
 </style>

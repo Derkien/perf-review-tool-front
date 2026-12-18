@@ -76,7 +76,12 @@ export type SessionRow = {
            responsibles?: { employee_id: number; full_name: string
                             is_active: boolean; can_assess: boolean }[] | null
            acting_employee_id?: number | null
-           at_risk?: boolean }[]
+           at_risk?: boolean
+           confirmed_employee_id?: number | null
+           confirmed_at?: string
+           /** сторона на повторном подтверждении: кого исключили из оценки (change
+            *  competency-assessor-reconfirmation) */
+           reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null }[]
   completeness: {
     self: { covered: number; total: number; stages: StageRow[] } | null
     manager: Record<string, { covered: number; total: number }> | null

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { adminAuth, employeeId, login, resetFreshSessions, sessions, userAuth } from './helpers'
+import { adminAuth, confirmSide, employeeId, login, markAll, resetFreshSessions,
+         sessions, userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
@@ -23,6 +24,7 @@ import { SchemasPage } from './pages/SchemasPage'
  * кадры возвращаются повторным импортом полной матрицы, роль замены — из сида (finally).
  */
 const KOVALEV = 'kovalev_t_p@itgri.ru'
+const KOVALEV_WHO = { email: KOVALEV, role: 'line-manager' }
 // замена — не утверждающий сессии (Самородский): утверждающий по возможности не участвует
 // в оценке. Входит линейным руководителем: софты оценивает только роль line — назначенный
 // без права заданий не получает (единое правило исполнителя)
@@ -108,6 +110,11 @@ test('деактивация ответственного: сессия под �
   expect(idsOf(softSideOf(sess))).toEqual([kovalev])
   expect(softSideOf(sess).acting_employee_id).toBe(kovalev)
   expect(sess.needs_replacement_types).toEqual([])
+  // Ковалёв подтвердил сторону soft (change competency-assessor-reconfirmation):
+  // деактивация вернёт её на повторное подтверждение, и модалка импорта скажет об
+  // этом до нажатия. Самооценка остаётся в работе — сессия не уходит на утверждение
+  await markAll(request, KOVALEV_WHO, dzuba, sessionId, ['soft'], 'manager')
+  expect(await confirmSide(request, KOVALEV_WHO, dzuba, sessionId, 'manager', 'soft')).toBe(200)
 
   try {
     // 1. штатный импорт без Ковалёва — путь администратора: экран «Импорт», флаг
@@ -123,8 +130,29 @@ test('деактивация ответственного: сессия под �
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/00-import-absent.png' })
     await imports.openApply()
     const deactivateDialog = page.getByRole('dialog')
-    await expect(deactivateDialog).toContainText('Кого: Ковалёв Тимур')
+    // кого — списком (карточка сотрудника — переходом); среди деактивируемых
+    // ответственный за оценку — модалка объясняет, что будет с его сторонами
+    await expect(deactivateDialog).toContainText('Деактивируются (1):')
+    await expect(deactivateDialog).toContainText('Ответственные за оценку: Ковалёв Тимур — '
+      + 'подтверждённые им стороны (1) уйдут на повторное подтверждение, оценки сохранены')
+    await expect(deactivateDialog.getByTestId('confirm-details'))
+      .toContainText('Ковалёв Тимур — soft: сторон на повторное подтверждение 1, заданий 0')
+    await expect(deactivateDialog.getByTestId('confirm-details').locator('a').first())
+      .toHaveAttribute('href', `#/staff/${kovalev}`)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/00b-import-confirm.png' })
+    // сотрудники затронутых сессий — ссылкой на «Сотрудники» ровно по ним (?ids=…):
+    // переход закрывает модалку, действие не выполняется; список ограничен по ссылкой
+    const staffLink = deactivateDialog.getByRole('link', { name: 'открыть этих сотрудников →' })
+    await expect(staffLink).toHaveAttribute('href', `#/staff?ids=${dzuba}`)
+    await staffLink.click()
+    await expect(page).toHaveURL(new RegExp(`/#/staff\\?ids=${dzuba}$`))
+    await expect(page.getByTestId('staff-link-note')).toContainText('показано 1 из 1')
+    await expect(deactivateDialog).toBeHidden()
+    // вернулись к применению: предпросмотр и модалка — заново
+    await imports.open()
+    await imports.previewStaff('staff-org-seed-without-kovalev.xlsx')
+    await imports.enableDeactivation()
+    await imports.openApply()
     const applying = page.waitForResponse((r) => r.request().method() === 'POST'
       && r.url().includes('/api/v1/imports/') && r.url().includes('/apply'))
     await deactivateDialog.getByRole('button', { name: 'Деактивировать' }).click()
@@ -138,12 +166,17 @@ test('деактивация ответственного: сессия под �
     sess = (await sessions(request, auth, dzuba)).find((s) => s.id === sessionId)!
     expect(sess.status).toBe('open')
     expect(sess.needs_replacement_types).toEqual(['soft'])
+    // подтверждённая им сторона — на повторном подтверждении: оценки сохранены,
+    // причина записана (кого исключили из оценки)
+    expect(softSideOf(sess).status).toBe('draft')
+    expect(softSideOf(sess).reconfirmation?.employee_id).toBe(kovalev)
     // администраторам ушло «требует замены» с именем
     const notes = (await (await request.get('/api/v1/notifications/mine?limit=100', { headers: auth }))
       .json()) as { items: { event: string; body: string; url: string }[] }
     const alarm = notes.items.find((n) => n.event === 'competency_assessor_needs_replacement')!
     expect(alarm.body).toContain('Ковалёв Тимур')
-    expect(alarm.url).toBe('/admin')
+    // ведёт к проблемным матрицам с подсветкой, а не на общий раздел админки
+    expect(alarm.url).toBe('/admin/schemas?attention=1')
 
     // 2. карточка сотрудника: плашка открытой сессии с предупреждением
     const card = new EmployeeCardPage(page)
@@ -151,6 +184,9 @@ test('деактивация ответственного: сессия под �
     const atRisk = card.sessionCard.getByTestId('session-at-risk')
     await expect(atRisk).toContainText('под угрозой срыва')
     await expect(atRisk).toContainText('Софты')
+    // сторона soft — с меткой повторного подтверждения
+    await expect(card.sessionCard.getByTestId('manager-reconfirmation-soft'))
+      .toHaveText('требует повторного подтверждения')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/01-at-risk.png', fullPage: true })
 
     // 2a. реестр сессий админки: та же пометка в строке — выход из угрозы
@@ -166,8 +202,13 @@ test('деактивация ответственного: сессия под �
     //    последнего способного ответственного не убрать, пока сессии ждут оценку
     const schemas = new SchemasPage(page)
     await openMatrixCard(schemas, softGroup)
-    await (await versionRowOf(schemas, softVersion.version)).getByTestId('version-assessors').click()
     const registry = page.getByTestId('assessors-dialog')
+    // версия, где некому оценивать, открывается сразу своим реестром: «Открыть»
+    // проблемной строки ведёт с ?attention=1 (change
+    // competency-assessor-reconfirmation); иначе реестр — кнопкой строки версии
+    if (!(await registry.isVisible())) {
+      await (await versionRowOf(schemas, softVersion.version)).getByTestId('version-assessors').click()
+    }
     await registry.waitFor()
     const kovalevRow = registry.getByRole('row').filter({ hasText: 'Ковалёв' })
     await expect(kovalevRow).toContainText('требует замены')
@@ -240,6 +281,8 @@ test('деактивация ответственного: сессия под �
     const row = hub.table.locator('tr').filter({ hasText: 'Дзюба' }).filter({ hasText: 'Оценка · soft' }).first()
     await expect(row).toBeVisible()
     await expect(row.getByTestId('session-goal')).toContainText('цель: плановый · до')
+    // задание стороны на повторном подтверждении — с меткой в строке
+    await expect(row.getByTestId('task-reconfirmation')).toHaveText('повторное подтверждение')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/assessors/03-hub-new-executor.png', fullPage: true })
 
     // 7. архивная версия: реестр на чтение — ни назначения, ни удаления.

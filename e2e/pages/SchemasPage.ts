@@ -231,6 +231,31 @@ export class SchemasPage extends AdminPage {
     await confirm.waitFor({ state: 'hidden' })
   }
 
+  /** Модалка снятия ответственного — по превью воздействия (change
+   *  competency-assessor-reconfirmation): остаётся сценарию для ассертов и снимка. */
+  removeConfirm(): Locator {
+    return this.page.getByRole('dialog').filter({ hasText: 'Убрать из оценщиков' })
+  }
+
+  /** Открыть снятие без подтверждения — модалка воздействия (или «некому»). */
+  async openRemove(name: string) {
+    await this.assessorRow(name).getByRole('button', { name: 'Убрать' }).click()
+    await this.page.locator('[role="dialog"]:not(.p-dialog-leave-active)')
+      .filter({ hasText: /Убрать из оценщиков|Перекинуться некому/ }).waitFor()
+  }
+
+  /** Действие строки реестра «Вернуть подтверждения · N» — только когда есть что возвращать. */
+  restoreAction(name: string): Locator {
+    return this.assessorRow(name).getByTestId(/^assessor-restore-/)
+  }
+
+  /** Выбрать кандидата в списке назначения (без запроса: «Назначить» жмёт сценарий). */
+  async pickAssessor(name: string) {
+    await this.assessorsDialog.getByTestId('assessors-pick').click()
+    await this.page.getByRole('option', { name }).click()
+    await this.page.keyboard.press('Escape')
+  }
+
   // — типы компетенций: отдельный раздел /admin/types (заказчик 16.12) —
 
   async openTypes() {
