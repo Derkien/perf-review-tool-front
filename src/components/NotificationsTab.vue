@@ -62,7 +62,10 @@
         <Column header="Состояние" sortable sort-field="enabled" style="width: 230px"
                 frozen align-frozen="right">
           <template #body="{ data: k }">
-            <ToggleSwitch v-if="canManage" :model-value="k.enabled" :disabled="busy.has(k.code)"
+            <!-- PrimeVue переключает собственное состояние в момент клика — до подтверждения;
+                 пересборка по askTick сразу возвращает переключателю истинное состояние -->
+            <ToggleSwitch v-if="canManage" :key="`${k.code}:${askTick}`" :model-value="k.enabled"
+                          :disabled="busy.has(k.code)"
                           :aria-label="`Вид «${k.title}»: ${k.enabled ? 'включён' : 'выключен'}`"
                           :data-testid="`kind-toggle-${k.code}`"
                           @update:model-value="toggleKind(k)" />
@@ -102,7 +105,9 @@
           <Select v-model="fUser" :options="recipients" option-label="name" option-value="user_id"
                   placeholder="Получатель" size="small" show-clear filter class="f-field"
                   data-testid="filter-recipient" @update:model-value="reload" />
-          <DatePicker v-model="period" selection-mode="range" date-format="dd.mm.yyyy" show-icon show-clear
+          <!-- формат — как у остальных пикеров системы («yy-mm-dd»: год четырёхзначный;
+               «yyyy» в режиме диапазона PrimeVue печатает год дважды) -->
+          <DatePicker v-model="period" selection-mode="range" date-format="yy-mm-dd" show-icon show-clear
                       hide-on-range-selection size="small" class="f-field wide" placeholder="Период"
                       input-id="notification-period" data-testid="filter-period"
                       @update:model-value="reload" />
@@ -183,6 +188,9 @@ const kindQ = ref('')
 const kindMachine = ref<string | null>(null)
 const kindOff = ref<string[]>([])
 const busy = ref(new Set<string>())
+/** метка пересборки переключателей: PrimeVue ToggleSwitch меняет собственное состояние
+ *  до подтверждения — после клика компонент собирается заново с состоянием каталога */
+const askTick = ref(0)
 
 const channelsText = computed(() =>
   channels.value.map((c) => CHANNEL_TEXT[c] ?? c).join(', ') || '—')
@@ -223,6 +231,7 @@ async function loadKinds() {
 }
 
 async function toggleKind(k: NotificationKind) {
+  askTick.value++
   const turningOff = k.enabled
   const ok = await confirmDialog.ask({
     header: turningOff ? 'Выключить уведомление?' : 'Включить уведомление?',

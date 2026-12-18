@@ -199,6 +199,19 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
       .toHaveBeenLastCalledWith({ notifications_disabled: [] })
   })
 
+  it('отказ — переключатель остаётся включённым: PrimeVue переключает его до подтверждения', async () => {
+    // найдено глазами: после «Отмена» переключатель оставался выключенным, хотя вид включён
+    const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS'])
+    await settle()
+    ask.mockResolvedValueOnce(null as unknown as boolean)
+    const sw = () => w.find('[data-testid="kind-toggle-cycle-closed"] [role="switch"]')
+    await sw().trigger('change')  // клик по переключателю: нативный checkbox меняется → change
+    await settle()
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(adminApi.putSettings).not.toHaveBeenCalled()
+    expect(sw().attributes('aria-checked')).toBe('true')
+  })
+
   it('без права настроек переключателя нет — состояние вида только читается', async () => {
     const w = mountTab()
     await settle()
