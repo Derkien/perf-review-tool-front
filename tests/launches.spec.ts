@@ -662,8 +662,11 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
       header: 'Отменить запуск #7?',
       message: expect.stringContaining('Открытые задания (2) отменяются; сессии без открытых заданий') }))
+    // кого затронет — общим блоком «детали» (карточки ссылками)
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Кого затронет: Тестов Тест, Сидорова Сидор') }))
+      details: [{ label: 'Кого затронет:', items: [
+        { label: 'Тестов Тест', to: expect.any(String) }, { label: 'Сидорова Сидор', to: expect.any(String) }],
+        allTo: expect.stringMatching(/^\/staff\?ids=/) }] }))
 
     expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
     // после отмены карточка перечитана

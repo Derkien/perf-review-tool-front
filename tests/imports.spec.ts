@@ -9,7 +9,7 @@ const { importsMock, ask } = vi.hoisted(() => ({
   importsMock: {
     list: vi.fn(async () => []),
     // кадровая матрица без Ковалёва: предпросмотр называет, кого деактивирует флаг
-    preview: vi.fn(async () => ({ batch_id: 5, type: 'staff', rows_total: 6, conflicts: [], preview: [],
+    preview: vi.fn(async (): Promise<Record<string, unknown>> => ({ batch_id: 5, type: 'staff', rows_total: 6, conflicts: [], preview: [],
                                  to_deactivate: [{ id: 4, full_name: 'Ковалёв Тимур' }] })),
     apply: vi.fn(async () => ({ summary: 'Кадровая матрица: upsert 6, деактивировано 1', conflicts: [] })),
   },
@@ -91,7 +91,39 @@ describe('Импорт данных — деактивация отсутств�
     await settle()
     expect(ask).toHaveBeenCalledTimes(1)
     expect(ask.mock.calls[0][0]).toMatchObject({ header: 'Деактивировать отсутствующих?', danger: true })
-    expect(ask.mock.calls[0][0].message).toContain('Кого: Ковалёв Тимур')
+    // объект действия — общим блоком «детали»: карточка сотрудника — переходом
+    expect(ask.mock.calls[0][0].details).toEqual([{ label: 'Деактивируются (1):',
+      allTo: '/staff?ids=4', items: [{ label: 'Ковалёв Тимур', to: '/staff/4' }] }])
+    expect(importsMock.apply).toHaveBeenCalledWith(5, { deactivate_missing: true })
+  })
+
+  it('среди деактивируемых ответственный за оценку — модалка объясняет, что будет с его сторонами и заданиями', async () => {
+    // change competency-assessor-reconfirmation: подтверждённые им стороны уходят на
+    // повторное подтверждение, открытые задания отменяются — до нажатия, со ссылками
+    importsMock.preview.mockResolvedValueOnce({ batch_id: 5, type: 'staff', rows_total: 6,
+      conflicts: [], preview: [], to_deactivate: [
+        { id: 4, full_name: 'Ковалёв Тимур' },
+        { id: 6, full_name: 'Логинов Пётр', assessor: { types: ['soft'], confirmed_sides: 2,
+          confirmed_sides_employees: [7, 8], open_assignments: 1, open_assignments_employees: [9] } }] })
+    const w = await importScreen()
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    await tickDeactivation(w)
+    await button(w, 'Применить').trigger('click')
+    await settle()
+    const question = ask.mock.calls[0]![0]
+    expect(question.message).toContain('Ответственные за оценку: Логинов Пётр — '
+      + 'подтверждённые ими стороны (2) уйдут на повторное подтверждение, оценки сохранены; '
+      + 'открытые задания оценки (1) отменятся.')
+    expect(question.details).toEqual([
+      { label: 'Деактивируются (2):', allTo: '/staff?ids=4,6',
+        items: [{ label: 'Ковалёв Тимур', to: '/staff/4' }, { label: 'Логинов Пётр', to: '/staff/6' }] },
+      { label: 'Ответственные за оценку:', allTo: undefined,
+        items: [{ label: 'Логинов Пётр — soft: сторон на повторное подтверждение 2, заданий 1',
+          to: '/staff/6' }] },
+      { label: 'Сотрудники сессий, которых затронет (3):', allTo: undefined,
+        items: [{ label: 'открыть этих сотрудников →', to: '/staff?ids=7,8,9' }] },
+    ])
     expect(importsMock.apply).toHaveBeenCalledWith(5, { deactivate_missing: true })
   })
 

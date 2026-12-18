@@ -91,6 +91,10 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
+// RouterLink без роутера — стабильной ссылкой: модалки с общим блоком «детали»
+// проверяем по адресам переходов (реальному RouterLink нужен роутер)
+config.global.stubs = { ...config.global.stubs, RouterLink: { template: '<a :href="to"><slot /></a>', props: ['to'] } }
+
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(async () => undefined), resolve: (href: string) => ({ href }) }),
   useRoute: () => ({ path: '/admin', query: {} }),
@@ -193,7 +197,9 @@ describe('модалки подтверждения контура запуск�
     expect(text).toContain('Что: запуск #7')
     expect(text).toContain('Открытые задания (')
     expect(text).toContain('отменяются; сессии без открытых заданий переходят в «отменена»')
-    expect(text).toContain('Кого затронет: Иванов И.И., Сидоров С.С.')
+    expect(text).toContain('Кого затронет:')
+    expect(text).toContain('Иванов И.И.')
+    expect(text).toContain('Сидоров С.С.')
 
     await clickModalButton(w, 'Отмена')
     expect(reassessmentApi.cancelLaunch).not.toHaveBeenCalled()
@@ -220,7 +226,11 @@ describe('модалки подтверждения контура запуск�
 
     const text = w.find('.p-dialog').text()
     expect(text).toContain('отмена 2 заданий')
-    expect(text).toContain('Иванов И.И., Сидоров С.С.')
+    // «Кому» — общим блоком «детали»: исполнители ссылками на карточки
+    expect(w.findAll('.p-dialog [data-testid="confirm-details"] li').map((li) => li.text()))
+      .toEqual(['Иванов И.И.', 'Сидоров С.С.'])
+    expect(w.findAll('.p-dialog [data-testid="confirm-details"] li a').map((a) => a.attributes('href')))
+      .toEqual(['/staff/5', '/staff/6'])
     await clickModalButton(w, 'Отменить')
     expect(adminAssignmentsApi.bulk).toHaveBeenCalledWith('cancel', [21, 22])
   })

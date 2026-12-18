@@ -1,5 +1,6 @@
 <template>
-  <Dialog :visible="state !== null" modal :header="state?.header || ''" style="width: 460px"
+  <Dialog :visible="state !== null" modal :header="state?.header || ''"
+          :style="{ width: state?.details?.length ? '560px' : '460px' }"
           :closable="true" @update:visible="() => onCancel()" @show="resetDraft">
     <template #closeicon>
       <i class="pi pi-times" aria-label="Отмена" />
@@ -7,6 +8,8 @@
 
     <div v-if="state" class="confirm-body">
       <p v-if="state.message" class="confirm-message">{{ state.message }}</p>
+
+      <ConfirmDetailsList v-if="state.details?.length" :details="state.details" @leave="onCancel()" />
 
       <label v-if="state.inputLabel" class="confirm-field">
         {{ state.inputLabel }}
@@ -37,6 +40,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
+import ConfirmDetailsList from './ConfirmDetailsList.vue'
 import { useAppConfirm, _release } from '../composables/useAppConfirm'
 
 const { state } = useAppConfirm()
@@ -64,6 +68,4 @@ function onCancel() {
 .confirm-body { display: flex; flex-direction: column; gap: 10px; }
 .confirm-message { margin: 0; font-size: 0.9rem; white-space: pre-wrap; }
 .confirm-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
-.confirm-footer { display: flex; gap: 10px; justify-content: flex-end; }
-.w100 { width: 100%; box-sizing: border-box; }
 </style>

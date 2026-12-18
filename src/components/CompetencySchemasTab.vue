@@ -62,6 +62,7 @@
          является (tables-unified-format 5.3): действия — колонкой «Действия» -->
     <AppTable :value="shownMatrices" row-key="key" size="small" :rows="100"
               table-testid="schemas-table" scrollable :loading="!overview && !setupFailed"
+              :row-class="(m: MatrixRowView) => (m.attention ? 'row-attention' : null)"
               empty-text="Матриц нет — загрузите схему">
       <template #filters>
         <Select v-model="fType" :options="typeOptions" placeholder="Тип" size="small"
@@ -76,11 +77,15 @@
         </span>
       </template>
       <!-- быстрые фильтры: «без способного ответственного» — тот же срез, что шаг 3
-           пути настройки («К строкам»); число — под остальными фильтрами -->
+           пути настройки («К строкам»); «реестр требует внимания» — сюда ведёт значок
+           админки и уведомление «требует замены» (?attention=1, подсветка строк);
+           число — под остальными фильтрами -->
       <template #quick>
         <FilterChips v-model="quick" :multiple="false" testid="fchip" aria-label="Быстрые фильтры матриц"
                      :options="[{ value: 'no-capable', label: 'без способного ответственного',
-                                  count: noCapableUnderFilters }]" />
+                                  count: noCapableUnderFilters },
+                                { value: 'attention', label: 'реестр требует внимания',
+                                  count: attentionUnderFilters }]" />
       </template>
       <Column field="specialty" header="Роль" sortable>
         <template #body="{ data: m }"><b>{{ m.specialty }}</b></template>
@@ -111,6 +116,11 @@
             <Tag v-if="m.atRisk" value="под угрозой" severity="danger" data-testid="matrix-at-risk"
                  v-tooltip.top="'Способного ответственного нет: назначенные не вправе оценивать этот тип'" />
           </template>
+          <!-- в одной из версий матрицы реестр требует внимания: типу некому
+               оценивать — «Открыть» ведёт в карточку этой версии (change
+               competency-assessor-reconfirmation, design реш. 5) -->
+          <Tag v-if="m.attention" value="реестр требует внимания" severity="danger" class="wf-nowrap"
+               data-testid="matrix-attention" />
           <span v-else-if="m.active" class="muted small" data-testid="matrix-responsible">не назначены</span>
           <span v-else class="muted small" data-testid="matrix-responsible">—</span>
         </template>
@@ -126,7 +136,7 @@
           <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
                   v-tooltip.top="'Карточка матрицы: версии, пункты, ответственные'"
                   :data-testid="`matrix-open-${m.type_code}-${m.specialty}`"
-                  @click="openCard(m.openId)" />
+                  @click="openCard(m)" />
         </template>
       </Column>
     </AppTable>
@@ -137,8 +147,8 @@
 import AppTable from './AppTable.vue'
 import SchemaUpload from './SchemaUpload.vue'
 import FilterChips from './FilterChips.vue'
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
@@ -151,6 +161,7 @@ import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
 const router = useRouter()
+const route = useRoute()
 
 const overview = ref<SchemasOverview | null>(null)
 const registryTypes = ref<Awaited<ReturnType<typeof competencyTypesApi.all>>>([])
@@ -176,8 +187,10 @@ type MatrixRowView = {
   actingName: string; othersCount: number; atRisk: boolean
   /** без способного ответственного — активная версия, у назначенных права нет */
   noCapable: boolean
-  /** id для открытия карточки: активной версии, иначе старшей (пар без активных
-   *  карточка тоже касается — черновик/архив) */
+  /** в одной из версий пары реестр требует внимания (типу некому оценивать) */
+  attention: boolean
+  /** id для открытия карточки: версии, требующей внимания, иначе активной, иначе
+   *  старшей (пар без активных карточка тоже касается — черновик/архив) */
   openId: number
 }
 
@@ -197,12 +210,18 @@ const matrices = computed<MatrixRowView[]>(() => (overview.value?.groups || []).
     actingName: acting ? acting.full_name : atRisk ? active!.assessors![0]!.full_name : '',
     othersCount: Math.max(0, (active?.assessors?.length ?? 0) - 1),
     atRisk, noCapable,
-    openId: active?.id ?? g.versions[g.versions.length - 1]!.id,
+    attention: Boolean(g.attention),
+    openId: g.versions.find((v) => v.attention)?.id
+      ?? active?.id ?? g.versions[g.versions.length - 1]!.id,
   }
 }))
 
-function openCard(matrixId: number) {
-  void router.push(`/admin/schemas/${matrixId}`)
+function openCard(m: MatrixRowView) {
+  // строка с проблемным реестром ведёт в карточку этой версии с подсветкой и
+  // открытым реестром; параметр расходуется карточкой — адрес честный
+  void router.push(m.attention
+    ? { path: `/admin/schemas/${m.openId}`, query: { attention: '1' } }
+    : `/admin/schemas/${m.openId}`)
 }
 
 // --- фильтры реестра: тип, активная, поиск по роли + плашка «без способного» ---
@@ -225,10 +244,22 @@ const underOtherFilters = computed(() => matrices.value.filter((m) => {
   return !q || m.specialty.toLowerCase().includes(q)
 }))
 const shownMatrices = computed(() => underOtherFilters.value.filter((m) =>
-  !quick.value.includes('no-capable') || m.noCapable))
+  (!quick.value.includes('no-capable') || m.noCapable)
+  && (!quick.value.includes('attention') || m.attention)))
 /** число плашки — сколько строк отвечает фильтру под остальными фильтрами */
 const noCapableUnderFilters = computed(() =>
   underOtherFilters.value.filter((m) => m.noCapable).length)
+const attentionUnderFilters = computed(() =>
+  underOtherFilters.value.filter((m) => m.attention).length)
+// ?attention=1 (значок админки, уведомление «требует замены»): реестр сразу
+// показан проблемными строками; снятие плашки убирает параметр — обновление
+// страницы не возвращает фильтр, который уже сняли
+if (route.query.attention === '1') quick.value = ['attention']
+watch(quick, (q) => {
+  if (route.query.attention === '1' && !q.includes('attention')) {
+    void router.replace({ path: route.path, query: { ...route.query, attention: undefined } })
+  }
+})
 
 // --- путь настройки системы: состояния шагов считаются из данных страницы ---
 /** покрытие схем — роли без схемы (шаг 2); грузится вместе с обзором. Отказ —
@@ -270,6 +301,8 @@ async function load() {
 .schemas-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .wf-nowrap { white-space: nowrap; }
+/* строка матрицы с проблемным реестром — подсвечена (сюда ведёт ?attention=1) */
+:deep(tr.row-attention > td) { background: #fff7ed; }
 .resp-more { margin-left: 6px; }
 .muted { color: #64748b; }
 .small { font-size: 0.78rem; }

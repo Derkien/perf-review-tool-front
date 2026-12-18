@@ -301,6 +301,20 @@ describe('CompetenciesTab: блок решения по стороне под у
     // предвыбор: вкладка уже soft — активна без клика
     expect(q(w, 'manager-group-soft').exists()).toBe(true)
   })
+
+  it('сторона на повторном подтверждении — метка с именем исключённого в подсказке; у стороны без записи метки нет', async () => {
+    // change competency-assessor-reconfirmation: подтвердившего исключили из оценки —
+    // сторона снова в работе, оценки сохранены
+    softExtra = { status: 'draft',
+      reconfirmation: { employee_id: 7, employee_name: 'Гриценко Ольга', at: '2026-12-18T10:00:00' } }
+    const w = await mountTab()
+    const label = w.find('[data-testid="manager-reconfirmation-soft"]')
+    expect(label.exists()).toBe(true)
+    expect(label.text()).toBe('требует повторного подтверждения')
+    expect(w.find('[data-testid="manager-returned-soft"]').exists()).toBe(false)
+    expect(w.find('[data-testid="manager-confirmed-soft"]').exists()).toBe(false)
+    expect(w.find('[data-testid="manager-reconfirmation-hard"]').exists()).toBe(false)
+  })
 })
 
 describe('CompetenciesTab: метка разрешения и отмена (3.4)', () => {
@@ -476,6 +490,24 @@ describe('AssessmentsView: метка «по разрешению» у зада�
     launch_id: 7, progress: { matrices: [] }, ...(byPermission ? { by_permission: true } : {}),
   })
 
+  it('заданию стороны на повторном подтверждении — метка, остальным нет (reconfirmation)', async () => {
+    // change competency-assessor-reconfirmation: подтвердившего сторону исключили из
+    // оценки — у задания метка, в подсказке — кого исключили и что оценки сохранены
+    mineRows = [{ ...task(11, 6, 'Смирнов С.С.'),
+      reconfirmation: { employee_id: 7, employee_name: 'Гриценко Ольга', at: '2026-12-18T10:00:00' } },
+      task(12, 7, 'Кузнецов К.К.')]
+    setAuth([], 'line-manager')
+    const w = mount(AssessmentsView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub },
+                directives: { tooltip } } })
+    await settle()
+    const marks = w.findAll('[data-testid="task-reconfirmation"]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.text()).toBe('повторное подтверждение')
+    expect(marks[0]!.classes()).toContain('nowrap')
+    expect(marks[0]!.element.closest('tr')!.textContent).toContain('Смирнов С.С.')
+  })
+
   it('заданию с by_permission — метка, остальным нет', async () => {
     mineRows = [task(11, 6, 'Смирнов С.С.', true), task(12, 7, 'Кузнецов К.К.')]
     setAuth([], 'line-manager')
@@ -538,7 +570,8 @@ describe('CompetencyMatrixCard: реестр версии — сессии, жд
       expect(links[i]!.attributes('href')).toBe(`/staff/${50 + i}/comp?decision=soft`)
       expect(links[i]!.text()).toBe(`Сотрудник ${i + 1}`)
     }
-    expect(links[5]!.attributes('href')).toBe('/staff')
+    // полный список — «Сотрудники» ровно по этим сотрудникам (?ids=…)
+    expect(links[5]!.attributes('href')).toBe('/staff?ids=50,51,52,53,54,55,56')
     expect(links[5]!.text()).toBe('ещё 2 в «Сотрудники»')
   })
 

@@ -5,6 +5,12 @@ import { ref } from 'vue'
 
 export type ConfirmChoice = { label: string; value: string }
 
+/** запись списка в модалке: текст или переход к объекту системы (адрес — как у ссылки) */
+export type ConfirmDetail = { label: string; to?: string }
+/** список в модалке (change competency-assessor-reconfirmation): до пяти записей;
+ *  больше — пять и ссылка «Посмотреть все (N)» на полный отфильтрованный список */
+export type ConfirmDetails = { label?: string; items: ConfirmDetail[]; allTo?: string }
+
 export type ConfirmOptions = {
   header: string
   message?: string
@@ -13,6 +19,8 @@ export type ConfirmOptions = {
   inputPlaceholder?: string
   /** выбор варианта (радио-кнопками) вместо инпута */
   choices?: ConfirmChoice[]
+  /** списки объектов действия со ссылками — до пяти записей каждый */
+  details?: ConfirmDetails[]
   okLabel?: string
   danger?: boolean
 }

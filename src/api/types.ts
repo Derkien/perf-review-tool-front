@@ -1967,6 +1967,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/schemas/{matrix_id}/assessors/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessor Impact
+         * @description Превью воздействия снятия или возврата ответственного (change
+         *     competency-assessor-reconfirmation, design реш. 3): его открытые задания,
+         *     подтверждённые им стороны, возвращаемые и невозвращаемые, способные остаться,
+         *     признак «некому». type_code не задан — все типы версии, где он в реестре.
+         */
+        get: operations["assessor_impact_api_v1_competencies_schemas__matrix_id__assessors_impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}": {
         parameters: {
             query?: never;
@@ -1979,6 +2002,28 @@ export interface paths {
         post?: never;
         /** Assessors Remove */
         delete: operations["assessors_remove_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}/restore-confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Confirmations
+         * @description Вернуть ответственному его прежние подтверждения: только стороны, которые
+         *     с момента исключения никто не менял, — снова подтверждены им с прежней датой;
+         *     изменённые и подтверждённые преемником остаются за ним. Идемпотентно.
+         */
+        post: operations["restore_confirmations_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__restore_confirmations_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7566,7 +7611,74 @@ export interface operations {
             };
         };
     };
+    assessor_impact_api_v1_competencies_schemas__matrix_id__assessors_impact_get: {
+        parameters: {
+            query: {
+                employee_id: number;
+                type_code?: string | null;
+            };
+            header?: never;
+            path: {
+                matrix_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assessors_remove_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+                type_code: string;
+                employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_confirmations_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__restore_confirmations_post: {
         parameters: {
             query?: never;
             header?: never;

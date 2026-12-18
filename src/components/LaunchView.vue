@@ -79,6 +79,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { staffDetails } from '../domain/confirmDetails'
 import { useAuth } from '../stores/auth'
 import {
   LAUNCH_KIND_LABELS, LAUNCH_SOURCE_LABELS, LAUNCH_STATUS_LABELS, LAUNCH_STATUS_SEVERITY,
@@ -136,12 +137,16 @@ async function cancelLaunch() {
   if (!launch.value) return
   const current = launch.value
   busy.value = true
-  let names: string[] = []
+  // кого затронет — сотрудник задания (объект), без него — исполнитель; выполненные
+  // задания не в счёт. Список — общим блоком «детали» (карточки ссылками)
+  let people: { id: number; name: string }[] = []
   try {
     const res = await adminAssignmentsApi.list({ launch_id: current.id, page_size: 200 })
-    names = [...new Set(res.items
+    people = [...new Map(res.items
       .filter((a) => ['pending', 'notified'].includes(a.status))
-      .map((a) => a.subject?.name || a.assignee?.name || '').filter(Boolean))] as string[]
+      .map((a) => ({ id: a.subject?.id ?? a.assignee?.id, name: a.subject?.name || a.assignee?.name }))
+      .filter((p): p is { id: number; name: string } => Boolean(p.id && p.name))
+      .map((p) => [p.id, p] as [number, { id: number; name: string }])).values()]
   } finally {
     busy.value = false
   }
@@ -151,9 +156,9 @@ async function cancelLaunch() {
       + `, сотрудников: ${current.counts.employees}`
       + `\nОткрытые задания (${current.counts.tasks_open}) отменяются; сессии без открытых заданий`
       + ' переходят в «отменена» — их оценки не учитываются'
-      + `\nКого затронет: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` и ещё ${names.length - 5}` : ''}`
       + '\nВыполненные задания и оценки сохранятся. Запуск получит статус «отменён».'
       + '\nВернуть запуск в работу нельзя.',
+    details: [staffDetails('Кого затронет:', people)],
     okLabel: 'Отменить запуск', danger: true,
   })
   if (ok === null) return

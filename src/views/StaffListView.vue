@@ -166,7 +166,11 @@
       <div class="notify-form">
         <div class="notify-who">
           <span class="muted small">Кому:</span>
-          <div class="notify-names">{{ notifyNames }}</div>
+          <!-- до пяти записей ссылками на карточки, остальное — «Посмотреть все (N)»
+               на «Сотрудники» ровно по этим сотрудникам; переход закрывает диалог -->
+          <ConfirmDetailsList v-if="notifyTargets" class="notify-details"
+                              :details="[staffDetails('', peopleOf(notifyTargets))]"
+                              @leave="notifyTargets = null" />
         </div>
         <label>Пресет (по стадии цикла)
           <Select v-model="notifyTemplate" :options="templateOptions"
@@ -212,6 +216,8 @@ import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { staffDetails } from '../domain/confirmDetails'
+import ConfirmDetailsList from '../components/ConfirmDetailsList.vue'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
 import { useToast } from 'primevue/usetoast'
 
@@ -293,8 +299,11 @@ const cycleOptions = computed(() =>
   cycles.value.map((c) => ({ id: c.id, label: `${c.name} · ${CYCLE_STAGE_NAMES[c.stage] || c.stage}` })))
 const cycleLabelOf = (id: number | null) =>
   cycles.value.find((c) => c.id === id)?.name || ''
-const notifyNames = computed(() =>
-  notifyTargets.value ? namesOf(notifyTargets.value) : '')
+/** сотрудники для модалки: имя — из кадрового списка страницы (общий блок
+ *  «детали»: карточка — переходом, полный список — ссылкой на «Сотрудники») */
+function peopleOf(ids: number[]): { id: number; name: string | undefined }[] {
+  return ids.map((id) => ({ id, name: baseRows.value.find((e: any) => e.id === id)?.full_name }))
+}
 
 const templateOptions = computed(() => {
   const stage = cycles.value.find((c) => c.id === cycleId.value)?.stage
@@ -316,16 +325,6 @@ const activeStage = ref('')
 const activeStageLabel = computed(() => CYCLE_STAGE_NAMES[activeStage.value] || activeStage.value || '—')
 const sendWindow = computed(() => isSendWindow(activeStage.value))
 
-/** Имена сотрудников для модалок подтверждения: кого именно затронет действие. */
-function namesOf(ids: number[]): string {
-  const names = ids
-    .map((id) => baseRows.value.find((e: any) => e.id === id)?.full_name)
-    .filter(Boolean) as string[]
-  if (!names.length) return ''
-  if (names.length === 1) return names[0]
-  if (names.length <= 5) return names.join(', ')
-  return `${names.length}: ${names.slice(0, 5).join(', ')} и ещё ${names.length - 5}`
-}
 
 // для масс-возврата берём только реально исключённых из выбранных
 const excludedSelection = computed(() =>
@@ -486,8 +485,8 @@ async function excludeFrom(ids: number[]) {
   // подтверждение в модалке: ОК — причина (можно пустую), Отмена — ничего не делаем
   const note = await confirmDialog.ask({
     header: `Исключить из цикла «${cycleLabelOf(cycleId.value)}»`,
-    message: `Кого: ${namesOf(ids)}\n\nИсключённые не будут участвовать в ревью, ` +
-      'пока их не вернут.',
+    message: 'Исключённые не будут участвовать в ревью, пока их не вернут.',
+    details: [staffDetails('Кого:', peopleOf(ids))],
     inputLabel: 'Причина (необязательно)',
     inputPlaceholder: 'Например: новичок, вне цикла',
     okLabel: 'Исключить',
@@ -528,9 +527,9 @@ async function sendTo(ids: number[]) {
   }
   const ok = await confirmDialog.ask({
     header: 'Отправить задания на оценку',
-    message: `Кому (оцениваемые): ${namesOf(ids)}\n\n` +
-      'По итоговому набору пиров каждого: новые пиры получат задания, ' +
+    message: 'По итоговому набору пиров каждого: новые пиры получат задания, ' +
       'несдавшим придёт повторное уведомление; уже отправленные оценки не затрагиваются.',
+    details: [staffDetails('Кому (оцениваемые):', peopleOf(ids))],
     okLabel: 'Отправить',
   })
   if (ok === null) return
@@ -587,7 +586,7 @@ async function sendNotify() {
 .has-mass-bar { padding-bottom: 120px; }
 .notify-form { display: flex; flex-direction: column; gap: 10px; }
 .notify-who { display: flex; flex-direction: column; gap: 2px; }
-.notify-names { font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
+.notify-details { flex: 1; min-width: 0; }
 .notify-form label { display: flex; flex-direction: column; gap: 5px; font-size: 0.85rem; }
 .w100 { width: 100%; box-sizing: border-box; }
 </style>

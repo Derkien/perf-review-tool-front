@@ -15,8 +15,11 @@ config.global.config.warnHandler = () => undefined
 import AppConfirmDialog from '../src/components/AppConfirmDialog.vue'
 import { useAppConfirm } from '../src/composables/useAppConfirm'
 
+/** стабильная ссылка вместо RouterLink: реальному нужен роутер — здесь важен адрес */
+const LinkStub = { template: '<a :href="to"><slot /></a>', props: ['to'] }
+
 function mountDialog() {
-  return mount(AppConfirmDialog, { global: { stubs: { teleport: true } } })
+  return mount(AppConfirmDialog, { global: { stubs: { teleport: true, RouterLink: LinkStub } } })
 }
 
 describe('AppConfirmDialog (fixes9)', () => {
@@ -66,5 +69,70 @@ describe('AppConfirmDialog (fixes9)', () => {
     await nextTick()
     await w.findAll('button').find((b) => b.text() === 'ОК')!.trigger('click')
     expect(await promise).toBe('hard')
+  })
+})
+
+// списки в модалке — до пяти записей, остальное ссылкой на полный список
+// (change competency-assessor-reconfirmation, design реш. 6)
+describe('AppConfirmDialog: блок «детали»', () => {
+  beforeEach(() => {
+    const { state } = useAppConfirm()
+    state.value = null
+  })
+
+  it('до пяти записей — списком, ссылки на полный список нет', async () => {
+    const { ask } = useAppConfirm()
+    const w = mountDialog()
+    const promise = ask({
+      header: 'Убрать из оценщиков',
+      details: [{ label: 'Уйдут на повторное подтверждение (3):', items: [
+        { label: 'Иванов — soft', to: '/staff/1?session=11' },
+        { label: 'Петров — soft', to: '/staff/2?session=12' },
+        { label: 'Сидоров — soft' },
+      ] }],
+    })
+    await nextTick()
+    const group = w.find('[data-testid="confirm-details"]')
+    expect(group.text()).toContain('Уйдут на повторное подтверждение (3):')
+    const items = group.findAll('li').map((li) => li.text())
+    expect(items).toEqual(['Иванов — soft', 'Петров — soft', 'Сидоров — soft'])
+    expect(group.find('[data-testid="confirm-details-all"]').exists()).toBe(false)
+    expect(w.find('[data-testid="confirm-details"]').exists()).toBe(true)
+    await w.findAll('button').find((b) => b.text() === 'ОК')!.trigger('click')
+    expect(await promise).toBe('')
+  })
+
+  it('больше пяти — пять и ссылка «Посмотреть все (8)» на «Сотрудники» с этими восемью', async () => {
+    const { ask } = useAppConfirm()
+    const w = mountDialog()
+    const ids = [3, 5, 7, 9, 11, 13, 15, 17]
+    void ask({
+      header: 'Деактивировать отсутствующих?',
+      details: [{ label: 'Деактивируются (8):',
+        items: ids.map((id) => ({ label: `Сотрудник ${id}`, to: `/staff/${id}` })),
+        allTo: `/staff?ids=${ids.join(',')}` }],
+    })
+    await nextTick()
+    const group = w.find('[data-testid="confirm-details"]')
+    expect(group.findAll('li')).toHaveLength(5)
+    const all = group.find('[data-testid="confirm-details-all"]')
+    expect(all.text()).toBe('Посмотреть все (8)')
+    expect(all.attributes('href')).toBe('/staff?ids=3,5,7,9,11,13,15,17')
+  })
+
+  it('клик по записи — переход по её адресу, модалка закрывается отменой', async () => {
+    const { ask, state } = useAppConfirm()
+    const w = mountDialog()
+    const promise = ask({
+      header: 'Убрать из оценщиков',
+      details: [{ items: [{ label: 'Иванов — soft', to: '/staff/1?session=11' },
+        { label: 'Сидоров — soft' }] }],
+    })
+    await nextTick()
+    const link = w.find('[data-testid="confirm-details"] li a')
+    expect(link.attributes('href')).toBe('/staff/1?session=11')
+    await link.trigger('click')
+    expect(state.value).toBeNull()  // закрылась — не остаётся поверх страницы назначения
+    expect(await promise).toBeNull()  // действие не выполнено
   })
 })

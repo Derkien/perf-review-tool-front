@@ -75,6 +75,7 @@ import Tag from 'primevue/tag'
 import { importsApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { staffDetails, staffIdsLink } from '../domain/confirmDetails'
 import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
@@ -114,6 +115,15 @@ const absentNames = computed(() => {
   const names = absent.value
   return `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` и ещё ${names.length - 5}` : ''}`
 })
+/** воздействие деактивации на оценку (change competency-assessor-reconfirmation):
+ *  кто из деактивируемых — ответственный за оценку и что будет с его сторонами и
+ *  заданиями. Сотрудники затронутых сессий — идентификаторами (имена откроются
+ *  читающему с его обычными правами) */
+type Deactivation = { id: number; full_name: string
+  assessor?: { types: string[]; confirmed_sides: number; confirmed_sides_employees: number[]
+    open_assignments: number; open_assignments_employees: number[] } }
+const toDeactivate = computed<Deactivation[]>(() => previewData.value?.to_deactivate || [])
+const assessorImpact = computed(() => toDeactivate.value.filter((x) => x.assessor))
 
 onMounted(load)
 async function load() { batches.value = await importsApi.list() }
@@ -133,13 +143,44 @@ async function preview() {
 
 async function apply() {
   const deactivate = type.value === 'staff' && deactivateMissing.value
-  if (deactivate && absent.value.length) {
-    // подтверждение модалкой с объектом действия («Кого»)
+  if (deactivate && toDeactivate.value.length) {
+    // подтверждение модалкой: объект действия — списком со ссылками (общий блок
+    // «детали» диалога); среди деактивируемых есть ответственный за оценку —
+    // модалка говорит, что будет с его сторонами и заданиями, до нажатия
+    const assessors = assessorImpact.value
+    const sides = assessors.reduce((n, x) => n + x.assessor!.confirmed_sides, 0)
+    const tasks = assessors.reduce((n, x) => n + x.assessor!.open_assignments, 0)
+    const touched = [...new Set(assessors.flatMap((x) => [
+      ...x.assessor!.confirmed_sides_employees, ...x.assessor!.open_assignments_employees]))]
     const ok = await confirmDialog.ask({
       header: 'Деактивировать отсутствующих?',
-      message: `Кого: ${absentNames.value}\n\n`
+      message: (assessors.length
+        ? `Ответственные за оценку: ${assessors.map((x) => x.full_name).join(', ')} — `
+          + (sides
+            ? `подтверждённые ими стороны (${sides}) уйдут на повторное подтверждение, оценки сохранены; `
+            : 'подтверждённых им сторон в открытых сессиях нет; ')
+          + (tasks ? `открытые задания оценки (${tasks}) отменятся.` : 'открытых заданий оценки у них нет.')
+          + '\n\n'
+        : '')
         + 'Доступ к системе приостанавливается, открытые задания отменяются. '
         + 'Вернуть — повторным импортом кадровой матрицы с ними.',
+      details: [
+        staffDetails(`Деактивируются (${toDeactivate.value.length}):`,
+          toDeactivate.value.map((x) => ({ id: x.id, name: x.full_name }))),
+        ...(assessors.length ? [{
+          label: 'Ответственные за оценку:',
+          allTo: undefined,
+          items: assessors.map((x) => ({
+            label: `${x.full_name} — ${x.assessor!.types.join(', ')}: сторон на повторное `
+              + `подтверждение ${x.assessor!.confirmed_sides}, заданий ${x.assessor!.open_assignments}`,
+            to: `/staff/${x.id}` })),
+        }] : []),
+        ...(touched.length ? [{
+          label: `Сотрудники сессий, которых затронет (${touched.length}):`,
+          allTo: undefined,
+          items: [{ label: 'открыть этих сотрудников →', to: staffIdsLink(touched) }],
+        }] : []),
+      ],
       okLabel: 'Деактивировать', danger: true,
     })
     if (ok === null) return

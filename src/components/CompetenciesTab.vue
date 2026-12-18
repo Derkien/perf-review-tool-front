@@ -121,6 +121,12 @@
                    :value="sd.forced ? 'Закрыта принудительно' : 'Подтверждена'"
                    :severity="sd.forced ? 'warn' : 'success'"
                    :data-testid="sd.forced ? `manager-forced-${sd.type_code}` : `manager-confirmed-${sd.type_code}`" />
+              <!-- сторона на повторном подтверждении: подтвердившего исключили из
+                   оценки — оценки сохранены и открыты действующему (change
+                   competency-assessor-reconfirmation) -->
+              <span v-else-if="sd.reconfirmation" class="sc-missing"
+                    :data-testid="`manager-reconfirmation-${sd.type_code}`"
+                    v-tooltip.top="`Требует повторного подтверждения: ${sd.reconfirmation.employee_name} исключён из оценки — его оценки сохранены`">требует повторного подтверждения</span>
               <span v-else-if="sd.return_comment" class="sc-missing"
                     :data-testid="`manager-returned-${sd.type_code}`"
                     v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>

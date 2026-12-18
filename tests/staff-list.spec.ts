@@ -45,8 +45,13 @@ vi.mock('vue-router', () => ({
   useRoute: () => route,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+// модалка подтверждения — мок с настоящим контрактом ask(): '' без инпута,
+// null — отмена; здесь — «причина» (диалог исключения с инпутом)
+const { staffAsk } = vi.hoisted(() => ({
+  staffAsk: vi.fn(async (): Promise<string | null> => 'причина'),
+}))
 vi.mock('../src/composables/useAppConfirm', () => ({
-  useAppConfirm: () => ({ state: { value: null }, ask: vi.fn(async () => 'причина') }),
+  useAppConfirm: () => ({ state: { value: null }, ask: staffAsk }),
 }))
 
 // адрес общий на файл: тесты ссылки ставят ?ids=… — перед каждым тестом он чистый,
@@ -56,6 +61,9 @@ beforeEach(() => { route.query = {} })
 // v-tooltip не регистрируем — глушим предупреждения о директивах/компонентах
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
+// RouterLink без роутера — стабильной ссылкой: модалки с общим блоком «детали»
+// проверяем по адресам переходов (реальному RouterLink нужен роутер)
+config.global.stubs = { ...config.global.stubs, RouterLink: { template: '<a :href="to"><slot /></a>', props: ['to'] } }
 
 import StaffRowActions from '../src/components/StaffRowActions.vue'
 import MassActionBar from '../src/components/MassActionBar.vue'
@@ -390,6 +398,17 @@ describe('StaffListView: масс-действия из плавающей па�
     expect(btn, 'кнопка исключения в плавающей панели').toBeTruthy()
     await btn.trigger('click')
     await new Promise((r) => setTimeout(r, 10))
+    // кого — общим блоком «детали»: карточки ссылками, полный список — «Сотрудники»
+    // ровно по ним (change competency-assessor-reconfirmation, design реш. 6)
+    expect(staffAsk).toHaveBeenCalledWith({
+      header: 'Исключить из цикла «Тест-цикл»',
+      message: 'Исключённые не будут участвовать в ревью, пока их не вернут.',
+      details: [{ label: 'Кого:', allTo: '/staff?ids=1,2',
+        items: [{ label: 'Алёшин Алёша', to: '/staff/1' }, { label: 'Борисов Борис', to: '/staff/2' }] }],
+      inputLabel: 'Причина (необязательно)',
+      inputPlaceholder: 'Например: новичок, вне цикла',
+      okLabel: 'Исключить', danger: true,
+    })
     expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(
       7, [1, 2], expect.any(String))
     expect(trackAction).toHaveBeenCalledWith('/staff',
@@ -417,7 +436,11 @@ describe('StaffListView: масс-действия из плавающей па�
     await nextTick()
     const vm: any = w.vm
     expect(vm.notifyTargets?.length).toBe(2)
-    expect(vm.notifyNames).toContain('Алёшин')
+    // «Кому» — общим блоком «детали»: имена ссылками на карточки
+    const details = w.find('.notify-form [data-testid="confirm-details"]')
+    expect(details.findAll('li').map((li) => li.text())).toEqual(['Алёшин Алёша', 'Борисов Борис'])
+    expect(details.findAll('li a').map((a) => a.attributes('href')))
+      .toEqual(['/staff/1', '/staff/2'])
   })
 
   it('«Отправить задания»: клик шлёт рассылку с id выбранных', async () => {
@@ -427,6 +450,9 @@ describe('StaffListView: масс-действия из плавающей па�
     const btn = w.findAll('button').find((b) => b.text().includes('Отправить задания'))!
     await btn.trigger('click')
     await new Promise((r) => setTimeout(r, 50))
+    expect(staffAsk).toHaveBeenCalledWith(expect.objectContaining({
+      details: [{ label: 'Кому (оцениваемые):', allTo: '/staff?ids=1,2', items: [
+        { label: 'Алёшин Алёша', to: '/staff/1' }, { label: 'Борисов Борис', to: '/staff/2' }] }] }))
     expect(reviewsApi.sendAssignments).toHaveBeenCalledWith(
       { cycle_id: 7, employee_ids: [1, 2] })
   })

@@ -6,7 +6,7 @@ import Aura from '@primevue/themes/aura'
 // change 4: реестр оценщиков и ЖЦ версии — в карточке матрицы (заказчик 16.12:
 // разбор — в карточке, реестр — таблица). Путь настройки — на реестре.
 // Мокается только API-слой — клики проверяются по уходящим запросам с точными id.
-const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(() => {
+const { ask, toastAdd, versions, readyAll, notReady, noEffects, emptyImpact } = vi.hoisted(() => {
   const v = (id: number, version: number, status: string, extra: Record<string, unknown> = {}) =>
     ({ id, version, status, items_count: 4, created_at: '2026-11-01T10:00:00', ...extra })
   return {
@@ -27,6 +27,12 @@ const { ask, toastAdd, versions, readyAll, notReady, noEffects } = vi.hoisted(()
     notReady: { checks: { items_imported: true, norms_filled: true, assessors_assigned: false,
       no_fired_assessors: true }, ready: false, types: ['soft'], assessors: { soft: [] },
       open_sessions: [], candidates: {} },
+    // превью воздействия (change competency-assessor-reconfirmation): по умолчанию
+    // ничего не затрагивает — тесты задают своё
+    emptyImpact: () => ({ employee_id: 0, employee_name: 'Кто-то', active: true, types: { soft: {
+      in_registry: true, capable: true, open_assignments: [], confirmed_sides: [], restorable: [],
+      not_restorable: [], capable_left: [{ employee_id: 6, full_name: 'Смирнов Сергей' }],
+      no_one_left: false, stuck_sessions: [] } } }),
   }
 })
 
@@ -66,6 +72,8 @@ vi.mock('../src/api/endpoints', () => ({
     // следствие правки для открытых сессий приходит с каждым ответом реестра
     assignAssessors: vi.fn(async () => ({ added: 1, ...noEffects })),
     removeAssessor: vi.fn(async () => ({ removed: true, ...noEffects })),
+    assessorImpact: vi.fn(async () => emptyImpact()),
+    restoreConfirmations: vi.fn(async () => ({ restored: [], not_restorable: [] })),
     copyAssessors: vi.fn(async () => ({ copied: 2, already: 0, source_total: 2, skipped_no_right: 0 })),
     matrixItems: vi.fn(async () => []), schemaDemo: vi.fn(), schemaTemplate: vi.fn(),
     schemaExport: vi.fn(), previewSchemaImport: vi.fn(), applySchemaImport: vi.fn(),
@@ -346,8 +354,10 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       const [question] = ask.mock.calls[0] as unknown as [{ header: string; message: string }]
       expect(question.header).toBe('Убрать из оценщиков')
       expect(question.message).toContain('Кого: Логинов Пётр')
-      // последствия до нажатия — по роли в списке: он единственный способный, действующий
-      expect(question.message).toContain('Он действующий: на открытых сессиях')
+      // последствия — из превью воздействия (запрос до нажатия): ничего не ждёт
+      expect(competenciesApi.assessorImpact).toHaveBeenCalledWith(35, 5, 'soft')
+      expect(question.message).toContain('Подтверждённых им сторон в открытых сессиях нет')
+      expect(question.message).toContain('Останутся оценивать: Смирнов Сергей')
       ask.mockResolvedValueOnce(true)
       await remove.trigger('click')
       await settle()
@@ -377,8 +387,8 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       await settle()
       const [question] = ask.mock.calls[0] as unknown as [{ message: string }]
       expect(question.message).toContain('Кого: Ковалёв Тимур')
-      expect(question.message).toContain('Он не может оценивать этот тип')
-      expect(question.message).not.toContain('Он запасной')
+      expect(competenciesApi.assessorImpact).toHaveBeenCalledWith(35, 8, 'soft')
+      expect(question.message).toContain('Подтверждённых им сторон в открытых сессиях нет')
     } finally { readiness.mockImplementation(baseImpl) }
   })
 
@@ -519,41 +529,207 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
     expect(block.find('[data-testid="registry-open-sessions-link"]').exists()).toBe(false)
   })
 
-  it('«Убрать» — только у removable-оценщика; у stuck — причина и следующий шаг здесь же, без ссылки на сессии', async () => {
-    // последнего способного, чью оценку ждут открытые сессии, убрать нельзя:
-    // недоступное действие не показывается — вместо кнопки причина. Ссылки на
-    // сессии строка не несёт: сначала добавить ответственного, затем назначать
-    // замену — не уводим с карточки ответственных (заказчик 16.12)
+  it('снять некому: модалка до нажатия называет ждущие сессии, «Назначить замену» открывает выбор', async () => {
+    // change competency-assessor-reconfirmation (вместо строки-причины у кнопки):
+    // последний способный, чью оценку ждут сессии, — кнопка на месте, а до снятия
+    // модалка объясняет «некому» и ведёт назначать замену. Имена — без переходов:
+    // с карточки ответственных не уводим (заказчик 16.12)
     const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
     const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
-    readiness.mockImplementation(async () => ({ ...readyAll, open_sessions: [
-      { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис',
-        acting_employee_id: 5, acting_name: 'Логинов Пётр', at_risk: false },
-      { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор',
-        acting_employee_id: null, acting_name: null, at_risk: true }],
-      assessors: { soft: [
-        { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
-          removable: false, stuck_sessions: 2 },
-        { employee_id: 6, name: 'Смирнов Сергей', email: 's@itgri.ru', needs_replacement: false,
-          removable: true, stuck_sessions: 0 }] } }))
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
+        removable: false, stuck_sessions: 2 }] } }))
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ...emptyImpact(), employee_id: 5, types: { soft: { ...emptyImpact().types.soft,
+        capable_left: [], no_one_left: true, stuck_sessions: [
+          { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' },
+          { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор' }] } } })
     try {
       const w = await mountCard()
       await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
       await settle()
-      const rows = dialog(w).findAll('tbody tr')
-      expect(rows).toHaveLength(2)
-      expect(rows[0]!.find('button[aria-label="Убрать"]').exists()).toBe(false)
-      const stuck = rows[0]!.find('[data-testid="assessor-stuck"]')
-      expect(stuck.text()).toBe('убрать нельзя: оценку ждут 2 сессии — заменить не на кого: '
-        + 'сначала добавьте ответственного этим типом, затем назначайте замену')
-      // ссылки на сессии у строки нет; форма назначения — в этом же окне
-      expect(stuck.find('a').exists()).toBe(false)
-      expect(stuck.find('[to]').exists()).toBe(false)
-      expect(dialog(w).find('[data-testid="assessors-pick"]').exists()).toBe(true)
-      // removable-строка — кнопка на месте, без причины
-      expect(rows[1]!.find('button[aria-label="Убрать"]').exists()).toBe(true)
-      expect(rows[1]!.find('[data-testid="assessor-stuck"]').exists()).toBe(false)
+      const remove = dialog(w).find('button[aria-label="Убрать"]')
+      expect(remove.exists()).toBe(true)
+      expect(dialog(w).find('[data-testid="assessor-stuck"]').exists()).toBe(false)
+      await remove.trigger('click')
+      await settle()
+      const [question] = ask.mock.calls[0] as unknown as [{
+        header: string; message: string; okLabel: string
+        details: { label: string; items: { label: string; to?: string }[]; allTo?: string }[] }]
+      expect(question.header).toBe('Перекинуться некому')
+      expect(question.okLabel).toBe('Назначить замену')
+      expect(question.message).toContain('его оценку ждут 2 сессии. Снять можно после назначения замены.')
+      expect(question.details![0]!.label).toBe('Ждут оценку (2):')
+      expect(question.details![0]!.items).toEqual([
+        { label: 'Бэкендов Борис — soft', to: undefined }, { label: 'Дзюба Виктор — soft', to: undefined }])
+      expect(question.details![0]!.allTo).toBeUndefined()
+      // снятия не было; выбор ответственного открыт — тем же типом, в этом же окне
+      expect(competenciesApi.removeAssessor).not.toHaveBeenCalled()
+      expect(dialog(w).exists()).toBe(true)
+      expect(w.find('.p-multiselect-overlay').exists()).toBe(true)
     } finally { readiness.mockImplementation(baseImpl) }
+  })
+
+  it('снятие: модалка называет воздействие превью — стороны, задания, кто останется, ссылками; подтверждение шлёт снятие', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
+        removable: true, stuck_sessions: 0 }] } }))
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ...emptyImpact(), employee_id: 5, employee_name: 'Логинов Пётр', types: { soft: {
+        ...emptyImpact().types.soft,
+        confirmed_sides: [
+          { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис', type_code: 'soft', status: 'submitted' },
+          { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор', type_code: 'soft', status: 'submitted' }],
+        open_assignments: [{ id: 44, status: 'pending', session_id: 4, employee_id: 9, employee_name: 'Егоров Егор' }] } } })
+    try {
+      const w = await mountCard()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      const remove = dialog(w).find('button[aria-label="Убрать"]')
+      ask.mockResolvedValueOnce(null as unknown as boolean)
+      await remove.trigger('click')
+      await settle()
+      expect(competenciesApi.removeAssessor).not.toHaveBeenCalled()  // отказ — без запроса
+      const [question] = ask.mock.calls[0] as unknown as [{
+        header: string; message: string; danger?: boolean
+        details: { label: string; items: { label: string; to?: string }[]; allTo?: string }[] }]
+      expect(question.header).toBe('Убрать из оценщиков')
+      expect(question.danger).toBe(true)
+      expect(question.message).toContain('Уйдут на повторное подтверждение: 2 стороны — оценки сохранены')
+      expect(question.message).toContain('Закроются задания оценки: 1')
+      expect(question.message).toContain('Останутся оценивать: Смирнов Сергей')
+      // каждая запись — переходом в блок сессии карточки; полный список — «Сотрудники» по ids
+      expect(question.details).toEqual([
+        { label: 'Стороны на повторном подтверждении (2):', allTo: '/staff?ids=7,8',
+          items: [{ label: 'Бэкендов Борис — soft', to: '/staff/7?session=2' },
+            { label: 'Дзюба Виктор — soft', to: '/staff/8?session=3' }] },
+        { label: 'Закроются задания (1):', allTo: '/staff?ids=9',
+          items: [{ label: 'Егоров Егор — soft', to: '/staff/9?session=4' }] }])
+      // подтверждение — тот же запрос снятия
+      ask.mockResolvedValueOnce('' as unknown as boolean)
+      await remove.trigger('click')
+      await settle()
+      expect(competenciesApi.removeAssessor).toHaveBeenCalledTimes(1)
+      expect(competenciesApi.removeAssessor).toHaveBeenCalledWith(35, 'soft', 5)
+    } finally { readiness.mockImplementation(baseImpl) }
+  })
+
+  it('назначение: без возвращаемых сторон запрос уходит сразу, без вопроса', async () => {
+    const w = await mountCard()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    ;(w.vm as any).assessorsPick = [5]
+    await settle()
+    await w.find('[data-testid="assessors-assign"]').trigger('click')
+    await settle()
+    expect(competenciesApi.assessorImpact).toHaveBeenCalledWith(35, 5, 'soft')  // превью — до запроса
+    expect(ask).not.toHaveBeenCalled()
+    expect(competenciesApi.assignAssessors).toHaveBeenCalledWith(35, 'soft', [5])
+    expect(competenciesApi.restoreConfirmations).not.toHaveBeenCalled()
+  })
+
+  it('назначение исключённого ранее: выбор «вернуть / оставить» — «вернуть» шлёт назначение и восстановление', async () => {
+    const restorable = [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' }]
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...emptyImpact(), employee_id: 5, types: { soft: { ...emptyImpact().types.soft,
+        in_registry: false, restorable,
+        not_restorable: [{ session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор',
+          reason: 'изменена преемником' }] } } })
+    ;(competenciesApi.restoreConfirmations as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      restored: restorable, not_restorable: [] })
+    const w = await mountCard()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    ;(w.vm as any).assessorsPick = [5]
+    await settle()
+    ask.mockResolvedValueOnce(null as unknown as boolean)
+    await w.find('[data-testid="assessors-assign"]').trigger('click')
+    await settle()
+    // выбор показан до запроса назначения; отказ — ничего не шлётся
+    expect(competenciesApi.assignAssessors).not.toHaveBeenCalled()
+    const [question] = ask.mock.calls[0] as unknown as [{
+      header: string; message: string; choices: { label: string; value: string }[]
+      details: { label: string; items: { label: string; to?: string }[] }[] }]
+    expect(question.header).toBe('Вернуть прежние подтверждения?')
+    expect(question.message).toContain('Кого: Логинов Пётр')
+    expect(question.message).toContain('1 сторона открытых сессий ждут повторного подтверждения')
+    expect(question.choices.map((c) => c.value)).toEqual(['return', 'keep'])
+    expect(question.choices[0]!.label).toBe('Вернуть как было (1)')
+    expect(question.details[0]).toEqual({ label: 'Можно вернуть (1):', allTo: '/staff?ids=7',
+      items: [{ label: 'Бэкендов Борис — soft', to: '/staff/7?session=2' }] })
+    expect(question.details[1]!.items[0]).toEqual({ label: 'Дзюба Виктор — изменена преемником',
+      to: '/staff/8?session=3' })
+    // «вернуть как было»: назначение, затем восстановление — по каждому выбранному
+    ask.mockResolvedValueOnce('return' as unknown as boolean)
+    await w.find('[data-testid="assessors-assign"]').trigger('click')
+    await settle()
+    expect(competenciesApi.assignAssessors).toHaveBeenCalledWith(35, 'soft', [5])
+    expect(competenciesApi.restoreConfirmations).toHaveBeenCalledTimes(1)
+    expect(competenciesApi.restoreConfirmations).toHaveBeenCalledWith(35, 'soft', 5)
+    expect(notice(w).text()).toContain('Возвращено подтверждений: 1')
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockImplementation(async () => emptyImpact())
+  })
+
+  it('назначение исключённого ранее: «оставить преемнику» — только назначение, без восстановления', async () => {
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ...emptyImpact(), employee_id: 5, types: { soft: { ...emptyImpact().types.soft,
+        restorable: [{ session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' }] } } })
+    const w = await mountCard()
+    await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+    await settle()
+    ;(w.vm as any).assessorsPick = [5]
+    await settle()
+    ask.mockResolvedValueOnce('keep' as unknown as boolean)
+    await w.find('[data-testid="assessors-assign"]').trigger('click')
+    await settle()
+    expect(competenciesApi.assignAssessors).toHaveBeenCalledWith(35, 'soft', [5])
+    expect(competenciesApi.restoreConfirmations).not.toHaveBeenCalled()
+  })
+
+  it('«Вернуть подтверждения · N» в строке — только когда есть что возвращать; модалка со ссылками шлёт восстановление', async () => {
+    const readiness = competenciesApi.schemaReadiness as ReturnType<typeof vi.fn>
+    const baseImpl = readiness.getMockImplementation() as unknown as () => Promise<unknown>
+    readiness.mockImplementation(async () => ({ ...readyAll, assessors: { soft: [
+      { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
+        removable: true, stuck_sessions: 0, restorable: 2 },
+      { employee_id: 6, name: 'Смирнов Сергей', email: 's@itgri.ru', needs_replacement: false,
+        removable: true, stuck_sessions: 0, restorable: 0 }] } }))
+    ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...emptyImpact(), employee_id: 5, types: { soft: { ...emptyImpact().types.soft,
+        restorable: [
+          { session_id: 2, employee_id: 7, employee_name: 'Бэкендов Борис' },
+          { session_id: 3, employee_id: 8, employee_name: 'Дзюба Виктор' }] } } })
+    ;(competenciesApi.restoreConfirmations as ReturnType<typeof vi.fn>).mockClear()
+    try {
+      const w = await mountCard()
+      await versionRow(w, 'черновик').find('[data-testid="version-assessors"]').trigger('click')
+      await settle()
+      const action = dialog(w).find('[data-testid="assessor-restore-5"]')
+      expect(action.text()).toBe('Вернуть подтверждения · 2')
+      expect(dialog(w).find('[data-testid="assessor-restore-6"]').exists()).toBe(false)
+      await action.trigger('click')
+      await settle()
+      const [question] = ask.mock.calls[0] as unknown as [{
+        header: string; message: string; okLabel: string
+        details: { label: string; items: { label: string; to?: string }[] }[] }]
+      expect(question.header).toBe('Вернуть подтверждения')
+      expect(question.okLabel).toBe('Вернуть')
+      expect(question.message).toContain('Кого: Логинов Пётр')
+      expect(question.message).toContain('Вернутся как было: 2 стороны — снова подтверждены им с прежней датой')
+      expect(question.details[0]).toEqual({ label: 'Вернутся как было (2):', allTo: '/staff?ids=7,8',
+        items: [{ label: 'Бэкендов Борис — soft', to: '/staff/7?session=2' },
+          { label: 'Дзюба Виктор — soft', to: '/staff/8?session=3' }] })
+      // подтверждение — запрос восстановления по строке
+      await action.trigger('click')
+      await settle()
+      expect(competenciesApi.restoreConfirmations).toHaveBeenCalledWith(35, 'soft', 5)
+      expect(notice(w).text()).toContain('Возвращено подтверждений: 0')
+    } finally {
+      readiness.mockImplementation(baseImpl)
+      ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockImplementation(async () => emptyImpact())
+    }
   })
 
   it('список назначения — только способные (кандидаты готовности); кандидатов нет — где выдать право', async () => {

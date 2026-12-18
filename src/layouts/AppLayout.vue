@@ -13,7 +13,7 @@
       </nav>
       <ul v-else class="menu">
         <li v-for="item in items" :key="item.to">
-          <router-link :to="item.to" :class="{ active: $route.path === item.to }">
+          <router-link :to="item.to" :class="{ active: $route.path === (item.path || item.to) }">
             <i :class="item.icon" /> {{ item.label }}
             <Badge v-if="item.counter && item.counter() > 0" :value="item.counter()"
                    severity="warn" class="menu-badge" />
@@ -88,6 +88,9 @@ const router = useRouter()
 const route = useRoute()
 const unread = ref(0)
 const assignmentsOpen = ref(0)
+/** версии с проблемным реестром — значок пункта «Админ»; считается только тем,
+ *  кто вправе управлять матрицами (у остальных поля в ответе нет) */
+const registryAttention = ref(0)
 let pollTimer: number | undefined
 const errCount = ref(0)
 const errorLogVisible = ref(false)
@@ -109,7 +112,8 @@ const roleLabel = computed(
 
 // меню динамически зависит от пермишенов (fixes5): пункты без perm — всем аутентифицированным;
 // perm может быть массивом — пункт виден с любым из списка (гейт /admin синхронен роутеру)
-const allItems: { to: string; label: string; icon: string; perm?: string | string[]; counter?: () => number }[] = [
+const allItems: { to: string; label: string; icon: string; perm?: string | string[]
+  counter?: () => number }[] = [
   { to: '/dashboard', label: 'Дашборд цикла', icon: 'pi pi-chart-bar', perm: 'ROLE_R_DASHBOARD' },
   { to: '/staff', label: 'Сотрудники', icon: 'pi pi-users', perm: 'ROLE_R_STAFF' },
   { to: '/my-review', label: 'Моё ревью', icon: 'pi pi-pencil' },
@@ -119,10 +123,17 @@ const allItems: { to: string; label: string; icon: string; perm?: string | strin
   { to: '/decisions', label: 'Решения и бюджет', icon: 'pi pi-wallet', perm: 'ROLE_R_DECISION_ANY' },
   { to: '/nominations', label: 'Номинации', icon: 'pi pi-arrow-circle-up', perm: 'ROLE_R_NOMINATION' },
   { to: '/imports', label: 'Импорт', icon: 'pi pi-download', perm: 'ROLE_C_IMPORT' },
-  { to: '/admin', label: 'Админ', icon: 'pi pi-cog', perm: ADMIN_ENTRY_PERMS },
+  { to: '/admin', label: 'Админ', icon: 'pi pi-cog', perm: ADMIN_ENTRY_PERMS,
+    // значок нерешённых вопросов реестра (change competency-assessor-reconfirmation,
+    // design реш. 5): число живых версий, где некому оценивать; с ним вход в админку
+    // ведёт прямо к проблемным матрицам
+    counter: () => registryAttention.value },
 ]
 const items = computed(() => allItems.filter((i) =>
-  !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => auth.can(p)) : auth.can(i.perm))))
+  !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => auth.can(p)) : auth.can(i.perm)))
+  .map((i) => (i.to === '/admin' && registryAttention.value > 0
+    ? { ...i, path: '/admin', to: '/admin/schemas?attention=1' }
+    : { ...i, path: i.to })))
 
 // --- меню админки в боковой колонке: группы раскрыты все сразу, свёрнутые раскрывает
 //     клик в заголовок; вход в раздел разворачивает его группу ---
@@ -135,7 +146,8 @@ const adminMenu = computed(() => adminGroups.value.map((g) => ({
     key: sec.key, label: sec.label,
     // «текущий» — совпадение раздела URL с ключом (страницы типа «Стейт-машин» — тот же раздел)
     class: { 'is-current': sec.key === adminSection.value },
-    command: () => void router.push(`/admin/${sec.key}`),
+    command: () => void router.push(sec.key === 'schemas' && registryAttention.value > 0
+      ? '/admin/schemas?attention=1' : `/admin/${sec.key}`),
   })),
 })))
 const adminExpanded = ref<Record<string, boolean>>({})
@@ -166,6 +178,8 @@ async function refreshUnread() {
     const counters = await notificationsApi.unreadCount()
     unread.value = counters.count
     assignmentsOpen.value = counters.open_assignments || 0
+    registryAttention.value = auth.can('ROLE_U_COMPETENCY_MATRIX')
+      ? counters.registry_attention || 0 : 0
   } catch { /* тихо */ }
 }
 watch(() => route.path, refreshUnread)

@@ -172,6 +172,7 @@ import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { staffDetails } from '../domain/confirmDetails'
 import { useServerSort } from '../composables/useServerSort'
 import { LAUNCH_KIND_LABELS } from '../domain/assessment'
 
@@ -393,13 +394,15 @@ async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
 async function bulk(action: 'cancel' | 'remind') {
   const rows = applicable.value
   if (!rows.length) return
-  const assignees = [...new Set(rows.map((r) => r.assignee?.name).filter(Boolean))] as string[]
+  // кому — общим блоком «детали»: до пяти карточек исполнителей ссылками,
+  // остальное — «Посмотреть все (N)» на «Сотрудники»
+  const assignees = rows.map((r) => ({ id: r.assignee?.id as number, name: r.assignee?.name }))
   const ok = await confirmDialog.ask({
     header: action === 'cancel' ? 'Отменить выбранные задания?' : 'Напомнить выбранным?',
     message: `Что: ${action === 'cancel' ? 'отмена' : 'напоминание'} ${rows.length} заданий`
-      + `\nКому: ${assignees.slice(0, 5).join(', ')}${assignees.length > 5 ? ` и ещё ${assignees.length - 5}` : ''}`
       + (action === 'cancel' ? '\nВыполненные задания не затрагиваются.' : '')
       + (action === 'cancel' && rows.some((r) => r.session_id) ? `\n${SESSION_CANCEL_NOTE}` : ''),
+    details: [staffDetails('Кому:', assignees)],
     okLabel: action === 'cancel' ? 'Отменить' : 'Напомнить', danger: action === 'cancel',
   })
   if (ok === null) return

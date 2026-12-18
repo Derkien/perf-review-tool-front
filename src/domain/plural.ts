@@ -12,6 +12,10 @@ export function sessionsWord(n: number): string {
 export function employeesWord(n: number): string {
   return plural(n, 'сотрудник', 'сотрудника', 'сотрудников')
 }
+/** 1 сторона / 2 стороны / 5 сторон (стороны сессии ассесмента) */
+export function sidesWord(n: number): string {
+  return plural(n, 'сторона', 'стороны', 'сторон')
+}
 /** 1 раз / 2 раза / 5 раз */
 export function timesWord(n: number): string {
   return plural(n, 'раз', 'раза', 'раз')

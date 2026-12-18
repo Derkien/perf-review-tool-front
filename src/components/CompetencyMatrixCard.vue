@@ -30,7 +30,8 @@
 
       <!-- версии этой матрицы: активная — первой независимо от номера, остальные —
            по возрастанию номера (заказчик 16.12). Пункты и ответственные — действиями -->
-      <AppTable :value="versions" row-key="id" size="small" :rows="100" table-testid="matrix-versions">
+      <AppTable :value="versions" row-key="id" size="small" :rows="100" table-testid="matrix-versions"
+                :row-class="versionRowClass">
         <Column header="Версия" style="width: 90px" sortable sort-field="version">
           <template #body="{ data: v }"><b>v{{ v.version }}</b></template>
         </Column>
@@ -38,6 +39,12 @@
           <template #body="{ data: v }">
             <Tag :value="statusLabel(v.status)" :severity="statusSeverity(v.status)"
                  data-testid="schema-status" />
+            <!-- реестр требует внимания (типу некому оценивать): сюда ведёт значок
+                 админки и уведомление «требует замены» (change
+                 competency-assessor-reconfirmation, design реш. 5) -->
+            <Tag v-if="v.attention" value="реестр требует внимания" severity="danger" class="tag-nowrap"
+                 data-testid="version-attention"
+                 v-tooltip.top="'По какому-то типу версии некому оценивать: ответственный деактивирован или без права разметки — откройте ответственных версии'" />
           </template>
         </Column>
         <Column header="Пунктов" style="width: 90px" sortable sort-field="items_count">
@@ -223,7 +230,7 @@
         <div v-if="!assessorsReadonly" class="assign-row">
           <Select v-model="assessorsType" :options="readiness.types" size="small"
                   data-testid="assessors-type" class="grow" />
-          <MultiSelect v-model="assessorsPick" :options="candidateOptions" size="small"
+          <MultiSelect ref="pickRef" v-model="assessorsPick" :options="candidateOptions" size="small"
                        option-label="label" option-value="value" filter
                        :placeholder="candidateOptions.length ? 'Добавить сотрудников' : 'Нет кандидатов'"
                        class="grow" data-testid="assessors-pick" />
@@ -245,7 +252,7 @@
         </p>
         <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
              первый способный станет действующим в новых сессиях, остальные — запасные -->
-        <AppTable :value="assessorRows" size="small">
+        <AppTable :value="assessorRows" size="small" :row-class="assessorRowClass">
           <Column header="№" style="width: 2.5rem">
             <template #body="{ data: a }">
               <span class="ord">{{ orderOf(a) }}.</span>
@@ -278,7 +285,7 @@
                     {{ s.employee_name }}</router-link>
                 </div>
                 <div v-if="a.awaiting_decision.length > 5">
-                  <router-link to="/staff">ещё {{ a.awaiting_decision.length - 5 }} в «Сотрудники»</router-link>
+                  <router-link :to="staffIdsLink(a.awaiting_decision.map((s: { employee_id: number }) => s.employee_id))">ещё {{ a.awaiting_decision.length - 5 }} в «Сотрудники»</router-link>
                 </div>
               </div>
             </template>
@@ -298,20 +305,22 @@
               <Tag v-else value="активен" severity="success" class="tag-nowrap" />
             </template>
           </Column>
-          <!-- недоступное действие не показывается: последнего способного, чью оценку
-               ждут открытые сессии, убрать нельзя — вместо кнопки причина и следующий
-               шаг здесь же: сначала добавить ответственного, затем назначать замену.
-               Ссылки на сессии строка не несёт — с карточки ответственных не уводим -->
+          <!-- снятие — у каждого способного к нему строки; последствия показываются
+               до нажатия (change competency-assessor-reconfirmation, design реш. 3):
+               превью воздействия, а «некому» — модалка с предложением назначить замену -->
           <Column header="Действия">
             <template #body="{ data: a }">
-              <Button v-if="!assessorsReadonly && a.removable" icon="pi pi-ban" text rounded
+              <Button v-if="!assessorsReadonly" icon="pi pi-ban" text rounded
                       size="small" severity="danger" aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
                       :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
-              <span v-else-if="!assessorsReadonly && !a.removable" class="muted small stuck"
-                    data-testid="assessor-stuck">
-                убрать нельзя: {{ stuckText(a.stuck_sessions) }} — заменить не на кого:
-                сначала добавьте ответственного этим типом, затем назначайте замену
-              </span>
+              <!-- есть нетронутые стороны на повторном подтверждении после его
+                   исключения — подтверждения можно вернуть «как было» -->
+              <Button v-if="!assessorsReadonly && a.restorable"
+                      :label="`Вернуть подтверждения · ${a.restorable}`" text rounded size="small"
+                      severity="help" :disabled="assessorsBusy"
+                      :data-testid="`assessor-restore-${a.employee_id}`"
+                      v-tooltip.top="'Его исключали из оценки: стороны, которые с тех пор никто не менял, снова будут подтверждены им — с прежней датой'"
+                      @click="restoreAssessorRow(a)" />
             </template>
           </Column>
         </AppTable>
@@ -348,14 +357,15 @@ import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { competenciesApi, trackAction, type RadarData, type RegistryEffects,
-         type SchemaGroup, type SchemaVersion } from '../api/endpoints'
+import { competenciesApi, trackAction, type AssessorImpactType, type RadarData,
+         type RegistryEffects, type SchemaGroup, type SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
-import { sessionsWord } from '../domain/plural'
+import { sessionsWord, sidesWord } from '../domain/plural'
+import { sessionDetails, staffIdsLink } from '../domain/confirmDetails'
 import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ matrixId: number }>()
@@ -430,16 +440,19 @@ async function load() {
 watch(() => props.matrixId, load, { immediate: true })
 
 /** ссылка на реестр ответственных версии (?registry=<id версии>): сюда ведут
- *  причины запуска «нет ответственного». Параметр расходуется — адрес честный */
+ *  причины запуска «нет ответственного»; ?attention=1 — значок админки и уведомление
+ *  «требует замены»: открывается реестр первой версии, требующей внимания. Параметры
+ *  расходуются — адрес честный */
 function openLinkedRegistry() {
   const id = Number(route.query.registry)
-  if (!(id > 0)) return
-  const v = versions.value.find((x) => x.id === id)
+  const v = (id > 0 && versions.value.find((x) => x.id === id))
+    || (route.query.attention === '1' && versions.value.find((x) => x.attention))
   if (!v) return
   openAssessors(v)
-  void router.replace({ query: { ...route.query, registry: undefined } })
+  void router.replace({ query: { ...route.query, registry: undefined, attention: undefined } })
 }
-watch(() => route.query.registry, () => { if (group.value) openLinkedRegistry() })
+watch(() => [route.query.registry, route.query.attention],
+  () => { if (group.value) openLinkedRegistry() })
 
 // --- панель пунктов версии: открывается действием «Пункты»; содержимое грузится
 //     запросом — на каждое открытие новое состояние, без данных прежней версии ---
@@ -622,9 +635,20 @@ const assessorRows = computed(() => readiness.value?.assessors[assessorsType.val
 function orderOf(a: { employee_id: number }): number {
   return assessorRows.value.findIndex((x) => x.employee_id === a.employee_id) + 1
 }
-/** причина у того, кого убрать нельзя: сколько сессий ждут его оценку */
-function stuckText(n: number): string {
-  return n === 1 ? 'оценку ждёт 1 сессия' : `оценку ждут ${n} ${sessionsWord(n)}`
+/** строка назначения — «Назначить замену» из модалки «некому» открывает выбор */
+const pickRef = ref<{ show?: () => void } | null>(null)
+function focusPick() {
+  pickRef.value?.show?.()
+}
+
+/** версия и строки её реестра, требующие внимания, подсвечены (значок админки и
+ *  ссылка «требует замены» ведут сюда): строки — причина внимания, требует замены
+ *  или без права разметки */
+const versionRowClass = (v: SchemaVersion) => (v.attention ? 'row-attention' : null)
+function assessorRowClass(a: { employee_id: number }): string | null {
+  const att = readiness.value?.attention
+  return att?.needs_replacement.includes(a.employee_id) || att?.no_right.includes(a.employee_id)
+    ? 'row-attention' : null
 }
 /** действующий в новых сессиях — первый способный (задания уходят ему; неспособный
  *  первый в запуске отфильтровывается) */
@@ -678,57 +702,176 @@ function effectsText(r: RegistryEffects): string {
       + `${c.former_employee_name ?? '—'} → ${c.acting_employee_name}`).join('; ')
       + '. Задания пересозданы, уведомления отправлены.'
   }
-  return r.spares_added
+  const reconfirmed = r.reconfirmed_sides?.length
+    ? ` Подтверждённые им стороны ушли на повторное подтверждение: ${r.reconfirmed_sides.length}.` : ''
+  return (r.spares_added
     ? 'Действующие не менялись: новые ответственные вошли запасными '
       + `(открытых сессий: ${r.spares_added}).`
-    : 'Действующие на открытых сессиях не менялись.'
+    : 'Действующие на открытых сессиях не менялись.') + reconfirmed
 }
 
+type AssessorRow = { employee_id: number; name: string; needs_replacement?: boolean
+  no_right?: boolean; restorable?: number }
+
 async function assignPicked() {
-  if (!assessorsVersion.value || !assessorsPick.value.length) return
+  const v = assessorsVersion.value
+  const type = assessorsType.value
+  if (!v || !assessorsPick.value.length) return
+  const picked = [...assessorsPick.value]
+  assessorsBusy.value = true
+  // превью по каждому назначаемому: у исключённого ранее исполнителя могут быть
+  // нетронутые стороны на повторном подтверждении — вернуть их «как было» или
+  // оставить преемнику решает администратор до запроса назначения (design реш. 3)
+  let returning: { id: number; name: string; t: AssessorImpactType }[]
+  try {
+    returning = (await Promise.all(picked.map(async (id) => ({
+      id, name: candidateOptions.value.find((c) => c.value === id)?.label || `Сотрудник #${id}`,
+      t: (await competenciesApi.assessorImpact(v.id, id, type)).types[type] }))))
+      .filter((x): x is { id: number; name: string; t: AssessorImpactType } =>
+        Boolean(x.t?.restorable.length))
+  } catch { assessorsBusy.value = false; return }  // raise уже показал ошибку
+  assessorsBusy.value = false
+  let restore = false
+  if (returning.length) {
+    const back = returning.flatMap((x) => x.t.restorable)
+    const lost = returning.flatMap((x) => x.t.not_restorable)
+    const ok = await confirmDialog.ask({
+      header: 'Вернуть прежние подтверждения?',
+      message: `Кого: ${returning.map((x) => x.name).join(', ')}\nТип: ${type}, версия v${v.version}\n\n`
+        + `${returning.length === 1 ? 'Его исключали' : 'Их исключали'} из оценки: ${back.length} `
+        + `${sidesWord(back.length)} открытых сессий ждут повторного подтверждения, и с тех пор никто их не менял. `
+        + 'Вернуть «как было» — стороны снова подтверждены прежним исполнителем с прежней датой, '
+        + 'задания преемника по ним закроются; или оставить преемнику.'
+        + (lost.length ? `\nНе вернутся: ${lost.length} ${sidesWord(lost.length)} — изменены или подтверждены преемником.` : ''),
+      details: [
+        sessionDetails(`Можно вернуть (${back.length}):`, back, () => type),
+        ...(lost.length ? [sessionDetails(`Не вернутся (${lost.length}):`, lost, (r) => r.reason)] : []),
+      ],
+      choices: [{ label: `Вернуть как было (${back.length})`, value: 'return' },
+        { label: 'Оставить преемнику', value: 'keep' }],
+      okLabel: 'Назначить',
+    })
+    if (ok === null) return
+    restore = ok === 'return'
+  }
   assessorsBusy.value = true
   try {
-    const r = await competenciesApi.assignAssessors(assessorsVersion.value.id,
-      assessorsType.value, assessorsPick.value)
+    const r = await competenciesApi.assignAssessors(v.id, type, picked)
     assessorsPick.value = []
+    const returned = restore
+      ? (await Promise.all(returning.map((x) => competenciesApi.restoreConfirmations(v.id, type, x.id))))
+        .reduce((n, res) => n + res.restored.length, 0) : 0
     // окно остаётся открытым: результат виден сразу, без повторного открытия
     // (заказчик 11.12); список и чек-лист перечитаны на месте
+    await refreshAssessors()
+    await load()
+    showEffects(r)
+    if (returned) {
+      registryNotice.value = { severity: 'success',
+        text: `Возвращено подтверждений: ${returned} — стороны снова подтверждены прежним исполнителем.` }
+    }
+  } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+/** превью воздействия по строке реестра — до подтверждения (design реш. 3) */
+async function impactOf(a: Pick<AssessorRow, 'employee_id'>): Promise<AssessorImpactType | undefined> {
+  const v = assessorsVersion.value
+  if (!v) return undefined
+  assessorsBusy.value = true
+  try {
+    return (await competenciesApi.assessorImpact(v.id, a.employee_id, assessorsType.value))
+      .types[assessorsType.value]
+  } catch { return undefined }  // raise уже показал ошибку
+  finally { assessorsBusy.value = false }
+}
+
+async function removeAssessorRow(a: AssessorRow) {
+  const v = assessorsVersion.value
+  if (!v) return
+  const type = assessorsType.value
+  const t = await impactOf(a)
+  if (!t) return
+  const who = `Кого: ${a.name}\nТип: ${type}, версия v${v.version}\n\n`
+  if (t.no_one_left) {
+    // принять оценку некому: снять нельзя, пока не назначат замену. Имена ждущих
+    // сессий — без переходов: с карточки ответственных не уводим (заказчик 16.12),
+    // следующий шаг — здесь же
+    const stuck = t.stuck_sessions.length
+    const ok = await confirmDialog.ask({
+      header: 'Перекинуться некому',
+      message: who + `По типу «${type}» он — единственный способный ответственный, а его оценку ждут `
+        + `${stuck} ${sessionsWord(stuck)}. Снять можно после назначения замены.`,
+      details: [sessionDetails(`Ждут оценку (${stuck}):`, t.stuck_sessions, () => type, false)],
+      okLabel: 'Назначить замену',
+    })
+    if (ok === null) return
+    focusPick()
+    return
+  }
+  // что уйдёт на повторное подтверждение, какие задания закроются, кто останется
+  // оценивать — ссылками; подтверждение выполняет ровно это
+  const sides = t.confirmed_sides.length
+  const tasks = t.open_assignments.length
+  const ok = await confirmDialog.ask({
+    header: 'Убрать из оценщиков',
+    message: who
+      + (sides
+        ? `Уйдут на повторное подтверждение: ${sides} ${sidesWord(sides)} — оценки сохранены, `
+          + 'подтвердит следующий способный.\n'
+        : 'Подтверждённых им сторон в открытых сессиях нет.\n')
+      + (tasks ? `Закроются задания оценки: ${tasks}.\n` : 'Открытых заданий оценки у него нет.\n')
+      + (t.capable_left.length
+        ? `Останутся оценивать: ${t.capable_left.map((p) => p.full_name).join(', ')}.`
+        : 'Другого способного по типу нет — на ждущих сессиях сторона останется без исполнителя.'),
+    details: [
+      ...(sides ? [sessionDetails(`Стороны на повторном подтверждении (${sides}):`, t.confirmed_sides,
+        (r) => r.type_code)] : []),
+      ...(tasks ? [sessionDetails(`Закроются задания (${tasks}):`, t.open_assignments, () => type)] : []),
+    ],
+    okLabel: 'Убрать', danger: true,
+  })
+  if (ok === null) return
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.removeAssessor(v.id, type, a.employee_id)
     await refreshAssessors()
     await load()
     showEffects(r)
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
-async function removeAssessorRow(a: { employee_id: number; name: string;
-  needs_replacement?: boolean; no_right?: boolean }) {
-  if (!assessorsVersion.value) return
-  // последствия до нажатия — по месту в списке: действующий (первый способный),
-  // неспособный (на открытых сессиях может числиться действующим «под угрозой»
-  // срыва — живой показ 11.12 это поймал) или запасной
-  const effect = actingId.value === a.employee_id
-    ? 'Он действующий: на открытых сессиях этой версии действующим станет следующий '
-      + 'способный ответственный. Его задание отменится, новому будут созданы задание '
-      + 'и уведомление, ему уйдёт уведомление о переназначении.'
-    : a.needs_replacement || a.no_right
-      ? 'Он не может оценивать этот тип. Если на открытых сессиях он числится '
-        + 'действующим (сторона «под угрозой срыва»), после удаления действующим '
-        + 'станет следующий способный — ему будут созданы задание и уведомление.'
-      : 'Он запасной: заданий нет, действующие на открытых сессиях не меняются.'
-  // подтверждение модалкой с объектом действия («Кого»)
+/** «Вернуть подтверждения · N» (строка реестра): возврат доступен позже назначения —
+ *  после реактивации импортом или решения «потом»; возвращаются только нетронутые
+ *  стороны, изменённые и подтверждённые преемником остаются за ним */
+async function restoreAssessorRow(a: AssessorRow) {
+  const v = assessorsVersion.value
+  if (!v) return
+  const type = assessorsType.value
+  const t = await impactOf(a)
+  if (!t?.restorable.length) return
+  const back = t.restorable.length
+  const lost = t.not_restorable.length
   const ok = await confirmDialog.ask({
-    header: 'Убрать из оценщиков',
-    message: `Кого: ${a.name}\nТип: ${assessorsType.value}, версия v${assessorsVersion.value.version}\n\n`
-      + effect + '\nПодтверждённые им стороны не меняются.',
-    okLabel: 'Убрать', danger: true,
+    header: 'Вернуть подтверждения',
+    message: `Кого: ${a.name}\nТип: ${type}, версия v${v.version}\n\n`
+      + `Вернутся как было: ${back} ${sidesWord(back)} — снова подтверждены им с прежней датой; `
+      + 'задания преемника по ним закроются, сессия со всеми подтверждёнными сторонами уйдёт на утверждение.'
+      + (lost ? `\nНе вернутся: ${lost} ${sidesWord(lost)} — изменены или подтверждены преемником.` : ''),
+    details: [
+      sessionDetails(`Вернутся как было (${back}):`, t.restorable, () => type),
+      ...(lost ? [sessionDetails(`Не вернутся (${lost}):`, t.not_restorable, (r) => r.reason)] : []),
+    ],
+    okLabel: 'Вернуть',
   })
   if (ok === null) return
   assessorsBusy.value = true
   try {
-    const r = await competenciesApi.removeAssessor(assessorsVersion.value.id,
-      assessorsType.value, a.employee_id)
+    const r = await competenciesApi.restoreConfirmations(v.id, type, a.employee_id)
     await refreshAssessors()
     await load()
-    showEffects(r)
+    registryNotice.value = { severity: 'success',
+      text: `Возвращено подтверждений: ${r.restored.length}`
+        + (r.not_restorable.length ? ` · осталось за преемником: ${r.not_restorable.length}` : '') }
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
 }
 
@@ -822,5 +965,7 @@ async function markReady() {
 .ulink:hover { text-decoration: underline; }
 .muted { color: #64748b; }
 .small { font-size: 0.78rem; }
-.stuck { display: inline; }
+/* строка, требующая внимания (реестр версии / строки реестра): подсветка —
+   сюда ведут значок админки и ссылка «требует замены» */
+.matrix-card :deep(tr.row-attention > td) { background: #fff7ed; }
 </style>

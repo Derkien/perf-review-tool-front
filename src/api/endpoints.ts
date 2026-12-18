@@ -79,11 +79,20 @@ export type SchemaVersion = {
    *  пока ready=false (причины — failed_checks) */
   ready?: boolean; failed_checks?: string[]
   assessors: SchemaAssessor[]
+  /** реестр требует внимания (типу некому оценивать) — подсветка версии в «Матрицах»
+   *  и строк реестра в карточке (change competency-assessor-reconfirmation) */
+  attention?: RegistryAttention | null
 }
 export type SchemaGroup = {
   type_code: string; specialty: string
   versions: SchemaVersion[]; has_draft: boolean
+  /** в группе есть версия, реестр которой требует внимания */
+  attention?: boolean
 }
+/** реестр версии требует внимания: типу некому оценивать; в записи — кто требует
+ *  замены и кто без права разметки (подсветка строк реестра). null — порядка достаточно */
+export type RegistryAttention = { needs_replacement: number[]; no_right: number[]
+  types_without_assessor: string[] }
 export type SchemasCoverageRow = {
   type_code: string; specialty: string
   status: 'active' | 'draft' | 'missing' | 'excluded'
@@ -497,7 +506,29 @@ export type RegistryEffects = {
     type_code: string; former_employee_id: number | null; former_employee_name: string | null
     acting_employee_id: number | null; acting_employee_name: string | null }[]
   spares_added: number
+  /** стороны, подтверждённые убранным, — ушли на повторное подтверждение
+   *  (change competency-assessor-reconfirmation) */
+  reconfirmed_sides?: ImpactRef[]
 }
+
+/** сессия и её сотрудник в превью воздействия (change
+ *  competency-assessor-reconfirmation): ссылка ведёт в блок сессии карточки */
+export type ImpactRef = { session_id: number; employee_id: number; employee_name: string | null }
+export type RestoreRef = ImpactRef & { reason: 'подтверждена преемником' | 'изменена преемником' }
+/** превью воздействия снятия или возврата ответственного по типу версии */
+export type AssessorImpactType = {
+  in_registry: boolean; capable: boolean
+  /** его открытые задания оценки (закроются при снятии) */
+  open_assignments: (ImpactRef & { id: number; status: string })[]
+  /** подтверждённые им стороны живых сессий — уйдут на повторное подтверждение */
+  confirmed_sides: (ImpactRef & { type_code: string; status: string })[]
+  restorable: ImpactRef[]; not_restorable: RestoreRef[]
+  capable_left: { employee_id: number; full_name: string }[]
+  /** принять оценку некому: убирать нельзя, пока не назначат замену */
+  no_one_left: boolean; stuck_sessions: ImpactRef[]
+}
+export type AssessorImpact = { employee_id: number; employee_name: string | null
+  active: boolean; types: Record<string, AssessorImpactType> }
 
 export const competenciesApi = {
   /** matrixId — селектор версий; compareSessionIds — сравнение сессий-пар (≤2, v2). */
@@ -827,7 +858,12 @@ export const competenciesApi = {
         employee_name: string | null }[]
       /** можно убрать из реестра: он не последний способный, чью оценку ждут открытые
        *  сессии версии; stuck_sessions — сколько таких сессий ждут */
-      removable: boolean; stuck_sessions: number }[]>
+      removable: boolean; stuck_sessions: number
+      /** нетронутые стороны на повторном подтверждении после его исключения —
+       *  строке доступно «Вернуть подтверждения · N» */
+      restorable?: number }[]>
+    /** реестр требует внимания — подсветка строк; null — порядка достаточно */
+    attention?: RegistryAttention | null
     /** открытые задания скоупа пары — их требование перейдёт на эту версию */
     unfinished_assignments: number
     /** открытые сессии версии с действующим стороны этого типа — правка реестра затрагивает их */
@@ -866,8 +902,11 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/schemas/{matrix_id}/visibility')
     return data as never
   },
+  /** Назначить ответственных; restorable — у кого из добавленных есть нетронутые
+   *  стороны на повторном подтверждении (интерфейс предлагает вернуть «как было»). */
   async assignAssessors(matrixId: number, typeCode: string,
-                        employeeIds: number[]): Promise<{ added: number } & RegistryEffects> {
+                        employeeIds: number[]): Promise<{ added: number
+    restorable: { employee_id: number; count: number }[] } & RegistryEffects> {
     const { data, error } = await client.POST('/competencies/schemas/{matrix_id}/assessors', {
       params: { path: { matrix_id: matrixId } },
       body: { type_code: typeCode, employee_ids: employeeIds } as never,
@@ -881,6 +920,28 @@ export const competenciesApi = {
       params: { path: { matrix_id: matrixId, type_code: typeCode, employee_id: employeeId } },
     })
     if (error) raise(error, 'DELETE assessors')
+    return data as never
+  },
+  /** Превью воздействия снятия или возврата ответственного (design реш. 3): его
+   *  открытые задания, подтверждённые им стороны, возвращаемые и невозвращаемые,
+   *  способные остаться, признак «некому». */
+  async assessorImpact(matrixId: number, employeeId: number,
+                       typeCode?: string): Promise<AssessorImpact> {
+    const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/assessors/impact', {
+      params: { path: { matrix_id: matrixId },
+        query: { employee_id: employeeId, ...(typeCode ? { type_code: typeCode } : {}) } },
+    })
+    if (error) raise(error, '/competencies/schemas/{matrix_id}/assessors/impact')
+    return data as never
+  },
+  /** Вернуть ответственному прежние подтверждения: только стороны, которые с момента
+   *  исключения никто не менял; изменённые и подтверждённые преемником остаются за ним. */
+  async restoreConfirmations(matrixId: number, typeCode: string, employeeId: number): Promise<{
+    restored: ImpactRef[]; not_restorable: RestoreRef[] }> {
+    const { data, error } = await client.POST(
+      '/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}/restore-confirmations',
+      { params: { path: { matrix_id: matrixId, type_code: typeCode, employee_id: employeeId } } })
+    if (error) raise(error, 'POST restore-confirmations')
     return data as never
   },
   /** Перенос с предыдущей версии — только способных; skipped_no_right — сколько
@@ -1297,7 +1358,10 @@ export const notificationsApi = {
     if (error) raise(error, '/notifications/mine')
     return data as NotificationsPage
   },
-  async unreadCount(): Promise<{ count: number; open_assignments: number }> {
+  /** registry_attention — число живых версий, где реестр требует внимания (значок
+   *  на входе в админку); только пользователям с правом управления матрицами */
+  async unreadCount(): Promise<{ count: number; open_assignments: number
+    registry_attention?: number }> {
     const { data, error } = await client.GET('/notifications/unread-count')
     if (error) raise(error, '/notifications/unread-count')
     return data as never
@@ -1384,6 +1448,10 @@ export type SessionSide = {
   role: 'self' | 'manager'; type_code: string | null
   status: 'draft' | 'submitted'
   return_comment?: string
+  /** сторона «требует повторного подтверждения»: подтвердившего её исполнителя
+   *  исключили из оценки, оценки сохранены (change competency-assessor-
+   *  reconfirmation) — только у стороны в работе */
+  reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null
   responsibles?: ResponsibleRef[]
   /** действующий — первый в списке responsibles */
   acting_employee_id?: number | null
@@ -1479,6 +1547,9 @@ export type AssignmentDto = {
   /** задание выполняется по разрешению администратора (change
    *  competency-assessor-exception): право роли снято, только эта сессия */
   by_permission?: boolean
+  /** сторона на повторном подтверждении: кого исключили из оценки и когда (change
+   *  competency-assessor-reconfirmation) — метка у задания */
+  reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null
   assignee: { id: number; name: string | null }
   subject: { id: number; name: string | null; grade: string | null
              functional_group: string | null; org_unit: string | null
