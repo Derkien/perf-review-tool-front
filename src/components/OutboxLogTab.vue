@@ -21,7 +21,7 @@
               class="f-field" data-testid="filter-channel" @change="reload" />
       <!-- вид — из каталога видов (тот же источник, что рассылка): название вида, код — в строке -->
       <Select v-model="event" :options="kindOptions" option-label="label" option-value="value"
-              placeholder="Вид" show-clear filter size="small" class="f-field"
+              placeholder="Вид" show-clear filter size="small" class="f-field wide"
               data-testid="filter-event" @change="reload" />
       <Select v-model="status" :options="STATUSES" placeholder="Статус" show-clear size="small"
               class="f-field" data-testid="filter-status" @change="reload" />

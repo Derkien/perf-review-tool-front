@@ -23,8 +23,14 @@ type Kind = { code: string; title: string; trigger: string; audience: string
 type RegistryPage = { total: number
   items: { id: number; recipient: string; event: string; title: string; url: string | null }[] }
 
-const shot = (page: Page, name: string) =>
-  page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/${name}.png`, fullPage: true })
+/** кадр экрана (не «вся страница»: плавающие шапки таблиц и колонка меню в ней — артефакты);
+ *  target — что должно быть в кадре (по умолчанию верх страницы) */
+async function shot(page: Page, name: string, target?: Locator) {
+  if (target) await target.scrollIntoViewIfNeeded()
+  else await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/${name}.png` })
+}
 /** «строк: N» — точное число: иначе «строк: 3» находило бы и «строк: 30» */
 const countIs = (table: Locator, n: number) =>
   expect(table.getByText(new RegExp(`^строк: ${n}$`))).toBeVisible()
@@ -94,6 +100,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(view.kinds.getByTestId(`kind-machine-${KIND}`)).toHaveText(kind.machine_title!)
     await expect(view.kindSwitch(KIND)).toHaveAttribute('aria-checked', 'true')
     await shot(page, '01-kinds')
+    await shot(page, '01a-kinds-scrolled', view.kindRow(KIND))
 
     // эталон: вид включён — рассылка доходит (ровно одна запись)
     expect((await broadcast(request, auth, cycle.id, employee, 'Тест: до выключения')).sent).toBe(1)
@@ -106,7 +113,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(confirmOff).toContainText(`Вид: ${kind.title}`)
     await expect(confirmOff).toContainText(`Перестанет приходить: ${kind.audience}`)
     await expect(confirmOff).toContainText('не отправлено')
-    await shot(page, '02-confirm-off')
+    await shot(page, '02-confirm-off', row)
     const put = page.waitForRequest((r) =>
       r.url().includes('/api/v1/admin/settings') && r.method() === 'PUT')
     await confirmOff.getByRole('button', { name: 'Выключить', exact: true }).click()
@@ -114,7 +121,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     expect(body.values.notifications_disabled).toContain(KIND)
     await expect(view.kindSwitch(KIND)).toHaveAttribute('aria-checked', 'false')
     await expect(row).toContainText('выключил')
-    await shot(page, '03-kind-off')
+    await shot(page, '03-kind-off', row)
 
     // событие вида: получателю ничего не приходит; попытка — строкой «не отправлено»
     expect((await broadcast(request, auth, cycle.id, employee, 'Тест: вид выключен')).sent).toBe(0)
@@ -149,13 +156,13 @@ test.describe('Виды уведомлений и реестр (change notificat
       await expect(line).toContainText(recipient)
     }
     await expect(view.registry).not.toContainText('Тест: вид выключен')
-    await shot(page, '05-registry')
+    await shot(page, '05-registry', view.registry)
 
     // включить обратно — доставляется
     await view.kindSwitch(KIND).click()
     const confirmOn = view.confirm('Включить уведомление?')
     await expect(confirmOn).toContainText(`Снова будет приходить: ${kind.audience}`)
-    await shot(page, '06-confirm-on')
+    await shot(page, '06-confirm-on', row)
     await confirmOn.getByRole('button', { name: 'Включить', exact: true }).click()
     await expect(view.kindSwitch(KIND)).toHaveAttribute('aria-checked', 'true')
     expect((await broadcast(request, auth, cycle.id, employee, 'Тест: вид включён')).sent).toBe(1)
@@ -190,7 +197,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(chip).toHaveText(`Непрочитанные · ${unread.total}`)
     await chip.click()
     await countIs(view.registry, unread.total)
-    await shot(page, '07-registry-unread')
+    await shot(page, '07-registry-unread', view.registry)
     await chip.click()
     await countIs(view.registry, all.total)
 
@@ -221,6 +228,6 @@ test.describe('Виды уведомлений и реестр (change notificat
     await view.day(today.getDate()).click()
     await todayOnly
     await countIs(view.registry, (await oracle({ date_from: todayIso, date_to: todayIso })).total)
-    await shot(page, '08-registry-today')
+    await shot(page, '08-registry-today', view.registry)
   })
 })

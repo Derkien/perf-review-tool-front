@@ -100,7 +100,7 @@
                 @sort="sort.onSort">
         <template #filters>
           <Select v-model="fKind" :options="kindOptions" option-label="label" option-value="value"
-                  placeholder="Вид" size="small" show-clear filter class="f-field"
+                  placeholder="Вид" size="small" show-clear filter class="f-field wide"
                   data-testid="filter-notification-kind" @update:model-value="reload" />
           <Select v-model="fUser" :options="recipients" option-label="name" option-value="user_id"
                   placeholder="Получатель" size="small" show-clear filter class="f-field"
