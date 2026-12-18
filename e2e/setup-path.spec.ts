@@ -103,7 +103,9 @@ async function run(page: Page) {
   const cardRows = page.getByTestId('matrix-versions').locator('tr').filter({
     has: page.getByTestId('schema-status'),
   })
-  await cardRows.first().getByTestId('version-assessors').click()
+  // строка «без способного ответственного» — проблемная: карточка открывает реестр
+  // такой версии сама («Открыть» идёт с ?attention=1, change
+  // competency-assessor-reconfirmation) — кнопкой строки не нужно
   const dialog = page.getByTestId('assessors-dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('Ответственные')

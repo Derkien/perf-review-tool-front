@@ -41,6 +41,10 @@ const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }
 const NO_RIGHT = { email: 'loginov_p_a@itgri.ru', role: 'employee' }
 const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }  // способный запасной
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }  // сид реестра
+/** ответственный hard демо-мира: сессии Дзюбы идут по hard и soft — роль hard-
+ *  ответственного возвращается перед запуском (соседние спеки входят ею с другой
+ *  ролью — «тесты самодостаточны», в полной раскладке ловилось 422 «некому») */
+const HARD_ASSESSOR = { email: 'gritsenko_o_v@itgri.ru', role: 'functional-manager' }
 const SUBJECT = 'dziuba_v_s@itgri.ru'
 const SHOT_DIR = 'e2e/screenshots/assessor-exception'
 const REASON = 'E2E: право роли сняли до конца оценки'
@@ -72,6 +76,7 @@ async function softSide(r: APIRequestContext, auth: { Authorization: string },
 async function world(r: APIRequestContext, auth: { Authorization: string },
                      subject: number, registry: 'solo' | 'pair') {
   await syncRole(r, LOGINOV)  // роль на месте до запуска: действующий способен
+  await syncRole(r, HARD_ASSESSOR)
   if (registry === 'pair') await syncRole(r, VANKOV)
   await resetFreshSessions(r, auth, subject)
   const ids = [await employeeId(r, LOGINOV.email)]

@@ -312,7 +312,9 @@ async function runRegistryFlow(
       await imports.enableDeactivation()
       await imports.openApply()
       const confirm = page.getByRole('dialog')
-      await expect(confirm).toContainText('Кого: Логинов Пётр')
+      // кого — общим блоком «детали» (change competency-assessor-reconfirmation)
+      await expect(confirm).toContainText('Деактивируются (1):')
+      await expect(confirm.getByTestId('confirm-details')).toContainText('Логинов Пётр')
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/09-import-deactivate.png` })
       const applying = page.waitForResponse((r) => r.request().method() === 'POST'
         && r.url().includes('/api/v1/imports/') && r.url().includes('/apply'))
