@@ -31,6 +31,9 @@
       <Select v-model="subjectId" :options="employeeOptions" option-label="label" option-value="value"
               filter show-clear size="small" class="f-field" data-testid="filter-subject"
               :placeholder="peer ? 'Кого оценивают' : 'Объект'" @change="reload" />
+      <!-- подразделение объекта — дерево, узел со всеми вложенными -->
+      <OrgUnitTreeSelect v-model="orgUnitId" size="small" class="f-field" testid="filter-org-unit"
+                         placeholder="Подразделение объекта" @update:model-value="reload" />
       <Select v-if="!embedded" v-model="launchId" :options="launchOptions" option-label="label"
               option-value="value" filter show-clear size="small" class="f-field"
               placeholder="Запуск" data-testid="filter-launch" @change="reload" />
@@ -152,6 +155,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import FilterChips from './FilterChips.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -200,6 +204,7 @@ const kind = ref<string | null>(null)
 const status = ref<string | null>(null)
 const assigneeId = ref<number | null>(null)
 const subjectId = ref<number | null>(null)
+const orgUnitId = ref<number | null>(null)
 const q = ref('')
 const launchId = ref<number | null>(null)
 const overdueOnly = ref(false)
@@ -303,6 +308,7 @@ async function load() {
     const res = await adminAssignmentsApi.list({
       kind: kind.value || undefined, status: status.value || undefined,
       assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
+      org_unit_id: orgUnitId.value || undefined,
       q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
       assignment_id: assignmentId.value || undefined,
       session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,

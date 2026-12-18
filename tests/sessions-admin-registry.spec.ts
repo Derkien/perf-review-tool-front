@@ -105,7 +105,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     approveSession: vi.fn(async () => ({ id: 7, status: 'approved' })),
   }
   const staffMock = {
-    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend' }]),
+    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend',
+                                  level: 1, employees: 0, employees_total: 4 }]),
     listEmployees: vi.fn(async () => []),
   }
   const assignmentsMock = { mine: vi.fn(async () => []) }
@@ -184,6 +185,7 @@ import AnnulSessionDialog from '../src/components/AnnulSessionDialog.vue'
 import AnnulDialogCss from '../src/components/AnnulSessionDialog.vue?raw'
 import SessionMarksDialog from '../src/components/SessionMarksDialog.vue'
 import SessionResponsiblesDialog from '../src/components/SessionResponsiblesDialog.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import SessionReviewDialog from '../src/components/SessionReviewDialog.vue'
 import AdminView from '../src/views/AdminView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
@@ -622,7 +624,8 @@ describe('реестр сессий (2.3)', () => {
     // статусы — MultiSelect массивом, склеивается в a,b
     const ms = w.find('[data-testid="filter-status"]')
     expect(ms.exists()).toBe(true)
-    const emitTo = async (Comp: typeof Select, testid: string, value: unknown) => {
+    const emitTo = async (Comp: typeof Select | typeof OrgUnitTreeSelect, testid: string,
+                        value: unknown) => {
       const c = w.findAllComponents(Comp)
         .find((x) => x.attributes('data-testid') === testid)
       if (!c) throw new Error(`filter ${testid} not found`)
@@ -632,7 +635,7 @@ describe('реестр сессий (2.3)', () => {
     await emitTo(MultiSelect, 'filter-status', ['open', 'approved'])
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'open,approved' }))
-    await emitTo(Select, 'filter-org-unit', 1)
+    await emitTo(OrgUnitTreeSelect, 'filter-org-unit', 1)
     expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ org_unit_id: 1 }))
     await emitTo(Select, 'filter-matrix', 31)

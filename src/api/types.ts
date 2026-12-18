@@ -3820,10 +3820,16 @@ export interface components {
         };
         /** OrgUnitOut */
         OrgUnitOut: {
+            /** Employees */
+            employees: number;
+            /** Employees Total */
+            employees_total: number;
             /** Id */
             id: number;
             /** Kind */
             kind: string;
+            /** Level */
+            level: number;
             /** Name */
             name: string;
             /** Parent Id */

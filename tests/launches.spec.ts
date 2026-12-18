@@ -137,7 +137,8 @@ vi.mock('../src/api/endpoints', () => ({
       { id: 105, full_name: 'Доднов Дод Додонович', functional_group: 'backend' },
       { id: 106, full_name: 'Активов Акт Активович', functional_group: 'backend' },
     ]),
-    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Платформа', kind: 'dept', path: 'Платформа' }]),
+    orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Платформа', kind: 'dept', path: 'Платформа',
+                                  level: 1, employees: 0, employees_total: 2 }]),
   },
   adminApi: { users: vi.fn(async () => [
     { id: 2, email: 'ruk@example.test', full_name: 'Рукля Рукля Рукляевна', role: 'line-manager',
@@ -164,6 +165,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import ReassessmentTab from '../src/components/ReassessmentTab.vue'
 import LaunchView from '../src/components/LaunchView.vue'
 import LaunchWizardView from '../src/components/LaunchWizardView.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
@@ -184,6 +186,15 @@ async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown)
   const sel = w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)
   if (!sel) throw new Error(`Select ${testid} not found`)
   sel.vm.$emit('update:modelValue', value)
+  await settle()
+}
+
+/** выбор подразделения — общим деревом (OrgUnitTreeSelect): наружу уходит id узла */
+async function pickUnit(w: ReturnType<typeof mount>, testid: string, unitId: number) {
+  const tree = w.findAllComponents(OrgUnitTreeSelect)
+    .find((c) => c.attributes('data-testid') === testid)
+  if (!tree) throw new Error(`OrgUnitTreeSelect ${testid} not found`)
+  tree.vm.$emit('update:modelValue', unitId)
   await settle()
 }
 
@@ -390,7 +401,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     await pick(w, 'launch-status-filter', 'completed')
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'completed' }))
-    await pick(w, 'launch-unit-filter', 1)
+    await pickUnit(w, 'launch-unit-filter', 1)
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
       expect.objectContaining({ org_unit_id: 1 }))
     await w.find('[data-testid="launch-q"]').setValue('сидоров')
@@ -705,7 +716,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
   /** шаг 2 — «Показать» с фильтрами */
   async function show(w: ReturnType<typeof mount>) {
     await pick(w, 'filter-group', 'backend')
-    await pick(w, 'filter-unit', 1)
+    await pickUnit(w, 'filter-unit', 1)
     await w.find('[data-testid="filter-q"]').setValue('сидоров')
     await w.find('[data-testid="btn-show"]').trigger('click')
     await settle()
@@ -1003,7 +1014,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     const groupSel = w.findAllComponents(Select)
       .find((c) => c.attributes('data-testid') === 'filter-group')!
     expect(groupSel.props('modelValue')).toBe('backend')
-    const unitSel = w.findAllComponents(Select)
+    const unitSel = w.findAllComponents(OrgUnitTreeSelect)
       .find((c) => c.attributes('data-testid') === 'filter-unit')!
     expect(unitSel.props('modelValue')).toBe(1)
     expect((w.find('[data-testid="filter-q"]').element as HTMLInputElement).value).toBe('сидоров')

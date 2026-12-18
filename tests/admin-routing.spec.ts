@@ -147,7 +147,7 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
       .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
-      .toEqual(['Пользователи и роли', 'Права доступа', 'Настройки цикла', 'Правила повышений',
+      .toEqual(['Пользователи и роли', 'Права доступа', 'Оргструктура', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
                 'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Активность и аудит',
                 'Лог рассылки'])
@@ -155,6 +155,15 @@ describe('AppLayout: меню админки — группы в боковой 
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
     expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
+  })
+
+  it('«Оргструктура» — за правом настроек: без права пункта в меню нет', async () => {
+    // уровни правятся через общие настройки — раздел видит управляющий настройками
+    const w = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_U_SETTINGS'))
+    await settle()
+    const labels = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
+    expect(labels).not.toContain('Оргструктура')
+    expect(labels).toContain('Пользователи и роли')
   })
 
   it('заголовок группы сворачивает её разделы и разворачивает обратно; соседние группы не трогает', async () => {

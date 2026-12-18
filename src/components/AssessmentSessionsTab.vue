@@ -26,9 +26,8 @@
         <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
                      placeholder="Статус" size="small" show-clear class="f-field"
                      data-testid="filter-status" @update:model-value="reload" />
-        <Select v-model="fOrgUnit" :options="orgUnits" option-label="name" option-value="id"
-                placeholder="Подразделение" size="small" show-clear class="f-field"
-                data-testid="filter-org-unit" @update:model-value="reload" />
+        <OrgUnitTreeSelect v-model="fOrgUnit" size="small" class="f-field" testid="filter-org-unit"
+                           @update:model-value="reload" />
         <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
                 placeholder="Версия схемы" size="small" show-clear class="f-field"
                 data-testid="filter-matrix" @update:model-value="reload" />
@@ -241,6 +240,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
 import FilterChips from './FilterChips.vue'
@@ -257,7 +257,7 @@ import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { adminSessionsApi, competenciesApi, dictionariesApi, staffApi, type AdminSessionRow,
+import { adminSessionsApi, competenciesApi, dictionariesApi, type AdminSessionRow,
   type AnnulSelection, type SessionRegistryFilter } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -432,7 +432,6 @@ function onPage(p: number) {
 
 // справочники фильтров: орг-единицы и версии схем из существующих API,
 // причины аннулирования — из справочника session-annul-reason
-const orgUnits = ref<{ id: number; name: string }[]>([])
 /** «hard v2, soft v1» — все версии схем: снапшоты ссылаются и на устаревшие */
 const matrixOptions = ref<{ label: string; value: number }[]>([])
 
@@ -484,10 +483,8 @@ onMounted(async () => {
     if (path === '/admin/assessment-sessions') load().catch(() => undefined)
   })
   try {
-    const [units, schemas, reasons] = await Promise.all([
-      staffApi.orgUnits(), competenciesApi.schemas(),
-      dictionariesApi.items('session-annul-reason')])
-    orgUnits.value = units
+    const [schemas, reasons] = await Promise.all([
+      competenciesApi.schemas(), dictionariesApi.items('session-annul-reason')])
     matrixOptions.value = schemas.groups.flatMap((g) =>
       g.versions.map((v) => ({ label: `${g.type_code} v${v.version}`, value: v.id })))
     annulReasons.value = reasons.map((r) => r.value)

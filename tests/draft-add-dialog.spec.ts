@@ -3,8 +3,8 @@ import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Select from 'primevue/select'
-import TreeSelect from 'primevue/treeselect'
 import type { Employee, LaunchPreviewRow } from '../src/api/endpoints'
+import { staffApi } from '../src/api/endpoints'
 
 // Модалка «Добавить сотрудников в черновик» (заказчик 16.12: точечный поиск по
 // ФИО не масштабируется на сложную оргструктуру — ищем по дереву подразделений
@@ -12,20 +12,30 @@ import type { Employee, LaunchPreviewRow } from '../src/api/endpoints'
 // Кандидатов считает мастер (предпросмотр при открытии окна): модалка получает только
 // запускаемых и список тех, кого не показало, — с причиной (заказчик 16.12: сотрудник в
 // активной переоценке в списке не предлагается).
-// Мокается только API-слой (в модалке запросов нет — данные приходят из мастера).
-vi.mock('../src/api/endpoints', () => ({}))
+// Мокается только API-слой: кандидаты приходят из мастера, окно читает лишь справочник
+// подразделений — тот же источник, что у общего выбора подразделения.
+const { UNITS } = vi.hoisted(() => ({
+  UNITS: [
+    { id: 1, parent_id: null, name: 'Компания', kind: 'company', path: 'Компания',
+      level: 1, employees: 0, employees_total: 3 },
+    { id: 2, parent_id: 1, name: 'Backend', kind: 'dept', path: 'Компания / Backend',
+      level: 2, employees: 1, employees_total: 2 },
+    { id: 3, parent_id: 2, name: 'Платформа', kind: 'dept', path: 'Компания / Backend / Платформа',
+      level: 3, employees: 1, employees_total: 1 },
+    { id: 4, parent_id: 1, name: 'Android', kind: 'dept', path: 'Компания / Android',
+      level: 2, employees: 1, employees_total: 1 },
+  ],
+}))
+vi.mock('../src/api/endpoints', () => ({
+  staffApi: { orgUnits: vi.fn(async () => UNITS) },
+}))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import DraftAddEmployeeDialog from '../src/components/DraftAddEmployeeDialog.vue'
+import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 
-const UNITS = [
-  { id: 1, parent_id: null, name: 'Компания', kind: 'company', path: 'Компания' },
-  { id: 2, parent_id: 1, name: 'Backend', kind: 'dept', path: 'Компания / Backend' },
-  { id: 3, parent_id: 2, name: 'Платформа', kind: 'dept', path: 'Компания / Backend / Платформа' },
-  { id: 4, parent_id: 1, name: 'Android', kind: 'dept', path: 'Компания / Android' },
-]
 const EMPS = [
   { id: 101, full_name: 'Бэкендов Борис', org_unit: 'Backend', org_unit_id: 2,
     position: 'Разработчик', grade: 'Младший', functional_group: 'backend' },
@@ -38,7 +48,7 @@ const EMPS = [
 function mountDialog(props: Partial<{ draftIds: number[]; visible: boolean; employees: Employee[];
                                        skipped: LaunchPreviewRow[]; loading: boolean }> = {}) {
   return mount(DraftAddEmployeeDialog, {
-    props: { visible: true, employees: EMPS, orgUnits: UNITS,
+    props: { visible: true, employees: EMPS,
              draftIds: [], skipped: [], loading: false, ...props },
     global: { stubs: { teleport: true } },
   })
@@ -48,11 +58,11 @@ async function settle(ms = 10) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-/** выбор узла дерева подразделений — как сделал бы пользователь */
+/** выбор узла дерева подразделений — как сделал бы пользователь (наружу — id узла) */
 async function pickUnit(w: ReturnType<typeof mount>, unitId: number) {
-  const tree = w.findAllComponents(TreeSelect)
+  const tree = w.findAllComponents(OrgUnitTreeSelect)
     .find((c) => c.attributes('data-testid') === 'add-filter-unit')!
-  tree.vm.$emit('update:modelValue', { [String(unitId)]: true })
+  tree.vm.$emit('update:modelValue', unitId)
   await settle()
 }
 
@@ -97,30 +107,18 @@ describe('DraftAddEmployeeDialog: добавление сотрудников в
     w.unmount()
   })
 
-  it('дерево подразделений раскрыто целиком — структура видна сразу, сворачивает пользователь', async () => {
-    const w = mountDialog()
-    await settle()
-    const tree = w.findAllComponents(TreeSelect)
-      .find((c) => c.attributes('data-testid') === 'add-filter-unit')!
-    // родители раскрыты: 1 (Компания), 2 (Backend); листы 3 и 4 в ключи не попадают
-    expect(tree.props('expandedKeys')).toEqual({ 1: true, 2: true })
-    const roots = tree.props('options') as { label: string; children: { label: string }[] }[]
-    expect(roots.map((n) => n.label)).toEqual(['Компания'])
-    expect(roots[0]!.children.map((n) => n.label)).toEqual(['Компания / Android', 'Компания / Backend'])
-    w.unmount()
-  })
-
   it('одноимённые подразделения в разных отделах — разные: отбор по id подразделения, не по имени', async () => {
-    const units = [...UNITS,
-      { id: 5, parent_id: 4, name: 'Платформа', kind: 'dept', path: 'Компания / Android / Платформа' }]
     const emps = [...EMPS,
       { id: 104, full_name: 'Мобильный Михаил', org_unit: 'Платформа', org_unit_id: 5,
         position: 'Разработчик', grade: 'Средний', functional_group: 'android' }] as unknown as Employee[]
     const w = mount(DraftAddEmployeeDialog, {
-      props: { visible: true, employees: emps, orgUnits: units, draftIds: [], skipped: [], loading: false },
+      props: { visible: true, employees: emps, draftIds: [], skipped: [], loading: false },
       global: { stubs: { teleport: true } },
     })
     await settle()
+    vi.mocked(staffApi.orgUnits).mockResolvedValueOnce([...UNITS,
+      { id: 5, parent_id: 4, name: 'Платформа', kind: 'dept', path: 'Компания / Android / Платформа',
+        level: 3, employees: 1, employees_total: 1 }] as never)
     // выбран отдел Backend: «Платформа» внутри Android в поддерево не попадает
     await pickUnit(w, 2)
     const text = w.find('[data-testid="add-dialog-rows"]').text()

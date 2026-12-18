@@ -25,9 +25,7 @@
         <Select v-model="functionalGroup" :options="functionalGroups" option-label="label"
                 option-value="value" placeholder="Функциональная группа" show-clear
                 data-testid="filter-group" />
-        <Select v-model="orgUnitId" :options="orgOptions" option-label="label"
-                option-value="value" placeholder="Подразделение" show-clear
-                data-testid="filter-unit" />
+        <OrgUnitTreeSelect v-model="orgUnitId" testid="filter-unit" />
         <span class="filter-field grow">
           <i class="pi pi-search" />
           <InputText v-model="q" placeholder="Сотрудник (фамилия)" class="w100" data-testid="filter-q"
@@ -163,7 +161,7 @@
     <!-- добавление сотрудников: по оргструктуре, группе, должности, ФИО; кандидаты —
          только те, кого система запустит (заказчик 16.12) -->
     <DraftAddEmployeeDialog v-model:visible="addDialogVisible" :employees="addEmployees"
-                            :org-units="orgUnits" :draft-ids="draftIds" :busy="busy"
+                            :draft-ids="draftIds" :busy="busy"
                             :skipped="addSkipped" :loading="addLoading"
                             @add="addEmployee" />
   </div>
@@ -171,6 +169,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import DraftAddEmployeeDialog from './DraftAddEmployeeDialog.vue'
 import DraftSkippedList from './DraftSkippedList.vue'
 import Button from 'primevue/button'
@@ -205,8 +204,6 @@ const busy = ref(false)
 
 const functionalGroups = ref<{ label: string; value: string }[]>([])
 /** подразделения деревом — для модалки добавления; опции шага 1 — плоский список */
-const orgUnits = ref<{ id: number; parent_id: number | null; name: string; kind: string; path: string }[]>([])
-const orgOptions = computed(() => orgUnits.value.map((u) => ({ label: u.name, value: u.id })))
 /** все активные сотрудники со всеми полями — источник модалки добавления */
 const employees = ref<Employee[]>([])
 
@@ -569,14 +566,10 @@ async function resumeDraft(id: number) {
 
 onMounted(async () => {
   try {
-    const [emps, units] = await Promise.all([
-      staffApi.listEmployees({ active: true }),
-      staffApi.orgUnits(),
-    ])
+    const emps = await staffApi.listEmployees({ active: true })
     employees.value = emps
     functionalGroups.value = [...new Set(emps.map((e) => e.functional_group).filter(Boolean))]
       .map((g) => ({ label: g as string, value: g as string }))
-    orgUnits.value = units
   } catch {
     toast.add({ severity: 'warn', summary: 'Не загрузились списки фильтров', life: 6000 })
   }

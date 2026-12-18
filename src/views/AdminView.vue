@@ -184,6 +184,9 @@
         <TabPanel value="dictionaries" aria-label="Справочники">
           <DictionariesTab />
         </TabPanel>
+        <TabPanel value="org-structure" aria-label="Оргструктура">
+          <OrgStructureTab />
+        </TabPanel>
       <TabPanel value="schemas-coverage" aria-label="Покрытие схем">
         <SchemasCoverageTab />
       </TabPanel>
@@ -391,6 +394,7 @@ import CompetencySchemasTab from '../components/CompetencySchemasTab.vue'
 import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
 import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
+import OrgStructureTab from '../components/OrgStructureTab.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
 import LaunchView from '../components/LaunchView.vue'

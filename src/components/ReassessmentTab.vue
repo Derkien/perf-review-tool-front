@@ -19,9 +19,8 @@
       <Select v-model="f.status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
               placeholder="Статус" size="small" show-clear class="f-field"
               data-testid="launch-status-filter" @update:model-value="reload" />
-      <Select v-model="f.orgUnitId" :options="orgUnits" option-label="name" option-value="id"
-              placeholder="Подразделение" size="small" show-clear class="f-field"
-              data-testid="launch-unit-filter" @update:model-value="reload" />
+      <OrgUnitTreeSelect v-model="f.orgUnitId" size="small" class="f-field" testid="launch-unit-filter"
+                         @update:model-value="reload" />
       <!-- «Запустил» — списком пользователей; он читается по праву ROLE_R_USERS -->
       <Select v-if="auth.can('ROLE_R_USERS')" v-model="f.createdBy" :options="authors"
               option-label="label" option-value="value" placeholder="Запустил" size="small" show-clear
@@ -132,6 +131,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import MassActionBar from './MassActionBar.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -141,7 +141,7 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { adminApi, reassessmentApi, staffApi, type LaunchRow } from '../api/endpoints'
+import { adminApi, reassessmentApi, type LaunchRow } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { plural } from '../domain/plural'
@@ -169,7 +169,6 @@ const loading = ref(false)
 const f = ref<{ kind: string; status: string | null; orgUnitId: number | null; createdBy: number | null; q: string }>({
   kind: 'competency-reassessment', status: null, orgUnitId: null, createdBy: null, q: '',
 })
-const orgUnits = ref<{ id: number; name: string }[]>([])
 const authors = ref<{ label: string; value: number }[]>([])
 
 const emptyText = computed(() => `Запусков «${LAUNCH_KIND_LABELS[f.value.kind]}» с такими фильтрами нет`)
@@ -317,11 +316,7 @@ watch(() => route.path, (path) => {
 onMounted(async () => {
   reload()
   try {
-    const [units, users] = await Promise.all([
-      staffApi.orgUnits(),
-      auth.can('ROLE_R_USERS') ? adminApi.users() : Promise.resolve(null),
-    ])
-    orgUnits.value = units
+    const users = auth.can('ROLE_R_USERS') ? await adminApi.users() : null
     // авторы запуска — пользователи с учёткой (id null — ещё не входили, запустить не могли)
     authors.value = (users || [])
       .filter((u) => u.id !== null)

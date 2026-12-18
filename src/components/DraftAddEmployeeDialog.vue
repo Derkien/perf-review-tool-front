@@ -10,10 +10,7 @@
     <AppTable :value="candidates" row-key="id" size="small" table-testid="add-dialog-rows"
               :empty-text="emptyText" :loading="loading" scrollable>
       <template #filters>
-        <TreeSelect v-model="unitSelection" v-model:expanded-keys="expandedKeys" :options="unitTree"
-                    selection-mode="single"
-                    placeholder="Подразделение" show-clear filter filter-placeholder="Подразделение"
-                    class="f-field" data-testid="add-filter-unit" />
+        <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="add-filter-unit" />
         <Select v-model="group" :options="groupOptions" option-label="label" option-value="value"
                 placeholder="Функциональная группа" show-clear size="small" class="f-field"
                 data-testid="add-filter-group" />
@@ -56,22 +53,20 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import DraftSkippedList from './DraftSkippedList.vue'
+import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
-import TreeSelect from 'primevue/treeselect'
 import { computed, ref, watch } from 'vue'
 import type { Employee, LaunchPreviewRow } from '../api/endpoints'
-
-type OrgUnit = { id: number; parent_id: number | null; name: string; kind: string; path: string }
+import { orgSubtreeIds, useOrgUnits } from '../composables/useOrgUnits'
 
 const props = defineProps<{
   visible: boolean
   /** активные сотрудники, которых система запустит, — источник кандидатов */
   employees: Employee[]
-  orgUnits: OrgUnit[]
   /** состав черновика: кандидаты — все вне него */
   draftIds: number[]
   /** кого из вне черновика система не запустит — окно называет число и причины */
@@ -82,15 +77,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ add: [employeeId: number]; 'update:visible': [v: boolean] }>()
 
-const unitSelection = ref<Record<string, boolean>>({})
-/** дерево раскрыто целиком: свёрнутый корень прячет структуру, ради которой окно
- *  сделано (TreeSelect держит свои expandedKeys — признак `expanded` узла игнорирует);
- *  сворачивает — пользователь */
-const expandedKeys = ref<Record<string, boolean>>({})
-watch(() => props.orgUnits, (units) => {
-  const parents = units.map((u) => u.parent_id).filter((id): id is number => id != null)
-  expandedKeys.value = Object.fromEntries(parents.map((id) => [String(id), true]))
-}, { immediate: true })
+const unitId = ref<number | null>(null)
+/** справочник подразделений — тот же источник, что у общего выбора подразделения */
+const { units } = useOrgUnits()
 const group = ref<string | null>(null)
 const position = ref<string | null>(null)
 const q = ref('')
@@ -98,7 +87,7 @@ const q = ref('')
 // состояние сбрасывается при каждом открытии — данных от прошлого открытия нет
 watch(() => props.visible, (v) => {
   if (v) {
-    unitSelection.value = {}
+    unitId.value = null
     group.value = null
     position.value = null
     q.value = ''
@@ -107,38 +96,7 @@ watch(() => props.visible, (v) => {
 
 function close() { emit('update:visible', false) }
 
-// --- дерево подразделений: подпись узла — путь (в сложной структуре имена повторяются);
-//     раскрытие — управляемое (expandedKeys ниже) ---
-type UnitNode = { key: string; label: string; children: UnitNode[] }
-const unitTree = computed<UnitNode[]>(() => {
-  const byParent = new Map<number | null, OrgUnit[]>()
-  for (const u of props.orgUnits) {
-    const key = u.parent_id ?? null
-    byParent.set(key, [...(byParent.get(key) || []), u])
-  }
-  const build = (parentId: number | null): UnitNode[] =>
-    (byParent.get(parentId) || [])
-      .sort((a, b) => a.path.localeCompare(b.path, 'ru'))
-      .map((u) => ({ key: String(u.id), label: u.path, children: build(u.id) }))
-  return build(null)
-})
-
-/** поддерево выбранного подразделения: сотрудникам подразделения выбирается вся ветка */
-function subtreeIds(rootId: number): Set<number> {
-  const childrenOf = new Map<number, number[]>()
-  for (const u of props.orgUnits) {
-    if (u.parent_id != null) childrenOf.set(u.parent_id, [...(childrenOf.get(u.parent_id) || []), u.id])
-  }
-  const out = new Set<number>()
-  const walk = (id: number) => {
-    out.add(id)
-    for (const c of childrenOf.get(id) || []) walk(c)
-  }
-  walk(rootId)
-  return out
-}
-
-const unitById = computed(() => new Map(props.orgUnits.map((u) => [u.id, u] as const)))
+const unitById = computed(() => new Map(units.value.map((u) => [u.id, u] as const)))
 
 const groupOptions = computed(() =>
   [...new Set(props.employees.map((e) => e.functional_group).filter(Boolean))]
@@ -150,8 +108,9 @@ const positionOptions = computed(() =>
 /** кандидаты: вне черновика, под фильтрами; единица включает поддерево.
  *  Сотрудник относится к подразделению по id (имена подразделений не уникальны) */
 const candidates = computed(() => {
-  const selectedUnit = Number(Object.keys(unitSelection.value)[0] || 0)
-  const allowed = selectedUnit ? subtreeIds(selectedUnit) : null
+  // выбранный узел — вместе со всеми вложенными (кандидаты отобраны на сервере,
+  // поддерево здесь считает окно)
+  const allowed = unitId.value != null ? orgSubtreeIds(units.value, unitId.value) : null
   const needle = q.value.trim().toLowerCase()
   return props.employees
     .filter((e) => !props.draftIds.includes(e.id))

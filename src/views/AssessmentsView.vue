@@ -28,8 +28,7 @@
           <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
                   option-value="value" placeholder="Сотрудник" show-clear size="small"
                   class="f-field" data-testid="hub-employee" />
-          <Select v-model="fUnit" :options="unitOptions" placeholder="Подразделение"
-                  show-clear size="small" class="f-field" data-testid="hub-unit" />
+          <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="hub-unit" />
           <label v-if="hasSubordinates" class="filter-toggle">
             <Checkbox v-model="subordinatesOnly" binary input-id="f-sub" data-testid="subordinates-filter" />
             по моим подчинённым
@@ -172,6 +171,8 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
+import { orgSubtreeIds, useOrgUnits } from '../composables/useOrgUnits'
 import FilterChips from '../components/FilterChips.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
 import SessionReviewDialog from '../components/SessionReviewDialog.vue'
@@ -428,7 +429,7 @@ const subordinatesOnly = ref(false)
 const q = ref('')
 const fType = ref<string | null>(null)
 const fEmployee = ref<number | null>(null)
-const fUnit = ref<string | null>(null)
+const unitId = ref<number | null>(null)
 
 /** все строки хаба под общими фильтрами (подчинённые, поиск, тип, сотрудник,
  *  подразделение); состояние поверх них выбирает фильтр состояния */
@@ -445,7 +446,7 @@ const commonRows = computed<HubRow[]>(() => {
       || r.typeTitle.toLowerCase().includes(needle))) return false
     if (fType.value && r.typeKey !== fType.value) return false
     if (fEmployee.value && r.employeeId !== fEmployee.value) return false
-    if (fUnit.value && r.unit !== fUnit.value) return false
+    if (unitNames.value && !unitNames.value.has(r.unit)) return false
     return true
   })
 })
@@ -481,12 +482,12 @@ const employeeOptions = computed(() => {
   }
   return [...seen.entries()].map(([value, label]) => ({ label, value }))
 })
-const unitOptions = computed(() => {
-  const units = new Set<string>()
-  for (const a of mineRows.value) {
-    if (a.subject?.org_unit) units.add(a.subject.org_unit)
-  }
-  return [...units]
+/** выбранный узел — вместе со всеми вложенными: строка любой командой внутри него */
+const { units } = useOrgUnits()
+const unitNames = computed(() => {
+  if (!unitId.value) return null
+  const inside = orgSubtreeIds(units.value, unitId.value)
+  return new Set(units.value.filter((u) => inside.has(u.id)).map((u) => u.name))
 })
 
 /** ссылка «← К моим заданиям» из блока сессии карточки (?employee=N): хаб

@@ -33,6 +33,9 @@
                 show-clear class="f-field" data-testid="staff-group-filter" @change="load" />
         <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
                 show-clear class="f-field" data-testid="staff-grade-filter" @change="load" />
+        <!-- подразделение — дерево любой глубины; узел означает узел со всеми вложенными -->
+        <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="staff-unit-filter"
+                           @update:model-value="load" />
         <label v-if="auth.me?.has_subordinates" class="mine-toggle">
           <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
         </label>
@@ -90,6 +93,9 @@
                 show-clear class="f-field" data-testid="staff-group-filter" @change="load" />
         <Select v-model="grade" :options="grades" placeholder="Грейд" size="small"
                 show-clear class="f-field" data-testid="staff-grade-filter" @change="load" />
+        <!-- подразделение — дерево любой глубины; узел означает узел со всеми вложенными -->
+        <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="staff-unit-filter"
+                           @update:model-value="load" />
         <Select v-model="team" :options="teamOptions" placeholder="Команда" size="small"
                 show-clear class="f-field" data-testid="anketa-team-filter" />
         <Select v-model="anketaState" :options="anketaStateOptions" option-label="label"
@@ -185,6 +191,7 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
 import { computed, h, onMounted, ref, watch, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -246,6 +253,7 @@ function clearSelection() { selectedKeys.value = new Set() }
 const q = ref('')
 const group = ref<string | null>(null)
 const grade = ref<string | null>(null)
+const unitId = ref<number | null>(null)
 // руководителю сразу показываем ПОДЧИНЁННЫХ (боль заказчика 17.11: «как найти
 // своих»); переключатель в фильтрах возвращает всех
 const mineOnly = ref(false)
@@ -450,6 +458,7 @@ async function load() {
   if (q.value) params.q = q.value
   if (group.value) params.functional_group = group.value
   if (grade.value) params.grade = grade.value
+  if (unitId.value) params.org_unit_id = unitId.value
   if (mineOnly.value) params.scope = 'mine'
   if (startableOnly.value) params.can_start_assessment = true
   baseRows.value = await staffApi.listEmployees(

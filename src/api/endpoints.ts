@@ -246,13 +246,20 @@ export const authApi = {
   },
 }
 
+/** Подразделение из «Оргструктуры»: уровень — глубина в дереве; сотрудники —
+ *  активные в самом подразделении и с вложенными */
+export type OrgUnit = {
+  id: number; parent_id: number | null; name: string; kind: string; path: string
+  level: number; employees: number; employees_total: number
+}
+
 export const staffApi = {
   async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
     const { data, error } = await client.GET('/staff/employees', { params: { query: params as never } })
     if (error) raise(error, '/staff/employees')
     return data as never
   },
-  async orgUnits(): Promise<{ id: number; parent_id: number | null; name: string; kind: string; path: string }[]> {
+  async orgUnits(): Promise<OrgUnit[]> {
     const { data, error } = await client.GET('/staff/org-units')
     if (error) raise(error, '/staff/org-units')
     return data as never
@@ -1609,6 +1616,8 @@ export const assignmentsApi = {
 export type RegistryFilters = {
   kind?: string; status?: string; assignee_id?: number; subject_id?: number
   launch_id?: number; assignment_id?: number
+  /** объект — в подразделении или любом его потомке */
+  org_unit_id?: number
   /** задания сессий через запятую — ссылка-«изучить» из диалога аннулирования */
   session_ids?: string
   overdue?: boolean; q?: string; page?: number; page_size?: number

@@ -23,6 +23,7 @@ export const SECTION_LABELS: Record<string, string> = {
   users: 'Пользователи и роли', rights: 'Права доступа',
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
+  'org-structure': 'Оргструктура',
   'schemas-coverage': 'Покрытие схем',
   reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
   'state-machines': 'Схемы переходов',
@@ -33,7 +34,9 @@ export const SECTION_LABELS: Record<string, string> = {
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
 export const MENU_GROUPS: { key: string; title: string; icon: string; sections: MenuSection[] }[] = [
   { key: 'access', title: 'Доступ', icon: 'pi pi-user-edit',
-    sections: [section('users', 'Пользователи и роли'), section('rights', 'Права доступа')] },
+    // оргструктура: уровни правятся через общие настройки — раздел за правом настроек
+    sections: [section('users', 'Пользователи и роли'), section('rights', 'Права доступа'),
+      section('org-structure', 'Оргструктура', 'ROLE_U_SETTINGS')] },
   { key: 'cycle', title: 'Цикл ревью', icon: 'pi pi-cog',
     sections: [section('settings', 'Настройки цикла'), section('rules', 'Правила повышений')] },
   { key: 'competencies', title: 'Компетенции', icon: 'pi pi-briefcase', sections: [
