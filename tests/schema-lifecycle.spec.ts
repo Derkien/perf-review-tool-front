@@ -725,7 +725,10 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       { employee_id: 5, name: 'Логинов Пётр', email: 'l@itgri.ru', needs_replacement: false,
         removable: true, stuck_sessions: 0, restorable: 2 },
       { employee_id: 6, name: 'Смирнов Сергей', email: 's@itgri.ru', needs_replacement: false,
-        removable: true, stuck_sessions: 0, restorable: 0 }] } }))
+        removable: true, stuck_sessions: 0, restorable: 0 },
+      // без права восстановление недоступно (409) — действия в строке нет
+      { employee_id: 7, name: 'Егоров Егор', email: 'e@itgri.ru', needs_replacement: false,
+        no_right: true, removable: true, stuck_sessions: 0, restorable: 3 }] } }))
     ;(competenciesApi.assessorImpact as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...emptyImpact(), employee_id: 5, types: { soft: { ...emptyImpact().types.soft,
         restorable: [
@@ -744,6 +747,7 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
       const action = dialog(w).find('[data-testid="assessor-restore-5"]')
       expect(action.text()).toBe('Вернуть подтверждения · 2')
       expect(dialog(w).find('[data-testid="assessor-restore-6"]').exists()).toBe(false)
+      expect(dialog(w).find('[data-testid="assessor-restore-7"]').exists()).toBe(false)
       await action.trigger('click')
       await settle()
       const [question] = ask.mock.calls[0] as unknown as [{

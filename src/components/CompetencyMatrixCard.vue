@@ -314,8 +314,10 @@
                       size="small" severity="danger" aria-label="Убрать" v-tooltip.top="'Убрать из оценщиков'"
                       :disabled="assessorsBusy" @click="removeAssessorRow(a)" />
               <!-- есть нетронутые стороны на повторном подтверждении после его
-                   исключения — подтверждения можно вернуть «как было» -->
-              <Button v-if="!assessorsReadonly && a.restorable"
+                   исключения — подтверждения можно вернуть «как было»; только
+                   способному: деактивированному и без права восстановление
+                   недоступно (409) — неприменимое действие не показываем -->
+              <Button v-if="!assessorsReadonly && a.restorable && !a.needs_replacement && !a.no_right"
                       :label="`Вернуть подтверждения · ${a.restorable}`" text rounded size="small"
                       severity="help" :disabled="assessorsBusy"
                       :data-testid="`assessor-restore-${a.employee_id}`"
