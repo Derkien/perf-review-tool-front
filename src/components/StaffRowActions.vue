@@ -1,6 +1,8 @@
 <template>
   <div class="row-actions">
-    <Button icon="pi pi-user" size="small" text rounded aria-label="Профиль сотрудника"
+    <!-- профиль — только когда он смотрящему открыт: без права клик вёл на пустую
+         карточку (change assessment-deep-links-scope; вердикт — can_view_profile сервера) -->
+    <Button v-if="canViewProfile" icon="pi pi-user" size="small" text rounded aria-label="Профиль сотрудника"
             v-tooltip.top="'Профиль сотрудника'" data-testid="staff-act-profile"
             @click.stop="$emit('profile')" />
     <Button icon="pi pi-users" size="small" text rounded severity="success"
@@ -31,6 +33,7 @@ const props = defineProps<{
   canBroadcast: boolean
   canSend: boolean
   sendWindow: boolean
+  canViewProfile: boolean
   stageLabel?: string
 }>()
 

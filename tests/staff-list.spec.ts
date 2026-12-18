@@ -23,9 +23,9 @@ vi.mock('../src/api/endpoints', () => ({
   staffApi: {
     listEmployees: vi.fn(async () => [
       { id: 1, full_name: 'Алёшин Алёша', functional_group: 'backend', grade: 'Основной 1',
-        org_unit: 'Группа X', manager: 'Лидеров Лид' },
+        org_unit: 'Группа X', manager: 'Лидеров Лид', can_view_profile: true },
       { id: 2, full_name: 'Борисов Борис', functional_group: 'backend', grade: 'Основной 1',
-        org_unit: 'Группа X', manager: 'Лидеров Лид' },
+        org_unit: 'Группа X', manager: 'Лидеров Лид', can_view_profile: true },
     ]),
   },
 }))
@@ -148,7 +148,7 @@ describe('StaffListView: список по ссылке (?ids=…)', () => {
 const ROW_ALL = { canToggleCycle: true, canBroadcast: true, canSend: true, sendWindow: true }
 
 function rowProps(over = {}) {
-  return { excluded: false, ...ROW_ALL, stageLabel: 'сбор ачивок', ...over }
+  return { excluded: false, ...ROW_ALL, canViewProfile: true, stageLabel: 'сбор ачивок', ...over }
 }
 
 describe('StaffRowActions (fixes8)', () => {
@@ -189,6 +189,13 @@ describe('StaffRowActions (fixes8)', () => {
     expect(w.find('.pi-ban').exists()).toBe(false)
     expect(w.find('.pi-user-plus').exists()).toBe(false)
     expect(w.find('.pi-send').exists()).toBe(false) // окно закрыто
+  })
+
+  it('без права просмотра профиля иконки профиля нет (canViewProfile — вердикт сервера)', () => {
+    const w = mount(StaffRowActions, { props: rowProps({ canViewProfile: false }) })
+    expect(w.find('[data-testid="staff-act-profile"]').exists()).toBe(false)
+    // остальные действия строки на месте
+    expect(w.find('[data-testid="staff-act-peers"]').exists()).toBe(true)
   })
 
   it('клики эмитят действия', async () => {
@@ -267,6 +274,19 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
       .not.toContain('cursor')
     await w.find('[data-testid="staff-act-profile"]').trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/staff/1')
+  })
+
+  it('строка без права просмотра профиля (can_view_profile: false) — без действия «Профиль»', async () => {
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { id: 1, full_name: 'Алёшин Алёша', can_view_profile: false },
+      { id: 2, full_name: 'Борисов Борис', can_view_profile: true },
+    ])
+    const w = mountPage()
+    await new Promise((r) => setTimeout(r, 20))
+    const rows = w.findAll('[data-testid="staff"] tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.find('[data-testid="staff-act-profile"]').exists()).toBe(false)
+    expect(rows[1]!.find('[data-testid="staff-act-profile"]').exists()).toBe(true)
   })
 
   it('плавающая панель появляется только при выборе сотрудников', async () => {

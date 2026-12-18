@@ -92,7 +92,7 @@ describe('вкладка «Ревью» — по праву на результ�
   it('без права (исполнитель по разрешению с ролью employee) вкладки нет — результат и не запрашивается',
     async () => {
       vi.mocked(staffApi.card).mockResolvedValueOnce(
-        { full_name: 'Тестов Т.Т.', permissions: { review: false } } as never)
+        { full_name: 'Тестов Т.Т.', permissions: { profile: true, review: false } } as never)
       openAt('/staff/5/comp')
       await flushPromises()
       expect(tabValues()).toEqual(['overview', 'comp'])
@@ -104,5 +104,33 @@ describe('вкладка «Ревью» — по праву на результ�
     openAt('/staff/5/comp')
     await flushPromises()
     expect(tabValues()).toContain('review')
+  })
+})
+
+describe('вкладка «Обзор» — по праву просмотра профиля (permissions.profile)', () => {
+  it('исполнителю без права роли вкладки нет, карточка открывается на «Компетенциях»', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { full_name: 'Тестов Т.Т.', permissions: { profile: false } } as never)
+    openAt('/staff/5')
+    await flushPromises()
+    expect(replaceMock).toHaveBeenCalledWith('/staff/5/comp')
+    expect(tabValues()).toEqual(['comp'])
+  })
+
+  it('на «Компетенциях» адрес не переписывается', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { full_name: 'Тестов Т.Т.', permissions: { profile: false } } as never)
+    openAt('/staff/5/comp?session=7')
+    await flushPromises()
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+
+  it('с правом профиля вкладка «Обзор» на месте', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { full_name: 'Тестов Т.Т.', permissions: { profile: true } } as never)
+    openAt('/staff/5')
+    await flushPromises()
+    expect(replaceMock).not.toHaveBeenCalled()
+    expect(tabValues()).toContain('overview')
   })
 })

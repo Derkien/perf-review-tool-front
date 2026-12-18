@@ -123,12 +123,13 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
 })
 // адрес — реактивный, как настоящий route: вкладка слушает ?launch_id (ссылка на
 // сессии запуска), а снятие фильтра убирает параметр через router.replace
-const { routeMock, routerReplace } = await vi.hoisted(async () => {
+const { routeMock, routerReplace, routerPush } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     routeMock: reactive({ path: '/admin', query: {} as Record<string, string>,
                          params: {} as Record<string, string> }),
     routerReplace: vi.fn(async () => undefined),
+    routerPush: vi.fn(async () => undefined),
   }
 })
 
@@ -159,7 +160,7 @@ vi.mock('../src/api/endpoints', () => ({
 }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({
-    push: vi.fn(), replace: routerReplace,
+    push: routerPush, replace: routerReplace,
     // адрес полного списка сотрудников — как в hash-роутере: путь + строка запроса
     // (пустой запрос — без «?»)
     resolve: (to: { path: string; query: Record<string, string> }) => {
@@ -334,6 +335,15 @@ describe('реестр сессий (2.3)', () => {
     const w2 = mountTab()
     await settle()
     expect(w2.find('[data-testid="row-annul-21"]').exists()).toBe(false)
+  })
+
+  it('«Открыть карточку» из строки реестра ведёт на сессию строки, а не на обзор профиля', async () => {
+    // точечные действия реестра — колонка администратора
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    await w.find('[aria-label="Открыть карточку"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/staff/5?session=21')
   })
 
   // «запуск → сессии → задания» читается и из реестра (assessment-launch-linkage)

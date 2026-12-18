@@ -152,9 +152,11 @@
       <Column v-if="isAdmin" header="Действия" style="width: 156px">
         <template #body="{ data: s }">
           <span class="acts">
+            <!-- карточка — на сессии строки, а не на обзоре профиля
+                 (change assessment-deep-links-scope) -->
             <i class="pi pi-user act" aria-label="Открыть карточку"
                v-tooltip.top="'Открыть карточку сотрудника'"
-               @click="router.push(`/staff/${s.employee.id}`)" />
+               @click="router.push(`/staff/${s.employee.id}?session=${s.id}`)" />
             <!-- задания сессии: кто какое задание получил и в каком оно состоянии -->
             <i class="pi pi-list act" :data-testid="`row-tasks-${s.id}`" aria-label="Задания"
                v-tooltip.top="'Задания сессии: этапы, исполнители, состояния'"

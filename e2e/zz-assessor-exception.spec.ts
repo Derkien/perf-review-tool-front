@@ -4,9 +4,12 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { activeSoftMatrix, adminAuth, employeeId, login, markAll, notifications,
   resetFreshSessions, sessions, setSoftRegistry, sideComment, syncRole, userAuth } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
+import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
+import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { SchemasPage } from './pages/SchemasPage'
+import { StaffListPage } from './pages/StaffListPage'
 import { SessionResponsiblesDialog } from './pages/SessionResponsiblesDialog'
 import { SidePermissionDialog } from './pages/SidePermissionDialog'
 
@@ -21,6 +24,9 @@ import { SidePermissionDialog } from './pages/SidePermissionDialog'
  * в хабе исполнителя метка «по разрешению», в разметке плашка → отметки и
  * подтверждение стороны → возврат стороны и отмена разрешения → сторона снова под
  * угрозой, исполнителю уведомление.
+ * 5.3 (assessment-deep-links-scope): исполнителю открыта только работа по его
+ * сессии — карточка без «Обзора», ссылка уведомления и ссылки админских реестров
+ * ведут на сессию, в «Сотрудниках» чужой профиль не предлагается.
  * 5.2: «Заменить…» из блока решения открывает ответственные стороны, назначение
  * запасного снимает угрозу; строка реестра версии называет сессии, ждущие решения.
  *
@@ -259,5 +265,61 @@ test.describe('Исполнитель по разрешению админист
     await openRegistry()
     await expect(dzubaLink()).toHaveCount(0)
     await shot(page, '13-registry-after-replace')
+  })
+  test('5.3 исполнителю без права роли открыта только работа по его сессии: ссылки ведут на сессию, обзор профиля закрыт (assessment-deep-links-scope)', async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    const subject = await employeeId(request, SUBJECT)
+    const sessionId = await world(request, auth, subject, 'solo')
+
+    // назначение пришло до снятия роли: ссылка уведомления — карточка с этой сессией
+    const target = `/staff/${subject}?session=${sessionId}`
+    const notes = (await notifications(request, NO_RIGHT)).items
+    expect(notes.some((n) => n.event === 'assessment-responsible-assigned' && n.url === target),
+      'уведомление о назначении ведёт на сессию').toBe(true)
+    const noRight = await userAuth(request, NO_RIGHT)
+    const mine = (await (await request.get('/api/v1/assignments/mine', { headers: noRight })).json()) as
+      { id: number; kind: string; status: string; subject?: { id: number } }[]
+    const taskId = mine.find((a) => a.kind === 'competency-manager' && a.subject?.id === subject
+      && ['pending', 'notified'].includes(a.status))!.id
+
+    // карточка без параметра сессии — не обзор профиля, а «Компетенции»
+    const card = new EmployeeCardPage(page)
+    await login(page, NO_RIGHT)
+    await page.goto('about:blank')
+    await page.goto(`/#/staff/${subject}`)
+    await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp$`))
+    await expect(page.getByRole('tab', { name: /Обзор/ })).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: /Компетенции/ })).toBeVisible()
+    await shot(page, '14-executor-card-without-overview')
+
+    // ссылка уведомления — в карточку на его сессию
+    await page.goto(`/#${target}`)
+    await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
+    await expect(card.sessionCard).toBeVisible()
+    await shot(page, '15-executor-notification-target')
+
+    // «Сотрудники»: чужой профиль не предлагается, свой — на месте
+    const staff = new StaffListPage(page)
+    await staff.open()
+    await expect(staff.rows('Дзюба').getByTestId('staff-act-profile')).toHaveCount(0)
+    await expect(staff.rows('Логинов').getByTestId('staff-act-profile')).toBeVisible()
+    await shot(page, '16-executor-staff-list')
+
+    // администратор: ссылки реестров — в карточку на сессию строки, не на обзор
+    await login(page, ADMIN)
+    await page.goto('about:blank')
+    const registry = new AssessmentSessionsPage(page)
+    await registry.open()
+    await registry.row(`#${sessionId}`).locator('[aria-label="Открыть карточку"]').click()
+    await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
+    await expect(card.sessionCard).toBeVisible()
+    await shot(page, '17-sessions-registry-card-link')
+
+    const assignments = new AssignmentsPage(page)
+    await assignments.openAssignment(taskId)
+    await assignments.table.getByTestId('subject-link').click()
+    await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
+    await expect(card.sessionCard).toBeVisible()
+    await shot(page, '18-assignments-registry-card-link')
   })
 })

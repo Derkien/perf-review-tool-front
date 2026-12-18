@@ -68,6 +68,7 @@
                            :can-broadcast="!!cycleId && auth.can('ROLE_C_CYCLE_BROADCAST')"
                            :can-send="auth.can('ROLE_C_PEER_ASSIGNMENT')"
                            :send-window="sendWindow" :stage-label="activeStageLabel"
+                           :can-view-profile="!!e.can_view_profile"
                            @profile="openCard(e)" @peers="peersFor = e"
                            @notify="notifyTargets = [e.id]"
                            @send="sendTo([e.id])"

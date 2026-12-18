@@ -81,8 +81,12 @@
     </Column>
     <Column :header="peer ? 'Кого оценивают' : 'Объект'" sortable sort-field="subject">
       <template #body="{ data: a }">
+        <!-- оцениваемый — на сессии задания, а не на обзоре профиля
+             (change assessment-deep-links-scope) -->
         <span v-if="a.subject?.id" class="ulink" role="link" data-testid="subject-link"
-              @click="$router.push(`/staff/${a.subject.id}`)">{{ a.subject.name }}</span>
+              @click="router.push(a.session_id
+                ? `/staff/${a.subject.id}?session=${a.session_id}` : `/staff/${a.subject.id}`)"
+        >{{ a.subject.name }}</span>
         <span v-else class="muted">—</span>
       </template>
     </Column>

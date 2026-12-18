@@ -4,7 +4,11 @@
     <h1>{{ emp.full_name }}</h1>
     <Tabs :value="activeTab" @update:value="goTab">
       <TabList>
-        <Tab value="overview"><i class="pi pi-id-card" />&nbsp; Обзор</Tab>
+        <!-- «Обзор» — профиль сотрудника: только при праве просмотра (бэк:
+             permissions.profile). Исполнителю стороны, которому карточка открыта лишь
+             как работа по сессии, вкладка не показывается, карточка открывается на
+             «Компетенциях» (change assessment-deep-links-scope) -->
+        <Tab v-if="perms.profile" value="overview"><i class="pi pi-id-card" />&nbsp; Обзор</Tab>
         <Tab value="comp"><i class="pi pi-bolt" />&nbsp; Компетенции
           <Badge v-if="compActions" :value="compActions"
                  v-tooltip.top="'Есть действия по сессиям: разметка/подтверждение/утверждение'"
@@ -18,7 +22,7 @@
       </TabList>
       <TabPanels>
         <!-- ОБЗОР -->
-        <TabPanel value="overview">
+        <TabPanel v-if="perms.profile" value="overview">
           <Card style="max-width: 640px">
             <template #title>Профиль</template>
             <template #content>
@@ -144,6 +148,9 @@ async function load() {
   effLabels.value = pub.eff_param_labels || {}
   emp.value = await staffApi.card(id)
   perms.value = emp.value.permissions || {}
+  // без права просмотра профиля карточка живёт на «Компетенциях» — работа по сессии
+  if (!perms.value.profile && activeTab.value === 'overview')
+    router.replace(`/staff/${id}/comp`)
   cycles.value = await reviewsApi.cycles()
   await loadActions()
 }

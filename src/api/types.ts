@@ -1504,6 +1504,7 @@ export interface paths {
          * Employee Competency Dynamics
          * @description Динамика навыков: средний вес по датам разметок (менеджерская разметка)
          *     — только по пунктам активных версий схем (разметки старых версий не смешиваем).
+         *     Доступ — правилом радара (change assessment-deep-links-scope).
          */
         get: operations["employee_competency_dynamics_api_v1_competencies_employees__employee_id__dynamics_get"];
         put?: never;
@@ -3466,6 +3467,11 @@ export interface components {
         /** EmployeeCardOut */
         EmployeeCardOut: {
             /**
+             * Can View Profile
+             * @default true
+             */
+            can_view_profile: boolean;
+            /**
              * Efficiency
              * @default []
              */
@@ -3530,6 +3536,11 @@ export interface components {
          * @description Поля, видимые всем аутентифицированным (employee-безопасно).
          */
         EmployeeOut: {
+            /**
+             * Can View Profile
+             * @default true
+             */
+            can_view_profile: boolean;
             /** Email */
             email: string;
             /** Full Name */

@@ -143,9 +143,11 @@ vi.mock('../src/api/endpoints', () => ({
 }))
 // router.replace — снятие фильтра по заданию (?assignment_id=N) убирает параметр из адреса
 const routerReplace = vi.hoisted(() => vi.fn(async () => undefined))
+// router.push — «кого оценивают» ведёт в карточку на сессию задания
+const routerPush = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('vue-router', () => ({
   // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании)
-  useRouter: () => ({ push: vi.fn(), replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
   useRoute: () => routeMock,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
@@ -296,6 +298,14 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await yes.find('[data-testid="assignment-transitions-link-21"]').trigger('click')
     // синглтон окна получил именно это задание — реестр не уходит со своей страницы
     expect(useEntityTransitions().state.value).toEqual({ entityType: 'assignment', entityId: 21 })
+  })
+
+  it('«Кого оценивают» — ссылкой на сессию задания, а не на обзор профиля', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="subject-link"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/staff/5?session=6')
   })
 
   it('отмена из строки: подтверждение → запрос с точным id', async () => {
