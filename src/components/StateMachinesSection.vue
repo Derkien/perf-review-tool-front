@@ -38,11 +38,15 @@
             Состояния и переходы стейт-машины. Значок <b>i</b> у состояния — что на нём
             происходит, у линии — кто и при каких условиях переходит. Сплошная линия —
             переход вперёд, пунктирная — возврат; точка — начало линии, стрелка — её конец.
-            <template v-if="hasBadges">
-              Значки у линии: замок — переход за гейтом (янтарный — гейт включён, серый —
-              выключен), галочка — переход создаёт задания.
-            </template>
           </p>
+          <!-- легенда значков на линии: те же значки, что на схеме, с подписью словами
+               (заказчик 18.12: «значок замка не понятный, в легенде нет подписи») -->
+          <div v-if="hasBadges" class="muted sm-legend" data-testid="sm-legend">
+            <span>Значки на линии:</span>
+            <span class="sm-legend-item" data-testid="sm-legend-gate-on"><StateBadge kind="gate" :on="true" :size="18" /> Гейт включён — переход заблокирован, пока условие не выполнено</span>
+            <span class="sm-legend-item" data-testid="sm-legend-gate-off"><StateBadge kind="gate" :on="false" :size="18" /> Гейт выключен — условие не проверяется</span>
+            <span class="sm-legend-item" data-testid="sm-legend-assignments"><StateBadge kind="assignments" :size="18" /> Переход создаёт задания</span>
+          </div>
           <StateMachineDiagram :machine="machine" />
         </template>
         <StateMachineMatrix v-else :machine="machine" />
@@ -60,6 +64,7 @@ import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import StateBadge from './StateBadge.vue'
 import StateMachineDiagram from './StateMachineDiagram.vue'
 import StateMachineMatrix from './StateMachineMatrix.vue'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
@@ -105,6 +110,9 @@ const view = ref<'graph' | 'table'>('graph')
 .sm-desc { font-size: .85rem; margin: 0 0 10px; }
 .sm-title { margin: 4px 0 6px; font-size: 1.3rem; }
 .sm-view { margin-bottom: 10px; }
+/* легенда значков: значок и подпись — парой, пары переносятся */
+.sm-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .85rem; margin: 0 0 10px; }
+.sm-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 /* переключатель машин — прибит к верху прокрутки; фон закрывает то, что прокручивается под ним */
 .sm-types { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 8px;
   margin-bottom: 14px; padding: 8px 0; background: var(--p-content-background, #fff); }

@@ -494,6 +494,13 @@ describe('попапы графика: значок у линии, у состо
     expect(badge('gate', 'next0').exists()).toBe(false)
     expect(badge('assignments', 'next1').exists()).toBe(false)
     expect(badge('assignments', 'create').exists()).toBe(false)
+    // значок — настоящий SVG (иначе браузер его не рисует) с подсказкой при наведении —
+    // теми же словами, что подписи в легенде
+    expect(badge('gate', 'next1').element.namespaceURI).toBe('http://www.w3.org/2000/svg')
+    expect(badge('gate', 'next1').find('title').text()).toBe('Гейт выключен: условие не проверяется')
+    expect(badge('gate', 'next2').find('title').text())
+      .toBe('Гейт включён: переход заблокирован, пока условие не выполнено')
+    expect(badge('assignments', 'next0').find('title').text()).toBe('Переход создаёт задания')
     // значок — как значок i: открывает попап перехода; в попапе — состояние гейта
     await badge('gate', 'next1').trigger('click')
     const pop = w.find('[data-testid="sm-pop-next1"]').text()

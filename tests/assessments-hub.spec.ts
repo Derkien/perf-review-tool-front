@@ -1518,8 +1518,11 @@ describe('Раздел «Схемы переходов»: страница ци�
       // без гейта и заданий — без значков
       expect(badge('assignments', 'cancel').exists()).toBe(false)
       expect(badge('gate', 'create').exists()).toBe(false)
-      // подсказка объясняет значки
-      expect(w.text()).toContain('замок — переход за гейтом')
+      // легенда над графиком: значки с подписями словами
+      const legend = (name: string) => w.find(`[data-testid="sm-legend-${name}"]`)
+      expect(legend('gate-on').text()).toContain('Гейт включён — переход заблокирован, пока условие не выполнено')
+      expect(legend('gate-off').text()).toContain('Гейт выключен — условие не проверяется')
+      expect(legend('assignments').text()).toContain('Переход создаёт задания')
       // значок открывает попап перехода — с состоянием гейта
       await badge('gate', 'start').trigger('click')
       await settle()

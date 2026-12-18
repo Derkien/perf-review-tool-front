@@ -383,10 +383,20 @@ describe('раздел «Схемы переходов»: переключате
     // создание — из начальной точки, отмена — линией с точкой на источнике
     expect(diagram.find('[data-testid="sm-edge-create"]').exists()).toBe(true)
     expect(diagram.find('[data-testid="sm-edge-cancel"]').attributes('data-from')).toBe('preparation')
-    // переход за гейтом — значок в плашке линии с состоянием гейта; подсказка объясняет значки
+    // переход за гейтом — значок в плашке линии с состоянием гейта; над графиком — легенда:
+    // те же значки, с подписью словами (заказчик 18.12: «значок замка не понятный, в легенде
+    // нет подписи»)
     expect(diagram.find('[data-testid="sm-badge-gate-cancel"]').attributes('data-on')).toBe('true')
     expect(diagram.find('[data-testid="sm-badge-assignments-cancel"]').exists()).toBe(false)
-    expect(current.text()).toContain('замок — переход за гейтом')
+    const legend = current.find('[data-testid="sm-legend"]')
+    expect(legend.exists()).toBe(true)
+    // (текст пункта — вместе с содержимым значка: у галочки это её символ)
+    expect(legend.find('[data-testid="sm-legend-gate-on"]').text())
+      .toContain('Гейт включён — переход заблокирован, пока условие не выполнено')
+    expect(legend.find('[data-testid="sm-legend-gate-off"]').text()).toContain('Гейт выключен — условие не проверяется')
+    expect(legend.find('[data-testid="sm-legend-assignments"]').text()).toContain('Переход создаёт задания')
+    // в легенде — нарисованные значки, те же, что на схеме
+    expect(legend.findAll('svg.sm-badge')).toHaveLength(3)
   })
 
   it('каталог — один запрос на визит; после смены гейта в «Настройках цикла» перечитан, значок показывает новое состояние', async () => {
@@ -574,6 +584,8 @@ describe('страница машины', () => {
     expect(current.find('h1').text()).toBe('Схемы переходов')
     expect(current.find('.sm-title').text()).toBe('Ассесмент-сессия')
     expect(current.find('[data-testid="sm-type-assessment_session"]').attributes('aria-selected')).toBe('true')
+    // у машины без гейтов и заданий легенды значков нет
+    expect(current.find('[data-testid="sm-legend"]').exists()).toBe(false)
     expect(current.find('[data-testid="sm-diagram"]').exists()).toBe(true)
     for (const p of SESSION.places) {
       expect(current.find(`[data-testid="sm-node-${p.name}"]`).text()).toContain(p.label)

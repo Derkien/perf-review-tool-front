@@ -151,6 +151,11 @@ export class StateMachinesPage extends AdminPage {
     return this.page.getByTestId(`sm-badge-${kind}-${names}`)
   }
 
+  /** пункт легенды значков над графиком (только у машин с гейтами или заданиями) */
+  legendItem(name: 'gate-on' | 'gate-off' | 'assignments'): Locator {
+    return this.page.getByTestId(`sm-legend-${name}`)
+  }
+
   /** узел состояния графика по коду */
   node(name: string): Locator {
     return this.page.getByTestId(`sm-node-${name}`)

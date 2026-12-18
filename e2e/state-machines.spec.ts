@@ -167,6 +167,10 @@ test('схемы: переключатель машин на одной стра
   await expect(sm.edge('cancel', 'preparation')).toBeVisible()
   await expect(sm.edge('reopen')).toHaveAttribute('data-dir', 'back')
   await expect(sm.badge('assignments', 'start_self_review')).toBeVisible()
+  // легенда над графиком: те же значки с подписями словами
+  await expect(sm.legendItem('gate-on')).toContainText('Гейт включён — переход заблокирован, пока условие не выполнено')
+  await expect(sm.legendItem('gate-off')).toContainText('Гейт выключен — условие не проверяется')
+  await expect(sm.legendItem('assignments')).toContainText('Переход создаёт задания')
   const gate = sm.badge('gate', 'start_peer_review')
   await gate.click()
   await expect(sm.pop).toContainText('Гейт «ачивки у всех»')
