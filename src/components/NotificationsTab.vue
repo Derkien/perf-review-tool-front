@@ -243,7 +243,8 @@ async function toggleKind(k: NotificationKind) {
     okLabel: turningOff ? 'Выключить' : 'Включить',
     danger: turningOff,
   })
-  if (!ok) return
+  // ОК без инпута возвращает пустую строку, отмена — null (контракт useAppConfirm)
+  if (ok === null) return
   // настройка хранит весь список выключенных видов — правка уходит точным списком
   const off = kinds.value
     .filter((x) => (x.code === k.code ? turningOff : !x.enabled)).map((x) => x.code)

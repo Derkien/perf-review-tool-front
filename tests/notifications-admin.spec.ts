@@ -14,7 +14,8 @@ const { ask, catalog, putSettings } = vi.hoisted(() => {
     ...extra,
   })
   return {
-    ask: vi.fn(async () => true),
+    // как настоящий диалог: ОК без инпута — пустая строка, отмена — null
+    ask: vi.fn(async (): Promise<string | null> => ''),
     catalog: { channels: ['inapp'], kinds: [
       kind('cycle-closed', 'Цикл закрыт',
         { machine: 'review_cycle', machine_title: 'Цикл перф-ревью' }),
@@ -84,7 +85,7 @@ function setAuth(perms: string[]) {
 }
 beforeEach(() => {
   vi.clearAllMocks()
-  ask.mockResolvedValue(true)
+  ask.mockResolvedValue('')
   setActivePinia(createPinia())
 })
 
@@ -173,7 +174,7 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
     const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS'])
     await settle()
     // отказ — настройка не тронута
-    ask.mockResolvedValueOnce(null as unknown as boolean)
+    ask.mockResolvedValueOnce(null)
     toggle(w, 'cycle-closed').vm.$emit('update:modelValue', false)
     await settle()
     expect(adminApi.putSettings).not.toHaveBeenCalled()
@@ -203,7 +204,7 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
     // найдено глазами: после «Отмена» переключатель оставался выключенным, хотя вид включён
     const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS'])
     await settle()
-    ask.mockResolvedValueOnce(null as unknown as boolean)
+    ask.mockResolvedValueOnce(null)
     const sw = () => w.find('[data-testid="kind-toggle-cycle-closed"] [role="switch"]')
     await sw().trigger('change')  // клик по переключателю: нативный checkbox меняется → change
     await settle()
