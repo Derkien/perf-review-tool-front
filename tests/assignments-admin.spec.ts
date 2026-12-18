@@ -660,12 +660,13 @@ describe('AdminView: вкладки и настройки (9.4/9.7)', () => {
   // пункты меню по правам — AppLayout (admin-routing.spec.ts); здесь — раздел из URL
   // без своего права не открывается
   it('разделы заданийого контура без своих прав из URL не открываются', async () => {
+    // только право настроек — открыт первый доступный ему раздел, «Права доступа»
     setAuth(['ROLE_U_SETTINGS'])
     for (const section of ['reassessment', 'assignments', 'outbox']) {
       routeMock.params = { section }
       const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
       await settle()
-      expect(w.find('h1').text(), section).toBe('Пользователи и роли')
+      expect(w.find('h1').text(), section).toBe('Права доступа')
       w.unmount()
     }
     routeMock.params = {}

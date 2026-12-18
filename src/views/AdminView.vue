@@ -8,7 +8,7 @@
     <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
-        <TabPanel value="users" aria-label="Пользователи и роли">
+        <TabPanel v-if="open('users')" value="users" aria-label="Пользователи и роли">
           <div class="assign-row">
             <InputText v-model="assignEmail" placeholder="email сотрудника" size="small" />
             <Select v-model="assignRole" :options="roles" size="small" />
@@ -57,7 +57,7 @@
             </Column>
           </AppTable>
         </TabPanel>
-        <TabPanel value="settings" aria-label="Настройки цикла">
+        <TabPanel v-if="open('settings')" value="settings" aria-label="Настройки цикла">
           <!-- схема стадий переехала в раздел «Стейт-машины» (D9): здесь — ссылка на неё;
                валидаторы переходов остаются настройками. Схема цикла — только управляющим
                циклами (D26) -->
@@ -172,53 +172,53 @@
         </TabPanel>
         <!-- сущность: реестр (/admin/schemas) → карточка матрицы (…/:id — id любой
              версии пары); реестр живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
-        <TabPanel value="schemas" aria-label="Матрицы компетенций">
+        <TabPanel v-if="open('schemas')" value="schemas" aria-label="Матрицы компетенций">
           <KeepAlive include="CompetencySchemasTab">
             <CompetencyMatrixCard v-if="schemasMatrixId" :key="schemasMatrixId" :matrix-id="schemasMatrixId" />
             <CompetencySchemasTab v-else />
           </KeepAlive>
         </TabPanel>
-        <TabPanel value="types" aria-label="Типы компетенций">
+        <TabPanel v-if="open('types')" value="types" aria-label="Типы компетенций">
           <CompetencyTypesTab />
         </TabPanel>
-        <TabPanel value="dictionaries" aria-label="Справочники">
+        <TabPanel v-if="open('dictionaries')" value="dictionaries" aria-label="Справочники">
           <DictionariesTab />
         </TabPanel>
-        <TabPanel value="org-structure" aria-label="Оргструктура">
+        <TabPanel v-if="open('org-structure')" value="org-structure" aria-label="Оргструктура">
           <OrgStructureTab />
         </TabPanel>
-      <TabPanel value="schemas-coverage" aria-label="Покрытие схем">
+      <TabPanel v-if="open('schemas-coverage')" value="schemas-coverage" aria-label="Покрытие схем">
         <SchemasCoverageTab />
       </TabPanel>
         <!-- вкладка «Запуски» — сущность: список (/admin/reassessment), мастер
              (…/new), карточка (…/:id). Список живёт в KeepAlive — возврат из
              карточки показывает его с прежними фильтрами -->
-        <TabPanel value="reassessment" aria-label="Запуски">
+        <TabPanel v-if="open('reassessment')" value="reassessment" aria-label="Запуски">
           <KeepAlive include="ReassessmentTab">
             <LaunchWizardView v-if="launchEntity === 'new'" />
             <LaunchView v-else-if="launchId" :key="launchId" :launch-id="launchId" />
             <ReassessmentTab v-else />
           </KeepAlive>
         </TabPanel>
-        <TabPanel value="assessment-sessions" aria-label="Ассесмент-сессии">
+        <TabPanel v-if="open('assessment-sessions')" value="assessment-sessions" aria-label="Ассесмент-сессии">
           <AssessmentSessionsTab />
         </TabPanel>
-        <TabPanel value="assignments" aria-label="Задания">
+        <TabPanel v-if="open('assignments')" value="assignments" aria-label="Задания">
           <AdminAssignmentsTab />
         </TabPanel>
         <!-- схемы стейт-машин и журнал переходов — два раздела (D7, D19): схемы несут
              свой заголовок (страница машины — с крошкой назад); заголовок журнала —
              как у всех разделов -->
-        <TabPanel value="state-machines" aria-label="Схемы переходов">
+        <TabPanel v-if="open('state-machines')" value="state-machines" aria-label="Схемы переходов">
           <StateMachinesSection />
         </TabPanel>
-        <TabPanel value="transitions-journal" aria-label="Журнал переходов">
+        <TabPanel v-if="open('transitions-journal')" value="transitions-journal" aria-label="Журнал переходов">
           <TransitionsJournalSection />
         </TabPanel>
-        <TabPanel value="activity" aria-label="Активность и аудит">
+        <TabPanel v-if="open('activity')" value="activity" aria-label="Активность и аудит">
           <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы своя шапка —
                название и описание; «Обновить» — в прибитом блоке фильтров таблицы -->
-          <section class="journal">
+          <section v-if="auth.can('ROLE_R_ACTIVITY')" class="journal">
             <div class="journal-head">
               <div>
                 <h2 class="journal-title">Действия пользователей (навигация)</h2>
@@ -270,7 +270,7 @@
             </Column>
           </AppTable>
           </section>
-          <section class="journal">
+          <section v-if="auth.can('ROLE_R_AUDIT')" class="journal">
             <div class="journal-head">
               <div>
                 <h2 class="journal-title">Аудит изменений (с diff)</h2>
@@ -322,13 +322,13 @@
           </AppTable>
           </section>
         </TabPanel>
-        <TabPanel value="notifications" aria-label="Уведомления">
+        <TabPanel v-if="open('notifications')" value="notifications" aria-label="Уведомления">
           <NotificationsTab />
         </TabPanel>
-        <TabPanel value="outbox" aria-label="Лог рассылки">
+        <TabPanel v-if="open('outbox')" value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
         </TabPanel>
-        <TabPanel value="rights" aria-label="Права доступа">
+        <TabPanel v-if="open('rights')" value="rights" aria-label="Права доступа">
           <p class="muted">
             Матрица прав: роли × пермишены (fixes5). Роль <b>{{ superuserRole }}</b> — неявный
             суперпользователь (все права всегда) и в матрице не нуждается. Изменения применяются
@@ -356,7 +356,7 @@
             </AppTable>
           </div>
         </TabPanel>
-        <TabPanel value="rules" aria-label="Правила повышений">
+        <TabPanel v-if="open('rules')" value="rules" aria-label="Правила повышений">
           <div class="settings">
             <label>Кулдаун повышений (мес) <InputNumber v-model="r.raise_cooldown_months" @update:model-value="saveRules" /></label>
             <label>Запрет двух подряд
@@ -422,7 +422,10 @@ const toast = useToast()
 const auth = useAuth()
 
 // --- URL-роутинг подразделов админки: раздел = параметр пути, рефреш сохраняет ---
-const { section: activeSection } = useAdminMenu()
+const { sections: openSections, section: activeSection } = useAdminMenu()
+/** панель без права не монтируется: не грузит запретное и не бьётся об отказы — вход в
+ *  админку ограниченными правами (например, одним правом журнала рассылки) чист */
+const open = (key: string) => openSections.value.includes(key)
 const route = useRoute()
 const router = useRouter()
 /** сущность раздела «Матрицы»: id любой версии пары → карточка (/admin/schemas/12) */
@@ -537,7 +540,16 @@ const permissionGroups = computed(() => {
 })
 
 onMounted(async () => {
-  users.value = await adminApi.users()
+  // грузит своё только открытая панель (панель без права не монтируется)
+  if (open('users')) users.value = await adminApi.users()
+  if (open('settings')) await loadSettings()
+  loadActivity()
+  loadAudit()
+})
+
+/** настройки цикла, правила и матрица прав — панели «Настройки цикла», «Правила
+ *  повышений», «Права доступа» и «Оргструктура» (одно право настроек) */
+async function loadSettings() {
   const st = await adminApi.settings()
   s.value = { self_min_ach: st.self_min_ach, self_max_ach: st.self_max_ach,
     self_max_chars: st.self_max_chars, peers_min: st.peers_min, peers_max: st.peers_max }
@@ -558,9 +570,7 @@ onMounted(async () => {
                             max_per_assignment: 5 },
                ...(st.competency_reassessment as any) }
   await loadRights()
-  loadActivity()
-  loadAudit()
-})
+}
 
 async function loadRights() {
   catalog.value = await adminApi.permissionsCatalog()
@@ -584,6 +594,7 @@ async function toggleRight(role: string, perm: string) {
 }
 
 async function loadActivity() {
+  if (!auth.can('ROLE_R_ACTIVITY')) return
   actLoading.value = true
   try {
     const res = await adminApi.activity({
@@ -606,6 +617,7 @@ function onActSearch() {
 }
 
 async function loadAudit() {
+  if (!auth.can('ROLE_R_AUDIT')) return
   audLoading.value = true
   try {
     const res = await adminApi.audit({

@@ -234,10 +234,12 @@ describe('вкладка админки (2.1)', () => {
   it('раздел «Ассесмент-сессии» открывается по праву reassessment; без права — нет', async () => {
     // пункт меню — в AppLayout (admin-routing.spec.ts); здесь — раздел из URL не активен без права
     routeMock.params = { section: 'assessment-sessions' }
+    // только право настроек: первый доступный раздел — «Права доступа» (пользователи —
+    // за правом их чтения)
     setAuth('admin', ['ROLE_U_SETTINGS'])
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    expect(w.find('h1').text()).toBe('Пользователи и роли')
+    expect(w.find('h1').text()).toBe('Права доступа')
     w.unmount()
 
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
@@ -249,7 +251,7 @@ describe('вкладка админки (2.1)', () => {
 
   it('журналы «Активность и аудит» — единая шапка (название, описание); «Обновить» каждой таблицы — в прибитом блоке фильтров', async () => {
     routeMock.params = { section: 'activity' }
-    setAuth('admin', [])
+    setAuth('admin', ['ROLE_R_ACTIVITY', 'ROLE_R_AUDIT'])
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
     expect(w.find('h1').text()).toBe('Активность и аудит')

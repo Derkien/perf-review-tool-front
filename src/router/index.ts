@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import { setUnauthorizedHandler } from '../api/client'
+import { ADMIN_ENTRY_PERMS } from '../layouts/adminMenu'
 
 const Login = () => import('../views/LoginView.vue')
 const Layout = () => import('../layouts/AppLayout.vue')
@@ -39,9 +40,7 @@ const routes = [
         // подразделы админки — URL-роуты (/admin/dictionaries…): рефреш сохраняет
         // раздел; вкладки имеют собственные права, вход — по любому из списка
         component: () => import('../views/AdminView.vue'),
-        meta: { perm: ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX',
-                       'ROLE_U_COMPETENCY_REASSESSMENT', 'ROLE_U_ASSIGNMENTS',
-                       'ROLE_R_DELIVERY_LOG'] } },
+        meta: { perm: ADMIN_ENTRY_PERMS } },
       { path: 'notifications', component: () => import('../views/NotificationsView.vue') },
     ],
   },

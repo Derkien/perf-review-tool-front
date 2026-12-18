@@ -101,14 +101,14 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
 
   // меню разделов — в боковой колонке (AppLayout, ниже); страница показывает заголовок раздела
   it('дефолт — /admin/users: открыт первый доступный раздел', async () => {
-    setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
+    setAuth(['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(w.find('h1').text()).toBe('Пользователи и роли')
   })
 
   it('URL восстанавливает раздел: section=dictionaries открывает «Справочники»', async () => {
-    setAuth(['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
+    setAuth(['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX'])
     routeState.params = { section: 'dictionaries' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
@@ -116,19 +116,22 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
   })
 
   it('раздел без права в URL заменяется первым доступным (replace на честный путь)', async () => {
-    setAuth(['ROLE_U_SETTINGS'])  // нет ROLE_U_COMPETENCY_MATRIX
+    // нет ROLE_U_COMPETENCY_MATRIX; пользователи — за правом их чтения, его тоже нет:
+    // первый доступный для управляющего настройками — «Права доступа»
+    setAuth(['ROLE_U_SETTINGS'])
     routeState.params = { section: 'dictionaries' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(w.find('h1').text()).toBe('Пользователи и роли')
-    expect(replaceMock).toHaveBeenCalledWith('/admin/users')
+    expect(w.find('h1').text()).toBe('Права доступа')
+    expect(replaceMock).toHaveBeenCalledWith('/admin/rights')
   })
 })
 
 describe('AppLayout: меню админки — группы в боковой колонке (приёмка 16.12)', () => {
   // ROLE_R_AUDIT — пункт «Журнал переходов» (ред. 3: журнал за правом чтения аудита)
-  const ALL_PERMS = ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
-                     'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG', 'ROLE_R_AUDIT']
+  const ALL_PERMS = ['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX',
+                     'ROLE_U_COMPETENCY_REASSESSMENT', 'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG',
+                     'ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -167,6 +170,24 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
   })
 
+  it('вход в админку ограниченными правами: панели без права не монтируются и не спрашивают запретное', async () => {
+    // сценарий change notifications-admin-registry («вход без права общих настроек»): одним
+    // правом журнала рассылки — чистый вход; до правила «раздел без права не монтируется»
+    // панели стреляли запретными запросами и вход сыпался тостами «недостаточно прав»
+    setAuth(['ROLE_R_DELIVERY_LOG'])
+    const { adminApi } = await import('../src/api/endpoints')
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    // открыт первый доступный раздел, URL — честный
+    expect(w.find('h1').text()).toBe('Схемы переходов')
+    expect(replaceMock).toHaveBeenCalledWith('/admin/state-machines')
+    expect(w.find('[aria-label="Пользователи и роли"]').exists()).toBe(false)
+    for (const forbidden of [adminApi.users, adminApi.settings, adminApi.permissionsCatalog,
+                             adminApi.activity, adminApi.audit]) {
+      expect(forbidden).not.toHaveBeenCalled()
+    }
+  })
+
   it('«Оргструктура» — за правом настроек: без права пункта в меню нет', async () => {
     // уровни правятся через общие настройки — раздел видит управляющий настройками
     const w = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_U_SETTINGS'))
@@ -183,10 +204,35 @@ describe('AppLayout: меню админки — группы в боковой 
     const labels = noRight.findAll('.p-panelmenu-item-label').map((t) => t.text())
     expect(labels).not.toContain('Уведомления')
     expect(labels).not.toContain('Лог рассылки')
-    // разделы без права в меню (настройки, схемы переходов, активность) — всем, кто входит в админку
+    // раздел видит тот, кто вправе читать его данные: разделы без права в меню нет
     const only = mountLayout(['ROLE_R_DELIVERY_LOG']).findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(only).toContain('Уведомления')
-    expect(only).toContain('Лог рассылки')
+    expect(only).toEqual(['Схемы переходов', 'Уведомления', 'Лог рассылки'])
+  })
+
+  it('разделы «Пользователи и роли» и «Активность и аудит» — за правом чтения их данных', async () => {
+    // пользователи — ROLE_R_USERS; журналы — любой из двух; настройки — право настроек
+    const labels = (perms: string[]) =>
+      mountLayout(perms).findAll('.p-panelmenu-item-label').map((t) => t.text())
+    const settingsOnly = labels(['ROLE_U_SETTINGS'])
+    expect(settingsOnly).not.toContain('Пользователи и роли')
+    expect(settingsOnly).not.toContain('Активность и аудит')
+    expect(settingsOnly).toContain('Права доступа')
+    expect(settingsOnly).toContain('Настройки цикла')
+    const auditOnly = labels(['ROLE_R_AUDIT'])
+    expect(auditOnly).toContain('Активность и аудит')
+    expect(auditOnly).not.toContain('Пользователи и роли')
+    expect(labels(['ROLE_R_ACTIVITY'])).toContain('Активность и аудит')
+    expect(labels(['ROLE_R_USERS'])).toContain('Пользователи и роли')
+  })
+
+  it('пункт «Админ» — с любым правом раздела (список входа — из разделов меню)', () => {
+    routeState.path = '/dashboard'
+    for (const perm of ['ROLE_R_USERS', 'ROLE_R_AUDIT', 'ROLE_R_ACTIVITY', 'ROLE_R_DELIVERY_LOG']) {
+      const w = mountLayout([perm])
+      expect(w.findAll('a').some((a) => a.text() === 'Админ'), perm).toBe(true)
+    }
+    const nobody = mountLayout(['ROLE_R_STAFF'])
+    expect(nobody.findAll('a').some((a) => a.text() === 'Админ')).toBe(false)
   })
 
   it('заголовок группы сворачивает её разделы и разворачивает обратно; соседние группы не трогает', async () => {
@@ -204,11 +250,12 @@ describe('AppLayout: меню админки — группы в боковой 
 
   it('группа без доступных разделов скрыта; активный раздел подсвечен', async () => {
     routeState.params = { section: 'rights' }
-    const w = mountLayout(['ROLE_U_SETTINGS'])  // нет матриц и права лога доставки
+    const w = mountLayout(['ROLE_U_SETTINGS'])  // нет матриц, журналов и права лога доставки
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
     expect(titles).not.toContain('Компетенции')
-    expect(titles).toContain('Контроль')
+    // журналы — за своими правами: группы без доступного раздела не показываются
+    expect(titles).not.toContain('Контроль')
     expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
   })
 
@@ -229,6 +276,8 @@ describe('AppLayout: меню админки — группы в боковой 
 })
 
 describe('AdminView: «Пользователи и роли», lazy-журналы (tables-unified-format)', () => {
+  // раздел видит тот, кто вправе читать его данные: пользователи, настройки и оба журнала
+  const READ_ALL = ['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']
   beforeEach(() => {
     vi.clearAllMocks()
     routeState.params = {}
@@ -242,7 +291,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
       { id: 2, email: 'b@x.ru', full_name: 'Петров П.', role: 'employee', is_active: true,
         has_logged_in: false, employee_id: null, position: 'Аналитик', team: 'Данные' },
     ] as never)
-    setAuth(['ROLE_U_SETTINGS'])
+    setAuth(READ_ALL)
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     // фильтры — внутри блока фильтров своей таблицы; отдельного блока над таблицей нет
@@ -275,7 +324,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
       { id: 2, parent_id: 1, name: 'Платформа', kind: 'group', path: 'Разработка / Платформа',
         level: 2, employees: 1, employees_total: 1 },
     ] as never)
-    setAuth(['ROLE_U_SETTINGS'])
+    setAuth(READ_ALL)
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     const rows = () => w.findAll('[data-testid="users"] tbody tr').map((r) => r.text())
@@ -297,7 +346,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
                 section: 'assignments', detail: { задание: 5 }, user_agent: '', ip: '' }],
       total: 120, facets: { section: { assignments: 80, users: 40 }, type: { action: 100 } },
     } as never)
-    setAuth(['ROLE_U_SETTINGS'])
+    setAuth(READ_ALL)
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(adminApi.activity).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }))
@@ -317,7 +366,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
 
   it('журналы: сортировка — серверная по колонкам с ключами контракта', async () => {
     const { adminApi } = await import('../src/api/endpoints')
-    setAuth(['ROLE_U_SETTINGS'])
+    setAuth(READ_ALL)
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     const header = (testid: string, title: string) =>
@@ -345,7 +394,7 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
                 entity_id: '3', action: 'update', before: { a: 1 }, after: { a: 2 } }],
       total: 30, facets: { entity: { cycle: 12 }, action: { update: 20, create: 10 } },
     } as never)
-    setAuth(['ROLE_U_SETTINGS'])
+    setAuth(READ_ALL)
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(adminApi.audit).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }))

@@ -10,11 +10,13 @@ import { useAuth } from '../stores/auth'
 export type MenuSection = {
   key: string
   label: string
-  /** право пункта; нет — любому, кто входит в админку */
-  perm?: string
+  /** право пункта — одно или любое из списка; нет — любому, кто входит в админку */
+  perm?: string | string[]
 }
 
-const section = (key: string, label: string, perm?: string): MenuSection => ({ key, label, perm })
+const section = (key: string, label: string, perm?: string | string[]): MenuSection => ({
+  key, label, perm,
+})
 
 /** подпись раздела на странице (AdminView); пункты меню — label в группах ниже.
  *  Заголовок страницы админки не печатают разделы, несущие свой: «Схемы переходов»
@@ -34,11 +36,15 @@ export const SECTION_LABELS: Record<string, string> = {
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
 export const MENU_GROUPS: { key: string; title: string; icon: string; sections: MenuSection[] }[] = [
   { key: 'access', title: 'Доступ', icon: 'pi pi-user-edit',
-    // оргструктура: уровни правятся через общие настройки — раздел за правом настроек
-    sections: [section('users', 'Пользователи и роли'), section('rights', 'Права доступа'),
+    // раздел видит тот, кто вправе читать его данные (право раньше списка): пользователи —
+    // право чтения пользователей; права, настройки и правила — право настроек
+    // (уровни оргструктуры правятся через общие настройки)
+    sections: [section('users', 'Пользователи и роли', 'ROLE_R_USERS'),
+      section('rights', 'Права доступа', 'ROLE_U_SETTINGS'),
       section('org-structure', 'Оргструктура', 'ROLE_U_SETTINGS')] },
   { key: 'cycle', title: 'Цикл ревью', icon: 'pi pi-cog',
-    sections: [section('settings', 'Настройки цикла'), section('rules', 'Правила повышений')] },
+    sections: [section('settings', 'Настройки цикла', 'ROLE_U_SETTINGS'),
+      section('rules', 'Правила повышений', 'ROLE_U_SETTINGS')] },
   { key: 'competencies', title: 'Компетенции', icon: 'pi pi-briefcase', sections: [
     section('schemas', 'Матрицы компетенций', 'ROLE_U_COMPETENCY_MATRIX'),
     section('types', 'Типы компетенций', 'ROLE_U_COMPETENCY_MATRIX'),
@@ -58,15 +64,22 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
   { key: 'control', title: 'Контроль', icon: 'pi pi-history',
     // уведомления: что и кому отправляет система (каталог видов, реестр) — за правом
     // журнала рассылки, как и сам журнал
-    sections: [section('activity', 'Активность и аудит'),
+    // активность и аудит — два журнала за двумя правами: раздел виден с любым из них
+    sections: [section('activity', 'Активность и аудит', ['ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']),
       section('notifications', 'Уведомления', 'ROLE_R_DELIVERY_LOG'),
       section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
 ]
 
+/** Вход в админку — любое право разделов (пункт меню и роут берут список отсюда,
+ *  один источник). Разделы без права («Схемы переходов») — всем, кто уже вошёл. */
+export const ADMIN_ENTRY_PERMS: string[] = [...new Set(MENU_GROUPS
+  .flatMap((g) => g.sections.flatMap((s) => (typeof s.perm === 'string' ? [s.perm] : s.perm ?? []))))]
+
 export function useAdminMenu() {
   const auth = useAuth()
   const route = useRoute()
-  const can = (perm: string) => auth.can(perm)
+  const can = (perm: string | string[]) =>
+    typeof perm === 'string' ? auth.can(perm) : perm.some((p) => auth.can(p))
   /** ключи доступных разделов (панели админки и fallback «чужой URL → первый доступный») */
   const sections = computed(() => MENU_GROUPS
     .flatMap((g) => g.sections)

@@ -207,9 +207,10 @@ describe('AdminView: раздел «Матрицы компетенций» (5.2
     routeState.params = { section: 'schemas' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    // пункт меню — в AppLayout; здесь — раздел не становится активным
-    expect(w.find('h1').text()).toBe('Пользователи и роли')
-    expect(routerReplace).toHaveBeenCalledWith('/admin/users')
+    // пункт меню — в AppLayout; здесь — раздел не становится активным, открыт первый
+    // доступный для права настроек (пользователи — за правом их чтения, его нет)
+    expect(w.find('h1').text()).toBe('Права доступа')
+    expect(routerReplace).toHaveBeenCalledWith('/admin/rights')
   })
 
   it('с правом раздел из URL открывается; реестр матриц показывает черновик номером версии', async () => {

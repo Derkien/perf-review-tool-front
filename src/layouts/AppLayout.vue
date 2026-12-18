@@ -77,7 +77,7 @@ import Button from 'primevue/button'
 import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import { useAuth } from '../stores/auth'
-import { useAdminMenu } from './adminMenu'
+import { ADMIN_ENTRY_PERMS, useAdminMenu } from './adminMenu'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -119,9 +119,7 @@ const allItems: { to: string; label: string; icon: string; perm?: string | strin
   { to: '/decisions', label: 'Решения и бюджет', icon: 'pi pi-wallet', perm: 'ROLE_R_DECISION_ANY' },
   { to: '/nominations', label: 'Номинации', icon: 'pi pi-arrow-circle-up', perm: 'ROLE_R_NOMINATION' },
   { to: '/imports', label: 'Импорт', icon: 'pi pi-download', perm: 'ROLE_C_IMPORT' },
-  { to: '/admin', label: 'Админ', icon: 'pi pi-cog',
-    perm: ['ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
-           'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG'] },
+  { to: '/admin', label: 'Админ', icon: 'pi pi-cog', perm: ADMIN_ENTRY_PERMS },
 ]
 const items = computed(() => allItems.filter((i) =>
   !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => auth.can(p)) : auth.can(i.perm))))
