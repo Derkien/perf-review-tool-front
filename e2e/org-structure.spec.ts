@@ -175,12 +175,10 @@ test.describe('Оргструктура любой глубины (change org-st
     await registry.pickOrgUnit(it.name)
     await byDept
     await countIs(registry.table, deptIds.length)
-    await expect(registry.table.locator('tbody tr')).toHaveCount(deptIds.length)
     const byTeam = listByUnit(page, '/api/v1/admin/competency-sessions', backend.id)
     await registry.pickOrgUnit(backend.name)
     await byTeam
     await countIs(registry.table, teamIds.length)
-    await expect(registry.table.locator('tbody tr')).toHaveCount(teamIds.length)
     await shot(page, '04-sessions-by-team')
 
     // реестр заданий
@@ -261,10 +259,11 @@ test.describe('Оргструктура любой глубины (change org-st
     await page.getByTestId('staff-view').getByRole('button', { name: 'Анкеты ассесментов' }).click()
     const table = page.getByTestId('questionnaires')
     await pickOrgUnit(page, page.getByTestId('staff-unit-filter'), android.name)
+    // число строк — по счётчику таблицы: пустое состояние тоже рисует строку «Нет данных»
     await countIs(table, expected)
-    const anketaRows = table.locator('tbody tr')
-    await expect(anketaRows).toHaveCount(expected)
-    await columnIs(anketaRows, await columnIndex(table, 'Подразделение'), android.name)
+    if (expected) {
+      await columnIs(table.locator('tbody tr'), await columnIndex(table, 'Подразделение'), android.name)
+    }
     await shot(page, '07-anketas-by-team')
   })
 
