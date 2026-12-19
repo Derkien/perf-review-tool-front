@@ -1,19 +1,19 @@
 import { expect, test } from '@playwright/test'
-import { adminAuth, employeeId, login, resetFreshSessions, setSoftRegistry, syncRole,
-         activeSoftMatrix, userAuth, USERS } from './helpers'
+import { adminAuth, employeeId, login, resetFreshSessions, sessions, syncRole,
+         userAuth, USERS } from './helpers'
 import { AdminRightsPage } from './pages/AdminRightsPage'
 
 /**
  * Права доступа и смена роли (change access-rights-matrix):
  * 1. Матрица «право × роль» — названия вместо кодов; снятие базового права
  *    сотруднику с одним сохранением полным словарём; сотрудник теряет «Сотрудников»
- *    (403 на кадровый справочник), возврат права в finally — 200.
+ *    (403 на кадровый справочник), возврат права — 200.
  * 2. «Пользователи и роли» — смена роли через окно последствий: остатки на человеке
- *    до применения, после — «Что осталось решить»; восстановление в finally (syncRole).
+ *    до применения, после — «Что осталось решить»; мир — сидовый реестр без правок,
+ *    роли возвращаются в finally.
  * Кадры — e2e/screenshots/access-rights/01-matrix.png, 02-impact.png.
  */
 const SHOTS = 'e2e/screenshots/access-rights'
-const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }
 
 type Catalog = {
   roles: { code: string; users_count: number }[]
@@ -55,97 +55,113 @@ test('матрица прав: снятие базового права — PUT 
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   const put = await putPromise
   expect(put.status(), await put.text()).toBeLessThan(300)
-  const body = (await put.request().postDataJSON()) as
-    { values: { role_permissions: Record<string, Record<string, boolean>> } }
-  const employeeRow = body.values.role_permissions.employee
-  // полный словарь: явное значение у каждого кода каталога, снятое — false
-  expect(employeeRow.ROLE_R_STAFF).toBe(false)
-  expect(Object.keys(employeeRow).length).toBe(catalog.permissions.length)
-  for (const [role, row] of Object.entries(body.values.role_permissions)) {
-    expect(Object.keys(row).length, `полный словарь роли ${role}`).toBe(catalog.permissions.length)
-  }
-  // трей закрыт, каталог перечитан
-  await expect(rights.tray()).not.toBeVisible()
-
-  // сотрудник теряет «Сотрудников»: кадровый справочник — 403
   const employee = await userAuth(request, USERS.employee)
-  const denied = await request.get('/api/v1/staff/employees', { headers: employee })
-  expect(denied.status()).toBe(403)
+  try {
+    const body = (await put.request().postDataJSON()) as
+      { values: { role_permissions: Record<string, Record<string, boolean>> } }
+    const employeeRow = body.values.role_permissions.employee
+    // полный словарь: явное значение у каждого кода каталога, снятое — false
+    expect(employeeRow.ROLE_R_STAFF).toBe(false)
+    expect(Object.keys(employeeRow).length).toBe(catalog.permissions.length)
+    for (const [role, row] of Object.entries(body.values.role_permissions)) {
+      expect(Object.keys(row).length, `полный словарь роли ${role}`).toBe(catalog.permissions.length)
+    }
+    // трей закрыт, каталог перечитан
+    await expect(rights.tray()).not.toBeVisible()
 
-  // возврат права тем же путём — полный словарь прежней матрицы
-  const restore = await request.put('/api/v1/admin/settings', {
-    headers: auth, data: { values: { role_permissions: savedMatrix } } })
-  expect(restore.status(), await restore.text()).toBeLessThan(300)
+    // сотрудник теряет «Сотрудников»: кадровый справочник — 403
+    const denied = await request.get('/api/v1/staff/employees', { headers: employee })
+    expect(denied.status()).toBe(403)
+  } finally {
+    // матрица — прежняя полным словарём, каким бы ни был исход проверки (соседи по
+    // стеку работают с правами роли «сотрудник»)
+    const restore = await request.put('/api/v1/admin/settings', {
+      headers: auth, data: { values: { role_permissions: savedMatrix } } })
+    expect(restore.status(), await restore.text()).toBeLessThan(300)
+  }
+  // право вернулось: кадровый справочник — 200
   const allowed = await request.get('/api/v1/staff/employees', { headers: employee })
   expect(allowed.status()).toBe(200)
 })
 
+// строка «Пользователи и роли»: учётка с её ролью и сотрудником
+type UserRow = { id: number; email: string; role: string; employee_id: number | null }
+
 test('смена роли с последствиями: остатки до применения, «Что осталось решить» после', async ({ page, request }) => {
   const auth = await adminAuth(request)
-  const matrixId = await activeSoftMatrix(request, auth)
-  const loginov = await employeeId(request, LOGINOV.email)
   const backendov = await employeeId(request, USERS.employee.email)
-  // мир: Логинов — действующий оценивающий soft-стороны открытой сессии (задание у него)
-  await syncRole(request, LOGINOV)
-  // реестр до теста — состав и порядок вернутся в finally (порядок — приоритет:
-  // первый способный действует; соседи по стеку на нём считают)
-  const registryPath = `/api/v1/competencies/schemas/${matrixId}/assessors`
-  const registryOf = async () => ((await (await request.get(
-    `/api/v1/competencies/schemas/${matrixId}/readiness`, { headers: auth })).json()) as
-    { assessors: Record<string, { employee_id: number }[]> }).assessors?.soft ?? []
-  const original = (await registryOf()).map((a) => a.employee_id)
-  await setSoftRegistry(request, auth, matrixId, [loginov])
+  const users = ((await (await request.get('/api/v1/admin/users', { headers: auth })).json()) as UserRow[])
+  const byEmployee = (employeeId: number) => users.find((u) => u.employee_id === employeeId)!
+
+  // мир — сидовый реестр, тест его не трогает (порядок в нём — приоритет действующего,
+  // на нём считают соседи по стеку): открытая сессия Бэкендова ставит soft-сторону
+  // на действующего реестра — задание у него; меняет роль действующий, запасной
+  // способный принимает стороны
   await resetFreshSessions(request, auth, backendov)
   const launched = await request.post('/api/v1/competencies/assessment-sessions', {
     headers: auth, data: { employee_id: backendov, goal: 'regular', reason: 'e2e: права' } })
   expect(launched.status(), await launched.text()).toBe(201)
-
-  // id учётки Логинова — из списка пользователей
-  const users = (await (await request.get('/api/v1/admin/users', { headers: auth })).json()) as
-    { id: number; email: string }[]
-  const loginovId = users.find((u) => u.email === LOGINOV.email)!.id
+  const sessionId = (await launched.json() as { id: number }).id
+  const session = (await sessions(request, auth, backendov)).find((s) => s.id === sessionId)!
+  const side = session.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!
+  const acting = byEmployee(side.acting_employee_id!)
+  const spareRow = side.responsibles!.find((r) => r.employee_id !== acting.employee_id && r.can_assess)
+  expect(spareRow, 'в реестре нужен запасной способный — ему уйдут стороны').toBeTruthy()
+  const spare = byEmployee(spareRow!.employee_id)
 
   try {
     await login(page, USERS.admin)
     const rights = new AdminRightsPage(page)
     await rights.gotoUsers()
-    await rights.userRoleAction(loginovId).click()
+    await rights.userRoleAction(acting.id).click()
 
     // окно последствий: открытие → impact под текущую роль; смена цели — перечитан
     const impact = rights.impactDialog()
     await expect(impact).toBeVisible()
     const impactGet = page.waitForResponse((r) => r.request().method() === 'GET'
-      && r.url().includes(`/admin/users/${loginovId}/impact`) && r.url().includes('role=employee'))
+      && r.url().includes(`/admin/users/${acting.id}/impact`) && r.url().includes('role=employee'))
     await rights.pickTargetRole('сотрудник')
     const impactResp = await impactGet
     expect(impactResp.status()).toBe(200)
-    // до применения: потерянные права и остатки с числами
+    const preview = (await impactResp.json()) as {
+      permissions_lost: unknown[]
+      leftovers: { key: string; count: number; auto: boolean }[]
+    }
+    expect(preview.permissions_lost.length).toBeGreaterThan(0)
+    // стороны, где он действующий, пересчитает само применение (задания этих сторон
+    // пересчёт отменит — в «открытых заданиях» предпросмотра их нет); строки его
+    // реестра оценивающих останутся «требует замены» — решает администратор
+    const sides = preview.leftovers.find((l) => l.key === 'session_sides')!
+    expect(sides?.auto, 'стороны — с пометкой «пересчитается автоматически»').toBe(true)
+    expect(sides.count).toBeGreaterThanOrEqual(1)
+    const registryRows = preview.leftovers.find((l) => l.key === 'assessor_rows')!.count
+    expect(registryRows).toBeGreaterThanOrEqual(1)
     await expect(impact).toContainText('Потеряет')
     await expect(impact).toContainText('Останется на нём')
-    await expect(impact).toContainText('Открытые задания, где он исполнитель: 1')
+    await expect(impact).toContainText('Стороны сессий разметки')
+    await expect(impact).toContainText('пересчитается автоматически')
+    await expect(impact).toContainText(`Строки реестра оценивающих, требующие решения: ${registryRows}`)
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/02-impact.png` })
 
     // подтверждение → PATCH; остатки из ответа — «Что осталось решить»
     const patch = page.waitForResponse((r) => r.request().method() === 'PATCH'
-      && r.url().includes(`/admin/users/${loginovId}`))
+      && r.url().includes(`/admin/users/${acting.id}`))
     await rights.impactConfirm().click()
     const patchResp = await patch
     expect(patchResp.status()).toBe(200)
-    const patchBody = (await patchResp.json()) as { ok: boolean; leftovers: { count: number }[] }
+    const patchBody = (await patchResp.json()) as { ok: boolean; leftovers: { key: string; count: number }[] }
     expect(patchBody.ok).toBe(true)
-    expect(patchBody.leftovers.length).toBeGreaterThan(0)
+    // строки его реестра оценивающих стали «требует замены» — решает администратор
+    expect(patchBody.leftovers.find((l) => l.key === 'assessor_rows')?.count).toBeGreaterThanOrEqual(1)
     await expect(rights.leftovers()).toBeVisible()
-    await expect(rights.leftovers()).toContainText('Открытые задания, где он исполнитель')
+    await expect(rights.leftovers()).toContainText('Строки реестра оценивающих')
   } finally {
-    // роль и реестр — обратно (syncRole синхронизирует роль первым GET /auth/me).
-    // Реестр пересобирается в прежнем порядке: добавление возвращает только состав.
-    // Снять не дали (409 — застрявшая сессия соседа держит ответственного) — он
-    // останется на месте, состав доводит setSoftRegistry
-    await syncRole(request, LOGINOV)
+    // мир — обратно: тестовая сессия удалена, роль действующего возвращена. Действующий
+    // на открытых soft-сторонах — снова первый способный: запасной на миг теряет право
+    // (пересчёт отдаёт стороны действующему), затем его роль возвращается
     await resetFreshSessions(request, auth, backendov)
-    for (const a of await registryOf()) {
-      await request.delete(`${registryPath}/soft/${a.employee_id}`, { headers: auth })
-    }
-    await setSoftRegistry(request, auth, matrixId, original)
+    await syncRole(request, { email: acting.email, role: acting.role })
+    await syncRole(request, { email: spare.email, role: 'employee' })
+    await syncRole(request, { email: spare.email, role: spare.role })
   }
 })
