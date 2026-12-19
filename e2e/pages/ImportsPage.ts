@@ -11,11 +11,16 @@ export class ImportsPage {
   /** блок последствий для руководителей подразделений (change org-unit-heads) —
    *  есть только когда пакет что-то меняет или что-то не вывелось */
   readonly unitHeads: Locator
+  /** блок «Кадровые события» предпросмотра (change external-hr-events): что пакет
+   *  сделает по каждому месту, где стоит сотрудник; события деактивации — только
+   *  с включённым флагом деактивации отсутствующих */
+  readonly hrPreview: Locator
 
   constructor(page: Page) {
     this.page = page
     this.toDeactivate = page.getByTestId('to-deactivate')
     this.unitHeads = page.getByTestId('unit-heads-preview')
+    this.hrPreview = page.getByTestId('hr-preview')
   }
 
   async open() {
@@ -48,5 +53,16 @@ export class ImportsPage {
     const sending = this.page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/apply'))
     await this.page.getByRole('button', { name: 'Применить' }).click()
     return sending
+  }
+
+  /** «Применить» с деактивацией — модалка называет объект действия, подтверждение
+   *  «Деактивировать» шлёт применение; возвращает id пакета (карточка пакета —
+   *  /admin/incoming/:id, change external-hr-events). */
+  async applyDeactivation(): Promise<number> {
+    await this.openApply()
+    const sending = this.page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/apply'))
+    await this.page.getByRole('dialog').getByRole('button', { name: 'Деактивировать' }).click()
+    // …/api/v1/imports/{id}/apply?deactivate_missing=true
+    return Number(new URL((await sending).url()).pathname.split('/').reverse()[1])
   }
 }

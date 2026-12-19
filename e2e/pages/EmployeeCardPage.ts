@@ -31,6 +31,8 @@ export class EmployeeCardPage {
   // решение по исполнителю без права роли (change competency-assessor-exception)
   readonly decisionBlock: Locator
   readonly permissionBanner: Locator
+  /** «Заменить во всех местах» — «Обзор» карточки, администратору (change external-hr-events) */
+  readonly replaceBtn: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -56,6 +58,7 @@ export class EmployeeCardPage {
     this.atRiskTag = page.getByTestId('session-at-risk')
     this.decisionBlock = page.getByTestId('decision-block')
     this.permissionBanner = page.getByTestId('permission-banner')
+    this.replaceBtn = page.getByTestId('employee-replace')
     this.completenessDialog = page.getByTestId('completeness-dialog')
     this.markForm = page.getByTestId('mark-form')
   }
@@ -107,6 +110,14 @@ export class EmployeeCardPage {
     await login(this.page, user)
     await this.page.goto('about:blank')
     await this.openComp(employeeId)
+  }
+
+  /** «Обзор» → «Заменить во всех местах»: окно превью мест и последствий процедуры
+   *  по сотруднику (change external-hr-events). */
+  async openReplace(employeeId: number) {
+    await this.page.goto(`/#/staff/${employeeId}`)
+    await this.replaceBtn.click()
+    await this.page.getByTestId('replace-dialog').waitFor()
   }
 
   /** Вкладка типа схемы — заголовок из реестра типов («Харды» / «Софты»). */

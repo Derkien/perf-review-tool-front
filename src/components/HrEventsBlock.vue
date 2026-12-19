@@ -16,8 +16,8 @@
     <article v-for="e in events" :key="`${e.kind}-${e.employee_id}`" class="hr-event"
              :data-testid="`hr-event-${e.kind}`">
       <p class="hr-event-title">
-        <Tag :value="e.kind === 'deactivated' ? 'Деактивация' : 'Смена руководителя'"
-             :severity="e.kind === 'deactivated' ? 'warn' : 'info'" />
+        <Tag :value="kindLabel || (e.kind === 'deactivated' ? 'Деактивация' : 'Смена руководителя')"
+             :severity="kindLabel ? 'info' : e.kind === 'deactivated' ? 'warn' : 'info'" />
         <b>{{ e.employee_name }}</b>
         <span v-if="e.kind === 'manager_changed'" class="muted" data-testid="hr-event-managers">
           : {{ e.old_manager_name || 'без руководителя' }} → {{ e.new_manager_name || 'без руководителя' }}
@@ -55,6 +55,9 @@ const props = withDefaults(defineProps<{
   applied?: boolean
   /** решения по этим событиям — судьба ждущего последствия читается из них */
   decisions?: HrDecision[]
+  /** название события вместо ярлыка вида: у «Заменить во всех местах» событие
+   *  синтетическое («деактивирован»), а кадры не меняются — «Деактивация» врала бы */
+  kindLabel?: string
   testid?: string
 }>(), { pending: 0, applied: false, decisions: () => [], testid: 'hr-events' })
 

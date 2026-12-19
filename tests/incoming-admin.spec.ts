@@ -5,7 +5,7 @@ import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import ToggleSwitch from 'primevue/toggleswitch'
-import type { HrDecision, HrEvent, HrEvents, HrPlace, IncomingBatch,
+import type { HrDecision, HrEffect, HrEvent, HrEvents, HrPlace, IncomingBatch,
   IncomingCard } from '../src/api/endpoints'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
@@ -472,6 +472,33 @@ describe('«Заменить во всех местах»', () => {
       expect(w.find('[data-testid="replace-empty"]').exists()).toBe(true)
       expect(w.find('[data-testid="replace-hr-events"]').exists()).toBe(false)
     })
+
+  it('сотрудник нигде не стоит: сервер называет событие со всеми местами «без изменений» — окно отвечает «заменять нечего», а не списком нулей',
+    async () => {
+      // контракт сервера: событие синтетическое и приходит всегда, меняет ли что-то —
+      // читается по статусам мест (поймано e2e: окно показывало «Деактивация» с тремя «без изменений»)
+      const none = (place: string, place_title: string, summary: string): HrEffect => ({
+        place, place_title, mode: 'auto', status: 'none', count: 0, summary,
+        refs: [], decision_id: null, result: null })
+      api.replacePreview.mockResolvedValue({ events: [{ ...EVENTS[0]!, effects: [
+        none('approver', 'Утверждающий сессии', 'Открытых сессий под его утверждением нет'),
+        none('registry', 'Реестр версий', 'В реестре ответственных не стоит')] }], pending: 0 })
+      const w = mount(EmployeeReplaceDialog, { props: { employee: KOVALEV, visible: true }, ...MOUNT })
+      await settle()
+      expect(w.find('[data-testid="replace-empty"]').text()).toContain('заменять нечего')
+      expect(w.find('[data-testid="replace-hr-events"]').exists()).toBe(false)
+      expect(w.find('[data-testid="replace-confirm"]').attributes('disabled')).toBeDefined()
+    })
+
+  it('событие в окне названо заменой, а не деактивацией: кадры не меняются', async () => {
+    api.replacePreview.mockResolvedValue(REPLACE_PREVIEW)
+    const w = mount(EmployeeReplaceDialog, { props: { employee: KOVALEV, visible: true }, ...MOUNT })
+    await settle()
+    const events = w.find('[data-testid="replace-hr-events"]').text()
+    expect(events).toContain('Замена')
+    expect(events).toContain('Ковалёв Тимур')
+    expect(events).not.toContain('Деактивация')
+  })
 
   it('ошибка применения — инлайн, окно не закрыто', async () => {
     api.replace.mockRejectedValueOnce(new Error('только администратор'))

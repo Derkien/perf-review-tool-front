@@ -12,12 +12,15 @@
     <p v-else-if="loadError" class="state state-error" data-testid="replace-error">
       Превью не загрузилось — закройте окно и откройте снова.</p>
 
-    <p v-else-if="!plan || !plan.events.length" class="state muted" data-testid="replace-empty">
+    <!-- сервер всегда называет событие со всеми местами — «стоит нигде» читается
+         по статусам мест: нет ни одного изменения → «заменять нечего», а не список
+         из одних «без изменений» (поймано e2e) -->
+    <p v-else-if="!changes" class="state muted" data-testid="replace-empty">
       Сотрудник не стоит ни в одном месте решений системы — заменять нечего.</p>
 
     <div v-else class="replace-body">
       <p class="eyebrow">Что будет</p>
-      <HrEventsBlock :events="plan.events" testid="replace-hr-events" />
+      <HrEventsBlock :events="plan!.events" kind-label="Замена" testid="replace-hr-events" />
       <p class="muted small">
         Кадры не меняются: сотрудник остаётся действующим, его собственные сессии не
         аннулируются. Пришедший затем кадровый пакет с его деактивацией найдёт только их.
@@ -60,7 +63,8 @@ const loadError = ref(false)
 const busy = ref(false)
 const actionError = ref<string | null>(null)
 
-/** мест, где сотрудник стоит и система заменит его уже сейчас */
+/** мест, где сотрудник стоит и система заменит его уже сейчас: последствие со статусом
+ *  отличным от «без изменений»; ноль — пустое состояние окна */
 const changes = computed(() => (plan.value?.events || [])
   .flatMap((e) => e.effects).filter((x) => x.status !== 'none').length)
 
