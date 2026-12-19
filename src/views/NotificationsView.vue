@@ -51,27 +51,34 @@
         <Column field="created_at" header="Время" style="width: 160px">
           <template #body="{ data: n }">{{ when(n.created_at) }}</template>
         </Column>
-        <Column header="Вид" style="width: 220px">
+        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст) -->
+        <Column header="Вид" style="width: 200px">
           <template #body="{ data: n }">
-            <div><i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" /> {{ kindTitle(n.event) }}</div>
-            <div class="muted small">{{ n.event }}</div>
+            <div v-tooltip.top="n.event"><i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" />
+              {{ kindTitle(n.event) }}</div>
           </template>
         </Column>
-        <Column header="Текст" style="min-width: 240px">
+        <Column header="Текст">
           <template #body="{ data: n }">
-            <div class="n-title">{{ n.title }}</div>
-            <div v-if="n.body" class="muted small n-body">{{ n.body }}</div>
+            <!-- блок держит текст не уже 240 px: min-width на ячейке таблица игнорирует,
+                 на телефоне текст сжимался до четырёх слов в строке -->
+            <div class="n-text">
+              <div class="n-title">{{ n.title }}</div>
+              <div v-if="n.body" class="muted small n-body">{{ n.body }}</div>
+            </div>
           </template>
         </Column>
-        <Column header="Прочитано" style="width: 120px">
+        <Column header="Прочитано" style="width: 120px" header-class="col-read" body-class="col-read">
           <template #body="{ data: n }">
-            <Tag :value="n.is_read ? 'прочитано' : 'не прочитано'"
+            <Tag :value="n.is_read ? 'прочитано' : 'не прочитано'" style="white-space: nowrap"
                  :severity="n.is_read ? 'secondary' : 'warn'"
                  :data-testid="`notification-read-${n.id}`" />
           </template>
         </Column>
-        <!-- действия — в колонке, строка не кнопка; «Открыть» есть только с адресом -->
-        <Column header="Действия" style="width: 110px" frozen align-frozen="right">
+        <!-- действия — в колонке, строка не кнопка; «Открыть» есть только с адресом.
+             На телефоне колонка не прибита: 110 px справа съедали треть экрана —
+             достигается прокруткой (openspec: adaptive-layout) -->
+        <Column header="Действия" style="width: 110px" :frozen="!narrow" align-frozen="right">
           <template #body="{ data: n }">
             <Button v-if="n.url" icon="pi pi-eye" text rounded size="small" severity="secondary"
                     aria-label="Открыть" :data-testid="`notification-open-${n.id}`"
@@ -97,8 +104,10 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { notificationsApi, type NotificationItem } from '../api/endpoints'
+import { useNarrowScreen } from '../composables/useNarrowScreen'
 
 const router = useRouter()
+const narrow = useNarrowScreen()
 
 const PAGE_SIZE = 30
 const rows = ref<NotificationItem[]>([])
@@ -213,8 +222,14 @@ onMounted(reload)
 
 <style scoped>
 .kind-icon { color: #2563eb; }
+.n-text { min-width: 240px; }
 .n-title { font-weight: 600; overflow-wrap: anywhere; }
 .n-body { overflow-wrap: anywhere; }
 /* непрочитанная строка выделяется, как выделялась в карточках (голубой фон) */
 :deep(tr.row-unread > td) { background: #eff6ff; }
+@media (max-width: 800px) {
+  /* телефон: колонка «Прочитано» скрыта — непрочитанное видно подсветкой строки
+     и плашкой «Непрочитанные»; остальное прокручивается внутри блока */
+  :deep(.col-read) { display: none; }
+}
 </style>

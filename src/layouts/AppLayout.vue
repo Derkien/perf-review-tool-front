@@ -86,6 +86,7 @@ import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import EntityTransitionsDialog from '../components/EntityTransitionsDialog.vue'
+import { useNarrowScreen } from '../composables/useNarrowScreen'
 
 const auth = useAuth()
 const router = useRouter()
@@ -93,20 +94,15 @@ const route = useRoute()
 const unread = ref(0)
 let pollTimer: number | undefined
 
-// --- узкий экран — один breakpoint 800 px (openspec: adaptive-layout): колонка меню
-//     становится выдвижной панелью за кнопкой «Меню»; шире — колонка, как было ---
-const narrowMq = window.matchMedia('(max-width: 800px)')
-const isNarrow = ref(narrowMq.matches)
+// --- узкий экран (openspec: adaptive-layout): колонка меню становится выдвижной
+//     панелью за кнопкой «Меню»; шире — колонка, как было ---
+const isNarrow = useNarrowScreen()
 const menuOpen = ref(false)
 function closeMenu() {
   menuOpen.value = false
 }
-const onNarrowChange = (e: MediaQueryListEvent) => {
-  isNarrow.value = e.matches
-  if (!e.matches) closeMenu()
-}
-onMounted(() => narrowMq.addEventListener('change', onNarrowChange))
-onBeforeUnmount(() => narrowMq.removeEventListener('change', onNarrowChange))
+// экран стал широким — панель больше не нужна
+watch(isNarrow, (narrow) => { if (!narrow) closeMenu() })
 // смена маршрута закрывает панель (выбор пункта общего меню, пункта админки, «Назад»)
 watch(() => route.path, closeMenu)
 // тело страницы под открытой панелью не прокручивается

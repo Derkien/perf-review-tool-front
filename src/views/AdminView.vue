@@ -46,7 +46,7 @@
             </Column>
             <Column field="role" header="Роль" sortable>
               <template #body="{ data: u }">
-                <Tag :value="roleLabels[u.role] || u.role" severity="secondary" />
+                <Tag :value="roleLabels[u.role] || u.role" severity="secondary" style="white-space: nowrap" />
               </template>
             </Column>
             <Column field="is_active" header="Активен" sortable>
@@ -68,6 +68,9 @@
                           :data-testid="`user-block-${u.id}`"
                           @click="openRoleDialog(u, !u.is_active)" />
                 </template>
+                <!-- пустая ячейка в своей строке читалась бы как ошибка — названа причина -->
+                <span v-else-if="u.id && u.id === auth.me?.id" class="muted small" data-testid="user-self-note"
+                      v-tooltip.top="'Свою роль и доступ здесь не меняют: защита от ошибки'">это вы</span>
               </template>
             </Column>
           </AppTable>

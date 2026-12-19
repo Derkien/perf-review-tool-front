@@ -22,7 +22,9 @@ defineEmits<{ (e: 'open', item: UserImpactLeftover): void }>()
 <style scoped>
 .leftovers { margin: 0; padding-left: 18px; font-size: 0.85rem; display: flex;
   flex-direction: column; gap: 2px; }
-.ulink { color: #2563eb; text-decoration: none; }
+/* отступ, а не пробел в разметке: Vue (whitespace: condense) выбрасывает перенос
+   строки между элементами — ссылка приклеивалась к числу («1открыть») */
+.ulink { color: #2563eb; text-decoration: none; margin-left: 6px; }
 .ulink:hover { text-decoration: underline; }
 .muted { color: #64748b; }
 .small { font-size: 0.78rem; }

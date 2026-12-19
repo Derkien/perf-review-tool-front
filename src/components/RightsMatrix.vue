@@ -13,12 +13,12 @@
       базовое право отключено.
     </p>
 
-    <!-- узкий экран: колонка только выбранной роли, черновик и сохранение общие -->
+    <!-- узкий экран: колонка только выбранной роли, черновик и сохранение общие;
+         роль — списком: названия длинные, столбик кнопок съедал бы четверть экрана -->
     <div v-if="narrow" class="role-picker" data-testid="rights-role-picker-row">
       <span class="muted small">Роль:</span>
-      <SelectButton v-model="narrowRole" :options="roleOptions" option-label="label"
-                    option-value="value" :allow-empty="false" size="small"
-                    data-testid="rights-role-picker" />
+      <Select v-model="narrowRole" :options="roleOptions" option-label="label" option-value="value"
+              size="small" class="role-select" input-id="rights-role" data-testid="rights-role-picker" />
     </div>
 
     <AppTable :value="rows" size="small" row-key="key" :rows="100" table-testid="rights-matrix-table"
@@ -99,17 +99,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import FilterChips from './FilterChips.vue'
 import InputText from 'primevue/inputtext'
-import SelectButton from 'primevue/selectbutton'
+import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import AppTable from './AppTable.vue'
 import { adminApi, type PermissionDef, type PermissionsCatalog, type PermissionsRole } from '../api/endpoints'
 import { useAppConfirm, type ConfirmDetails } from '../composables/useAppConfirm'
+import { useNarrowScreen } from '../composables/useNarrowScreen'
 import { roleLabel } from '../domain/roles'
 import { rightSections, sectionsForCodes } from '../domain/rights'
 import { plural } from '../domain/plural'
@@ -130,16 +131,8 @@ const permByCode = computed(() =>
   new Map((catalog.value?.permissions || []).map((p) => [p.code, p])))
 
 // --- узкий экран (≤ 800 px): одна колонка выбранной роли ---
-const narrow = ref(false)
+const narrow = useNarrowScreen()
 const narrowRole = ref('')
-let mq: MediaQueryList | null = null
-const mqApply = () => { narrow.value = !!mq?.matches }
-onMounted(() => {
-  mq = window.matchMedia('(max-width: 800px)')
-  mqApply()
-  mq.addEventListener('change', mqApply)
-})
-onBeforeUnmount(() => mq?.removeEventListener('change', mqApply))
 const roleOptions = computed(() => roles.value.map((r) => ({ label: roleLabel(r.code), value: r.code })))
 const visibleRoles = computed(() =>
   narrow.value ? roles.value.filter((r) => r.code === narrowRole.value) : roles.value)
@@ -333,9 +326,8 @@ onMounted(reload)
 </script>
 
 <style scoped>
-.role-picker { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
-/* на узком экране роли переносятся рядами — пикер не выносит страницу */
-.role-picker :deep(.p-selectbutton) { flex-wrap: wrap; }
+.role-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.role-select { flex: 1; min-width: 0; }
 .group-cell { margin: 6px 0 2px; font-size: 0.92rem; }
 .perm-cell { display: flex; flex-direction: column; gap: 1px; padding: 3px 0; }
 .perm-title { font-weight: 500; }

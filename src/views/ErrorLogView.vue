@@ -43,7 +43,8 @@
             <span class="wrap">{{ e.message }}</span>
           </template>
         </Column>
-        <Column field="status" header="Код ответа" sortable style="width: 110px">
+        <!-- ширина под заголовок с сортировкой: в 110 px «Код ответа» рвался на две строки -->
+        <Column field="status" header="Код ответа" sortable style="width: 140px">
           <template #body="{ data: e }">{{ e.status ?? '—' }}</template>
         </Column>
         <Column header="Экран" style="width: 180px">

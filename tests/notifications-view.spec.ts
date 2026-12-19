@@ -55,6 +55,9 @@ function mountView(): Wrapper {
 
 const table = (w: Wrapper) => w.find('[data-testid="notifications-table"]')
 const lastMine = () => h.mine.mock.lastCall?.[0] as Record<string, unknown> | undefined
+/** заголовок колонки действий — по нему видно, прибита ли колонка к правому краю */
+const actionsHead = (w: Wrapper) =>
+  table(w).findAll('th').find((th) => th.text().trim() === 'Действия')!
 
 beforeEach(() => {
   h.mine.mockReset()
@@ -74,7 +77,13 @@ describe('NotificationsView: журнал уведомлений', () => {
     // иконка вида — из карты иконок (stage-started — флаг); название из kinds
     expect(table(w).find('.kind-icon').classes()).toContain('pi-flag')
     expect(table(w).text()).toContain('Стадия цикла началась')
-    expect(table(w).text()).toContain('stage-started')
+    // код вида — только в подсказке у строки вида (как коды прав в матрице), не текстом
+    expect(table(w).text()).not.toContain('stage-started')
+    // текст держит ширину блоком: min-width на ячейке таблица игнорирует
+    expect(table(w).find('.n-title').element.parentElement!.classList.contains('n-text')).toBe(true)
+    // на широком экране колонка действий прибита, «Прочитано» на месте
+    expect(actionsHead(w).classes()).toContain('p-datatable-frozen-column')
+    expect(table(w).findAll('.col-read').length).toBeGreaterThan(0)
     // текст: title жирным, body ниже
     expect(table(w).find('.n-title').text()).toBe('Стадия началась')
     expect(table(w).text()).toContain('Цикл «Осень»')
@@ -170,5 +179,28 @@ describe('NotificationsView: журнал уведомлений', () => {
     sel.vm.$emit('update:modelValue', 'stage-started')
     await settle()
     expect(lastMine()).toMatchObject({ event: 'stage-started', page: 1 })
+  })
+
+  it('телефон: колонка действий не прибита (достигается прокруткой), «Прочитано» — под скрытие, действия на месте', async () => {
+    const media = window.matchMedia
+    window.matchMedia = ((q: string) => ({
+      matches: q === '(max-width: 800px)', media: q, onchange: null,
+      addListener: () => undefined, removeListener: () => undefined,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      const w = mountView()
+      await settle()
+      // прибитые 110 px съедали треть экрана телефона; скрытие «Прочитано» — тем же
+      // классом в media-правиле: css jsdom не считает, геометрия — в e2e (390×844)
+      expect(actionsHead(w).classes()).not.toContain('p-datatable-frozen-column')
+      expect(table(w).findAll('.col-read').length).toBeGreaterThan(0)
+      expect(table(w).find('[data-testid="notification-open-7"]').exists()).toBe(true)
+      expect(table(w).find('[data-testid="notification-mark-7"]').exists()).toBe(true)
+      await w.unmount()
+    } finally {
+      window.matchMedia = media
+    }
   })
 })

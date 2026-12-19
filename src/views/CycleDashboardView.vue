@@ -17,10 +17,11 @@
           <Tag :value="stageLabel" :severity="cycle.stage === 'cancelled' ? 'danger' : cycle.stage === 'closed' ? 'success' : 'info'" />
           <!-- машина цикла — в разделе «Схемы переходов» (D9), ссылка — управляющим циклами
                (D26); история — окном переходов, дашборд не уводит (D20) -->
+          <!-- nowrap: в узкой карточке «Стейт-машина →» рвалась по дефису на две ссылки -->
           <router-link v-if="auth.canAny('ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE')"
                        to="/admin/state-machines/review_cycle" class="ulink small"
-                       data-testid="cycle-machine-link" style="margin-left: 8px">Стейт-машина →</router-link>
-          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px"
+                       data-testid="cycle-machine-link" style="margin-left: 8px; white-space: nowrap">Стейт-машина →</router-link>
+          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px; white-space: nowrap"
                                  testid="cycle-transitions-link"
                                  :to="{ entityType: 'review_cycle', entityId: cycle.id }" />
           <div v-for="(d, s) in cycle.stage_deadlines" :key="s" class="muted" style="margin-top:4px">

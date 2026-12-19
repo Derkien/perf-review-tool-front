@@ -72,3 +72,51 @@ test('«Прочитать все» обнуляет счётчик колоко
   await expect(inbox.bellCount).toHaveCount(0)
   await expect(inbox.chipUnread).toHaveText('Непрочитанные · 0')
 })
+
+// телефон (openspec: adaptive-layout): юнит-тесты не считают media-правила — геометрия
+// журнала на 390×844 проверяется здесь: текст не сжат до нескольких слов, «Прочитано»
+// скрыт (непрочитанное видно подсветкой строки), колонка действий не прибита (110 px
+// съедали треть экрана) и достигается прокруткой внутри блока
+test.describe('журнал на телефоне (390×844)', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('текст держит ширину, «Прочитано» скрыт, действия — прокруткой внутри блока', async ({ page, request }) => {
+    mkdirSync(SHOT_DIR, { recursive: true })
+    await login(page, await freshUser(request, 'inbox-e2e-3'))
+    const inbox = new NotificationsPage(page)
+    await inbox.open()
+    await expect(inbox.rows()).toHaveCount(1)
+
+    const geometry = await inbox.table.evaluate((table) => {
+      const head = (name: string) =>
+        [...table.querySelectorAll('th')].find((th) => th.textContent?.trim() === name)
+      const box = (el: Element | null) => el?.getBoundingClientRect()
+      const block = table.querySelector('.p-datatable') as HTMLElement
+      // прокручивающийся элемент — сам корень (таблица без scrollHeight-режима) или
+      // его контейнер таблицы (scrollable); ищется тот, у кого содержимое шире
+      const scroller = [block, ...table.querySelectorAll<HTMLElement>('.p-datatable-table-container')]
+        .find((el) => el.scrollWidth > el.clientWidth)
+      return {
+        readHidden: head('Прочитано') ? getComputedStyle(head('Прочитано')!).display === 'none' : null,
+        actionsFrozen: head('Действия')?.classList.contains('p-datatable-frozen-column'),
+        textWidth: box(table.querySelector('.n-text'))?.width ?? 0,
+        scrollsInside: !!scroller,
+        pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+    expect(geometry.readHidden, '«Прочитано» на телефоне скрыт').toBe(true)
+    expect(geometry.actionsFrozen, 'колонка действий не прибита').toBe(false)
+    expect(geometry.textWidth, 'текст не уже 240 px').toBeGreaterThanOrEqual(240)
+    expect(geometry.scrollsInside, 'таблица прокручивается внутри блока').toBe(true)
+    expect(geometry.pageOverflow, 'страница не распирается').toBeLessThanOrEqual(0)
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-phone.png` })
+
+    // действие строки достижимо: прокрутка блока доводит колонку действий до экрана
+    const actions = inbox.table.locator('th', { hasText: 'Действия' })
+    await actions.scrollIntoViewIfNeeded()
+    const box = (await actions.boundingBox())!
+    expect(box.x, 'колонка действий после прокрутки — на экране').toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/03-phone-actions.png` })
+  })
+})
