@@ -29,9 +29,11 @@ export class LayoutPage {
     await this.page.locator('aside.sidebar.open').waitFor()
   }
 
-  /** закрыть панель кликом по затемнению */
+  /** закрыть панель кликом по затемнению — точка правее панели (230 px): центр
+   *  затемнения на телефоне 390 px накрыт открытой панелью */
   async closeMenu() {
-    await this.overlay.click()
+    const box = await this.overlay.boundingBox()
+    await this.overlay.click({ position: { x: (box?.width ?? 390) - 40, y: 400 } })
     await this.page.locator('aside.sidebar.open').waitFor({ state: 'detached' })
   }
 

@@ -90,7 +90,9 @@ test('реестр: фильтры сужают кандидатов на мес
     // замена списка: поле предзаполнено текущим составом + кандидаты
     await schemas.toggleReplaceMode()
     const current = (await candidates(request, auth, matrixId)).registry
-    expect(current).toEqual([kovalev, loginov])
+    // состав важен, порядок — нет: сосед по стеку (смена роли) мог перевести
+    // действующего, а восстановление состава порядок не возвращает
+    expect([...current].sort((a, b) => a - b)).toEqual([kovalev, loginov].sort((a, b) => a - b))
     expect((await schemas.pickOptions('assessors-replace-pick')).sort())
       .toEqual(names(list).concat([KOVALEV, LOGINOV]).sort())
     await expect(schemas.replaceSave(), 'состав не меняется').toBeDisabled()

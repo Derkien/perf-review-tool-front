@@ -87,6 +87,13 @@ test('смена роли с последствиями: остатки до п�
   const backendov = await employeeId(request, USERS.employee.email)
   // мир: Логинов — действующий оценивающий soft-стороны открытой сессии (задание у него)
   await syncRole(request, LOGINOV)
+  // реестр до теста — состав и порядок вернутся в finally (порядок — приоритет:
+  // первый способный действует; соседи по стеку на нём считают)
+  const registryPath = `/api/v1/competencies/schemas/${matrixId}/assessors`
+  const registryOf = async () => ((await (await request.get(
+    `/api/v1/competencies/schemas/${matrixId}/readiness`, { headers: auth })).json()) as
+    { assessors: Record<string, { employee_id: number }[]> }).assessors?.soft ?? []
+  const original = (await registryOf()).map((a) => a.employee_id)
   await setSoftRegistry(request, auth, matrixId, [loginov])
   await resetFreshSessions(request, auth, backendov)
   const launched = await request.post('/api/v1/competencies/assessment-sessions', {
@@ -130,8 +137,15 @@ test('смена роли с последствиями: остатки до п�
     await expect(rights.leftovers()).toBeVisible()
     await expect(rights.leftovers()).toContainText('Открытые задания, где он исполнитель')
   } finally {
-    // роль и реестр — обратно (syncRole синхронизирует роль первым GET /auth/me)
+    // роль и реестр — обратно (syncRole синхронизирует роль первым GET /auth/me).
+    // Реестр пересобирается в прежнем порядке: добавление возвращает только состав.
+    // Снять не дали (409 — застрявшая сессия соседа держит ответственного) — он
+    // останется на месте, состав доводит setSoftRegistry
     await syncRole(request, LOGINOV)
-    await setSoftRegistry(request, auth, matrixId, [loginov])
+    await resetFreshSessions(request, auth, backendov)
+    for (const a of await registryOf()) {
+      await request.delete(`${registryPath}/soft/${a.employee_id}`, { headers: auth })
+    }
+    await setSoftRegistry(request, auth, matrixId, original)
   }
 })

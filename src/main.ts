@@ -27,26 +27,31 @@ const app = createApp(App)
 // Никаких белых экранов: любая ошибка рендера видна на странице и в консоли
 app.config.errorHandler = (err, _instance, info) => {
   console.error('[vue]', info, err)
-  const anyErr = err as { isAxiosError?: boolean; isNetwork?: boolean; name?: string;
-                           url?: string; status?: number }
-  // ошибка контрактного клиента (ApiError) — тоже «запрос к серверу», интерфейс не
-  // роняем: её уже показали тостом из raise (openspec: error-journal); HTTP-код теперь
-  // доходит в журнал, поэтому признак — имя класса, а не отсутствие статуса
-  const isApi = anyErr?.name === 'ApiError'
-  const isNetwork = isApi || !!anyErr?.isAxiosError || !!anyErr?.isNetwork
+  const anyErr = err as { isAxiosError?: boolean; isNetwork?: boolean; name?: string }
+  // ошибка запроса уже в журнале: raise() (src/api/endpoints.ts) записала её с адресом
+  // и кодом и показала тост (openspec: error-journal) — второй записи не нужно,
+  // интерфейс она не роняет
+  if (anyErr?.name === 'ApiError') return
+  const isNetwork = !!anyErr?.isAxiosError || !!anyErr?.isNetwork
+  // в сборке Vue вместо описания места ошибки приходит ссылка на справочник кодов —
+  // в журнале остаётся код («runtime-m»), ссылка выбрасывается
+  const where = info.replace(/^https:\/\/vuejs\.org\/error-reference\/#/, 'vue ')
+  const message = err instanceof Error ? err.message : String(err)
   import('./api/errors').then(({ logError }) =>
     logError({
       kind: isNetwork ? 'api' : 'render',
-      message: `${info}: ${err instanceof Error ? err.message : String(err)}`,
-      url: isApi ? anyErr.url : (err as any)?.config?.url,
-      status: isApi ? anyErr.status : (err as any)?.response?.status,
+      message: `${where}: ${message}`,
+      url: (err as any)?.config?.url,
+      status: (err as any)?.response?.status,
     }),
   )
   // сетевые ошибки не роняют интерфейс: их уже показали тостом из interceptor
-  if (!isNetwork) showFatalError(`${info}: ${err instanceof Error ? err.message : String(err)}`)
+  if (!isNetwork) showFatalError(`${where}: ${message}`)
 }
 window.addEventListener('unhandledrejection', (e) => {
   console.error('[unhandledrejection]', e.reason)
+  // ошибка запроса уже в журнале и в тосте — см. errorHandler
+  if (e.reason?.name === 'ApiError') return
   // сетевые/логические ошибки промисов — в журнал и тост, без белого экрана
   const reason = e.reason
   const message = reason?.response?.data?.detail
