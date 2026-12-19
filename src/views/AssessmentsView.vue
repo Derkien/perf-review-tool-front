@@ -178,6 +178,7 @@
 import AppTable from '../components/AppTable.vue'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
+import { useSessionGoals } from '../composables/useSessionGoals'
 import FilterChips from '../components/FilterChips.vue'
 import SessionReturnDialog from '../components/SessionReturnDialog.vue'
 import SessionReviewDialog from '../components/SessionReviewDialog.vue'
@@ -522,11 +523,10 @@ function act(r: HubRow) {
 }
 
 // ---- утверждение из хаба ----
-const GOAL_LABELS: Record<string, string> = {
-  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
-  promotion: 'на повышение', review: 'перф-ревью',
-}
-function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
+/** названия целей — из API: интерфейс своего словаря не хранит (change
+ *  competency-wave-followups) */
+const { goalLabel, ensure: loadGoals } = useSessionGoals()
+void loadGoals()
 
 /** человеческая подпись статуса в строке разбора (там только закрытые с результатом) */
 const REVIEW_STATUS_LABELS: Record<string, string> = {

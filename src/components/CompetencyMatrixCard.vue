@@ -47,6 +47,28 @@
                  v-tooltip.top="'По какому-то типу версии некому оценивать: ответственный деактивирован или без права разметки — откройте ответственных версии'" />
           </template>
         </Column>
+        <!-- видимость версии в интерфейсах сотрудников (change
+             competency-wave-followups): активная видна всегда, архивная скрыта
+             всегда, черновик сотрудникам не показывается — переключатель у «готова»
+             и устаревшей; ознакомление до активации включает администратор,
+             устаревшие он же скрывает -->
+        <Column header="Видна сотрудникам" style="width: 160px">
+          <template #body="{ data: v }">
+            <ToggleSwitch v-if="['ready', 'deprecated'].includes(v.status)"
+                          :key="`${v.id}:${askTick}`" :model-value="v.is_visible"
+                          :disabled="visibilityBusy === v.id"
+                          :aria-label="v.is_visible ? 'Скрыть версию у сотрудников' : 'Показать версию сотрудникам'"
+                          v-tooltip.top="v.is_visible ? 'Скрыть у сотрудников: исчезнет из селектора версий, история разметок сохранится'
+                            : 'Показать сотрудникам: ознакомление с пунктами и нормами в режиме чтения до активации'"
+                          :data-testid="`version-visibility-${v.id}`"
+                          @update:model-value="(visible: boolean) => confirmVisibility(v, visible)" />
+            <span v-else class="muted small" :data-testid="`version-visibility-${v.id}`"
+                  v-tooltip.top="v.status === 'active' ? 'Активная версия видна всегда'
+                    : v.status === 'archived' ? 'Архивная версия скрыта всегда; вернуть можно повторной активацией'
+                    : 'Черновик сотрудникам не показывается: включите видимость после «Готова к активации»'">
+              {{ v.status === 'active' ? 'всегда' : v.status === 'archived' ? 'нет — в архиве' : 'нет — черновик' }}</span>
+          </template>
+        </Column>
         <Column header="Пунктов" style="width: 90px" sortable sort-field="items_count">
           <template #body="{ data: v }">{{ v.items_count }}</template>
         </Column>
@@ -230,18 +252,51 @@
         <div v-if="!assessorsReadonly" class="assign-row">
           <Select v-model="assessorsType" :options="readiness.types" size="small"
                   data-testid="assessors-type" class="grow" />
-          <MultiSelect ref="pickRef" v-model="assessorsPick" :options="candidateOptions" size="small"
-                       option-label="label" option-value="value" filter
-                       :placeholder="candidateOptions.length ? 'Добавить сотрудников' : 'Нет кандидатов'"
-                       class="grow" data-testid="assessors-pick" />
-          <Button label="Назначить" size="small" :loading="assessorsBusy"
-                  :disabled="!assessorsPick.length" data-testid="assessors-assign"
-                  @click="assignPicked" />
+          <template v-if="!replaceMode">
+            <MultiSelect ref="pickRef" v-model="assessorsPick" :options="candidateOptions" size="small"
+                         option-label="label" option-value="value" filter
+                         :placeholder="candidateOptions.length ? 'Добавить сотрудников' : 'Нет кандидатов'"
+                         class="grow" data-testid="assessors-pick" />
+            <Button label="Назначить" size="small" :loading="assessorsBusy"
+                    :disabled="!assessorsPick.length" data-testid="assessors-assign"
+                    @click="assignPicked" />
+          </template>
+          <!-- замена списка целиком (change competency-wave-followups): поле предзаполнено
+               текущим составом типа, «Сохранить список» применяет разницу одним действием -->
+          <template v-else>
+            <MultiSelect v-model="replacePick" :options="replaceOptions" size="small"
+                         option-label="label" option-value="value" filter
+                         :placeholder="replaceOptions.length ? 'Состав списка' : 'Нет кандидатов'"
+                         class="grow" data-testid="assessors-replace-pick" />
+            <Button label="Сохранить список" size="small" :loading="assessorsBusy"
+                    :disabled="!replaceDiff.added.length && !replaceDiff.removed.length"
+                    v-tooltip.top="replaceDiff.added.length || replaceDiff.removed.length ? '' : 'Состав не меняется'"
+                    data-testid="assessors-replace-save" @click="saveReplaceList" />
+          </template>
+        </div>
+        <!-- фильтры выбора: роль, должность, отдел, команда и поиск по ФИО (в самом поле)
+             сужают варианты на месте; в реестр фиксируются только отмеченные —
+             выбранные фильтры нигде не сохраняются (change competency-wave-followups) -->
+        <div v-if="!assessorsReadonly && candidates.length" class="assign-filters"
+             data-testid="assessors-filters">
+          <Select v-model="candidateFilter.role" :options="roleOptions" option-label="label" option-value="value"
+                  size="small" show-clear placeholder="Роль" class="f"
+                  data-testid="assessors-filter-role" />
+          <Select v-model="candidateFilter.position" :options="filterOptions.position" size="small"
+                  show-clear placeholder="Должность" class="f" data-testid="assessors-filter-position" />
+          <Select v-model="candidateFilter.department" :options="filterOptions.department" size="small"
+                  show-clear placeholder="Отдел" class="f" data-testid="assessors-filter-department" />
+          <Select v-model="candidateFilter.team" :options="filterOptions.team" size="small"
+                  show-clear placeholder="Команда" class="f" data-testid="assessors-filter-team" />
+          <Button v-if="filtersActive" label="Сбросить фильтры" text size="small"
+                  data-testid="assessors-filter-reset" @click="resetCandidateFilter" />
+          <Button :label="replaceMode ? 'Добавлять по одному' : 'Заменить список'" text size="small"
+                  icon="pi pi-pencil" data-testid="assessors-replace-mode" @click="toggleReplaceMode" />
         </div>
         <!-- кандидатов нет по одной из двух причин — называем настоящую: способные по типу
              есть, но все уже в реестре (так бывает, когда один из них потерял право роли),
              или права роли по типу нет ни у кого -->
-        <p v-if="!assessorsReadonly && !candidateOptions.length" class="muted small"
+        <p v-if="!assessorsReadonly && !candidates.length" class="muted small"
            data-testid="assessors-no-candidates">
           <template v-if="assessorRows.some((a) => !a.no_right && !a.needs_replacement)">
             Все сотрудники с правом роли по типу «{{ assessorsType }}» уже в реестре.
@@ -249,6 +304,10 @@
           <template v-else>
             По типу «{{ assessorsType }}» нет сотрудников с правом роли — назначьте роль в «Пользователи и роли».
           </template>
+        </p>
+        <p v-else-if="!assessorsReadonly && !candidateOptions.length" class="muted small"
+           data-testid="assessors-filter-empty">
+          Под фильтр никто не подходит — сбросьте фильтры.
         </p>
         <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
              первый способный станет действующим в новых сессиях, остальные — запасные -->
@@ -359,11 +418,13 @@ import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
+import ToggleSwitch from 'primevue/toggleswitch'
 import { competenciesApi, trackAction, type AssessorImpactType, type RadarData,
          type RegistryEffects, type SchemaGroup, type SchemaVersion } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
-import { useAppConfirm } from '../composables/useAppConfirm'
+import { roleLabel } from '../domain/roles'
+import { useAppConfirm, type ConfirmOptions } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
 import { sessionsWord, sidesWord } from '../domain/plural'
@@ -443,17 +504,21 @@ watch(() => props.matrixId, load, { immediate: true })
 
 /** ссылка на реестр ответственных версии (?registry=<id версии>): сюда ведут
  *  причины запуска «нет ответственного»; ?attention=1 — значок админки и уведомление
- *  «требует замены»: открывается реестр первой версии, требующей внимания. Параметры
- *  расходуются — адрес честный */
+ *  «требует замены»: открывается реестр первой версии, требующей внимания;
+ *  ?type=<тип> — из перечня «Оценивающие»: реестр открывается на нужном типе.
+ *  Параметры расходуются — адрес честный */
 function openLinkedRegistry() {
   const id = Number(route.query.registry)
   const v = (id > 0 && versions.value.find((x) => x.id === id))
     || (route.query.attention === '1' && versions.value.find((x) => x.attention))
   if (!v) return
   openAssessors(v)
-  void router.replace({ query: { ...route.query, registry: undefined, attention: undefined } })
+  // тип из ссылки: готовность оставит его, если он есть у версии, иначе — первый
+  const type = String(route.query.type || '')
+  if (type) assessorsType.value = type
+  void router.replace({ query: { ...route.query, registry: undefined, attention: undefined, type: undefined } })
 }
-watch(() => [route.query.registry, route.query.attention],
+watch(() => [route.query.registry, route.query.attention, route.query.type],
   () => { if (group.value) openLinkedRegistry() })
 
 // --- панель пунктов версии: открывается действием «Пункты»; содержимое грузится
@@ -552,9 +617,17 @@ async function confirmActivate(v: SchemaVersion) {
 }
 
 async function confirmArchive(v: SchemaVersion) {
+  // подсказка о разметке (change competency-wave-followups): по активной версии
+  // пары уже есть разметка — архивация безопасна для истории; ещё нет — предупреждение
+  const act = active.value
+  const hint = !act || act.id === v.id ? ''
+    : act.marks_count > 0
+      ? `По активной версии v${act.version} уже есть разметка (${act.marks_count}) — история сохранена, архивация безопасна.`
+      : `Разметки по активной версии v${act.version} ещё нет — сотрудники по ней пока не оценивались.`
   const ok = await confirmDialog.ask({
     header: `Перенести v${v.version} в архив?`,
-    message: `Версия: v${v.version} (устаревшая)\nАрхивная версия неизменяема; вернуть можно повторной активацией.`,
+    message: `Версия: v${v.version} (устаревшая)\nАрхивная версия неизменяема и скрыта у сотрудников; вернуть можно повторной активацией.`
+      + (hint ? `\n\n${hint}` : ''),
     okLabel: 'В архив',
   })
   if (ok === null) return
@@ -563,6 +636,38 @@ async function confirmArchive(v: SchemaVersion) {
     toast.add({ severity: 'success', summary: `Версия v${v.version} в архиве`, life: 4000 })
     await load()
   } catch { /* raise уже показал ошибку */ }
+}
+
+// --- видимость версии в интерфейсах сотрудников (change competency-wave-followups) ---
+
+const visibilityBusy = ref(0)
+/** метка пересборки переключателей: PrimeVue ToggleSwitch меняет собственное состояние
+ *  до подтверждения — после клика компонент собирается заново с флагом версии */
+const askTick = ref(0)
+
+/** показать (ознакомление до активации) или скрыть (устаревшую) — модалкой с объектом
+ *  действия; активная видна всегда, архивная скрыта всегда — им переключателя нет */
+async function confirmVisibility(v: SchemaVersion, visible: boolean) {
+  askTick.value++
+  const ok = await confirmDialog.ask({
+    header: visible ? `Показать версию v${v.version} сотрудникам?` : `Скрыть версию v${v.version} у сотрудников?`,
+    message: visible
+      ? `Версия: v${v.version} (${statusLabel(v.status)}), ${group.value?.specialty} (${group.value?.type_code})\n\n`
+        + 'Версия появится в селекторе версий сотрудников — можно ознакомиться с пунктами и нормами в режиме чтения; '
+        + 'заполнение по ней откроется только после активации.'
+      : `Версия: v${v.version} (${statusLabel(v.status)}), ${group.value?.specialty} (${group.value?.type_code})\n\n`
+        + 'Версия исчезнет из селектора версий сотрудников; история разметок по ней сохраняется и доступна администратору.',
+    okLabel: visible ? 'Показать сотрудникам' : 'Скрыть у сотрудников',
+  })
+  // ОК без инпута возвращает пустую строку, отмена — null (контракт useAppConfirm)
+  if (ok === null) return
+  visibilityBusy.value = v.id
+  try {
+    await competenciesApi.setSchemaVisibility(v.id, visible)
+    toast.add({ severity: 'success', life: 4000,
+      summary: visible ? `Версия v${v.version} видна сотрудникам` : `Версия v${v.version} скрыта у сотрудников` })
+    await load()
+  } catch { /* raise уже показал ошибку */ } finally { visibilityBusy.value = 0 }
 }
 
 async function confirmDelete(v: SchemaVersion) {
@@ -626,11 +731,71 @@ const failedChecks = computed(() => {
 /** открытые сессии версии — кого затронет правка реестра: показаны счётчиком-ссылкой
  *  в реестр сессий (сами сессии с действующими остаются в ответе готовности) */
 const openSessions = computed(() => readiness.value?.open_sessions || [])
+// --- выбор сотрудников: фильтры по кадрам и замена списка (change
+//     competency-wave-followups). Фильтры — только выбор: сужают варианты на месте,
+//     в реестр фиксируются персонально отмеченные, правило нигде не сохраняется ---
+
 /** кого можно назначить по выбранному типу: способные, не входящие в реестр —
- *  список выбора не предлагает того, кого нельзя записать (capability-before-list) */
+ *  список выбора не предлагает того, кого нельзя записать (capability-before-list);
+ *  кадровые поля строки — варианты фильтров */
+type Candidate = Readiness['candidates'][string][number]
+const candidates = computed<Candidate[]>(() =>
+  readiness.value?.candidates?.[assessorsType.value] || [])
+const emptyFilter = () => ({ role: null as string | null, position: null as string | null,
+  department: null as string | null, team: null as string | null })
+const candidateFilter = ref(emptyFilter())
+const filtersActive = computed(() => Object.values(candidateFilter.value).some(Boolean))
+function uniq(values: string[]): string[] {
+  return [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'))
+}
+/** варианты фильтров — из кандидатов типа: предложено только то, что есть в списке */
+const filterOptions = computed(() => ({
+  position: uniq(candidates.value.map((c) => c.position)),
+  department: uniq(candidates.value.map((c) => c.department)),
+  team: uniq(candidates.value.map((c) => c.team)),
+}))
+const roleOptions = computed(() =>
+  uniq(candidates.value.map((c) => c.role))
+    .map((code) => ({ label: roleLabel(code), value: code }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'ru')))
+function resetCandidateFilter() { candidateFilter.value = emptyFilter() }
+const filteredCandidates = computed(() => candidates.value.filter((c) => {
+  const f = candidateFilter.value
+  return (!f.role || c.role === f.role)
+    && (!f.position || c.position === f.position)
+    && (!f.department || c.department === f.department)
+    && (!f.team || c.team === f.team)
+}))
 const candidateOptions = computed(() =>
-  (readiness.value?.candidates?.[assessorsType.value] || [])
-    .map((c) => ({ label: c.full_name, value: c.employee_id })))
+  filteredCandidates.value.map((c) => ({ label: c.full_name, value: c.employee_id })))
+
+/** режим строки назначения: добавлять по одному (обычный) или заменять список типа
+ *  целиком — поле предзаполнено текущим составом, «Сохранить список» применяет
+ *  разницу одним действием */
+const replaceMode = ref(false)
+const replacePick = ref<number[]>([])
+/** варианты поля замены: текущий состав типа (в порядке назначения) + кандидаты */
+const replaceOptions = computed(() => {
+  const options = new Map<number, string>(assessorRows.value.map((a) => [a.employee_id, a.name]))
+  for (const c of filteredCandidates.value) if (!options.has(c.employee_id)) options.set(c.employee_id, c.full_name)
+  return [...options].map(([value, label]) => ({ label, value }))
+})
+const replaceName = (id: number) =>
+  replaceOptions.value.find((o) => o.value === id)?.label || `Сотрудник #${id}`
+/** разница введённого списка с текущим составом — то, что применит сохранение */
+const replaceDiff = computed(() => {
+  const current = new Set(assessorRows.value.map((a) => a.employee_id))
+  const next = new Set(replacePick.value)
+  return { added: [...next].filter((id) => !current.has(id)),
+    removed: [...current].filter((id) => !next.has(id)) }
+})
+function syncReplacePick() {
+  if (replaceMode.value) replacePick.value = assessorRows.value.map((a) => a.employee_id)
+}
+function toggleReplaceMode() {
+  replaceMode.value = !replaceMode.value
+  syncReplacePick()
+}
 
 /** строки списка типа — в порядке назначения (сортировка реестра — бэк, D8) */
 const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
@@ -663,6 +828,7 @@ async function loadReadiness(matrixId: number) {
   try {
     const data = await competenciesApi.schemaReadiness(matrixId)
     readiness.value = data
+    syncReplacePick()  // состав в поле замены — всегда текущий реестр
     // тип оценщика — из загруженного чек-листа: другой версии там нет (пустой
     // селектор и «Нет данных» при первом открытии после иной версии)
     if (data.types.length && !data.types.includes(assessorsType.value)) {
@@ -682,8 +848,9 @@ async function refreshAssessors() {
 /** результат правки реестра — строкой в самом (открытом) окне, без тостов:
  *  тосты поверх окна складываются стопкой и перекрывают его шапку */
 const registryNotice = ref<{ severity: 'success' | 'info' | 'warn'; text: string } | null>(null)
-// следствие относится к типу, который правили: при смене типа строка сбрасывается
-watch(assessorsType, () => { registryNotice.value = null })
+// следствие относится к типу, который правили: при смене типа строка сбрасывается;
+// фильтры выбора — тоже (варианты другого типа иные), поле замены — новый состав
+watch(assessorsType, () => { registryNotice.value = null; resetCandidateFilter(); syncReplacePick() })
 
 /** Последствия правки реестра для открытых сессий — по следствию из ответа
  *  (имена — с бэка): где сменился действующий, кому вошли запасные; ничего не
@@ -717,54 +884,74 @@ function effectsText(r: RegistryEffects): string {
 type AssessorRow = { employee_id: number; name: string; needs_replacement?: boolean
   no_right?: boolean; restorable?: number }
 
+type Returning = { id: number; name: string; t: AssessorImpactType }
+
+/** превью по каждому добавляемому: у исключённого ранее исполнителя могут быть
+ *  нетронутые стороны на повторном подтверждении — вернуть их «как было» или
+ *  оставить преемнику решает администратор до запроса (design реш. 3).
+ *  null — превью недоступно (ошибку уже показал endpoints) */
+async function previewReturning(v: SchemaVersion, type: string, ids: number[],
+                                nameOf: (id: number) => string): Promise<Returning[] | null> {
+  assessorsBusy.value = true
+  try {
+    return (await Promise.all(ids.map(async (id) => ({
+      id, name: nameOf(id),
+      t: (await competenciesApi.assessorImpact(v.id, id, type)).types[type] }))))
+      .filter((x): x is Returning => Boolean(x.t?.restorable.length))
+  } catch { return null } finally { assessorsBusy.value = false }
+}
+
+/** вопрос о возврате подтверждений — общая часть модалки назначения и замены списка */
+function returningQuestion(type: string, returning: Returning[]):
+  Pick<ConfirmOptions, 'details' | 'choices'> & { note: string } {
+  const back = returning.flatMap((x) => x.t.restorable)
+  const lost = returning.flatMap((x) => x.t.not_restorable)
+  return {
+    note: `${returning.length === 1 ? 'Его исключали' : 'Их исключали'} из оценки: ${back.length} `
+      + `${sidesWord(back.length)} открытых сессий ждут повторного подтверждения, и с тех пор никто их не менял. `
+      + 'Вернуть «как было» — стороны снова подтверждены прежним исполнителем с прежней датой, '
+      + 'задания преемника по ним закроются; или оставить преемнику.'
+      + (lost.length ? `\nНе вернутся: ${lost.length} ${sidesWord(lost.length)} — изменены или подтверждены преемником.` : ''),
+    details: [
+      sessionDetails(`Можно вернуть (${back.length}):`, back, () => type),
+      ...(lost.length ? [sessionDetails(`Не вернутся (${lost.length}):`, lost, (r) => r.reason)] : []),
+    ],
+    choices: [{ label: `Вернуть как было (${back.length})`, value: 'return' },
+      { label: 'Оставить преемнику', value: 'keep' }],
+  }
+}
+
+/** подтверждения возвращаются, только если администратор выбрал «как было» */
+async function restoreReturning(v: SchemaVersion, type: string, returning: Returning[],
+                                choice: string | null): Promise<number> {
+  if (choice !== 'return') return 0
+  return (await Promise.all(returning.map((x) => competenciesApi.restoreConfirmations(v.id, type, x.id))))
+    .reduce((n, res) => n + res.restored.length, 0)
+}
+
 async function assignPicked() {
   const v = assessorsVersion.value
   const type = assessorsType.value
   if (!v || !assessorsPick.value.length) return
   const picked = [...assessorsPick.value]
-  assessorsBusy.value = true
-  // превью по каждому назначаемому: у исключённого ранее исполнителя могут быть
-  // нетронутые стороны на повторном подтверждении — вернуть их «как было» или
-  // оставить преемнику решает администратор до запроса назначения (design реш. 3)
-  let returning: { id: number; name: string; t: AssessorImpactType }[]
-  try {
-    returning = (await Promise.all(picked.map(async (id) => ({
-      id, name: candidateOptions.value.find((c) => c.value === id)?.label || `Сотрудник #${id}`,
-      t: (await competenciesApi.assessorImpact(v.id, id, type)).types[type] }))))
-      .filter((x): x is { id: number; name: string; t: AssessorImpactType } =>
-        Boolean(x.t?.restorable.length))
-  } catch { assessorsBusy.value = false; return }  // raise уже показал ошибку
-  assessorsBusy.value = false
-  let restore = false
+  const returning = await previewReturning(v, type, picked,
+    (id) => candidateOptions.value.find((c) => c.value === id)?.label || `Сотрудник #${id}`)
+  if (returning === null) return
+  let choice: string | null = null
   if (returning.length) {
-    const back = returning.flatMap((x) => x.t.restorable)
-    const lost = returning.flatMap((x) => x.t.not_restorable)
-    const ok = await confirmDialog.ask({
+    const q = returningQuestion(type, returning)
+    choice = await confirmDialog.ask({
       header: 'Вернуть прежние подтверждения?',
-      message: `Кого: ${returning.map((x) => x.name).join(', ')}\nТип: ${type}, версия v${v.version}\n\n`
-        + `${returning.length === 1 ? 'Его исключали' : 'Их исключали'} из оценки: ${back.length} `
-        + `${sidesWord(back.length)} открытых сессий ждут повторного подтверждения, и с тех пор никто их не менял. `
-        + 'Вернуть «как было» — стороны снова подтверждены прежним исполнителем с прежней датой, '
-        + 'задания преемника по ним закроются; или оставить преемнику.'
-        + (lost.length ? `\nНе вернутся: ${lost.length} ${sidesWord(lost.length)} — изменены или подтверждены преемником.` : ''),
-      details: [
-        sessionDetails(`Можно вернуть (${back.length}):`, back, () => type),
-        ...(lost.length ? [sessionDetails(`Не вернутся (${lost.length}):`, lost, (r) => r.reason)] : []),
-      ],
-      choices: [{ label: `Вернуть как было (${back.length})`, value: 'return' },
-        { label: 'Оставить преемнику', value: 'keep' }],
-      okLabel: 'Назначить',
+      message: `Кого: ${returning.map((x) => x.name).join(', ')}\nТип: ${type}, версия v${v.version}\n\n` + q.note,
+      details: q.details, choices: q.choices, okLabel: 'Назначить',
     })
-    if (ok === null) return
-    restore = ok === 'return'
+    if (choice === null) return
   }
   assessorsBusy.value = true
   try {
     const r = await competenciesApi.assignAssessors(v.id, type, picked)
     assessorsPick.value = []
-    const returned = restore
-      ? (await Promise.all(returning.map((x) => competenciesApi.restoreConfirmations(v.id, type, x.id))))
-        .reduce((n, res) => n + res.restored.length, 0) : 0
+    const returned = await restoreReturning(v, type, returning, choice)
     // окно остаётся открытым: результат виден сразу, без повторного открытия
     // (заказчик 11.12); список и чек-лист перечитаны на месте
     await refreshAssessors()
@@ -775,6 +962,44 @@ async function assignPicked() {
         text: `Возвращено подтверждений: ${returned} — стороны снова подтверждены прежним исполнителем.` }
     }
   } catch { /* raise уже показал */ } finally { assessorsBusy.value = false }
+}
+
+/** «Сохранить список»: состав типа становится равен введённому — добавление новых и
+ *  удаление отсутствующих одним действием, открытые сессии пересчитываются один раз
+ *  (change competency-wave-followups). Модалка называет объект действия и разницу */
+async function saveReplaceList() {
+  const v = assessorsVersion.value
+  const type = assessorsType.value
+  if (!v) return
+  const { added, removed } = replaceDiff.value
+  if (!added.length && !removed.length) return
+  const returning = await previewReturning(v, type, added, replaceName)
+  if (returning === null) return
+  const object = `Версия: v${v.version} (${statusLabel(v.status)}), ${group.value?.specialty} (${group.value?.type_code})\nТип: ${type}\n\n`
+  const changes = (added.length ? `Добавляются: ${added.map(replaceName).join(', ')}\n` : 'Новые не добавляются\n')
+    + (removed.length ? `Убираются: ${removed.map(replaceName).join(', ')}\n` : 'Никто не убирается\n')
+  const effect = 'Открытые задания убранных будут отменены; действующий на открытых сессиях пересчитается по общему правилу — новые получат задания и уведомления.'
+  const q = returning.length ? returningQuestion(type, returning) : null
+  const choice = await confirmDialog.ask({
+    header: 'Заменить список ответственных?',
+    message: object + changes + effect + (q ? `\n\n${q.note}` : ''),
+    details: q?.details, choices: q?.choices, okLabel: 'Сохранить список',
+  })
+  // ОК без выбора возвращает пустую строку, отмена — null (контракт useAppConfirm)
+  if (choice === null) return
+  assessorsBusy.value = true
+  try {
+    const r = await competenciesApi.replaceAssessors(v.id, type, [...replacePick.value])
+    const returned = await restoreReturning(v, type, returning, choice)
+    await refreshAssessors()
+    await load()
+    registryNotice.value = {
+      severity: r.acting_changed.length ? 'warn' : 'success',
+      text: `Список заменён: добавлено ${r.added.length}, убрано ${r.removed.length}. ` + effectsText(r)
+        + (returned ? ` Возвращено подтверждений: ${returned}.` : ''),
+    }
+  } catch { /* raise уже показал: состав не изменился, поле остаётся как было */ }
+  finally { assessorsBusy.value = false }
 }
 
 /** превью воздействия по строке реестра — до подтверждения (design реш. 3) */
@@ -958,6 +1183,8 @@ async function markReady() {
 .open-sessions { display: flex; flex-direction: column; gap: 4px; }
 .assign-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .assign-row .grow { flex: 1; min-width: 180px; }
+.assign-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.assign-filters .f { width: 170px; }
 .ord-role { font-size: 0.78rem; color: #64748b; }
 .ord-role.acting { color: #0f172a; font-weight: 600; }
 .col-head { display: inline-flex; align-items: center; gap: 6px; }

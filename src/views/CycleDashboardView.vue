@@ -137,9 +137,10 @@
       </div>
     </Dialog>
 
-    <!-- preflight-отчёт ассесментов перед стартом сбора ачивок (change 5) -->
+    <!-- preflight-отчёт ассесментов перед стартом сбора ачивок (change 5); ширина —
+         под колонку находок с поимёнными версиями и пять решений -->
     <Dialog v-model:visible="preflightVisible" modal header="Ассесменты перед стартом ревью"
-            :style="{ width: '780px' }" data-testid="preflight-dialog">
+            :style="{ width: 'min(1060px, 96vw)' }" data-testid="preflight-dialog">
       <p class="muted small" style="margin-top:0">
         По каждому участнику — находки (хвосты, свежие результаты, дубли) и ваше
         решение. «Зачесть» — свежий результат используется без переоценки;
@@ -159,7 +160,7 @@
                  v-tooltip.top="'«Не включать сейчас»: вне состава цикла; решение до-джойном возвращает его в цикл'" />
           </template>
         </Column>
-        <Column header="Находки">
+        <Column header="Находки" style="min-width: 340px">
           <template #body="{ data: r }">
             <Tag v-for="s in r.open_sessions" :key="s.session_id"
                  :value="`${s.status === 'pending_approval' ? 'на утверждении' : 'открыта'}: ${s.goal}${s.age_days != null ? `, ${s.age_days} дн.` : ''}`"
@@ -171,10 +172,23 @@
             <!-- «завершить как можно скорее» — на виду, а не только в тултипе -->
             <Tag v-if="r.open_sessions.some((s: { urgent?: boolean }) => s.urgent)"
                  value="завершить как можно скорее" severity="danger" data-testid="tail-urgent-hint" />
-            <Tag v-if="r.duplicate_assignment_ids.length"
-                 :value="`открытых заданий: ${r.duplicate_assignment_ids.length}`"
-                 severity="secondary" data-testid="open-tasks-count"
-                 v-tooltip.top="'Задания оценки по незавершённым ассесментам — вне этого цикла'" />
+            <!-- устаревшие версии снапшота хвоста — поимённо: тип · роль · номер
+                 (change competency-wave-followups), а не только их количество;
+                 текстом, а не плашкой — длинное имя плашка рвёт по буквам -->
+            <div v-for="s in r.open_sessions.filter((x: { stale_versions: unknown[] }) => x.stale_versions?.length)"
+                 :key="`stale-${s.session_id}`" class="stale-versions"
+                 :data-testid="`tail-stale-${s.session_id}`">
+              <span class="muted small">устарели в снапшоте:</span>
+              <span v-for="v in s.stale_versions" :key="v.matrix_id" class="stale-version">
+                {{ v.type_code }} · {{ roleLabel(v.role) }} · v{{ v.version }}
+              </span>
+            </div>
+            <!-- дубли — открытые задания ассесмента ВНЕ этого цикла (задания самого цикла
+                 дублями не считаются) — названы отдельно и с количеством -->
+            <Tag v-if="r.duplicates_outside_cycle"
+                 :value="`дублей вне цикла: ${r.duplicates_outside_cycle}`"
+                 severity="secondary" data-testid="duplicates-outside-cycle"
+                 v-tooltip.top="'Открытые задания ассесмента, созданные вне этого цикла: закройте хвосты или запустите сессию в цикле; задания этого цикла дублями не считаются'" />
             <Tag v-for="f in r.fresh_sessions" :key="f.session_id"
                  :value="`свежая: ${f.goal} (${f.closed_at})`" severity="success"
                  v-tooltip.top="freshTip(f)" />
@@ -235,6 +249,8 @@ import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useSessionGoals } from '../composables/useSessionGoals'
+import { roleLabel } from '../domain/roles'
 import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
@@ -272,11 +288,10 @@ const canBroadcast = computed(() => auth.can('ROLE_C_CYCLE_BROADCAST'))
 
 // --- хвосты ассесментов подчинённых (change 5) ---
 const tailRows = ref<Awaited<ReturnType<typeof competenciesApi.subordinateOpenSessions>>>([])
-const GOAL_NAMES: Record<string, string> = {
-  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
-  promotion: 'на повышение', review: 'перф-ревью',
-}
-function goalName(goal: string): string { return GOAL_NAMES[goal] || goal }
+/** названия целей — из API: интерфейс своего словаря не хранит (change
+ *  competency-wave-followups) */
+const { goalLabel: goalName, ensure: loadGoals } = useSessionGoals()
+void loadGoals()
 
 // --- preflight перед стартом сбора ачивок (change 5) ---
 const preflightVisible = ref(false)
@@ -520,6 +535,9 @@ async function createCycle() {
 .tails-card { border-color: #fca5a5; }
 .tail-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; flex-wrap: wrap; }
 .tail-name { min-width: 160px; }
+/* устаревшие версии снапшота хвоста — поимённо, каждая своей строкой */
+.stale-versions { margin-top: 4px; font-size: 0.82rem; line-height: 1.35; }
+.stale-version { display: block; font-weight: 600; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .create-form { display: flex; flex-direction: column; gap: 10px; }
 .create-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }

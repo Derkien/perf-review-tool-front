@@ -256,6 +256,91 @@ export class SchemasPage extends AdminPage {
     await this.page.keyboard.press('Escape')
   }
 
+  // — фильтры кандидатов, замена списка и видимость версии
+  //  (change competency-wave-followups) —
+
+  /** Карточка по адресу версии (/admin/schemas/:id) — сюда ведут ссылки перечня. */
+  async openCardById(matrixId: number) {
+    await this.gotoSection(`/admin/schemas/${matrixId}`)
+    await this.card.waitFor()
+    await this.versionsTable.waitFor()
+  }
+
+  /** Имена вариантов поля множественного выбора (назначение / состав списка);
+   *  пустой список отвечает строкой «Нет данных» — это не вариант. */
+  async pickOptions(testid: string): Promise<string[]> {
+    await this.assessorsDialog.getByTestId(testid).click()
+    const overlay = this.page.locator('.p-multiselect-overlay:visible')
+    await overlay.waitFor()
+    const names = (await overlay.getByRole('option').allTextContents())
+      .map((t) => t.trim()).filter((t) => t && t !== 'Нет данных')
+    await this.page.keyboard.press('Escape')
+    await overlay.waitFor({ state: 'hidden' })
+    return names
+  }
+
+  /** Отметить/снять вариант в поле (клик по имени) и закрыть список. */
+  async togglePick(testid: string, name: string) {
+    await this.assessorsDialog.getByTestId(testid).click()
+    await this.page.getByRole('option', { name, exact: true }).click()
+    await this.page.keyboard.press('Escape')
+    await this.page.locator('.p-multiselect-overlay:visible').waitFor({ state: 'hidden' })
+  }
+
+  /** Фильтр кандидатов: роль | должность | отдел | команда — сужает варианты на месте. */
+  async filterCandidates(kind: 'role' | 'position' | 'department' | 'team', label: string) {
+    await this.assessorsDialog.getByTestId(`assessors-filter-${kind}`).click()
+    await this.page.getByRole('option', { name: label, exact: true }).click()
+  }
+
+  async resetCandidateFilter() {
+    await this.assessorsDialog.getByTestId('assessors-filter-reset').click()
+  }
+
+  /** Переключение «Заменить список» ↔ «Добавлять по одному». */
+  async toggleReplaceMode() {
+    await this.assessorsDialog.getByTestId('assessors-replace-mode').click()
+  }
+
+  /** «Сохранить список» → модалка с разницей → подтверждение; сценарий ассертит
+   *  текст модалки до нажатия через replaceConfirm(). Возвращает ушедший запрос. */
+  replaceConfirm(): Locator {
+    return this.page.getByRole('dialog').filter({ hasText: 'Заменить список ответственных?' })
+  }
+
+  async confirmReplaceList(): Promise<{ url: string; body: { employee_ids: number[] } }> {
+    const [request] = await Promise.all([
+      this.page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('/assessors/')),
+      this.replaceConfirm().getByRole('button', { name: 'Сохранить список', exact: true }).click(),
+    ])
+    return { url: request.url(), body: request.postDataJSON() as { employee_ids: number[] } }
+  }
+
+  /** «Сохранить список» в поле замены (недоступен, когда состав не меняется). */
+  replaceSave(): Locator {
+    return this.assessorsDialog.getByTestId('assessors-replace-save')
+  }
+
+  /** Переключатель «Видна сотрудниками» строки версии; у активной и архивной — текст. */
+  visibilityToggle(matrixId: number): Locator {
+    return this.versionsTable.getByTestId(`version-visibility-${matrixId}`)
+  }
+
+  /** Переключить видимость: модалка → подтверждение (подпись жмёт сценарий);
+   *  возвращает тело уходящего запроса. */
+  async confirmVisibility(matrixId: number, okLabel: 'Показать сотрудникам' | 'Скрыть у сотрудников'):
+      Promise<{ is_visible: boolean }> {
+    await this.visibilityToggle(matrixId).locator('input').click()
+    const confirm = this.dialog()
+    await confirm.waitFor()
+    const [request] = await Promise.all([
+      this.page.waitForRequest((r) => r.method() === 'POST'
+        && r.url().includes(`/schemas/${matrixId}/visibility`)),
+      confirm.getByRole('button', { name: okLabel, exact: true }).click(),
+    ])
+    return request.postDataJSON() as { is_visible: boolean }
+  }
+
   // — типы компетенций: отдельный раздел /admin/types (заказчик 16.12) —
 
   async openTypes() {

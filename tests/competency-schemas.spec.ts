@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -16,6 +17,7 @@ vi.mock('../src/api/endpoints', () => ({
     notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
   },
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     types: vi.fn(async () => [
       { code: 'hard', title: 'Харды', order_no: 1 },
       { code: 'soft', title: 'Софты', order_no: 2 },
@@ -82,8 +84,10 @@ vi.mock('../src/api/endpoints', () => ({
       gaps: [],
       matrices: [{ id: 12, type_code: 'hard', specialty: 'backend', version: 2 }],
       versions: [
-        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: '2026-10-01' },
-        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: '2026-09-01' },
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: '2026-10-01',
+          is_visible: true },
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: '2026-09-01', is_visible: true },
       ],
       categories: [{ name: 'Пункт A', items: [
         { item_id: 1, name: 'Пункт A', self: 3, manager: 4, norm: 5 }] }],
@@ -634,8 +638,8 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     const select = w.find('[data-testid="version-select"]')
     expect(select.exists()).toBe(true)
     expect(vm.versionSelectOptions.map((o: { label: string }) => o.label))
-      .toEqual(['Текущая (v2)', 'v1 — архивная'])
-    // выбор архивной версии v1: график по её matrix_id
+      .toEqual(['Текущая (v2)', 'v1 — устаревшая'])
+    // выбор устаревшей версии v1: график по её matrix_id
     vm.selectedMatrixId = 11
     await vm.onVersionChange()
     await settle()
@@ -646,8 +650,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
       versions: [
-        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
-        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: '2026-09-01' },
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: '2026-09-01', is_visible: true },
       ],
     })
     const w = mountTab()
@@ -662,8 +668,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
       versions: [
-        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
-        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
       ],
     })
     const w = mountTab()
@@ -676,8 +684,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
       versions: [
-        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
-        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: null },
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
       ],
     })
     // хвост: сессия идёт по снапшоту v1, отметок в ней ещё нет
@@ -695,8 +705,10 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     ;(competenciesApi.radar as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
       versions: [
-        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend', latest_mark_date: null },
-        { matrix_id: 11, version: 1, status: 'archived', specialty: 'backend', latest_mark_date: '2026-09-01' },
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: '2026-09-01', is_visible: true },
       ],
     })
     ;(competenciesApi.assessmentSessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
@@ -707,6 +719,54 @@ describe('CompetenciesTab: версионность просмотра (6.1–6.
     const w = mountTab()
     await settle()
     expect((w.vm as any).selectedMatrixId).toBe(0)
+  })
+
+  it('видимость версии: скрытая администратором не предлагается и не предвыбирается — даже с последней оценкой (change competency-wave-followups)', async () => {
+    // на монтировании радар грузится дважды, предвыбор перечитывает его третьим запросом
+    const hidden = {
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+        // скрыта: в списке администратора она есть, сотруднику — нет
+        { matrix_id: 11, version: 1, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: '2026-09-01', is_visible: false },
+        // устаревшая, оставленная на ознакомление
+        { matrix_id: 10, version: 0, status: 'deprecated', specialty: 'backend',
+          latest_mark_date: '2026-08-01', is_visible: true },
+      ],
+    }
+    const radar = competenciesApi.radar as ReturnType<typeof vi.fn>
+    radar.mockResolvedValueOnce(hidden).mockResolvedValueOnce(hidden).mockResolvedValueOnce(hidden)
+    const w = mountTab()
+    await settle()
+    const vm: any = w.vm
+    expect(vm.versionSelectOptions.map((o: { label: string }) => o.label))
+      .toEqual(['Текущая (v2)', 'v0 — устаревшая'])
+    // последняя оценка — среди видимых
+    expect(vm.selectedMatrixId).toBe(10)
+    expect(competenciesApi.radar).toHaveBeenLastCalledWith(5, 'hard', undefined, undefined, 10)
+  })
+
+  it('ознакомление до активации: версия «готова» с включённой видимостью — в селекторе сотрудника', async () => {
+    const shown = {
+      axis: ['Пункт A'], self: [3], manager: [4], norm: [5], gaps: [],
+      versions: [
+        { matrix_id: 12, version: 2, status: 'active', specialty: 'backend',
+          latest_mark_date: '2026-10-01', is_visible: true },
+        { matrix_id: 13, version: 3, status: 'ready', specialty: 'backend',
+          latest_mark_date: null, is_visible: true },
+      ],
+    }
+    const radar = competenciesApi.radar as ReturnType<typeof vi.fn>
+    radar.mockResolvedValueOnce(shown).mockResolvedValueOnce(shown)
+    const w = mountTab()
+    await settle()
+    const vm: any = w.vm
+    expect(vm.versionSelectOptions.map((o: { label: string }) => o.label))
+      .toEqual(['Текущая (v2)', 'v3 — готова'])
+    // у активной есть разметки — предвыбор остаётся на ней; «готова» — для чтения по выбору
+    expect(vm.selectedMatrixId).toBe(0)
   })
 
   it('предвыбор: ручной выбор переживает перезагрузку радара (сохранение формы)', async () => {

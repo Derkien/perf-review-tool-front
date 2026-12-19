@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -7,7 +8,8 @@ import { nextTick } from 'vue'
 
 // мок API-слоя и роутера/тостов для интеграционного теста страницы
 vi.mock('../src/api/endpoints', () => ({
-  competenciesApi: { schemasCoverage: vi.fn(async () => []),
+  competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
+    schemasCoverage: vi.fn(async () => []),
     questionnaires: vi.fn(async () => []) },
   reviewsApi: {
     cycles: vi.fn(async () => [

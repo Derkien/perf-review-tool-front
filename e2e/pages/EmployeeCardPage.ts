@@ -196,6 +196,67 @@ export class EmployeeCardPage {
     await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - rMax * 1.05)
   }
 
+  // — история: итог, скрытые сессии (change competency-wave-followups) —
+
+  /** Строка истории ровно этой сессии: номер — первым в строке («#12» не ловит «#123»). */
+  historyRowExact(sessionId: number): Locator {
+    return this.historyTable.getByRole('row')
+      .filter({ hasText: new RegExp(`^\\s*#${sessionId}\\s`) }).first()
+  }
+
+  /** Итог соответствия в строке истории — по сторонам; без результата — прочерк. */
+  sessionResult(sessionId: number): Locator {
+    return this.page.getByTestId(`session-result-${sessionId}`)
+  }
+
+  /** Скрыть сессию: у администратора модалка удаления с выбором режима —
+   *  «Скрыть (soft)» → «Удалить» (delete-запрос ждём вместе с подтверждением). */
+  async hideSession(sessionId: number) {
+    await this.historyRowExact(sessionId).getByTestId('session-delete').click()
+    const confirm = this.page.getByRole('dialog').filter({ hasText: `Удалить сессию #${sessionId}` })
+    await confirm.waitFor()
+    await confirm.getByText('Скрыть (soft)').click()
+    const deleting = this.page.waitForResponse((r) => r.request().method() === 'DELETE'
+      && r.url().includes(`/assessment-sessions/${sessionId}`))
+    await confirm.getByRole('button', { name: 'Удалить', exact: true }).click()
+    await deleting
+  }
+
+  /** Переключатель «Показать скрытые» (администратор с правом удаления сессий):
+   *  история перечитывается со скрытыми. */
+  async setShowHidden() {
+    const reading = this.page.waitForResponse((r) => r.url().includes('/assessment-sessions')
+      && r.url().includes('include_hidden=true'))
+    await this.page.getByTestId('history-show-hidden').locator('input').click()
+    await reading
+  }
+
+  hiddenTag(sessionId: number): Locator {
+    return this.historyRowExact(sessionId).getByTestId('session-hidden-tag')
+  }
+
+  /** «Восстановить» у скрытой сессии: модалка называет сессию → restore-запрос. */
+  async restoreSession(sessionId: number) {
+    await this.historyRowExact(sessionId).getByTestId(`session-restore-${sessionId}`).click()
+    const confirm = this.page.getByRole('dialog').filter({ hasText: `Восстановить сессию #${sessionId}?` })
+    await confirm.waitFor()
+    const restoring = this.page.waitForResponse((r) => r.request().method() === 'POST'
+      && r.url().includes(`/assessment-sessions/${sessionId}/restore`))
+    await confirm.getByRole('button', { name: 'Восстановить', exact: true }).click()
+    await restoring
+  }
+
+  /** Сравнение двух сессий: ответ радара с сериями обеих сторон каждой пары
+   *  (сессии уходят параметром compare_session_ids через «|»). */
+  async comparePair(firstId: number, secondId: number): Promise<Record<string, unknown>> {
+    await this.compare(this.historyRowExact(firstId))
+    const both = decodeURIComponent(`${firstId}|${secondId}`)
+    const series = this.page.waitForResponse((r) => r.url().includes('/radar')
+      && decodeURIComponent(r.url()).includes(`compare_session_ids=${both}`))
+    await this.compare(this.historyRowExact(secondId))
+    return (await (await series).json()) as Record<string, unknown>
+  }
+
   /** Запустить ассесмент, если кнопка есть (сессию создаёт «Приступить»).
    *  Мин-период: администратор обязан ввести причину исключения — иначе
    *  «Запустить» недоступна (24.11: причина вводится, а не подставляется). */

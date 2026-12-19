@@ -130,6 +130,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/competency-assessors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Competency Assessors Registry
+         * @description Перечень назначений «оценивающий × версия схемы × тип»: версия (тип, роль,
+         *     номер, статус), число открытых сессий версии, производный статус назначения
+         *     (active / needs_replacement / no_right); фильтры — сотрудник, версия, статус
+         *     (comma-separated), наличие открытых сессий; counts — числа плашек, options —
+         *     варианты фильтров сотрудник и версия. Доступ — право управления матрицами.
+         */
+        get: operations["competency_assessors_registry_api_v1_admin_competency_assessors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/competency-reassessment/draft": {
         parameters: {
             query?: never;
@@ -1713,8 +1737,10 @@ export interface paths {
         };
         /**
          * List Assessment Sessions
-         * @description История сессий сотрудника парами: цель, статус, стороны, полнота X/Y;
-         *     активные — с полнотой по этапам, оценивающими и историей статусов.
+         * @description История сессий сотрудника парами: цель, статус, стороны, полнота X/Y,
+         *     итог соответствия; активные — с полнотой по этапам, оценивающими и историей
+         *     статусов. include_hidden — со скрытыми сессиями (пометка hidden), только с
+         *     правом удаления и восстановления сессий.
          */
         get: operations["list_assessment_sessions_api_v1_competencies_employees__employee_id__assessment_sessions_get"];
         put?: never;
@@ -2156,6 +2182,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/schemas/{matrix_id}/assessors/{type_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assessors Replace
+         * @description Заменить ответственных типа новым списком одним действением: состав
+         *     становится равен списку, открытые сессии версии — по общему правилу
+         *     переназначения (change competency-wave-followups).
+         */
+        put: operations["assessors_replace_api_v1_competencies_schemas__matrix_id__assessors__type_code__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/schemas/{matrix_id}/assessors/{type_code}/{employee_id}": {
         parameters: {
             query?: never;
@@ -2282,6 +2330,27 @@ export interface paths {
         put?: never;
         /** Set Visibility */
         post: operations["set_visibility_api_v1_competencies_schemas__matrix_id__visibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/competencies/session-goals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Goals
+         * @description Словарь целей запуска сессии (код, название, срок в днях): названия для
+         *     интерфейсов и список, которым валидируется запуск — из одного источника.
+         */
+        get: operations["session_goals_api_v1_competencies_session_goals_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3539,6 +3608,11 @@ export interface components {
             employee_ids: number[];
             /** Type Code */
             type_code: string;
+        };
+        /** AssessorsReplaceIn */
+        AssessorsReplaceIn: {
+            /** Employee Ids */
+            employee_ids: number[];
         };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
@@ -5025,6 +5099,44 @@ export interface operations {
                 action?: string | null;
                 q?: string | null;
                 import_batch_id?: number | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    competency_assessors_registry_api_v1_admin_competency_assessors_get: {
+        parameters: {
+            query?: {
+                employee_id?: number | null;
+                matrix_id?: number | null;
+                status?: string | null;
+                open_sessions?: boolean | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -7592,7 +7704,9 @@ export interface operations {
     };
     list_assessment_sessions_api_v1_competencies_employees__employee_id__assessment_sessions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_hidden?: boolean;
+            };
             header?: never;
             path: {
                 employee_id: number;
@@ -8267,6 +8381,42 @@ export interface operations {
             };
         };
     };
+    assessors_replace_api_v1_competencies_schemas__matrix_id__assessors__type_code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matrix_id: number;
+                type_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessorsReplaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assessors_remove_api_v1_competencies_schemas__matrix_id__assessors__type_code___employee_id__delete: {
         parameters: {
             query?: never;
@@ -8488,6 +8638,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_goals_api_v1_competencies_session_goals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

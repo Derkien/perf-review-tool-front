@@ -1,7 +1,9 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/api/endpoints', () => ({
-  competenciesApi: { schemasCoverage: vi.fn(async () => []) },
+  competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
+    schemasCoverage: vi.fn(async () => []) },
   postActivity: vi.fn(async () => undefined),
 }))
 

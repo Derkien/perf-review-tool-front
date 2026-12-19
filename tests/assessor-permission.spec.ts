@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -57,6 +58,7 @@ const radarResult = () => ({
 
 vi.mock('../src/api/endpoints', () => ({
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     types: vi.fn(async () => [
       { code: 'hard', title: 'Харды', order_no: 1 },
       { code: 'soft', title: 'Софты', order_no: 2 },

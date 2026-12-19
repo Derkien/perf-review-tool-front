@@ -37,6 +37,9 @@ export type CompetencyTypeAllRow = CompetencyTypeRow & { is_active: boolean }
 export type RadarVersion = {
   matrix_id: number; version: number; status: string; specialty: string
   latest_mark_date: string | null
+  /** видна ли версия в интерфейсах сотрудников: активная — всегда, прочие — по
+   *  флагу администратора (change competency-wave-followups) */
+  is_visible: boolean
 }
 export type RadarItem = {
   item_id: number
@@ -46,6 +49,8 @@ export type RadarItem = {
   norm: number
   session_1?: number | null
   session_2?: number | null
+  session_1_self?: number | null
+  session_2_self?: number | null
 }
 export type RadarCategory = { name: string; items: RadarItem[] }
 export type RadarData = {
@@ -60,6 +65,12 @@ export type RadarData = {
   session_2?: (number | null)[] | null
   session_1_default?: boolean[] | null
   session_2_default?: boolean[] | null
+  /** самооценка сравниваемых сессий — обе стороны каждой пары (change
+   *  competency-wave-followups): до четырёх контуров */
+  session_1_self?: (number | null)[] | null
+  session_2_self?: (number | null)[] | null
+  session_1_self_default?: boolean[] | null
+  session_2_self_default?: boolean[] | null
   gaps?: { item: string; self: number; manager: number; gap: number }[]
   matrices?: { id: number; type_code: string; specialty: string; version: number }[]
   versions?: RadarVersion[]
@@ -79,6 +90,12 @@ export type SchemaVersion = {
    *  пока ready=false (причины — failed_checks) */
   ready?: boolean; failed_checks?: string[]
   assessors: SchemaAssessor[]
+  /** видна сотрудникам (активная — всегда; архивная — никогда); переключает
+   *  администратор в строке версии — ознакомление до активации */
+  is_visible: boolean
+  /** живые отметки по версии — подсказка архивации: «по активной версии vN уже
+   *  есть разметка» */
+  marks_count: number
   /** реестр требует внимания (типу некому оценивать) — подсветка версии в «Матрицах»
    *  и строк реестра в карточке (change competency-assessor-reconfirmation) */
   attention?: RegistryAttention | null
@@ -384,14 +401,18 @@ export const reviewsApi = {
             deferred?: boolean
             /** активные сессии — в работе и на утверждении (запуск при любой отклоняется) */
             open_sessions: { session_id: number; goal: string; status: string; deadline: string
-                             age_days: number | null; stale_versions: number
+                             age_days: number | null
+                             /** устаревшие версии снапшота — поимённо */
+                             stale_versions: { matrix_id: number; type_code: string
+                                               role: string; version: number; status: string }[]
                              urgent: boolean }[]
             /** свежий результат: обе стороны закрыты реальной оценкой в окне свежести */
             fresh_sessions: { session_id: number; goal: string; status: string
                               closed_at: string | null
                               sides: Record<string, { covered: number; total: number
                                                      complete: boolean }> }[]
-            duplicate_assignment_ids: number[] }[]
+            /** дубли — открытые задания ассесмента вне запускаемого цикла */
+            duplicate_assignment_ids: number[]; duplicates_outside_cycle: number }[]
   }> {
     const { data, error } = await client.GET('/admin/cycles/{cycle_id}/competency-preflight', {
       params: { path: { cycle_id: cycleId } },
@@ -529,6 +550,41 @@ export const reviewsApi = {
   },
 }
 
+/** цель запуска сессии — код, название и срок из API: единственный источник
+ *  названий для интерфейсов (change competency-wave-followups) */
+export type SessionGoal = { code: string; label: string; deadline_days: number }
+
+/** итог соответствия сессии — «зачёт/незачёт нормы» по сторонам (тот же расчёт,
+ *  что в деталях): зачтено из всех пунктов; сторона без отметок — null, сессия
+ *  без результата — null */
+export type SessionResult = {
+  self: { met: number; total: number } | null
+  manager: { met: number; total: number } | null
+}
+
+/** строка перечня «Оценивающие» — сотрудник × версия × тип; статус назначения
+ *  производный, как в диалоге реестра версии */
+export type AssessorAssignmentRow = {
+  employee_id: number; employee_name: string; email: string
+  matrix_id: number; type_code: string; specialty: string; version: number
+  matrix_status: string
+  /** роль учётки, которая оценивает тип (кто годится в ответственные) */
+  role: string
+  status: 'active' | 'needs_replacement' | 'no_right'
+  /** открытые сессии по версии снапшота */
+  open_sessions: number
+}
+export type AssessorRegistryPage = {
+  items: AssessorAssignmentRow[]; total: number
+  /** числа плашек под фильтрами сотрудника и версии */
+  counts: { needs_replacement: number; no_right: number; with_open: number }
+  /** варианты фильтров — по всему перечню */
+  options: {
+    employees: { employee_id: number; employee_name: string }[]
+    matrices: { id: number; type_code: string; version: number; status: string }[]
+  }
+}
+
 /** Следствие правки реестра ответственных версии для её открытых сессий: где
  *  сменился действующий (id — имена подставляет интерфейс из списка сотрудников)
  *  и скольким сессиям вошли запасные. Приходит с назначением и удалением. */
@@ -591,13 +647,11 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/employees/{employee_id}/matrix')
     return data as MatrixRow[]
   },
-  /** История разметок — сессии-пары (v2: замена date-based списка). */
-  async sessions(employeeId: number | string): Promise<MarkSession[]> {
-    const { data, error } = await client.GET('/competencies/employees/{employee_id}/sessions', {
-      params: { path: { employee_id: Number(employeeId) } },
-    })
-    if (error) raise(error, '/competencies/employees/{employee_id}/sessions')
-    return data as never
+  /** История разметок — те же сессии-пары, что assessmentSessions; includeHidden —
+   *  со скрытыми (режим «показать скрытые» администратора, change
+   *  competency-wave-followups). */
+  async sessions(employeeId: number | string, includeHidden = false): Promise<MarkSession[]> {
+    return this.assessmentSessions(Number(employeeId), includeHidden) as never
   },
   async dynamics(employeeId: number | string, kind?: string): Promise<{ date: string; avg_weight: number; items: number }[]> {
     const { data, error } = await client.GET('/competencies/employees/{employee_id}/dynamics', {
@@ -685,6 +739,13 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/matrices/{matrix_id}/items')
     return data as never
   },
+  /** Словарь целей запуска — названия для интерфейсов и список, которым
+   *  валидируется запуск, из одного источника. */
+  async sessionGoals(): Promise<SessionGoal[]> {
+    const { data, error } = await client.GET('/competencies/session-goals')
+    if (error) raise(error, '/competencies/session-goals')
+    return data as never
+  },
   async schemas(): Promise<SchemasOverview> {
     const { data, error } = await client.GET('/competencies/schemas')
     if (error) raise(error, '/competencies/schemas')
@@ -743,9 +804,11 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/subordinate-open-sessions')
     return data as never
   },
-  async assessmentSessions(employeeId: number) {
+  /** includeHidden — со скрытыми сессиями (пометка hidden), только с правом
+   *  удаления и восстановления сессий: режим «показать скрытые» администратора */
+  async assessmentSessions(employeeId: number, includeHidden = false) {
     const { data, error } = await client.GET('/competencies/employees/{employee_id}/assessment-sessions', {
-      params: { path: { employee_id: employeeId } },
+      params: { path: { employee_id: employeeId }, query: { include_hidden: includeHidden || undefined } },
     })
     if (error) raise(error, 'GET /competencies/assessment-sessions')
     return data as never
@@ -906,8 +969,10 @@ export const competenciesApi = {
       acting_employee_id: number | null; acting_name: string | null; at_risk: boolean
       /** сторона ждёт решения администратора (change competency-assessor-exception) */
       awaiting_decision: boolean }[]
-    /** способные и не входящие в реестр типа — только они предлагаются к назначению */
-    candidates: Record<string, { employee_id: number; full_name: string }[]>
+    /** способные и не входящие в реестр типа — только они предлагаются к назначению;
+     *  кадровые поля — фильтры выбора в диалоге (сужают список на месте) */
+    candidates: Record<string, { employee_id: number; full_name: string
+      position: string; team: string; department: string; role: string }[]>
   }> {
     const { data, error } = await client.GET('/competencies/schemas/{matrix_id}/readiness', {
       params: { path: { matrix_id: matrixId } },
@@ -947,6 +1012,18 @@ export const competenciesApi = {
       body: { type_code: typeCode, employee_ids: employeeIds } as never,
     })
     if (error) raise(error, '/competencies/schemas/{matrix_id}/assessors')
+    return data as never
+  },
+  /** Заменить ответственных типа новым списком одним действием: added/removed —
+   *  id; тот же список — без изменений; restorable — как у назначения. */
+  async replaceAssessors(matrixId: number, typeCode: string,
+                         employeeIds: number[]): Promise<{ added: number[]; removed: number[]
+                           restorable: { employee_id: number; count: number }[] } & RegistryEffects> {
+    const { data, error } = await client.PUT('/competencies/schemas/{matrix_id}/assessors/{type_code}', {
+      params: { path: { matrix_id: matrixId, type_code: typeCode } },
+      body: { employee_ids: employeeIds } as never,
+    })
+    if (error) raise(error, 'PUT /competencies/schemas/{matrix_id}/assessors/{type_code}')
     return data as never
   },
   async removeAssessor(matrixId: number, typeCode: string,
@@ -2076,6 +2153,21 @@ export type ResponsibleChange = {
 
 /** Чтение реестра и каталога — ROLE_U_COMPETENCY_REASSESSMENT; аннулирование
  *  и отметки — только администратор (403 бэка, кнопки скрыты не-админу). */
+/** Перечень «Оценивающие» — назначения сотрудник × версия × тип (change
+ *  competency-wave-followups): фильтры сотрудник, версия, статус, наличие
+ *  открытых сессий; страница и числа плашек — общего контракта списков */
+export const adminAssessorsApi = {
+  async registry(filters: { employee_id?: number; matrix_id?: number; status?: string
+    open_sessions?: boolean; page?: number; page_size?: number
+    sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<AssessorRegistryPage> {
+    const { data, error } = await client.GET('/admin/competency-assessors', {
+      params: { query: filters as never },
+    })
+    if (error) raise(error, '/admin/competency-assessors')
+    return data as never
+  },
+}
+
 export const adminSessionsApi = {
   /** counts — числа плашек быстрых фильтров под остальными условиями (без статуса
    *  и без самих плашек); сортировка — sort_by из колонок: id, kind, assignee,

@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -124,6 +125,7 @@ vi.mock('../src/api/endpoints', () => ({
     unreadCount: vi.fn(async () => ({ count: 1, open_assignments: 3 })),
   },
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemasCoverage: vi.fn(async () => []),
     types: vi.fn(async () => [
       { code: 'hard', title: 'Харды', order_no: 1 },

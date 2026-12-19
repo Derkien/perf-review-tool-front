@@ -288,4 +288,72 @@ test.describe('Сессия ассесмента: плашка с этапами
     await card.historyRow(`#${expiredId}`).getByTestId('session-xlsx').click()
     expect((await download).suggestedFilename()).toBe(`session-${expiredId}.xlsx`)
   })
+
+  test('история: «Итог» по сторонам; сравнение — обе стороны на паутинке; скрыть → показать скрытые → восстановить', async ({ page, request }) => {
+    // change competency-wave-followups (группа 4): итог — тот же расчёт, что в
+    // матрице соответствий; сравнение несёт самооценку и оценку руководителя каждой
+    // сессии; скрытая исчезает из истории и возвращается администратором
+    const auth = await adminAuth(request)
+    const backendov = await employeeId(request, BACKENDOV.email)
+    await resetFreshSessions(request, auth, backendov)
+    // две завершённые «по норме» сессии с отметками обеих сторон: вторая запускается
+    // с закрытием первой (force_close), а истёкший дедлайн закрывает её при открытии карточки
+    const first = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: backendov, goal: 'baseline', reason: 'e2e: история',
+                             deadline: '2026-01-01' } })
+    expect(first.status(), await first.text()).toBe(201)
+    const second = await request.post('/api/v1/competencies/assessment-sessions', {
+      headers: auth, data: { employee_id: backendov, goal: 'regular', reason: 'e2e: история',
+                             deadline: '2026-01-02', conflict_resolution: 'force_close' } })
+    expect(second.status(), await second.text()).toBe(201)
+    const [oldId, newId] = [(await first.json() as { id: number }).id,
+                            (await second.json() as { id: number }).id]
+    type Side = { met: number; total: number } | null
+    const results = async () => {
+      const rows = await sessions(request, auth, backendov) as unknown as
+        { id: number; result: { self: Side; manager: Side } | null }[]
+      return Object.fromEntries(rows.map((s) => [s.id, s.result])) as Record<number, typeof rows[number]['result']>
+    }
+    const card = new EmployeeCardPage(page)
+    await card.openCompAs(USERS.admin, backendov)
+    await expect(card.historyRowExact(newId)).toContainText('истекла')
+    await expect(card.historyRowExact(oldId)).toContainText('завершена')
+
+    // итог соответствия — зачёт нормы грейда по пунктам, по каждой стороне
+    const byId = await results()
+    for (const id of [oldId, newId]) {
+      expect(byId[id]!.self!.met, `итог self сессии #${id}`).toBeGreaterThan(0)
+      const cell = card.sessionResult(id)
+      await expect(cell).toContainText(`самооценка: ${byId[id]!.self!.met} из ${byId[id]!.self!.total}`)
+      await expect(cell).toContainText(`руководитель: ${byId[id]!.manager!.met} из ${byId[id]!.manager!.total}`)
+    }
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/10-result-column.png', fullPage: true })
+
+    // сравнение двух сессий: четыре контура — руководитель (пунктир) и самооценка каждой
+    const series = await card.comparePair(oldId, newId)
+    for (const key of ['session_1', 'session_1_self', 'session_2', 'session_2_self']) {
+      expect(Array.isArray(series[key]) && (series[key] as unknown[]).length, key).toBeGreaterThan(0)
+    }
+    await expect(card.radarCanvas).toBeVisible()
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/11-compare-both-sides.png', fullPage: true })
+
+    // скрыть (soft): строки нет, обычная выгрузка истории её не отдаёт
+    await card.hideSession(oldId)
+    await expect(card.historyRowExact(oldId)).toHaveCount(0)
+    expect(Object.keys(await results())).not.toContain(String(oldId))
+    // «Показать скрытые»: история читается со скрытыми; у скрытой одно действие
+    await card.setShowHidden()
+    const hidden = card.historyRowExact(oldId)
+    await expect(card.hiddenTag(oldId)).toHaveText('скрыта')
+    await expect(hidden.getByTestId(`session-restore-${oldId}`)).toBeVisible()
+    for (const prefix of ['session-compare-', 'session-xlsx', 'session-view', 'session-delete']) {
+      await expect(hidden.locator(`[data-testid^="${prefix}"]`), prefix).toHaveCount(0)
+    }
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/12-hidden.png', fullPage: true })
+    // восстановить: модалка называет сессию → restore; строка вернулась без пометки
+    await card.restoreSession(oldId)
+    await expect(card.hiddenTag(oldId)).toHaveCount(0)
+    await expect(card.historyRowExact(oldId).getByTestId(`session-restore-${oldId}`)).toHaveCount(0)
+    expect(Object.keys(await results())).toContain(String(oldId))
+  })
 })

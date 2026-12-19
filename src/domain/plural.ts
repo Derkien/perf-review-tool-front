@@ -16,6 +16,10 @@ export function employeesWord(n: number): string {
 export function sidesWord(n: number): string {
   return plural(n, 'сторона', 'стороны', 'сторон')
 }
+/** 1 день / 2 дня / 5 дней / 21 день */
+export function daysWord(n: number): string {
+  return plural(n, 'день', 'дня', 'дней')
+}
 /** 1 раз / 2 раза / 5 раз */
 export function timesWord(n: number): string {
   return plural(n, 'раз', 'раза', 'раз')

@@ -100,15 +100,19 @@ export async function sessions(r: APIRequestContext, auth: { Authorization: stri
  *  оценкой (переходный период); отметок нет — активная. */
 export async function preselectedVersion(r: APIRequestContext, auth: { Authorization: string },
                                          employeeId: number, typeCode: string): Promise<number> {
-  type Version = { matrix_id: number; version: number; status: string; latest_mark_date: string | null }
+  type Version = { matrix_id: number; version: number; status: string; latest_mark_date: string | null
+                   is_visible?: boolean }
   const { versions } = (await (await r.get(
     `/api/v1/competencies/employees/${employeeId}/radar`, { headers: auth, params: { type_code: typeCode } }))
     .json()) as { versions: Version[] }
-  const active = versions.find((v) => v.status === 'active')!
+  // скрытая у сотрудников версия в предвыбор не попадает (change
+  // competency-wave-followups); ответ с правами администратора несёт и скрытые
+  const visible = versions.filter((v) => v.is_visible !== false)
+  const active = visible.find((v) => v.status === 'active')!
   const open = (await sessions(r, auth, employeeId))
     .find((s) => s.status === 'open' || s.status === 'pending_approval')
-  const inSession = versions.find((v) => open?.matrix_ids?.includes(v.matrix_id))
-  const marked = versions.filter((v) => v.status !== 'active' && v.latest_mark_date)
+  const inSession = visible.find((v) => open?.matrix_ids?.includes(v.matrix_id))
+  const marked = visible.filter((v) => v.status !== 'active' && v.latest_mark_date)
     .sort((a, b) => b.latest_mark_date!.localeCompare(a.latest_mark_date!))[0]
   return (inSession ?? (active.latest_mark_date ? active : (marked ?? active))).version
 }

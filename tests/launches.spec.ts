@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -126,6 +127,7 @@ vi.mock('../src/api/endpoints', () => ({
   adminAssignmentsApi: registryMock,
   adminSessionsApi: sessionsMock,
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemas: vi.fn(async () => ({ groups: [] })),
     schemasCoverage: vi.fn(async () => []),
   },

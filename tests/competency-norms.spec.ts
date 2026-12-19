@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -26,6 +27,7 @@ vi.mock('echarts', () => ({
 
 vi.mock('../src/api/endpoints', () => ({
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemasCoverage: vi.fn(async () => []),
     types: vi.fn(async () => [
       { code: 'hard', title: 'Харды', order_no: 1 },
@@ -276,5 +278,53 @@ describe('CompetenciesTab: пустое состояние сессии — по
     const done = mountTab()
     await flushPromises()
     expect(done.text()).toContain('Сессии ассесмента нет')
+  })
+})
+
+// --- обе стороны сравниваемых сессий (change competency-wave-followups, 4.6) ---
+
+describe('RadarChart: обе стороны пары на радаре сравнения', () => {
+  it('две сессии × две стороны — четыре контура; легенда называет сессию (цель, срок) и сторону', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth',
+      { configurable: true, get: () => 800 })
+    setOptionMock.mockClear()
+    const first = 'задать базу · до 2026-10-15'
+    const second = 'плановый · до 2026-11-15'
+    mount(RadarChart, { props: {
+      axis: ['A', 'B'], norm: 5,
+      session1: [4, 6], session1Label: first, session1Self: [3, 5],
+      session2: [2, 4], session2Label: second, session2Self: [1, 3],
+    } })
+    await nextTick()
+    const option = setOptionMock.mock.calls.at(-1)![0]
+    const series = option.series as { name: string
+      lineStyle: { type?: string; color: string } }[]
+    expect(series.map((x) => x.name)).toEqual([
+      `${first} · руководитель`, `${first} · самооценка`,
+      `${second} · руководитель`, `${second} · самооценка`, 'Норма грейда'])
+    // стороны различимы: оценка руководителя — пунктир, самооценка — сплошная;
+    // цвет — цвет сессии (первая — фиолетовый, вторая — бирюзовый)
+    const byName = Object.fromEntries(series.map((x) => [x.name, x]))
+    expect(byName[`${first} · руководитель`].lineStyle).toEqual({ type: 'dashed', color: '#9333ea' })
+    expect(byName[`${first} · самооценка`].lineStyle).toEqual({ color: '#9333ea' })
+    expect(byName[`${second} · руководитель`].lineStyle).toEqual({ type: 'dashed', color: '#0d9488' })
+    expect(byName[`${second} · самооценка`].lineStyle).toEqual({ color: '#0d9488' })
+    // легенда echarts — включатель контуров: клик по подписи стороны скрывает её
+    // до обратного клика (selectedMode по умолчанию); подписи — внизу, в одну строку
+    expect(option.legend).toEqual({ bottom: 0 })
+  })
+
+  it('системные пункты самооценки — отдельная полая линия «по норме грейда»', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth',
+      { configurable: true, get: () => 800 })
+    setOptionMock.mockClear()
+    mount(RadarChart, { props: {
+      axis: ['A', 'B'], norm: 5, session1Label: 'плановый · до 2026-11-15',
+      session1Self: [3, 5], session1SelfDefault: [true, false],
+    } })
+    await nextTick()
+    const names = (setOptionMock.mock.calls.at(-1)![0].series as { name: string }[]).map((x) => x.name)
+    expect(names).toEqual(['плановый · до 2026-11-15 · самооценка',
+      'плановый · до 2026-11-15 · самооценка (по норме грейда)', 'Норма грейда'])
   })
 })

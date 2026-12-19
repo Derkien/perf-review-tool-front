@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -14,7 +15,8 @@ vi.mock('../src/api/endpoints', () => ({
     notificationRecipients: vi.fn(async () => []),
     notifications: vi.fn(async () => ({ total: 0, items: [], counts: { unread: 0 } })),
   },
-  competenciesApi: { schemasCoverage: vi.fn(async () => []) },
+  competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
+    schemasCoverage: vi.fn(async () => []) },
   dictionariesApi: {
     list: vi.fn(async () => [
       { slug: 'grade', title: 'Грейды', description: 'порядок = вес', items_count: 10,

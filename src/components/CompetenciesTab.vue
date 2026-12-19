@@ -340,6 +340,8 @@
                     :manager="radar.manager" :norm="radar.norm"
                     :session1="sessionSeries[0]" :session2="sessionSeries[1]"
                     :session1-default="sessionDefaults[0]" :session2-default="sessionDefaults[1]"
+                    :session1-self="sessionSelfSeries[0]" :session2-self="sessionSelfSeries[1]"
+                    :session1-self-default="sessionSelfDefaults[0]" :session2-self-default="sessionSelfDefaults[1]"
                     :session1-label="sessionLabel(compareKeys[0])"
                     :session2-label="sessionLabel(compareKeys[1])"
                     height="520px" @axis-click="onAxisClick" />
@@ -436,6 +438,16 @@
     </div>
     <AppTable :value="sessions" size="small" class="history-table"
               table-testid="sessions-history" :row-class="sessionRowClass">
+      <!-- «показать скрытые» — режим администратора с правом удаления сессий (change
+           competency-wave-followups): скрытые возвращаются в историю с действием
+           «Восстановить»; без права переключателя нет -->
+      <template v-if="canHardDelete" #filters>
+        <label class="show-hidden">
+          <ToggleSwitch v-model="showHidden" input-id="history-show-hidden"
+                        data-testid="history-show-hidden" @update:model-value="loadHistory" />
+          Показать скрытые
+        </label>
+      </template>
       <Column header="Сессия" sortable sort-field="id">
         <template #body="{ data: s }">
           <b>#{{ s.id }}</b> · {{ goalLabel(s.goal) }}
@@ -454,6 +466,27 @@
           <!-- аннулированная называет причину — значение справочника, его же видит админ в реестре -->
           <span v-if="s.annul_reason" class="muted small annul-reason"
                 :data-testid="`history-annul-reason-${s.id}`">{{ s.annul_reason }}</span>
+          <Tag v-if="s.hidden" value="скрыта" severity="secondary" style="margin-left: 6px"
+               data-testid="session-hidden-tag" />
+        </template>
+      </Column>
+      <!-- итог соответствия (change competency-wave-followups): зачёт нормы грейда по
+           пунктам — тот же расчёт, что в матрице соответствий; без результата — прочерк -->
+      <Column header="Итог">
+        <template #header>
+          <span class="col-head">Итог
+            <i class="pi pi-info-circle muted" data-testid="session-result-info"
+               v-tooltip.top="{ value: RESULT_HINT, class: 'tip-wide' }" />
+          </span>
+        </template>
+        <template #body="{ data: s }">
+          <div v-if="s.result" class="result" :data-testid="`session-result-${s.id}`">
+            <div v-if="s.result.self">самооценка: {{ s.result.self.met }} из {{ s.result.self.total }}</div>
+            <div v-else class="muted small">самооценка: —</div>
+            <div v-if="s.result.manager">руководитель: {{ s.result.manager.met }} из {{ s.result.manager.total }}</div>
+            <div v-else class="muted small">руководитель: —</div>
+          </div>
+          <span v-else class="muted" :data-testid="`session-result-${s.id}`">—</span>
         </template>
       </Column>
       <Column header="Версии" sortable sort-field="matrix_ids">
@@ -465,6 +498,13 @@
       <Column header="Действия">
         <template #body="{ data: s }">
           <span class="acts">
+            <!-- скрытая сессия (из режима «показать скрытые»): одно действие — восстановить;
+                 сравнивать, выгружать и смотреть скрытую не предлагаем -->
+            <Button v-if="s.hidden" icon="pi pi-undo" text rounded size="small" severity="success"
+                    aria-label="Восстановить" :data-testid="`session-restore-${s.id}`"
+                    v-tooltip.top="'Вернуть сессию в историю: исполнители неподтверждённых сторон получат задания'"
+                    @click="restoreSessionRow(s)" />
+            <template v-else>
             <!-- сравнение — иконкой с состоянием aria-pressed; цвет — серия на паутинке -->
             <Button icon="pi pi-objects-column" text rounded size="small"
                     :aria-label="compareKeys.includes(sessionKey(s)) ? 'Убрать из сравнения' : 'Сравнить в радаре'"
@@ -486,6 +526,7 @@
                     severity="danger" aria-label="Удалить" data-testid="session-delete"
                     v-tooltip.top="canHardDelete ? 'Удалить: скрыть или стереть навсегда' : 'Скрыть сессию'"
                     @click="deleteSessionRow(s)" />
+            </template>
           </span>
         </template>
       </Column>
@@ -498,6 +539,8 @@
                   :manager="radar.manager" :norm="radar.norm"
                   :session1="sessionSeries[0]" :session2="sessionSeries[1]"
                   :session1-default="sessionDefaults[0]" :session2-default="sessionDefaults[1]"
+                  :session1-self="sessionSelfSeries[0]" :session2-self="sessionSelfSeries[1]"
+                  :session1-self-default="sessionSelfDefaults[0]" :session2-self-default="sessionSelfDefaults[1]"
                   :session1-label="sessionLabel(compareKeys[0])"
                   :session2-label="sessionLabel(compareKeys[1])"
                   height="84vh" />
@@ -634,6 +677,7 @@ import Message from 'primevue/message'
 import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
+import ToggleSwitch from 'primevue/toggleswitch'
 import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import RadarChart from './RadarChart.vue'
@@ -647,9 +691,10 @@ import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarDa
   ResponsibleRef, SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE, permDate } from '../domain/assessorPermission'
-import { timesWord } from '../domain/plural'
+import { daysWord, timesWord } from '../domain/plural'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useSessionGoals } from '../composables/useSessionGoals'
 import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ employeeId: string | number
@@ -723,12 +768,10 @@ function loadActiveSession() {
   return sessionLoad
 }
 
-const GOAL_LABELS: Record<string, string> = {
-  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
-  promotion: 'на повышение', review: 'перф-ревью',
-}
-function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
-
+/** названия целей — из API: интерфейс своего словаря не хранит (change
+ *  competency-wave-followups) */
+const { goalLabel, ensure: loadGoals } = useSessionGoals()
+void loadGoals()
 function sessionStatusLabel(status: string): string {
   return ({ open: 'в работе', pending_approval: 'на утверждении', approved: 'утверждена',
             completed: 'завершена', expired: 'истекла', cancelled: 'отменена',
@@ -1103,15 +1146,23 @@ const canApprove = computed(() => approvalHere.value || auth.me?.role === 'admin
 /** запуск ассесмента: модалка выбора цели (объект действия + дедлайн по цели) */
 const startVisible = ref(false)
 const startGoal = ref('regular')
-const GOAL_OPTIONS = [
-  { label: 'Плановый', value: 'regular' },
-  { label: 'Задать базу (30 дней)', value: 'baseline' },
-  { label: 'Испытательный срок (30 дней)', value: 'probation' },
-  { label: 'На повышение', value: 'promotion' },
-  { label: 'Перф-ревью', value: 'review' },
-]
-const goalDeadlineHint = computed(() =>
-  ['baseline', 'probation'].includes(startGoal.value) ? '30 дней' : '90 дней (по умолчанию)')
+/** варианты цели и срок — из словаря API (тот же список, которым валидируется запуск):
+ *  срок короче планового — в подписи варианта */
+const { goals: sessionGoals } = useSessionGoals()
+const GOAL_OPTIONS = computed(() => sessionGoals.value.map((g) => ({
+  label: capFirst(g.label)
+    + (g.deadline_days < plannedDays.value ? ` (${g.deadline_days} ${daysWord(g.deadline_days)})` : ''),
+  value: g.code,
+})))
+const plannedDays = computed(() =>
+  sessionGoals.value.find((g) => g.code === 'regular')?.deadline_days ?? 90)
+const goalDeadlineHint = computed(() => {
+  const days = sessionGoals.value.find((g) => g.code === startGoal.value)?.deadline_days
+  return days != null ? `${days} ${daysWord(days)}` : 'по умолчанию'
+})
+function capFirst(text: string): string {
+  return text ? text[0]!.toUpperCase() + text.slice(1) : text
+}
 
 /** диалог запуска: почему запуск недоступен (одно правило с фильтром
  *  списка сотрудников) и *  причина исключения администратора при минимальном периоде */
@@ -1234,7 +1285,7 @@ const selectedMatrixId = ref(0)
 const pendingPreselect = ref(true)
 const versionOptions = ref<RadarVersion[]>([])
 const STATUS_LABELS: Record<string, string> = {
-  active: 'текущая', deprecated: 'устаревшая', archived: 'архивная',
+  active: 'текущая', draft: 'черновик', ready: 'готова', deprecated: 'устаревшая', archived: 'архивная',
 }
 const radar = ref<RadarData | null>(null)
 const matrixRows = ref<MatrixRow[]>([])
@@ -1253,6 +1304,14 @@ const compareKeys = ref<string[]>([])
 const sessionSeries = ref<any[]>([null, null])
 /** системные значения сравниваемых сессий — полые точки на паутинке */
 const sessionDefaults = ref<(boolean[] | null)[]>([null, null])
+/** самооценка сравниваемых сессий — обе стороны каждой пары, до четырёх контуров
+ *  (change competency-wave-followups) */
+const sessionSelfSeries = ref<any[]>([null, null])
+const sessionSelfDefaults = ref<(boolean[] | null)[]>([null, null])
+/** итог соответствия в строке истории — подсказка колонки */
+const RESULT_HINT = 'Итог соответствия — зачёт нормы грейда по пунктам: сколько пунктов '
+  + 'зачтено из всех, по каждой стороне. Тот же расчёт, что в матрице соответствий сессии; '
+  + 'у сессии без отметок итога нет.'
 /** просмотр сессии: матрица соответствий */
 const sessionViewVisible = ref(false)
 const sessionView = ref<any>(null)
@@ -1380,6 +1439,8 @@ async function onVersionChange() {
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]
+  sessionSelfSeries.value = [null, null]
+  sessionSelfDefaults.value = [null, null]
   await loadRadar()
 }
 
@@ -1415,7 +1476,11 @@ async function loadRadar() {
     // вкладка уже другая: опоздавший ответ прежнего типа не должен её затирать
     if (type !== kind.value) return
     radar.value = data
-    versionOptions.value = versions = data?.versions || []
+    // селектор и предвыбор — только по видимым сотрудникам версиям (активная
+    // видна всегда; скрытые администратору отдаёт бэк — он правит ими в «Матрицах»):
+    // change competency-wave-followups, спека «Флаг видимости версии»
+    versionOptions.value = versions = (data?.versions || [])
+      .filter((v) => v.is_visible || v.status === 'active')
   } catch {
     if (type !== kind.value) return
     radar.value = null; versionOptions.value = []
@@ -1454,13 +1519,13 @@ async function load() {
       markDraft.value[r.item_id] = last || normLevel || fallbackGrade
     })
   } catch { matrixRows.value = []; matrixType.value = type }
-  try {
-    sessions.value = await competenciesApi.sessions(props.employeeId)
-  } catch { sessions.value = [] }
+  await loadHistory()
   sessionsLoaded.value = true
   compareKeys.value = []
   sessionSeries.value = [null, null]
   sessionDefaults.value = [null, null]
+  sessionSelfSeries.value = [null, null]
+  sessionSelfDefaults.value = [null, null]
   // назначено ли мне утверждение сессии этого сотрудника (kind assessment-approval)
   try {
     const mine = await assignmentsApi.mine()
@@ -1494,6 +1559,7 @@ function seriesColor(s: any): string {
   return idx === 0 ? '#9333ea' : idx === 1 ? '#0d9488' : '#94a3b8'
 }
 function sessionRowClass(data: any) {
+  if (data.hidden) return 'row-hidden'
   return compareKeys.value.includes(sessionKey(data)) ? 'row-selected' : ''
 }
 function rowLevel(row: any): string {
@@ -1530,6 +1596,8 @@ async function refreshCompareSeries() {
   if (!compareKeys.value.length) {
     sessionSeries.value = [null, null]
     sessionDefaults.value = [null, null]
+    sessionSelfSeries.value = [null, null]
+    sessionSelfDefaults.value = [null, null]
     return
   }
   const ids = compareKeys.value.map(Number)
@@ -1537,6 +1605,36 @@ async function refreshCompareSeries() {
     selectedMatrixId.value || undefined)
   sessionSeries.value = [r.session_1 || null, r.session_2 || null]
   sessionDefaults.value = [r.session_1_default || null, r.session_2_default || null]
+  // обе стороны каждой пары: самооценка — тем же цветом сессии, сплошной линией
+  sessionSelfSeries.value = [r.session_1_self || null, r.session_2_self || null]
+  sessionSelfDefaults.value = [r.session_1_self_default || null, r.session_2_self_default || null]
+}
+
+/** история сессий сотрудника; скрытые — только администратору с правом удаления сессий
+ *  и только при включённом «показать скрытые» (бэк без права даёт 403) */
+const showHidden = ref(false)
+async function loadHistory() {
+  try {
+    sessions.value = await competenciesApi.sessions(props.employeeId, showHidden.value && canHardDelete.value)
+  } catch { sessions.value = [] }
+}
+
+/** «Восстановить» у скрытой сессии: модалка с объектом действия → restore; сессия
+ *  возвращается в историю, исполнители неподтверждённых сторон получают задания */
+async function restoreSessionRow(s: any) {
+  const ok = await confirmDialog.ask({
+    header: `Восстановить сессию #${s.id}?`,
+    message: `Кого: ${props.empName || '—'}\nСессия #${s.id} · цель «${goalLabel(s.goal)}»\n\n`
+      + 'Сессия снова видна в истории и сравнениях; исполнители неподтверждённых сторон получат задания.',
+    okLabel: 'Восстановить',
+  })
+  // ОК без выбора возвращает пустую строку, отмена — null (контракт useAppConfirm)
+  if (ok === null) return
+  try {
+    await competenciesApi.restoreSession(s.id)
+    toast.add({ severity: 'success', summary: `Сессия #${s.id} восстановлена`, life: 4000 })
+    await loadHistory()
+  } catch { /* raise уже показал ошибку */ }
 }
 
 async function saveMarks() {
@@ -1638,6 +1736,11 @@ async function deleteSessionRow(s: any) {
 </script>
 
 <style scoped>
+.show-hidden { display: inline-flex; gap: 8px; align-items: center; font-size: 0.85rem; }
+/* скрытая сессия (режим «показать скрытые») — приглушена, одно действие «Восстановить» */
+:deep(tr.row-hidden) { opacity: 0.55; }
+.result { font-size: 0.82rem; line-height: 1.35; }
+.col-head { display: inline-flex; align-items: center; gap: 6px; }
 .session-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px;
   margin: 10px 0; background: #f8fafc; display: grid;
   grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; row-gap: 8px;

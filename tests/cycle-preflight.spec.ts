@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -9,19 +10,23 @@ const preflight = {
   rows: [
     { employee_id: 1, name: 'Дзюба Владимир', grade: 'Основной 1', suggested: 'notify',
       open_sessions: [{ session_id: 9, goal: 'baseline', deadline: '2026-12-18',
-                        age_days: 5, stale_versions: 1, urgent: true }],
-      fresh_sessions: [], duplicate_assignment_ids: [11] },
+                        age_days: 5, urgent: true,
+                        stale_versions: [{ matrix_id: 9, type_code: 'soft', role: 'line-manager',
+                                           version: 1, status: 'deprecated' }] }],
+      fresh_sessions: [], duplicate_assignment_ids: [11], duplicates_outside_cycle: 1 },
     { employee_id: 2, name: 'Бэкендов Борис', grade: 'Старший 1', suggested: 'accept',
       open_sessions: [], fresh_sessions: [{ session_id: 5, goal: 'regular', status: 'approved',
                                             closed_at: '2026-11-10',
                                             sides: { self: { covered: 4, total: 4, complete: true },
                                                      manager: { covered: 4, total: 4, complete: true } } }],
-      duplicate_assignment_ids: [] },
+      duplicate_assignment_ids: [], duplicates_outside_cycle: 0 },
     { employee_id: 3, name: 'Маслов Егор', grade: 'Младший', suggested: 'run',
-      open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [] },
+      open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
+      duplicates_outside_cycle: 0 },
     // запуск закрыт гейтами — «Запустить» среди решений нет, причина видна в строке
     { employee_id: 4, name: 'Косарев Илья', grade: 'Основной 1', suggested: 'exclude',
       open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
+      duplicates_outside_cycle: 0,
       min_period_blocked: true, no_assessor_types: ['hard'] },
   ],
 }
@@ -49,6 +54,7 @@ vi.mock('../src/api/endpoints', () => ({
     preflightApply: vi.fn(async () => ({ applied: { accept: [4] } })),
   },
   competenciesApi: {
+    sessionGoals: vi.fn(async () => SESSION_GOALS),
     subordinateOpenSessions: vi.fn(async () => [
       { session_id: 9, employee_id: 1, name: 'Дзюба Владимир', goal: 'baseline',
         deadline: '2026-12-18', age_days: 5, urgent: true },
@@ -111,7 +117,11 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     // «завершить как можно скорее» — на виду в строке (не только в тултипе),
     // открытые задания хвоста — числом, гейты запуска — причиной в строке
     expect(dialog.find('[data-testid="tail-urgent-hint"]').text()).toBe('завершить как можно скорее')
-    expect(dialog.find('[data-testid="open-tasks-count"]').text()).toBe('открытых заданий: 1')
+    // устаревшие версии снапшота хвоста — поимённо (тип · роль · номер), а не числом;
+    // дубли — отдельной находкой с количеством
+    expect(dialog.find('[data-testid="tail-stale-9"]').text())
+      .toContain('soft · линейный руководитель · v1')
+    expect(dialog.find('[data-testid="duplicates-outside-cycle"]').text()).toBe('дублей вне цикла: 1')
     expect(dialog.find('[data-testid="launch-blocked-reason"]').text()).toContain(
       'не истёк минимальный период между запусками; нет исполнителя оценки по типу: hard')
     // строке с закрытым запуском «Запустить» не предлагают
@@ -275,5 +285,45 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(w.text()).toContain('Начать сбор ачивок')
     expect(w.text()).not.toContain('Закрыть цикл')
     expect(w.text()).not.toContain('Нет решений по сотрудникам')
+  })
+})
+
+// --- устаревшие версии снапшота и дубли вне цикла (change competency-wave-followups, 5.2) ---
+
+describe('CycleDashboard: находки хвоста поимённо (competency-wave-followups, 5.2)', () => {
+  beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
+
+  async function openDialog() {
+    setAuth()
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!.trigger('click')
+    await settle()
+    return { w, dialog: w.find('[data-testid="preflight-dialog"]') }
+  }
+
+  it('несколько устаревших версий — все названы (тип, роль, номер); без дублей находки дублей нет', async () => {
+    const tail = preflight.rows[0]!.open_sessions[0]!
+    vi.mocked(reviewsApi.competencyPreflight).mockResolvedValueOnce({
+      ...preflight,
+      rows: [
+        { ...preflight.rows[0], open_sessions: [{ ...tail, stale_versions: [
+          { matrix_id: 9, type_code: 'soft', role: 'line-manager', version: 1, status: 'deprecated' },
+          { matrix_id: 10, type_code: 'hard', role: 'functional-manager', version: 2,
+            status: 'deprecated' }] }],
+          duplicate_assignment_ids: [], duplicates_outside_cycle: 0 },
+        ...preflight.rows.slice(1),
+      ],
+    } as never)
+    const { w, dialog } = await openDialog()
+    const stale = dialog.find('[data-testid="tail-stale-9"]')
+    expect(stale.text()).toContain('soft · линейный руководитель · v1')
+    expect(stale.text()).toContain('hard · функциональный руководитель · v2')
+    // плашка «завершить как можно скорее» — на месте
+    expect(dialog.find('[data-testid="tail-urgent-hint"]').exists()).toBe(true)
+    // дублей нет — находки нет; у строк без устаревших версий блока нет
+    expect(dialog.find('[data-testid="duplicates-outside-cycle"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="tail-stale-5"]').exists()).toBe(false)
+    w.unmount()
   })
 })

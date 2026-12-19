@@ -26,7 +26,7 @@ export const SECTION_LABELS: Record<string, string> = {
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
   'org-structure': 'Оргструктура',
-  'schemas-coverage': 'Покрытие схем',
+  'schemas-coverage': 'Покрытие схем', assessors: 'Оценивающие',
   reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
   'state-machines': 'Схемы переходов',
   'transitions-journal': 'Журнал переходов',
@@ -50,7 +50,10 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     section('schemas', 'Матрицы компетенций', 'ROLE_U_COMPETENCY_MATRIX'),
     section('types', 'Типы компетенций', 'ROLE_U_COMPETENCY_MATRIX'),
     section('dictionaries', 'Справочники', 'ROLE_U_COMPETENCY_MATRIX'),
-    section('schemas-coverage', 'Покрытие схем', 'ROLE_U_COMPETENCY_MATRIX')] },
+    section('schemas-coverage', 'Покрытие схем', 'ROLE_U_COMPETENCY_MATRIX'),
+    // перечень оценивающих (сотрудник × версия × тип) — то же право, что реестр
+    // ответственных версии (change competency-wave-followups)
+    section('assessors', 'Оценивающие', 'ROLE_U_COMPETENCY_MATRIX')] },
   { key: 'assessments', title: 'Оценки', icon: 'pi pi-star', sections: [
     section('reassessment', 'Запуски', 'ROLE_U_COMPETENCY_REASSESSMENT'),
     section('assessment-sessions', 'Ассесмент-сессии', 'ROLE_U_COMPETENCY_REASSESSMENT'),

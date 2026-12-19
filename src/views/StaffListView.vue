@@ -219,6 +219,7 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 import { staffDetails } from '../domain/confirmDetails'
 import ConfirmDetailsList from '../components/ConfirmDetailsList.vue'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
+import { useSessionGoals } from '../composables/useSessionGoals'
 import { useToast } from 'primevue/usetoast'
 
 const auth = useAuth()
@@ -373,11 +374,10 @@ const anketaStateOptions = [
   { label: 'На утверждении', value: 'approval' },
   { label: 'Все состояния', value: 'all' },
 ]
-const GOAL_LABELS: Record<string, string> = {
-  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
-  promotion: 'на повышение', review: 'перф-ревью',
-}
-function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
+/** названия целей — из API: интерфейс своего словаря не хранит (change
+ *  competency-wave-followups) */
+const { goalLabel, ensure: loadGoals } = useSessionGoals()
+void loadGoals()
 /** колонки типов оценок — по данным (hard, soft, … в порядке появления) */
 const anketaTypes = computed(() => {
   const out: string[] = []

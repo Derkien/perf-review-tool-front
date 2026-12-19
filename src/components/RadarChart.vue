@@ -20,6 +20,13 @@ const props = withDefaults(defineProps<{
   /** легенда серий сравнения — датами сессий (спека), а не «Сессия N» */
   session1Label?: string
   session2Label?: string
+  /** самооценка сравниваемых сессий — обе стороны каждой пары (change
+   *  competency-wave-followups): до четырёх контуров, сторона — в подписи легенды;
+   *  легенда echarts — включатель: клик по подписи скрывает контур до обратного клика */
+  session1Self?: (number | null)[] | null
+  session2Self?: (number | null)[] | null
+  session1SelfDefault?: boolean[] | null
+  session2SelfDefault?: boolean[] | null
   current?: number[]  // legacy
   prev?: (number | null)[] | null
   width?: string
@@ -112,20 +119,25 @@ function render() {
     })
   if (props.manager?.length) push('Руководитель', props.manager, '#2563eb', false, true)
   if (props.self?.length) push('Самооценка', props.self, '#f59e0b')
-  // сравниваемая сессия: системные пункты — отдельной полой линией (подпись «по норме грейда»)
+  // сравниваемая сессия: системные пункты — отдельной полой линией (подпись «по норме
+  // грейда»); легенда называет сессию и сторону; оценка руководителя — пунктир той же
+  // сессии, самооценка — сплошная (цвет — цвет сессии)
+  const SIDE = { manager: 'руководитель', self: 'самооценка' } as const
   const pushSession = (idx: number, data: (number | null)[] | null | undefined,
                        defaults: boolean[] | null | undefined, color: string,
-                       label?: string) => {
+                       label: string | undefined, side: 'manager' | 'self') => {
     if (!data?.length) return
-    const name = label || `Сессия ${idx}`
-    push(name, data.map((v, i) => (defaults?.[i] ? null : v)), color, true)
+    const name = `${label || `Сессия ${idx}`} · ${SIDE[side]}`
+    push(name, data.map((v, i) => (defaults?.[i] ? null : v)), color, side === 'manager')
     if (defaults?.some(Boolean)) {
       push(`${name} (по норме грейда)`, data.map((v, i) => (defaults[i] ? v : null)),
-           color, true, false, true)
+           color, side === 'manager', false, true)
     }
   }
-  pushSession(1, props.session1, props.session1Default, '#9333ea', props.session1Label)
-  pushSession(2, props.session2, props.session2Default, '#0d9488', props.session2Label)
+  pushSession(1, props.session1, props.session1Default, '#9333ea', props.session1Label, 'manager')
+  pushSession(1, props.session1Self, props.session1SelfDefault, '#9333ea', props.session1Label, 'self')
+  pushSession(2, props.session2, props.session2Default, '#0d9488', props.session2Label, 'manager')
+  pushSession(2, props.session2Self, props.session2SelfDefault, '#0d9488', props.session2Label, 'self')
   if (props.current?.length) push('Текущий', props.current, '#2563eb', false, true)
   if (props.prev?.length) push('Прошлый', props.prev, '#94a3b8', true)
   if (props.norm != null && props.axis.length) {
@@ -159,7 +171,8 @@ onMounted(() => {
   if (el.value) ro.observe(el.value)
 })
 watch(() => [props.axis, props.self, props.manager, props.norm, props.session1, props.session2,
-  props.session1Default, props.session2Default, props.session1Label, props.session2Label], render)
+  props.session1Default, props.session2Default, props.session1Label, props.session2Label,
+  props.session1Self, props.session2Self, props.session1SelfDefault, props.session2SelfDefault], render)
 onBeforeUnmount(() => {
   ro?.disconnect()
   chart?.dispose()

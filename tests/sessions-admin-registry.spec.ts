@@ -90,6 +90,12 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     setResponsible: vi.fn(async () => ({ side: null, cancelled: [], created: null })),
   }
   const competenciesMock = {
+    sessionGoals: vi.fn(async () => [
+      { code: 'regular', label: 'плановый', deadline_days: 90 },
+      { code: 'baseline', label: 'задать базу', deadline_days: 30 },
+      { code: 'probation', label: 'испытательный срок', deadline_days: 30 },
+      { code: 'promotion', label: 'на повышение', deadline_days: 90 },
+      { code: 'review', label: 'перф-ревью', deadline_days: 90 }]),
     schemas: vi.fn(async () => ({ groups: [
       { type_code: 'hard', specialty: 'backend', has_draft: false,
         versions: [{ id: 31, version: 2, status: 'active', items_count: 9,

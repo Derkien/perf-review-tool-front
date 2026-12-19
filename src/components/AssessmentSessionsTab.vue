@@ -262,6 +262,7 @@ import { adminSessionsApi, competenciesApi, dictionariesApi, type AdminSessionRo
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
+import { useSessionGoals } from '../composables/useSessionGoals'
 import { SESSION_STATUS_LABELS, sessionStatusLabel, sessionStatusSeverity } from '../domain/assessment'
 import { localIsoDate } from '../domain/date'
 import { timesWord } from '../domain/plural'
@@ -284,11 +285,9 @@ const reasonGroups = computed(() => [
       .map(([value, label]) => ({ value, label })) },
   { label: 'Аннулирована — причина', items: annulReasons.value.map((v) => ({ value: ANNUL_PREFIX + v, label: v })) },
 ])
-const GOAL_LABELS: Record<string, string> = {
-  probation: 'испытательный срок', baseline: 'задать базу', regular: 'плановый',
-  promotion: 'на повышение', review: 'перф-ревью',
-}
-
+/** названия целей — из API: интерфейс своего словаря не хранит (change
+ *  competency-wave-followups) */
+const { goalLabel, ensure: loadGoals } = useSessionGoals()
 const auth = useAuth()
 const route = useRoute()
 const router = useRouter()
@@ -491,7 +490,6 @@ onMounted(async () => {
   } catch { /* фильтры без справочников — выбор вручную недоступен, реестр работает */ }
 })
 
-function goalLabel(goal: string): string { return GOAL_LABELS[goal] || goal }
 /** строка причины под статусом: у аннулированной — причина из справочника
     (у аннулированных до справочника — код причины) */
 function endReasonLabel(s: AdminSessionRow): string {

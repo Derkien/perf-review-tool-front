@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -5,7 +6,8 @@ import Aura from '@primevue/themes/aura'
 import { nextTick } from 'vue'
 
 vi.mock('../src/api/endpoints', () => ({
-  competenciesApi: { schemasCoverage: vi.fn(async () => []) }, reviewsApi: { cycles: vi.fn(async () => []) } }))
+  competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
+    schemasCoverage: vi.fn(async () => []) }, reviewsApi: { cycles: vi.fn(async () => []) } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 

@@ -1,3 +1,4 @@
+import { SESSION_GOALS } from './goals'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
@@ -44,7 +45,8 @@ const launchCard: LaunchCard = {
 }
 
 vi.mock('../src/api/endpoints', () => ({
-  competenciesApi: { schemasCoverage: vi.fn(async () => []),
+  competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
+    schemasCoverage: vi.fn(async () => []),
                      schemas: vi.fn(async () => ({ groups: [] })) },
   reassessmentApi: {
     preview: vi.fn(async () => preview),

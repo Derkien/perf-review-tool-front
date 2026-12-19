@@ -190,6 +190,11 @@
       <TabPanel v-if="open('schemas-coverage')" value="schemas-coverage" aria-label="Покрытие схем">
         <SchemasCoverageTab />
       </TabPanel>
+        <!-- перечень «Оценивающие» (change competency-wave-followups): назначения
+             сотрудник × версия × тип; действие строки — реестр версии на нужном типе -->
+        <TabPanel v-if="open('assessors')" value="assessors" aria-label="Оценивающие">
+          <AssessorsTab />
+        </TabPanel>
         <!-- вкладка «Запуски» — сущность: список (/admin/reassessment), мастер
              (…/new), карточка (…/:id). Список живёт в KeepAlive — возврат из
              карточки показывает его с прежними фильтрами -->
@@ -414,6 +419,7 @@ import LaunchWizardView from '../components/LaunchWizardView.vue'
 import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
+import AssessorsTab from '../components/AssessorsTab.vue'
 import NotificationsTab from '../components/NotificationsTab.vue'
 import IncomingTab from '../components/IncomingTab.vue'
 import IncomingBatchCard from '../components/IncomingBatchCard.vue'
