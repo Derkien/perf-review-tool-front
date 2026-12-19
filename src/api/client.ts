@@ -45,10 +45,26 @@ export const authMiddleware: Middleware = {
     }
     return request
   },
-  onResponse({ response }) {
+  async onResponse({ response }) {
     // 401 от любого эндпоинта — сессия протухла на сервере (external-режим и т.п.)
     if (response.status === 401 && !location.hash.includes('login')) {
       dropSession()
+    }
+    // HTTP-код ошибки — в тело (openspec: error-journal, колонка «Код ответа»):
+    // openapi-fetch отдаёт raise() только тело ошибки, а тела FastAPI кода статуса
+    // не несут — добавляем его в копию JSON-тела. Не-JSON (страница прокси) остаётся
+    // как есть — у такой записи журнала кода не будет
+    if (!response.ok) {
+      try {
+        const body = JSON.parse(await response.clone().text()) as Record<string, unknown>
+        if (body && typeof body === 'object' && body.status === undefined) {
+          body.status = response.status
+          return new Response(JSON.stringify(body), {
+            status: response.status, statusText: response.statusText,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
+      } catch { /* не-JSON — отдаём как есть */ }
     }
     return response
   },

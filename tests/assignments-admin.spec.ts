@@ -154,6 +154,7 @@ vi.mock('vue-router', () => ({
   // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании)
   useRouter: () => ({ push: routerPush, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
   useRoute: () => routeMock,
+  onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки; здесь мокаем,

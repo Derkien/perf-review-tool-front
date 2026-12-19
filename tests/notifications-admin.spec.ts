@@ -30,6 +30,12 @@ const { ask, catalog, putSettings } = vi.hoisted(() => {
 
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 vi.mock('../src/composables/useAppConfirm', () => ({ useAppConfirm: () => ({ ask }) }))
+// «Лог рассылки» читает status из адреса (ссылка «Сбои доставки» раздела /errors)
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} as Record<string, unknown> }),
+  useRouter: () => ({ replace: vi.fn() }),
+  onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined,
+}))
 vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),

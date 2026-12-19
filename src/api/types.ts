@@ -318,8 +318,9 @@ export interface paths {
          *     скрытые сессии не показываются. annul_reason — точное значение справочника
          *     «Причины аннулирования сессии»; needs_review — true только «требует разбора»,
          *     false — все остальные; launch_id и filled — состав запуска и «заполнено N»
-         *     карточки запуска (assessment-launch-linkage), в массовых действиях участвуют
-         *     как обычный фильтр.
+         *     карточки запуска (assessment-launch-linkage); approver_id — сессии, где
+         *     утверждающим назначен пользователь, в массовых действиях участвуют как
+         *     обычный фильтр.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -924,7 +925,9 @@ export interface paths {
         };
         /**
          * Permissions Catalog
-         * @description Каталог пермишенов + текущая матрица роль→права (для редактора в админке).
+         * @description Каталог пермишенов + текущая матрица роль→права (для редактора в админке):
+         *     у права base и effective по всем ролям (состояние ячейки матрицы), у роли —
+         *     число активных пользователей.
          */
         get: operations["permissions_catalog_api_v1_admin_permissions_get"];
         put?: never;
@@ -1051,6 +1054,8 @@ export interface paths {
         /**
          * Ensure User
          * @description Создать/обновить пользователя заранее (роль для ещё не входившего).
+         *     Смена роли уже существующему — тот же единый путь, что PATCH
+         *     (access-rights-matrix, design реш. 6): защиты, пересчёт сторон, аудит.
          */
         post: operations["ensure_user_api_v1_admin_users_by_email_post"];
         delete?: never;
@@ -1074,6 +1079,28 @@ export interface paths {
         head?: never;
         /** Patch User */
         patch: operations["patch_user_api_v1_admin_users__user_id__patch"];
+        trace?: never;
+    };
+    "/admin/users/{user_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * User Change Impact
+         * @description Предпросмотр последствий смены роли и блокировки (access-rights-matrix,
+         *     design реш. 7): полученные и потерянные права, остатки с числами и адресами
+         *     реестров, причина отказа (blocked_by), если действие невыполнимо.
+         */
+        get: operations["user_change_impact_api_v1_admin_users__user_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/assignments/mine": {
@@ -2782,7 +2809,11 @@ export interface paths {
         /**
          * My Notifications
          * @description Уведомления пользователя постранично (свежие сверху): типовая обвязка списков
-         *     (app/common/lists) — items + total, плюс счётчик непрочитанных.
+         *     (app/common/lists) — items + total, плюс счётчик непрочитанных. Фильтры листа
+         *     (openspec: notifications-journal-table): только непрочитанные, вид, поиск по
+         *     названию и тексту; unread_total всегда по всем уведомлениям пользователя —
+         *     счётчик плашки «Непрочитанные» не зависит от фильтра. events — варианты вида
+         *     «код: число» под поиском (список фильтра вида), kinds — название вида из каталога.
          */
         get: operations["my_notifications_api_v1_notifications_mine_get"];
         put?: never;
@@ -4619,6 +4650,8 @@ export interface components {
         SessionFilterIn: {
             /** Annul Reason */
             annul_reason?: string | null;
+            /** Approver Id */
+            approver_id?: number | null;
             /** End Reason */
             end_reason?: string | null;
             /** Filled */
@@ -5445,6 +5478,7 @@ export interface operations {
                 needs_review?: boolean | null;
                 launch_id?: number | null;
                 filled?: boolean | null;
+                approver_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -5619,6 +5653,7 @@ export interface operations {
                 end_reason?: string | null;
                 annul_reason?: string | null;
                 needs_review?: boolean | null;
+                approver_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -6554,6 +6589,40 @@ export interface operations {
                 "application/json": components["schemas"]["UserPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    user_change_impact_api_v1_admin_users__user_id__impact_get: {
+        parameters: {
+            query?: {
+                role?: string | null;
+                is_active?: boolean | null;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -9482,6 +9551,9 @@ export interface operations {
     my_notifications_api_v1_notifications_mine_get: {
         parameters: {
             query?: {
+                unread?: boolean;
+                event?: string | null;
+                q?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;

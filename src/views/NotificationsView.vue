@@ -1,51 +1,118 @@
 <template>
+  <!-- Уведомления пользователя — журнал по общему каркасу (openspec:
+       notifications-journal-table): таблица (время, вид с иконкой, текст, прочтение,
+       действия), фильтры в блоке таблицы, плашка «Непрочитанные · N». Строка —
+       не кнопка: «Открыть» и «Прочитать» — действиями в колонке -->
   <div class="page">
-    <div class="head">
-      <h1 style="margin:0">Уведомления</h1>
-      <div class="head-actions">
-        <span v-if="total" class="muted">
-          {{ shown }} из {{ total }}{{ unreadCount ? ` · непрочитанных: ${unreadCount}` : '' }}
-        </span>
-        <Button v-if="items.some((i) => !i.is_read)" icon="pi pi-check-double" label="Прочитать все" text size="small"
-                @click="readAll" />
-      </div>
-    </div>
-
-    <div v-if="items.length" class="list">
-      <div v-for="n in items" :key="n.id" class="item" :class="{ unread: !n.is_read }"
-           @click="read(n)">
-        <i :class="icons[n.event] || 'pi pi-bell'" class="item-icon" />
-        <div class="item-body">
-          <div class="item-title" :class="{ bold: !n.is_read }">{{ n.title }}</div>
-          <div v-if="n.body" class="item-text">{{ n.body }}</div>
-        </div>
-        <div class="item-meta">
-          <span v-if="!n.is_read" class="dot" title="непрочитано" />
-          <span class="muted small">{{ shortDate(n.created_at) }}</span>
+    <section class="journal" data-testid="notifications-journal">
+      <div class="journal-head">
+        <div>
+          <h1 class="journal-title">Уведомления</h1>
+          <p class="muted small journal-note">
+            Мои уведомления системы: вид, текст, время, прочтение. «Открыть» отмечает
+            прочитанным и ведёт по адресу уведомления.
+          </p>
         </div>
       </div>
-    </div>
-    <p v-else class="muted">Уведомлений нет.</p>
-    <div v-if="shown < total" class="more-row">
-      <Button :label="`Показать ещё (${total - shown})`" size="small" text
-              :loading="loading" @click="loadMore" />
-    </div>
+      <!-- реестр — lazy: страницы грузит сервер (openspec: notifications-journal-table);
+           сортировки на сервере нет — колонки без sortable, порядок «свежие сверху» -->
+      <AppTable :value="rows" :loading="loading" size="small" row-key="id" scrollable
+                table-testid="notifications-table" empty-text="Уведомлений нет"
+                :row-class="(d: NotificationItem) => (d.is_read ? null : 'row-unread')"
+                lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
+                :total-records="total" :total="total" :first="(page - 1) * PAGE_SIZE"
+                @page="onPage($event.page + 1)">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="fQ" placeholder="Поиск: название или текст" size="small" class="w100"
+                       data-testid="filter-nq" @input="debounced" />
+          </span>
+          <!-- варианты — facets ответа «название (число)»; смена поиска перечитывает их -->
+          <Select v-model="fEvent" :options="eventOptions" option-label="label" option-value="value"
+                  placeholder="Вид" size="small" show-clear class="f-field"
+                  data-testid="filter-nevent" @update:model-value="reload" />
+        </template>
+        <template #quick>
+          <!-- число — по всем уведомлениям пользователя (unread_total), фильтр не влияет -->
+          <FilterChips :model-value="unreadOnly ? ['unread'] : []" :multiple="false"
+                       testid="unread" aria-label="Прочтение"
+                       :options="[{ value: 'unread', label: 'Непрочитанные', count: unreadTotal }]"
+                       @update:model-value="setUnread($event.includes('unread'))" />
+        </template>
+        <template #actions>
+          <Button icon="pi pi-check-double" text rounded size="small" severity="secondary"
+                  aria-label="Прочитать все" data-testid="notifications-read-all"
+                  v-tooltip.top="'Прочитать все'" :disabled="!unreadTotal" @click="readAll" />
+          <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                  aria-label="Обновить" data-testid="notifications-refresh"
+                  v-tooltip.top="'Обновить'" @click="reload" />
+        </template>
+        <Column field="created_at" header="Время" style="width: 160px">
+          <template #body="{ data: n }">{{ when(n.created_at) }}</template>
+        </Column>
+        <Column header="Вид" style="width: 220px">
+          <template #body="{ data: n }">
+            <div><i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" /> {{ kindTitle(n.event) }}</div>
+            <div class="muted small">{{ n.event }}</div>
+          </template>
+        </Column>
+        <Column header="Текст" style="min-width: 240px">
+          <template #body="{ data: n }">
+            <div class="n-title">{{ n.title }}</div>
+            <div v-if="n.body" class="muted small n-body">{{ n.body }}</div>
+          </template>
+        </Column>
+        <Column header="Прочитано" style="width: 120px">
+          <template #body="{ data: n }">
+            <Tag :value="n.is_read ? 'прочитано' : 'не прочитано'"
+                 :severity="n.is_read ? 'secondary' : 'warn'"
+                 :data-testid="`notification-read-${n.id}`" />
+          </template>
+        </Column>
+        <!-- действия — в колонке, строка не кнопка; «Открыть» есть только с адресом -->
+        <Column header="Действия" style="width: 110px" frozen align-frozen="right">
+          <template #body="{ data: n }">
+            <Button v-if="n.url" icon="pi pi-eye" text rounded size="small" severity="secondary"
+                    aria-label="Открыть" :data-testid="`notification-open-${n.id}`"
+                    v-tooltip.top="n.url || undefined" @click="open(n)" />
+            <Button v-if="!n.is_read" icon="pi pi-check" text rounded size="small" severity="secondary"
+                    aria-label="Прочитать" :data-testid="`notification-mark-${n.id}`"
+                    v-tooltip.top="'Прочитать'" @click="mark(n)" />
+          </template>
+        </Column>
+      </AppTable>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AppTable from '../components/AppTable.vue'
+import FilterChips from '../components/FilterChips.vue'
 import Button from 'primevue/button'
-import { notificationsApi } from '../api/endpoints'
+import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
+import Tag from 'primevue/tag'
+import { notificationsApi, type NotificationItem } from '../api/endpoints'
 
 const router = useRouter()
 
-const items = ref<any[]>([])
+const PAGE_SIZE = 30
+const rows = ref<NotificationItem[]>([])
 const total = ref(0)
+const unreadTotal = ref(0)
+const events = ref<Record<string, number>>({})
+const kinds = ref<Record<string, string>>({})
+const page = ref(1)
 const loading = ref(false)
-const PAGE = 30
-const shown = computed(() => items.value.length)
+const fQ = ref('')
+const fEvent = ref<string | null>(null)
+const unreadOnly = ref(false)
+
+/** карта «прикольных» иконок видов (из карточек; неизвестный вид — колокольчик) */
 const icons: Record<string, string> = {
   'stage-started': 'pi pi-flag', 'peer-assignment': 'pi pi-star',
   'deadline-reminder': 'pi pi-clock', 'calibration-started': 'pi pi-sliders-h',
@@ -54,70 +121,97 @@ const icons: Record<string, string> = {
   'cycle-closed': 'pi pi-check-circle', 'self-edit-request': 'pi pi-file-edit',
   'self-edit-decision': 'pi pi-file-check',
 }
-const unreadCount = computed(() => items.value.filter((i) => !i.is_read).length)
 
-function shortDate(iso: string): string {
-  if (!iso) return ''
+const eventOptions = computed(() =>
+  Object.entries(events.value).map(([value, count]) => ({
+    value, label: `${kinds.value[value] ?? value} (${count})`,
+  })))
+const kindTitle = (code: string) => kinds.value[code] ?? code
+
+/** «дд.ММ.гггг ЧЧ:мм» — как в журналах системы */
+function when(iso: string | null): string {
+  if (!iso) return '—'
   const d = new Date(iso)
-  const today = new Date()
-  const sameDay = d.toDateString() === today.toDateString()
-  const time = d.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
-  return sameDay ? time : `${d.toLocaleDateString('ru')} ${time}`
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
-
-onMounted(load)
 
 async function load() {
-  const page = await notificationsApi.mine(1, PAGE)
-  items.value = page.items
-  total.value = page.total
-}
-
-async function loadMore() {
   loading.value = true
   try {
-    const page = await notificationsApi.mine(Math.floor(items.value.length / PAGE) + 1, PAGE)
-    items.value = [...items.value, ...page.items]
-    total.value = page.total
-  } finally { loading.value = false }
+    const res = await notificationsApi.mine({
+      unread: unreadOnly.value || undefined,
+      event: fEvent.value || undefined,
+      q: fQ.value.trim() || undefined,
+      page: page.value, page_size: PAGE_SIZE,
+    })
+    rows.value = res.items
+    total.value = res.total
+    unreadTotal.value = res.unread_total
+    events.value = res.events
+    kinds.value = res.kinds
+  } finally {
+    loading.value = false
+  }
 }
 
-async function read(n: any) {
+function reload() {
+  page.value = 1
+  void load()
+}
+
+function onPage(p: number) {
+  page.value = p
+  void load()
+}
+
+function setUnread(on: boolean) {
+  unreadOnly.value = on
+  reload()
+}
+
+let debounce: ReturnType<typeof setTimeout> | undefined
+function debounced() {
+  clearTimeout(debounce)
+  debounce = setTimeout(reload, 300)
+}
+
+/** счётчики после отметки: строка, плашка, колокольчик шапки */
+function afterMark(n: NotificationItem) {
+  n.is_read = true
+  unreadTotal.value = Math.max(0, unreadTotal.value - 1)
+  window.dispatchEvent(new CustomEvent('prtool:refresh-unread'))
+}
+
+async function open(n: NotificationItem) {
   if (!n.is_read) {
     await notificationsApi.markRead(n.id)
-    n.is_read = true
+    afterMark(n)
   }
   // диплинк: клик по уведомлению с url ведёт по адресу (9.1);
   // старые записи хранят "/#/path" — роутеру нужен путь без hash-префикса
-  if (n.url) router.push(n.url.replace(/^\/#/, ''))
-}
-async function readAll() {
-  await notificationsApi.readAll()
-  items.value = items.value.map((i) => ({ ...i, is_read: true }))
+  void router.push(n.url!.replace(/^\/#/, ''))
 }
 
+async function mark(n: NotificationItem) {
+  await notificationsApi.markRead(n.id)
+  afterMark(n)
+}
+
+async function readAll() {
+  await notificationsApi.readAll()
+  unreadTotal.value = 0
+  window.dispatchEvent(new CustomEvent('prtool:refresh-unread'))
+  reload()
+}
+
+onMounted(reload)
 </script>
 
 <style scoped>
-.head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-.head-actions { display: flex; align-items: center; gap: 12px; }
-.list { max-width: 720px; display: flex; flex-direction: column; gap: 6px; }
-.item {
-  display: flex; gap: 12px; align-items: center; padding: 9px 12px;
-  border: 1px solid #e2e8f0; border-radius: 8px; cursor: pointer;
-  background: #fff;
-}
-.item:hover { background: #f8fafc; }
-.item.unread { background: #eff6ff; border-color: #bfdbfe; }
-.item-icon { font-size: 1.05rem; color: #2563eb; flex-shrink: 0; }
-.item:not(.unread) .item-icon { color: #94a3b8; }
-.item-body { flex: 1; min-width: 0; }
-.item-title { font-size: 0.9rem; color: #334155; overflow-wrap: anywhere; }
-.item-title.bold { font-weight: 600; color: #0f172a; }
-.item:not(.unread) .item-title { color: #64748b; }
-.item-text { font-size: 0.8rem; color: #64748b; margin-top: 2px; overflow-wrap: anywhere; }
-.item-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #2563eb; display: inline-block; }
-.small { font-size: 0.78rem; }
-.more-row { margin-top: 10px; display: flex; justify-content: center; }
+.kind-icon { color: #2563eb; }
+.n-title { font-weight: 600; overflow-wrap: anywhere; }
+.n-body { overflow-wrap: anywhere; }
+/* непрочитанная строка выделяется, как выделялась в карточках (голубой фон) */
+:deep(tr.row-unread > td) { background: #eff6ff; }
 </style>

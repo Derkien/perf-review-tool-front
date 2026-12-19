@@ -205,7 +205,22 @@ function openRegistry(r: AssessorAssignmentRow) {
     query: { registry: String(r.matrix_id), type: r.type_code } })
 }
 
-onMounted(reload)
+onMounted(() => {
+  // ?employee_id=N (остаток смены роли, change access-rights-matrix): фильтр берётся
+  // из адреса один раз и расходуется — адрес очищается, дальше им управляет селект
+  // «Оценивающий». Адрес слушается, а не читается при монтировании: вкладка
+  // монтируется заранее. shortcut: сотрудник вне вариантов селекта (деактивирован)
+  // — поле пусто, но фильтр действует; апгрейдить, если ссылки окажутся частыми
+  let presetLoaded = false
+  watch(() => Number(route.query.employee_id), (id) => {
+    if (!(id > 0) || fEmployee.value === id) return
+    fEmployee.value = id
+    presetLoaded = true
+    void router.replace({ query: { ...route.query, employee_id: undefined } })
+    reload()
+  }, { immediate: true })
+  if (!presetLoaded) reload()
+})
 // вкладки админки не перемонтируются: возврат из карточки матрицы (реестр правили
 // там же) перечитывает перечень
 watch(() => route.path, (p) => { if (p === '/admin/assessors') reload() })

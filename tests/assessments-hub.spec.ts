@@ -113,6 +113,9 @@ vi.mock('../src/api/endpoints', () => ({
   notificationsApi: {
     mine: vi.fn(async () => ({
       total: 2,
+      unread_total: 1,
+      events: {},
+      kinds: {},
       items: [
         { id: 1, title: 'Переоценка компетенций', body: '', is_read: false,
           created_at: '2026-11-10T10:00:00', url: '/assessments' },
@@ -715,11 +718,12 @@ describe('AssignmentGuide: гайд «Как это работает» (14.1)', 
 describe('NotificationsView: диплинк url (9.1)', () => {
   beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
 
-  it('клик по непрочитанному с url — read-запрос и переход по адресу', async () => {
+  it('клик «Открыть» у непрочитанного с url — read-запрос и переход по адресу', async () => {
     setAuth()
     const w = mount(NotificationsView, { global: { stubs: { teleport: true } } })
     await settle()
-    await w.find('.item').trigger('click')
+    // журнал-таблица (notifications-journal-table): действие «Открыть» в колонке
+    await w.find('[data-testid="notification-open-1"]').trigger('click')
     await settle()
     expect(notificationsApi.markRead).toHaveBeenCalledWith(1)
     expect(push).toHaveBeenCalledWith('/assessments')

@@ -42,6 +42,8 @@ const routes = [
         component: () => import('../views/AdminView.vue'),
         meta: { perm: ADMIN_ENTRY_PERMS } },
       { path: 'notifications', component: () => import('../views/NotificationsView.vue') },
+      // журнал ошибок сессии (openspec: error-journal) — любому вошедшему
+      { path: 'errors', component: () => import('../views/ErrorLogView.vue') },
     ],
   },
 ]

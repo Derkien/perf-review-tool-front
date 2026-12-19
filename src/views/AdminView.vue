@@ -45,17 +45,34 @@
               </template>
             </Column>
             <Column field="role" header="Роль" sortable>
-              <template #editor="{ data: u }">
-                <Select v-model="u.role" :options="roles" @change="patchUser(u)" />
+              <template #body="{ data: u }">
+                <Tag :value="roleLabels[u.role] || u.role" severity="secondary" />
               </template>
-              <template #body="{ data: u }"><Tag :value="u.role" severity="secondary" /></template>
             </Column>
             <Column field="is_active" header="Активен" sortable>
               <template #body="{ data: u }">
                 <Tag :value="u.is_active ? 'да' : 'нет'" :severity="u.is_active ? 'success' : 'danger'" />
               </template>
             </Column>
+            <!-- смена роли и блокировка — окно последствий (change access-rights-matrix):
+                 себе не предлагаем ни снятие роли администратора, ни блокировку -->
+            <Column header="Действия" style="width: 110px" frozen align-frozen="right">
+              <template #body="{ data: u }">
+                <template v-if="u.id && u.id !== auth.me?.id">
+                  <Button icon="pi pi-pencil" text rounded size="small" aria-label="Роль и доступ"
+                          v-tooltip.top="'Сменить роль или доступ — с предпросмотром последствий'"
+                          :data-testid="`user-role-${u.id}`" @click="openRoleDialog(u)" />
+                  <Button :icon="u.is_active ? 'pi pi-ban' : 'pi pi-check-circle'" text rounded size="small"
+                          :aria-label="u.is_active ? 'Заблокировать' : 'Разблокировать'"
+                          v-tooltip.top="u.is_active ? 'Заблокировать учётку' : 'Разблокировать учётку'"
+                          :data-testid="`user-block-${u.id}`"
+                          @click="openRoleDialog(u, !u.is_active)" />
+                </template>
+              </template>
+            </Column>
           </AppTable>
+          <RoleChangeDialog v-model:visible="roleDialogVisible" :user="roleDialogUser"
+                            :roles="roles" :preset-active="roleDialogPreset" @done="reloadUsers" />
         </TabPanel>
         <TabPanel v-if="open('settings')" value="settings" aria-label="Настройки цикла">
           <!-- схема стадий переехала в раздел «Стейт-машины» (D9): здесь — ссылка на неё;
@@ -341,33 +358,10 @@
             <IncomingTab v-else />
           </KeepAlive>
         </TabPanel>
+        <!-- матрица «право × роль» (change access-rights-matrix): каталог, черновик
+             и сохранение — целиком в RightsMatrix -->
         <TabPanel v-if="open('rights')" value="rights" aria-label="Права доступа">
-          <p class="muted">
-            Матрица прав: роли × пермишены (fixes5). Роль <b>{{ superuserRole }}</b> — неявный
-            суперпользователь (все права всегда) и в матрице не нуждается. Изменения применяются
-            сразу и действуют со следующего входа пользователя.
-          </p>
-          <p v-if="!catalog" class="muted">Загрузка каталога прав…</p>
-          <div v-for="group in permissionGroups" :key="group.name" class="rights-group">
-            <h3 class="rights-title">{{ group.name }}</h3>
-            <AppTable :value="matrixRows" size="small" scrollable>
-              <Column field="role" header="Роль" class="role-col">
-                <template #body="{ data: r }">
-                  <Tag :value="roleLabels[r.role] || r.role" severity="secondary" />
-                </template>
-              </Column>
-              <Column v-for="p in group.perms" :key="p.code" style="min-width:130px">
-                <template #header>
-                  <span v-tooltip.top="p.code">{{ p.title }}</span>
-                </template>
-                <template #body="{ data: r }">
-                  <Checkbox :model-value="(matrix[r.role] || []).includes(p.code)" binary
-                            :disabled="r.role === superuserRole"
-                            @update:model-value="toggleRight(r.role, p.code)" />
-                </template>
-              </Column>
-            </AppTable>
-          </div>
+          <RightsMatrix />
         </TabPanel>
         <TabPanel v-if="open('rules')" value="rules" aria-label="Правила повышений">
           <div class="settings">
@@ -391,9 +385,10 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
+import RoleChangeDialog from '../components/RoleChangeDialog.vue'
+import RightsMatrix from '../components/RightsMatrix.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
 import InputNumber from 'primevue/inputnumber'
@@ -424,7 +419,7 @@ import NotificationsTab from '../components/NotificationsTab.vue'
 import IncomingTab from '../components/IncomingTab.vue'
 import IncomingBatchCard from '../components/IncomingBatchCard.vue'
 import { adminApi } from '../api/endpoints'
-import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
+import type { ActivityPage, ActivityRow, AdminUserRow, AuditPage, AuditRow } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
@@ -543,22 +538,26 @@ const cr = ref<{ freshness_days: number; cycle_start_enabled: boolean
 const userOptions = computed(() =>
   users.value.filter((u: any) => u.id).map((u: any) => ({ id: u.id, label: `${u.full_name} (${u.email})` })))
 
-// --- матрица прав (fixes5): каталог приезжает с бэкенда, никакие коды не хардкодятся ---
-const catalog = ref<PermissionsCatalog | null>(null)
-const matrix = ref<Record<string, string[]>>({})
-const superuserRole = computed(() => catalog.value?.superuser_role || 'admin')
-const matrixRows = computed(() =>
-  (catalog.value?.roles || [])
-    .filter((role) => role !== superuserRole.value)
-    .map((role) => ({ role })))
-const permissionGroups = computed(() => {
-  const byGroup = new Map<string, { code: string; title: string }[]>()
-  for (const p of catalog.value?.permissions || []) {
-    if (!byGroup.has(p.group)) byGroup.set(p.group, [])
-    byGroup.get(p.group)!.push({ code: p.code, title: p.title })
-  }
-  return [...byGroup.entries()].map(([name, perms]) => ({ name, perms }))
-})
+// --- «Пользователи и роли»: смена роли и блокировка — окно последствий (change
+// access-rights-matrix); диалог грузит impact сам, вкладка только перечитывает список ---
+const roleDialogVisible = ref(false)
+const roleDialogUser = ref<AdminUserRow | null>(null)
+const roleDialogPreset = ref<boolean | null>(null)
+function openRoleDialog(u: AdminUserRow, presetActive: boolean | null = null) {
+  roleDialogUser.value = u
+  roleDialogPreset.value = presetActive
+  roleDialogVisible.value = true
+}
+async function reloadUsers() {
+  users.value = await adminApi.users()
+}
+// ?role= из адреса (ссылка «пользователей роли» из матрицы прав): применяется один
+// раз, адрес очищается — правило реестров (как у ссылок запуска/версии)
+watch(() => route.query.role, (wanted) => {
+  if (typeof wanted !== 'string' || !roles.includes(wanted)) return
+  userRole.value = wanted
+  void router.replace({ query: { ...route.query, role: undefined } })
+}, { immediate: true })
 
 onMounted(async () => {
   // грузит своё только открытая панель (панель без права не монтируется)
@@ -590,28 +589,6 @@ async function loadSettings() {
                reminders: { enabled: true, time: '10:00', interval_days: 1,
                             max_per_assignment: 5 },
                ...(st.competency_reassessment as any) }
-  await loadRights()
-}
-
-async function loadRights() {
-  catalog.value = await adminApi.permissionsCatalog()
-  matrix.value = { ...catalog.value.matrix }
-}
-
-async function toggleRight(role: string, perm: string) {
-  const cur = new Set(matrix.value[role] || [])
-  const enabled = !cur.has(perm)
-  if (enabled) cur.add(perm)
-  else cur.delete(perm)
-  matrix.value = { ...matrix.value, [role]: Array.from(cur) }
-  try {
-    await adminApi.putSettings({ role_permissions: matrix.value })
-    toast.add({  severity: 'success',
-      summary: `${roleLabels[role] || role}: ${perm} ${enabled ? 'включено' : 'выключено'}`, life: 4000 })
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Не сохранено', detail: errMsg(e), life: 8000 })
-    await loadRights()
-  }
 }
 
 async function loadActivity() {
@@ -681,10 +658,6 @@ async function assignByEmail() {
   }
 }
 
-async function patchUser(u: any) {
-  await adminApi.patchUser(u.id, { role: u.role })
-  toast.add({  severity: 'success', summary: `${u.email} → ${u.role}`, life: 4000 })
-}
 async function save(cur: any) {
   await adminApi.putSettings({
     self_min_ach: cur.self_min_ach, self_max_ach: cur.self_max_ach,
@@ -721,9 +694,6 @@ async function saveRules() {
 .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
 .small { font-size: 0.78rem; }
 .diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: #f8fafc; padding: 6px; border-radius: 6px; }
-.rights-group { margin-bottom: 18px; }
 .delegate-block { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .delegate-block label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
-.rights-title { margin: 10px 0 6px; font-size: 0.95rem; }
-.role-col { min-width: 120px; }
 </style>

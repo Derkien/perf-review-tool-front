@@ -33,4 +33,8 @@ withDefaults(defineProps<{
 .tr-details { display: grid; grid-template-columns: 1fr 1.3fr 1.6fr 1.2fr; gap: 14px; font-size: .82rem; }
 .tr-details.stacked { grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 .tr-details ul { margin: 4px 0 0; padding-left: 16px; }
+/* узкий экран (openspec: adaptive-layout): детали перехода — одной колонкой */
+@media (max-width: 800px) {
+  .tr-details, .tr-details.stacked { grid-template-columns: 1fr; }
+}
 </style>

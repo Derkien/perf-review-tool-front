@@ -187,10 +187,30 @@ export type Nomination = {
   rationale: string; status: 'submitted' | 'approved' | 'rejected' | 'deferred'
   nominator: string; warnings: string[]; decision_comment: string; created_at: string | null
 }
-export type PermissionDef = { code: string; title: string; group: string }
+/** право каталога (change access-rights-matrix): base — базовый набор роли,
+ *  effective — с учётом сохранённой матрицы (состояние ячейки: base && effective —
+ *  «базовое», !base && effective — «добавлено», base && !effective — «снято») */
+export type PermissionDef = { code: string; title: string; group: string; description: string
+  base: Record<string, boolean>; effective: Record<string, boolean> }
+export type PermissionsRole = { code: string; description: string; users_count: number }
 export type PermissionsCatalog = {
-  roles: string[]; superuser_role: string
-  permissions: PermissionDef[]; matrix: Record<string, string[]>
+  roles: PermissionsRole[]; superuser_role: string
+  permissions: PermissionDef[]
+  /** явные значения матрицы по ролям (кроме суперпользователя) */
+  matrix: Record<string, Record<string, boolean>>
+}
+/** остаток после смены роли/блокировки: что и сколько осталось на человеке, где решается */
+export type UserImpactLeftover = { key: string; label: string; count: number; to: string
+  /** пересчитается автоматически (стороны сессий разметки) */
+  auto?: boolean }
+export type UserImpact = {
+  user: { id: number; email: string; full_name: string; role: string; is_active: boolean }
+  target: { role: string; is_active: boolean }
+  permissions_lost: { code: string; title: string }[]
+  permissions_gained: { code: string; title: string }[]
+  leftovers: UserImpactLeftover[]
+  /** действие невыполнимо: снятие роли администратора с себя или с последнего админа */
+  blocked_by: null | 'self_admin' | 'last_admin'
 }
 export type AdminUserRow = {
   id: number | null; email: string; full_name: string; role: string
@@ -232,8 +252,9 @@ export type StateTransitionFilter = {
   sort_by?: string; sort_order?: 'asc' | 'desc'
 }
 
-/** Ответ API с ошибкой → журнал + ApiError (единая точка: кнопка «Журнал ошибок»
- *  в топбаре всегда наполнена, тост уже показывают view). */
+/** Ответ API с ошибкой → журнал + ApiError (единая точка: журнал ошибок — раздел
+ *  /errors, счётчик у кнопки шапки живёт на событии prtool:error-logged,
+ *  тост уже показывают view). */
 function raise<ErrorShape extends object>(error: ErrorShape, url: string): never {
   const detail = (error as { detail?: unknown }).detail
   let message = 'ошибка запроса'
@@ -1397,12 +1418,27 @@ export const adminApi = {
     if (error) raise(error, '/admin/users/by-email')
     return data as never
   },
-  async patchUser(userId: number, body: { role?: string; is_active?: boolean; full_name?: string }): Promise<{ ok: boolean }> {
+  async patchUser(userId: number, body: { role?: string; is_active?: boolean; full_name?: string })
+    : Promise<{ ok: boolean; leftovers: UserImpactLeftover[] }> {
     const { data, error } = await client.PATCH('/admin/users/{user_id}', {
       params: { path: { user_id: userId } }, body,
     })
     if (error) raise(error, '/admin/users/{user_id}')
     return data as never
+  },
+  /** предпросмотр смены роли/блокировки (change access-rights-matrix): не заданный
+   *  параметр — «не меняется». Путь ещё без openapi-схемы (бэк собирается параллельно)
+   *  — shortcut: каст снять после экспорта openapi с impact (gen-api-types подтянет) */
+  async userImpact(userId: number, params: { role?: string; is_active?: boolean } = {}): Promise<UserImpact> {
+    const loose = client as unknown as {
+      GET(path: string, init: { params: { path: { user_id: number }; query: Record<string, unknown> } }):
+        Promise<{ data?: unknown; error?: object }>
+    }
+    const { data, error } = await loose.GET('/admin/users/{user_id}/impact', {
+      params: { path: { user_id: userId }, query: params as Record<string, unknown> },
+    })
+    if (error) raise(error, '/admin/users/{user_id}/impact')
+    return data as UserImpact
   },
   async settings(): Promise<Record<string, unknown>> {
     const { data, error } = await client.GET('/admin/settings')
@@ -1456,16 +1492,41 @@ export const statesApi = {
   },
 }
 
+export type NotificationItem = {
+  id: number
+  event: string
+  title: string
+  body: string
+  url: string | null
+  is_read: boolean
+  created_at: string | null
+}
+
 export type NotificationsPage = {
-  items: Record<string, unknown>[]
+  items: NotificationItem[]
   total: number
+  /** непрочитанные по ВСЕМ уведомлениям пользователя — не зависит от фильтров */
   unread_total: number
+  /** варианты фильтра вида «код: число» под текущим поиском */
+  events: Record<string, number>
+  /** названия видов из каталога «код: название» */
+  kinds: Record<string, string>
+}
+
+/** фильтры листа своих уведомлений (openspec: notifications-journal-table) */
+export type NotificationsFilter = {
+  unread?: boolean
+  event?: string
+  /** подстрока названия или текста */
+  q?: string
+  page?: number
+  page_size?: number
 }
 
 export const notificationsApi = {
-  async mine(page = 1, pageSize = 30): Promise<NotificationsPage> {
+  async mine(params: NotificationsFilter = {}): Promise<NotificationsPage> {
     const { data, error } = await client.GET('/notifications/mine', {
-      params: { query: { page, page_size: pageSize } as never },
+      params: { query: params as never },
     })
     if (error) raise(error, '/notifications/mine')
     return data as NotificationsPage
@@ -2092,6 +2153,8 @@ export type SessionRegistryFilter = {
   filled?: boolean
   /** сессии одного запуска (change assessment-launch-linkage) */
   launch_id?: number
+  /** сессии, где пользователь — утверждающий (ссылка остатков, change access-rights-matrix) */
+  approver_id?: number
 }
 /** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
 export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }

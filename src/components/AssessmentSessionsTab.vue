@@ -49,6 +49,13 @@
           <i class="pi pi-times" aria-label="Снять фильтр по запуску" role="button"
              data-testid="filter-launch-clear" @click="clearLaunch" />
         </span>
+        <!-- утверждающий — ссылкой остатков смены роли (change access-rights-matrix):
+             фильтр виден и снимается на месте -->
+        <span v-if="fApprover && !embedded" class="value-chip" data-testid="filter-approver-chip">
+          утверждающий #{{ fApprover }}
+          <i class="pi pi-times" aria-label="Снять фильтр по утверждающему" role="button"
+             data-testid="filter-approver-clear" @click="clearApprover" />
+        </span>
       </template>
       <!-- быстрые фильтры — плашки с числами (числа — под остальными фильтрами, без
            статуса): три признака сочетаются, «на утверждении» — выбор статуса одной плашкой -->
@@ -341,10 +348,16 @@ const fFilled = ref(false)
 /** сессии одного запуска — реестр открывается на них ссылкой из списка запусков
  *  (?launch_id=N); тот же фильтр уходит и в массовое «все по фильтру» */
 const fLaunch = ref<number | null>(null)
+/** утверждающий — ссылкой остатков смены роли (?approver_id=N, change
+ *  access-rights-matrix); тот же фильтр уходит и в массовое «все по фильтру» */
+const fApprover = ref<number | null>(null)
 /** снять фильтр запуска — параметр убирается из адреса (адрес остаётся честным);
  *  реестр перечитывает слежение за адресом ниже */
 function clearLaunch() {
   void router.replace({ query: { ...route.query, launch_id: undefined } })
+}
+function clearApprover() {
+  void router.replace({ query: { ...route.query, approver_id: undefined } })
 }
 
 /** быстрые фильтры: три признака — любым сочетанием */
@@ -384,6 +397,7 @@ function currentFilter(): SessionRegistryFilter {
     end_reason: reason && !reason.startsWith(ANNUL_PREFIX) ? reason : undefined,
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
     launch_id: fLaunch.value || undefined,
+    approver_id: fApprover.value || undefined,
   }
 }
 
@@ -452,6 +466,20 @@ onMounted(async () => {
     },
     { immediate: true })
   if (!presetLoaded) load().catch(() => undefined)
+  // ссылка на сессии утверждающего (?approver_id=N — остаток смены роли, change
+  // access-rights-matrix): берётся из адреса один раз и расходуется — адрес
+  // очищается, дальше фильтром управляет чип. Адрес слушается, а не читается при
+  // монтировании: вкладка монтируется заранее
+  let consumedApprover = ''
+  watch(() => Number(route.query.approver_id), (id) => {
+    if (!(id > 0)) { consumedApprover = ''; return }
+    if (String(id) === consumedApprover) return
+    consumedApprover = String(id)
+    fApprover.value = id
+    page.value = 1
+    void router.replace({ query: { ...route.query, approver_id: undefined } })
+    load().catch(() => undefined)
+  }, { immediate: true })
   // ссылка на сессии версии (диалог реестра: «Открытых сессий по версии: N»):
   // фильтры версии и статуса берутся из адреса один раз и расходуются — дальше
   // ими управляют поля фильтров. Адрес слушается, а не читается при монтировании:

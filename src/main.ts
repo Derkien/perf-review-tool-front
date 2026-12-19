@@ -27,14 +27,19 @@ const app = createApp(App)
 // Никаких белых экранов: любая ошибка рендера видна на странице и в консоли
 app.config.errorHandler = (err, _instance, info) => {
   console.error('[vue]', info, err)
-  const anyErr = err as { isAxiosError?: boolean; isNetwork?: boolean }
-  const isNetwork = !!anyErr?.isAxiosError || !!anyErr?.isNetwork
+  const anyErr = err as { isAxiosError?: boolean; isNetwork?: boolean; name?: string;
+                           url?: string; status?: number }
+  // ошибка контрактного клиента (ApiError) — тоже «запрос к серверу», интерфейс не
+  // роняем: её уже показали тостом из raise (openspec: error-journal); HTTP-код теперь
+  // доходит в журнал, поэтому признак — имя класса, а не отсутствие статуса
+  const isApi = anyErr?.name === 'ApiError'
+  const isNetwork = isApi || !!anyErr?.isAxiosError || !!anyErr?.isNetwork
   import('./api/errors').then(({ logError }) =>
     logError({
       kind: isNetwork ? 'api' : 'render',
       message: `${info}: ${err instanceof Error ? err.message : String(err)}`,
-      url: (err as any)?.config?.url,
-      status: (err as any)?.response?.status,
+      url: isApi ? anyErr.url : (err as any)?.config?.url,
+      status: isApi ? anyErr.status : (err as any)?.response?.status,
     }),
   )
   // сетевые ошибки не роняют интерфейс: их уже показали тостом из interceptor
@@ -77,7 +82,10 @@ app.use(createPinia())
 app.use(router)
 app.directive('tooltip', Tooltip)
 app.use(ToastService)
-app.use(PrimeVue, { theme: { preset: Aura }, locale: {
+// светлая схема всегда: без darkModeSelector опция = 'system' — палитра компонентов
+// переворачивалась по теме ОС вперемешку со светлыми стилями приложения
+// (openspec: app-color-scheme-light)
+app.use(PrimeVue, { theme: { preset: Aura, options: { darkModeSelector: false } }, locale: {
   accept: 'Ок', reject: 'Отмена', choose: 'Выбрать', upload: 'Загрузить', cancel: 'Отмена',
   dayNames: ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'],
   dayNamesShort: ['вс','пн','вт','ср','чт','пт','сб'],

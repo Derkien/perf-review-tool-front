@@ -307,8 +307,9 @@ async function load() {
 .ulink { color: #2563eb; text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 button.ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
-/* путь настройки: четыре шага в ряд; закрытый — зелёный, незакрытый — с числом и действием */
-.setup-path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; list-style: none; padding: 0; margin: 0 0 12px; }
+/* путь настройки: четыре шага в ряд; закрытый — зелёный, незакрытый — с числом и действием.
+   auto-fit: на узком экране шаги переносятся, а не сжимаются в узкую полосу */
+.setup-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; list-style: none; padding: 0; margin: 0 0 12px; }
 .setup-path .step { display: flex; flex-direction: column; gap: 4px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
 .setup-path .step.done { border-color: #bbf7d0; background: #f0fdf4; }
 .step-name { font-weight: 600; color: #1e293b; }

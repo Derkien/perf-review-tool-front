@@ -182,6 +182,7 @@ vi.mock('vue-router', () => ({
     },
   }),
   useRoute: () => routeMock,
+  onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // память: поведение модалки подтверждения мокается — тесты читают текст через args
@@ -203,6 +204,7 @@ import AdminView from '../src/views/AdminView.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import { adminSessionsApi, competenciesApi, dictionariesApi, adminApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
+import { useSessionGoals } from '../src/composables/useSessionGoals'
 
 async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
@@ -315,6 +317,9 @@ describe('реестр сессий (2.3)', () => {
 
   it('строка: статус-тег, просроченный дедлайн, «по норме», «закрыта принудительно», причина с комментарием', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    // цели — общим словарём, изоляция от порядка: тест приносит их сам (синглтон
+    // useSessionGoals наполняется чужими визитами — так цель «плановый» не пропадала)
+    await useSessionGoals().ensure()
     adminSessionsMock.list.mockResolvedValueOnce({ counts: COUNTS, total: 3, items: [
       sessionRow({ id: 21, overdue: true, defaults: 2 }),
       sessionRow({ id: 22, status: 'cancelled', forced: true, end_reason: 'tasks_cancelled',

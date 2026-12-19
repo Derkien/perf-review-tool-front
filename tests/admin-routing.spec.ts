@@ -12,8 +12,11 @@ const routeState = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
-  // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании)
+  // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании);
+  // guard-хуки матрицы прав вне роутера регистрация опускается
   useRouter: () => ({ push: pushMock, replace: replaceMock, resolve: vi.fn(() => ({ href: '#' })) }),
+  onBeforeRouteUpdate: () => undefined,
+  onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('../src/api/endpoints', () => ({
   // раздел «Стейт-машины» смонтирован вместе со всей страницей (панель TabPanel)
@@ -353,8 +356,36 @@ describe('AppLayout: меню админки — группы в боковой 
 })
 
 describe('AdminView: «Пользователи и роли», lazy-журналы (tables-unified-format)', () => {
-  // раздел видит тот, кто вправе читать его данные: пользователи, настройки и оба журнала
+  // раздел видит тот, кто вправе читать их данные: пользователи, настройки и оба журнала
   const READ_ALL = ['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']
+
+  it('раздел «Права доступа» — матрица «право × роль»: названия вместо кодов', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.permissionsCatalog).mockResolvedValueOnce({
+      roles: [{ code: 'employee', description: 'Сотрудник: самооценка и задания', users_count: 5 }],
+      superuser_role: 'admin',
+      permissions: [{ code: 'ROLE_R_STAFF', title: 'Список сотрудников', group: 'Кадры',
+        description: 'Просмотр кадрового справочника',
+        base: { employee: true }, effective: { employee: true } }],
+      matrix: {},
+    } as never)
+    setAuth(READ_ALL)
+    routeState.params = { section: 'rights' }
+    const w = mount(AdminView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
+    await settle()
+    const matrix = w.find('[data-testid="rights-matrix"]')
+    expect(matrix.exists()).toBe(true)
+    // названия прав и ролей; коды — только в подсказках, в тексте их нет
+    expect(matrix.text()).toContain('Список сотрудников')
+    expect(matrix.text()).not.toContain('ROLE_')
+    // колонка роли с числом пользователей — ссылкой в «Пользователи и роли»
+    const roleLink = w.findAllComponents(RouterLinkStub)
+      .find((c) => c.attributes('data-testid') === 'role-users-employee')
+    expect(roleLink?.text()).toBe('5')
+    expect(roleLink?.props('to')).toBe('/admin/users?role=employee')
+    w.unmount()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     routeState.params = {}

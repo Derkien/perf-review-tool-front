@@ -1812,7 +1812,7 @@ async function deleteSessionRow(s: any) {
 .current-bar .tick.norm { outline: 2px solid #f59e0b; outline-offset: 0; }
 .w100 { width: 100%; box-sizing: border-box; }
 .comp-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
-.kind-row { display: flex; align-items: center; gap: 10px; }
+.kind-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .version-select { min-width: 12rem; }
 .info-ico { cursor: help; margin-left: 8px; font-size: 0.9rem; }
 /* построчная сетка; графики в одну строку: холсты одинаковой высоты, стартуют
@@ -1862,5 +1862,10 @@ async function deleteSessionRow(s: any) {
   .sc-side { flex-direction: row; flex-wrap: wrap; padding-left: 0; border-left: 0; }
   .sc-side :deep(.p-button) { width: auto; }
   .sc-side-danger { margin: 0 0 0 auto; padding-top: 0; border-top: 0; }
+}
+/* узкий экран (openspec: adaptive-layout): «вид» сессии — колонки уровней уже,
+   пункт сжимается с обрезкой; строка не распирает диалог и страницу */
+@media (max-width: 800px) {
+  .view-row { grid-template-columns: minmax(0, 1fr) 76px 76px 44px; }
 }
 </style>

@@ -1,6 +1,8 @@
 <template>
   <div class="layout">
-    <aside class="sidebar" :class="{ 'in-admin': inAdmin }">
+    <!-- затемнение под выдвижным меню на узком экране: клик по нему закрывает панель -->
+    <div v-if="menuOpen" class="menu-overlay" data-testid="menu-overlay" @click="closeMenu" />
+    <aside class="sidebar" :class="{ 'in-admin': inAdmin, open: menuOpen }">
       <div class="brand">PR Tool</div>
       <!-- админка: вместо общего меню — её разделы группами (референс — боковое меню
            настроек Jira / Ant Design Pro: группы раскрываются, текущий пункт подсвечен) -->
@@ -13,7 +15,8 @@
       </nav>
       <ul v-else class="menu">
         <li v-for="item in items" :key="item.to">
-          <router-link :to="item.to" :class="{ active: $route.path === (item.path || item.to) }">
+          <router-link :to="item.to" :class="{ active: $route.path === (item.path || item.to) }"
+                       @click="closeMenu">
             <i :class="item.icon" /> {{ item.label }}
             <Badge v-if="item.counter && item.counter() > 0" :value="item.counter()"
                    severity="warn" class="menu-badge" />
@@ -24,21 +27,46 @@
     </aside>
     <main class="content">
       <header class="topbar">
-        <div></div>
+        <div class="topbar-side">
+          <!-- узкий экран: колонка скрыта, «Меню» выдвигает панель (openspec: adaptive-layout) -->
+          <button v-if="isNarrow" type="button" class="topbar-btn" data-testid="menu-toggle"
+                  aria-label="Меню" v-tooltip.bottom="'Меню'" @click="menuOpen = !menuOpen">
+            <i class="pi pi-bars" />
+          </button>
+        </div>
         <div class="flex gap-8 align-center">
           <Badge v-if="unread > 0" :value="unread" severity="warn">
-            <i class="pi pi-bell" style="cursor: pointer" @click="$router.push('/notifications')" />
+            <button type="button" class="topbar-btn" aria-label="Уведомления"
+                    v-tooltip.bottom="'Уведомления'" @click="$router.push('/notifications')">
+              <i class="pi pi-bell" />
+            </button>
           </Badge>
-          <i v-else class="pi pi-bell muted" style="cursor: pointer" @click="$router.push('/notifications')" />
+          <button v-else type="button" class="topbar-btn muted" aria-label="Уведомления"
+                  v-tooltip.bottom="'Уведомления'" @click="$router.push('/notifications')">
+            <i class="pi pi-bell" />
+          </button>
+          <!-- журнал ошибок — раздел (openspec: error-journal): окно в этом шаблоне
+               рендерилось нативным <dialog> без open (компонент не был импортирован) -->
           <Badge v-if="errCount > 0" :value="errCount" severity="danger">
-            <i class="pi pi-exclamation-triangle" style="cursor: pointer" @click="errorLogVisible = true" />
+            <button type="button" class="topbar-btn" data-testid="error-log-button" aria-label="Журнал ошибок"
+                    v-tooltip.bottom="'Журнал ошибок'" @click="$router.push('/errors')">
+              <i class="pi pi-exclamation-triangle" />
+            </button>
           </Badge>
-          <i v-else class="pi pi-exclamation-triangle muted" style="cursor: pointer"
-             v-tooltip.bottom="'Журнал ошибок'" @click="errorLogVisible = true" />
-          <div class="avatar" v-tooltip.bottom="'Мой профиль'" @click="goProfile">
+          <button v-else type="button" class="topbar-btn muted" data-testid="error-log-button" aria-label="Журнал ошибок"
+                  v-tooltip.bottom="'Журнал ошибок'" @click="$router.push('/errors')">
+            <i class="pi pi-exclamation-triangle" />
+          </button>
+          <button type="button" class="topbar-btn avatar-btn" aria-label="Мой профиль"
+                  v-tooltip.bottom="'Мой профиль'" @click="goProfile">
             {{ initials }}
-          </div>
-          <Button label="Выйти" text size="small" @click="logout" />
+          </button>
+          <!-- на телефоне «Выйти» — иконкой: подпись не переносится в шапке -->
+          <Button v-if="!isNarrow" label="Выйти" text size="small" @click="logout" />
+          <button v-else type="button" class="topbar-btn muted" aria-label="Выйти"
+                  v-tooltip.bottom="'Выйти'" @click="logout">
+            <i class="pi pi-sign-out" />
+          </button>
         </div>
       </header>
       <router-view />
@@ -47,26 +75,6 @@
     <AppConfirmDialog />
     <!-- окно переходов сущности: ссылка «Переходы» в карточках открывает его, не страницу -->
     <EntityTransitionsDialog />
-
-    <Dialog v-model:visible="errorLogVisible" modal header="Журнал ошибок (сессия)" style="width: 780px">
-      <p class="muted" style="font-size:.85rem">
-        Последние {{ errorLog.length }} ошибок с контекстом. Скопируйте и отправьте в поддержку —
-        без консоли разработчика.
-      </p>
-      <div style="display:flex; justify-content:flex-end; margin-bottom:8px">
-        <Button label="Копировать всё" size="small" severity="secondary" @click="copyErrors" />
-      </div>
-      <div v-for="(e, i) in errorLog" :key="i" class="err-row">
-        <div class="err-head">
-          <b :class="'ek-' + e.kind">{{ e.kind }}</b>
-          <span class="muted">{{ new Date(e.at).toLocaleString('ru') }}</span>
-          <span v-if="e.status" class="muted">HTTP {{ e.status }}</span>
-        </div>
-        <div class="err-msg">{{ e.message }}</div>
-        <div class="muted err-ctx">{{ e.user_id }} · {{ e.route }} · {{ e.url }}</div>
-      </div>
-      <p v-if="!errorLog.length" class="muted">ошибок нет 🎉</p>
-    </Dialog>
   </div>
 </template>
 
@@ -77,7 +85,8 @@ import Button from 'primevue/button'
 import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import { useAuth } from '../stores/auth'
-import { ADMIN_ENTRY_PERMS, useAdminMenu } from './adminMenu'
+import { useAdminMenu } from './adminMenu'
+import { menuCounters, visibleMenu } from './mainMenu'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -87,53 +96,55 @@ const auth = useAuth()
 const router = useRouter()
 const route = useRoute()
 const unread = ref(0)
-const assignmentsOpen = ref(0)
-/** версии с проблемным реестром — значок пункта «Админ»; считается только тем,
- *  кто вправе управлять матрицами (у остальных поля в ответе нет) */
-const registryAttention = ref(0)
 let pollTimer: number | undefined
-const errCount = ref(0)
-const errorLogVisible = ref(false)
-const errorLog = ref<any[]>([])
+
+// --- узкий экран — один breakpoint 800 px (openspec: adaptive-layout): колонка меню
+//     становится выдвижной панелью за кнопкой «Меню»; шире — колонка, как было ---
+const narrowMq = window.matchMedia('(max-width: 800px)')
+const isNarrow = ref(narrowMq.matches)
+const menuOpen = ref(false)
+function closeMenu() {
+  menuOpen.value = false
+}
+const onNarrowChange = (e: MediaQueryListEvent) => {
+  isNarrow.value = e.matches
+  if (!e.matches) closeMenu()
+}
+onMounted(() => narrowMq.addEventListener('change', onNarrowChange))
+onBeforeUnmount(() => narrowMq.removeEventListener('change', onNarrowChange))
+// смена маршрута закрывает панель (выбор пункта общего меню, пункта админки, «Назад»)
+watch(() => route.path, closeMenu)
+// тело страницы под открытой панелью не прокручивается
+watch(menuOpen, (open) => { document.body.style.overflow = open ? 'hidden' : '' })
+const onKeydown = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMenu() }
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
+})
+/** записи журнала ошибок сессии — счётчик у кнопки шапки (раздел /errors) */
+const errCount = ref(getErrorLog().length)
 
 function refreshErrors() {
-  errorLog.value = [...getErrorLog()]
-  errCount.value = errorLog.value.length
-}
-
-function copyErrors() {
-  const text = JSON.stringify(errorLog.value, null, 1)
-  navigator.clipboard.writeText(text)
+  errCount.value = getErrorLog().length
 }
 
 const roleLabel = computed(
   () => ({ admin: 'админ', cto: 'СТО', 'line-manager': 'лин. рукль', 'functional-manager': 'функц. рукль', employee: 'сотрудник' }[auth.role] || auth.role),
 )
 
-// меню динамически зависит от пермишенов (fixes5): пункты без perm — всем аутентифицированным;
-// perm может быть массивом — пункт виден с любым из списка (гейт /admin синхронен роутеру)
-const allItems: { to: string; label: string; icon: string; perm?: string | string[]
-  counter?: () => number }[] = [
-  { to: '/dashboard', label: 'Дашборд цикла', icon: 'pi pi-chart-bar', perm: 'ROLE_R_DASHBOARD' },
-  { to: '/staff', label: 'Сотрудники', icon: 'pi pi-users', perm: 'ROLE_R_STAFF' },
-  { to: '/my-review', label: 'Моё ревью', icon: 'pi pi-pencil' },
-  { to: '/assessments', label: 'Оценки', icon: 'pi pi-star',
-    counter: () => assignmentsOpen.value },
-  { to: '/calibration', label: 'Калибровки', icon: 'pi pi-sliders-h', perm: 'ROLE_V_REVIEW_RESULT' },
-  { to: '/decisions', label: 'Решения и бюджет', icon: 'pi pi-wallet', perm: 'ROLE_R_DECISION_ANY' },
-  { to: '/nominations', label: 'Номинации', icon: 'pi pi-arrow-circle-up', perm: 'ROLE_R_NOMINATION' },
-  { to: '/imports', label: 'Импорт', icon: 'pi pi-download', perm: 'ROLE_C_IMPORT' },
-  { to: '/admin', label: 'Админ', icon: 'pi pi-cog', perm: ADMIN_ENTRY_PERMS,
-    // значок нерешённых вопросов реестра (change competency-assessor-reconfirmation,
-    // design реш. 5): число живых версий, где некому оценивать; с ним вход в админку
-    // ведёт прямо к проблемным матрицам
-    counter: () => registryAttention.value },
-]
-const items = computed(() => allItems.filter((i) =>
-  !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => auth.can(p)) : auth.can(i.perm)))
-  .map((i) => (i.to === '/admin' && registryAttention.value > 0
-    ? { ...i, path: '/admin', to: '/admin/schemas?attention=1' }
-    : { ...i, path: i.to })))
+// меню по правам (fixes5): пункты и их права — mainMenu.ts (один источник с матрицей прав);
+// счётчики пунктов — menuCounters, их выставляет refreshUnread
+const items = computed(() => visibleMenu((p) => auth.can(p)).map((i) => {
+  const counter = i.counter
+  return {
+    ...i,
+    path: i.to,
+    // значок нерешённых вопросов реестра: вход в админку ведёт к проблемным матрицам
+    to: i.to === '/admin' && menuCounters.registryAttention > 0 ? '/admin/schemas?attention=1' : i.to,
+    counter: counter ? () => menuCounters[counter] : undefined,
+  }
+}))
 
 // --- меню админки в боковой колонке: группы раскрыты все сразу, свёрнутые раскрывает
 //     клик в заголовок; вход в раздел разворачивает его группу ---
@@ -146,8 +157,11 @@ const adminMenu = computed(() => adminGroups.value.map((g) => ({
     key: sec.key, label: sec.label,
     // «текущий» — совпадение раздела URL с ключом (страницы типа «Стейт-машин» — тот же раздел)
     class: { 'is-current': sec.key === adminSection.value },
-    command: () => void router.push(sec.key === 'schemas' && registryAttention.value > 0
-      ? '/admin/schemas?attention=1' : `/admin/${sec.key}`),
+    command: () => {
+      closeMenu()
+      void router.push(sec.key === 'schemas' && menuCounters.registryAttention > 0
+        ? '/admin/schemas?attention=1' : `/admin/${sec.key}`)
+    },
   })),
 })))
 const adminExpanded = ref<Record<string, boolean>>({})
@@ -168,6 +182,7 @@ const adminNav = ref<HTMLElement | null>(null)
 let lastMainPath = '/dashboard'
 watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath = p })
 function leaveAdmin() {
+  closeMenu()
   void router.push(lastMainPath)
 }
 
@@ -177,8 +192,10 @@ async function refreshUnread() {
     // один агрегирующий запрос на тик: непрочитанные + открытые задания (реш. 8)
     const counters = await notificationsApi.unreadCount()
     unread.value = counters.count
-    assignmentsOpen.value = counters.open_assignments || 0
-    registryAttention.value = auth.can('ROLE_U_COMPETENCY_MATRIX')
+    menuCounters.assignmentsOpen = counters.open_assignments || 0
+    // значок нерешённых вопросов реестра считается только тем, кто вправе управлять
+    // матрицами (у остальных поля в ответе нет)
+    menuCounters.registryAttention = auth.can('ROLE_U_COMPETENCY_MATRIX')
       ? counters.registry_attention || 0 : 0
   } catch { /* тихо */ }
 }
@@ -186,7 +203,6 @@ watch(() => route.path, refreshUnread)
 // масс-действия (рассылка/задания) шлют событие — счётчик обновляется сразу,
 // не ждём поллинга 60 с (долг №9)
 onMounted(() => window.addEventListener('prtool:refresh-unread', refreshUnread))
-watch(() => errorLogVisible.value, refreshErrors)
 onMounted(() => window.addEventListener('prtool:error-logged', refreshErrors))
 onMounted(refreshUnread)
 // поллинг счётчиков раз в 60 с: пауза при скрытой вкладке, очистка на unmount (8.6)
@@ -275,30 +291,33 @@ async function goProfile() {
   background: #334155; color: #fff; box-shadow: inset 3px 0 0 #818cf8;
 }
 .sidebar-footer { padding: 14px 16px; }
-.avatar {
-  width: 34px; height: 34px; border-radius: 50%; background: #3b82f6; color: #fff;
-  display: flex; align-items: center; justify-content: center; font-size: 0.8rem;
-  font-weight: 700; cursor: pointer; user-select: none; flex-shrink: 0;
-}
-.avatar:hover { background: #2563eb; }
-.err-row { border: 1px solid #f1f5f9; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
-.err-head { display: flex; gap: 10px; align-items: center; font-size: .78rem; }
-.ek-api { color: #b91c1c; } .ek-render { color: #b45309; } .ek-unhandled { color: #6d28d9; }
-.err-msg { font-family: monospace; font-size: .8rem; margin: 4px 0; word-break: break-all; }
-.err-ctx { font-size: .72rem; }
 .content { flex: 1; min-width: 0; }
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 10px 20px; background: #fff; border-bottom: 1px solid #e2e8f0;
 }
 .flex { display: flex; } .gap-8 { gap: 12px; } .align-center { align-items: center; }
+/* иконки шапки — настоящие кнопки с единой целью 40×40 (доступность и тач) */
+.topbar-btn {
+  min-width: 40px; min-height: 40px; width: 40px; height: 40px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-radius: 50%; cursor: pointer;
+  color: #334155; font-family: inherit; font-size: 1.05rem; user-select: none;
+}
+.topbar-btn:hover { background: #f1f5f9; }
+.topbar-btn.muted { color: #94a3b8; }
+.topbar-btn.muted:hover { color: #475569; background: none; }
+/* аватар — та же цель 40×40, но фирменный круг с инициалами */
+.topbar-btn.avatar-btn { background: #3b82f6; color: #fff; font-size: 0.8rem; font-weight: 700; }
+.topbar-btn.avatar-btn:hover { background: #2563eb; }
 @media (max-width: 800px) {
-  .sidebar { width: 60px; }
-  .sidebar .brand { font-size: 0.8rem; padding: 14px 8px; }
-  .menu a span, .menu a { font-size: 0; }
-  .menu a i { font-size: 1rem; }
-  .sidebar-footer { display: none; }
-  /* меню админки — только текстом: узкая колонка его не вмещает */
-  .sidebar.in-admin { width: 230px; }
+  /* колонка — выдвижная панель (openspec: adaptive-layout): прибита к левому краю
+     поверх контента, скрыта сдвигом, «Меню» выдвигает; содержимое занимает всю ширину */
+  .sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; width: 230px; z-index: 60;
+    transform: translateX(-105%); transition: transform 0.2s ease;
+  }
+  .sidebar.open { transform: translateX(0); box-shadow: 0 8px 24px rgba(15, 23, 42, .3); }
+  .menu-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .45); }
 }
 </style>

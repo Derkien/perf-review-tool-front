@@ -64,7 +64,8 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Select from 'primevue/select'
@@ -120,8 +121,29 @@ async function load() {
   }
 }
 
+// ссылка со статусом (раздел «Журнал ошибок» → «Сбои доставки» /admin/outbox?status=failed):
+// статус берётся из адреса один раз и расходуется — дальше им управляет поле фильтра;
+// адрес очищается. Слушается, а не читается при монтировании: вкладка админки может
+// быть уже смонтирована, и переход по ссылке при открытой админке тоже фильтрует.
+let presetLoaded = false
+const route = useRoute()
+const router = useRouter()
+watch(
+  () => String(route.query.status || ''),
+  (wanted) => {
+    if (!wanted) return
+    presetLoaded = true
+    if (wanted !== status.value) {
+      status.value = wanted
+      page.value = 1
+      load().catch(() => undefined)
+    }
+    void router.replace({ query: { ...route.query, status: undefined } })
+  },
+  { immediate: true })
+
 onMounted(() => {
   deliveryApi.kinds().then((r) => { kinds.value = r.kinds }).catch(() => undefined)
-  load().catch(() => undefined)
+  if (!presetLoaded) load().catch(() => undefined)
 })
 </script>

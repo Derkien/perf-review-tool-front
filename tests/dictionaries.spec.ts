@@ -81,7 +81,7 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }) }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }), onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined, }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 config.global.config.warnHandler = () => undefined

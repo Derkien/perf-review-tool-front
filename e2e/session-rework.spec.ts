@@ -138,13 +138,14 @@ test('возврат: задание исполнителю с коммента�
   expect(sess.status).toBe('pending_approval')
   expect(sess.sides.find((s) => s.role === 'manager' && s.type_code === 'soft')!.status).toBe('submitted')
 
-  // 7. уведомление исполнителю — с комментарием утверждающего; клик — тот же deep link
+  // 7. уведомление исполнителю — с комментарием утверждающего; «Открыть» — тот же deep link
   const notifications = new NotificationsPage(page)
   await notifications.open()
   const note = notifications.item('возвращена на доработку')
   await expect(note).toContainText(REWORK)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/04-notification.png' })
-  await note.click()
+  // строка не кнопка (notifications-journal-table): переход — действием «Открыть»
+  await notifications.openItem('возвращена на доработку')
   await expect(page).toHaveURL(deepLink)
 
   // 8. у исполнителя действий нет: задание — в «Ожидают» (сессия на утверждении);

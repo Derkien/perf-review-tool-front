@@ -261,7 +261,9 @@ async function clearHead(u: OrgUnit) {
 </script>
 
 <style scoped>
-.org-structure { display: grid; gap: 22px; }
+/* minmax(0, 1fr): секции с широкими таблицами сжимаются, таблица прокручивается
+   внутри (AppTable на узком экране) — страница не распирается (adaptive-layout) */
+.org-structure { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .org-structure h2 { margin: 0 0 4px; font-size: 1.05rem; }
 .org-note { margin: 0 0 10px; max-width: 900px; line-height: 1.45; }
 .w100 { width: 100%; }

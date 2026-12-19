@@ -136,7 +136,8 @@ test.describe('Исполнитель по разрешению админист
     const note = notes.item('потерял право роли')
     await expect(note).toBeVisible()
     await shot(page, '02-admin-notification')
-    await note.click()
+    // строка не кнопка (notifications-journal-table): переход — действием «Открыть»
+    await notes.openItem('потерял право роли')
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?decision=soft`))
     await expect(card.decisionRow('soft')).toHaveClass(/decision-highlight/)
     await shot(page, '03-decision-highlighted')
@@ -353,7 +354,8 @@ test.describe('Исполнитель по разрешению админист
     await page.goto('about:blank')
     const notes = new NotificationsPage(page)
     await notes.open()
-    await notes.item('Вы — действующий ответственный за оценку сотрудника').click()
+    // строка не кнопка (notifications-journal-table): переход — действием «Открыть»
+    await notes.openItem('Вы — действующий ответственный за оценку сотрудника')
     await expect(page).toHaveURL(new RegExp(`/staff/${subject}/comp\\?session=${sessionId}$`))
     await expect(card.sessionCard).toContainText(`Сессия #${sessionId}`)
     await shot(page, '19-assigned-notification-target')

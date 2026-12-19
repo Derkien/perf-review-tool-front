@@ -56,6 +56,8 @@
         <i class="pi pi-times" aria-label="Показать все задания" role="button"
            data-testid="filter-sessions-clear" @click="clearSessions" />
       </span>
+      <!-- исполнитель (?assignee_id=N — остаток смены роли, change access-rights-matrix):
+           значение попадает в селекты «Тип»/«Исполнитель» выше -->
     </template>
     <!-- срок — быстрым фильтром: плашка с числом просроченных под остальными фильтрами -->
     <template #quick>
@@ -422,24 +424,36 @@ async function bulk(action: 'cancel' | 'remind') {
 onMounted(() => {
   // фильтры по адресу: запуск — в карточке запуска её запуск, иначе ?launch_id=N
   // (ссылка «Заданий открыто» карточки); задание — ?assignment_id=N (ссылка из
-  // заданий сессии); сессии — ?session_ids=1,2 (ссылка из диалога аннулирования).
-  // Вкладки админки живут в DOM одновременно: компонент не перемонтируется —
-  // слушаем адрес и пропс; без изменений при первом проходе реестр грузит сам
-  // (presetLoaded это отличает)
+  // заданий сессии); сессии — ?session_ids=1,2 (ссылка из диалога аннулирования);
+  // исполнитель/тип — ?assignee_id=&kind= (остаток смены роли, change
+  // access-rights-matrix; id сотрудника — те же селекты). Вкладки админки живут в
+  // DOM одновременно: компонент не перемонтируется — слушаем адрес и пропс; без
+  // изменений при первом проходе реестр грузит сам (presetLoaded это отличает)
   let presetLoaded = false
   watch(() => [props.launchId, route.query.launch_id, Number(route.query.assignment_id),
-               route.query.session_ids] as const,
-    ([own, wanted, wantedTask, wantedSessions]) => {
+               route.query.session_ids, Number(route.query.assignee_id),
+               route.query.kind] as const,
+    ([own, wanted, wantedTask, wantedSessions, wantedAssignee, wantedKind]) => {
       const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
       const nextTask = wantedTask > 0 ? wantedTask : null
       const nextSessions = parseSessionIds(wantedSessions)
+      const nextAssignee = wantedAssignee > 0 ? wantedAssignee : null
+      const nextKind = typeof wantedKind === 'string'
+        && KIND_OPTIONS.some((o) => o.value === wantedKind) ? wantedKind : null
       if (next === launchId.value && nextTask === assignmentId.value
-          && nextSessions.join(',') === sessionIds.value.join(',')) return
+          && nextSessions.join(',') === sessionIds.value.join(',')
+          && nextAssignee === assigneeId.value && nextKind === kind.value) return
       launchId.value = next
       assignmentId.value = nextTask
       sessionIds.value = nextSessions
+      assigneeId.value = nextAssignee
+      kind.value = nextKind
       presetLoaded = true
       reload()
+      // адрес расходуется — остаются только управляемые полями фильтры
+      if (nextAssignee !== null || nextKind !== null) {
+        void router.replace({ query: { ...route.query, assignee_id: undefined, kind: undefined } })
+      }
   }, { immediate: true })
   if (!presetLoaded) load().catch(() => undefined)
   // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки

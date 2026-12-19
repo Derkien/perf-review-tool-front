@@ -4,6 +4,9 @@
 </template>
 
 <style>
+/* встроенные элементы форм и полосы прокрутки — светлые при любой теме ОС
+   (openspec: app-color-scheme-light) */
+:root { color-scheme: light; }
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -14,6 +17,11 @@ h2 { font-size: 1.05rem; margin: 16px 0 8px; }
 .page { padding: 16px 20px 40px; }
 .muted { color: var(--p-text-muted-color, #6b7280); font-size: 0.85rem; }
 .p-card { border-radius: 10px; }
+/* диалог помещается в окно на любом экране (openspec: adaptive-layout): не шире 96 vw,
+   не выше окна, содержимое прокручивается внутри — кнопки действий достижимы.
+   Одно глобальное правило вместо правки ширины в каждом из 17 окон */
+.p-dialog { max-width: 96vw; max-height: 92dvh; }
+.p-dialog-content { overflow: auto; }
 /* широкая подсказка (v-tooltip="{ value, class: 'tip-wide' }"): длинные тексты — история
    продлений; стандартные 12.5rem темы рвут даты посередине */
 .p-tooltip.tip-wide { max-width: 30rem; }

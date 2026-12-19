@@ -209,4 +209,21 @@ onBeforeUnmount(() => widthObserve.disconnect())
 .app-table-filters :deep(.value-chip) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
   background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
 .app-table-filters :deep(.value-chip .pi-times) { cursor: pointer; font-size: .75rem; }
+@media (max-width: 800px) {
+  /* узкий экран (openspec: adaptive-layout): широкая таблица прокручивается внутри
+     своего блока — страница не распирается. «Текущая» таблица (app-table-flow) получает
+     собственную прокрутку в обе стороны, и заголовки колонок прибиты внутри неё
+     (ui-design-system «Шапка таблицы — плавающая»: в таблице с собственной прокруткой
+     заголовки прибиты внутри неё) — top: 0, потому что блок фильтров остался вне
+     контейнера прокрутки. Высота — экран минус шапка приложения и блок фильтров.
+     Таблицы с scrollable прокручиваются сами, правило им не мешает */
+  .app-table :deep(.p-datatable) { overflow-x: auto; }
+  .app-table-flow :deep(.p-datatable) { overflow: auto; max-height: calc(100dvh - 220px); }
+  .app-table-flow :deep(.p-datatable-thead) { top: 0; }
+  /* поля фильтров переносятся и занимают доступную ширину, за край не выходят */
+  .app-table-filters :deep(.f-field) { width: min(100%, 180px); min-width: 0; }
+  .app-table-filters :deep(.f-field.wide),
+  .app-table-filters :deep(.f-search.wide) { width: min(100%, 320px); }
+  .app-table-filters :deep(.f-search) { width: min(100%, 280px); min-width: 0; }
+}
 </style>

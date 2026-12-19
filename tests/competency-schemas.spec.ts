@@ -158,6 +158,7 @@ const { routerPush, routerReplace, routeState } = vi.hoisted(() => ({
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush, replace: routerReplace, resolve: vi.fn(() => ({ href: '#' })) }),
   useRoute: () => routeState,
+  onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 // confirm-композабл НЕ мокаем: подтверждения проверяются через реальную модалку

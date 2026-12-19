@@ -258,7 +258,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await notifications.open()
     await expect(page.getByText('переоценк', { exact: false }).first()).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/03-notification.png' })
-    await notifications.item('переоценк').click()
+    // строка не кнопка (notifications-journal-table): переход — действием «Открыть»
+    await notifications.openItem('переоценк')
     await expect(page).toHaveURL(/#\/assessments/)
 
     // частичное заполнение: прогресс покрытия в формате «X/Y»

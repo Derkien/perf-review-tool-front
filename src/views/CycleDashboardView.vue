@@ -526,7 +526,9 @@ async function createCycle() {
 .actions-card big.zero { color: #16a34a; }
 .action-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .action-title { font-size: 0.84rem; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; margin-top: 16px; }
+/* minmax(0, …): карточки (таблица «Прогресс по отделам» с 5+ колонками) могут
+   сжиматься ниже своего min-content — иначе на узкой панели страница распирается */
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; margin-top: 16px; }
 .dist-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .dist-row b { width: 16px; }
 .dist-bar { flex: 1; background: #f1f5f9; border-radius: 4px; height: 14px; }
@@ -542,5 +544,13 @@ async function createCycle() {
 .create-form { display: flex; flex-direction: column; gap: 10px; }
 .create-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .w100 { width: 100%; box-sizing: border-box; }
-@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
+/* узкий экран (openspec: adaptive-layout): селект цикла занимает доступную ширину,
+   а не фиксированные 260 px (инлайн min-width перебивается важно) */
+@media (max-width: 800px) {
+  .head-actions { flex-wrap: wrap; }
+  .head-actions :deep(.p-select) { min-width: min(100%, 260px) !important; }
+  /* переключатель видов распределения («Пиры», «Лин. рукль»…) — кнопки переносятся */
+  .grid-2 :deep(.p-selectbutton) { flex-wrap: wrap; }
+}
 </style>

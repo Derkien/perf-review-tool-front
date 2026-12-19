@@ -2,25 +2,24 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import Select from 'primevue/select'
 
-const pushMock = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }))
+// Уведомления — журнал по общему каркасу (change notifications-journal-table):
+// таблица (время, вид с иконкой, текст, прочтение, действия), поиск, фильтр вида,
+// плашка «Непрочитанные · N», «Открыть» → отметка + переход, «Прочитать все» →
+// read-all + событие prtool:refresh-unread. Мокается только API-слой — клики
+// проверяются по уходящим запросам с точными аргументами.
+const h = vi.hoisted(() => ({
+  mine: vi.fn(),
+  markRead: vi.fn(async () => ({ ok: true })),
+  readAll: vi.fn(async () => ({ ok: true })),
+  push: vi.fn(),
+}))
 
-// страница из 30 уведомлений, всего 45 — «Показать ещё» доступно
-const mineMock = vi.hoisted(() => vi.fn(async () => ({
-  items: Array.from({ length: 30 }, (_, i) => ({
-    id: i + 1, event: 'stage-started', title: `Событие ${i + 1}`, body: '',
-    is_read: true, created_at: '2026-12-16T10:00:00', url: '',
-  })),
-  total: 45, unread_total: 3,
-})))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: h.push }) }))
 
 vi.mock('../src/api/endpoints', () => ({
-  notificationsApi: {
-    mine: mineMock,
-    markRead: vi.fn(async () => ({ ok: true })),
-    readAll: vi.fn(async () => ({ ok: true })),
-  },
+  notificationsApi: { mine: h.mine, markRead: h.markRead, readAll: h.readAll },
 }))
 
 config.global.config.warnHandler = () => undefined
@@ -28,21 +27,148 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import NotificationsView from '../src/views/NotificationsView.vue'
 
+/** страница ответа: два вида, одно непрочитанное; total > page_size для пагинатора */
+function pageOf(overrides: Record<string, unknown> = {}) {
+  const items = [
+    { id: 7, event: 'stage-started', title: 'Стадия началась', body: 'Цикл «Осень»',
+      url: '/#/staff/5', is_read: false, created_at: '2026-12-19T10:00:00' },
+    { id: 6, event: 'cycle-closed', title: 'Цикл закрыт', body: '',
+      url: null, is_read: true, created_at: '2026-12-18T09:00:00' },
+  ]
+  return {
+    items, total: 45, unread_total: 3,
+    events: { 'stage-started': 1, 'cycle-closed': 1 },
+    kinds: { 'stage-started': 'Стадия цикла началась', 'cycle-closed': 'Цикл закрыт' },
+    ...overrides,
+  }
+}
+
 async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-describe('NotificationsView: список уведомлений — page/page_size вместо limit/offset', () => {
-  beforeEach(() => vi.clearAllMocks())
+type Wrapper = ReturnType<typeof mount>
 
-  it('первая страница — mine(1, 30); «Показать ещё» — следующая страница', async () => {
-    const w = mount(NotificationsView, { global: { stubs: { teleport: true } } })
+function mountView(): Wrapper {
+  return mount(NotificationsView, { global: { stubs: { teleport: true } } })
+}
+
+const table = (w: Wrapper) => w.find('[data-testid="notifications-table"]')
+const lastMine = () => h.mine.mock.lastCall?.[0] as Record<string, unknown> | undefined
+
+beforeEach(() => {
+  h.mine.mockReset()
+  h.mine.mockImplementation(async () => pageOf())
+  h.markRead.mockClear()
+  h.readAll.mockClear()
+  h.push.mockClear()
+})
+
+describe('NotificationsView: журнал уведомлений', () => {
+  it('строки — таблицей: вид иконкой и названием, текст с переносом, прочтение тегом', async () => {
+    const w = mountView()
     await settle()
-    expect(mineMock).toHaveBeenCalledWith(1, 30)
-    expect(w.findAll('.item').length).toBe(30)
-    expect(w.text()).toContain('30 из 45')
-    await w.find('.more-row button').trigger('click')
+    expect(table(w).find('.p-datatable').exists()).toBe(true)
+    const heads = table(w).findAll('th').map((th) => th.text().trim())
+    expect(heads).toEqual(['Время', 'Вид', 'Текст', 'Прочитано', 'Действия'])
+    // иконка вида — из карты иконок (stage-started — флаг); название из kinds
+    expect(table(w).find('.kind-icon').classes()).toContain('pi-flag')
+    expect(table(w).text()).toContain('Стадия цикла началась')
+    expect(table(w).text()).toContain('stage-started')
+    // текст: title жирным, body ниже
+    expect(table(w).find('.n-title').text()).toBe('Стадия началась')
+    expect(table(w).text()).toContain('Цикл «Осень»')
+    expect(table(w).find('[data-testid="notification-read-7"]').text()).toBe('не прочитано')
+    expect(table(w).find('[data-testid="notification-read-6"]').text()).toBe('прочитано')
+    // «Открыть» только у записи с url, «Прочитать» — только у непрочитанной
+    expect(table(w).find('[data-testid="notification-open-7"]').exists()).toBe(true)
+    expect(table(w).find('[data-testid="notification-open-6"]').exists()).toBe(false)
+    expect(table(w).find('[data-testid="notification-mark-7"]').exists()).toBe(true)
+    expect(table(w).find('[data-testid="notification-mark-6"]').exists()).toBe(false)
+    // непрочитанная строка выделена
+    const rows = table(w).findAll('tbody tr')
+    expect(rows[0]!.classes()).toContain('row-unread')
+    expect(rows[1]!.classes()).not.toContain('row-unread')
+  })
+
+  it('плашка «Непрочитанные · N» с числом unread_total; нажатие — запрос unread=true', async () => {
+    const w = mountView()
     await settle()
-    expect(mineMock).toHaveBeenLastCalledWith(2, 30)
+    expect(h.mine).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 30 }))
+    const chip = w.find('[data-testid="unread-unread"]')
+    expect(chip.text()).toBe('Непрочитанные · 3')
+    await chip.trigger('click')
+    await settle()
+    expect(lastMine()).toMatchObject({ unread: true, page: 1 })
+    expect(chip.attributes('aria-pressed')).toBe('true')
+    await chip.trigger('click')
+    await settle()
+    expect(lastMine()!.unread).toBeUndefined()
+  })
+
+  it('«Открыть» — отметка прочитанным с id и переход по адресу уведомления', async () => {
+    const w = mountView()
+    await settle()
+    await table(w).find('[data-testid="notification-open-7"]').trigger('click')
+    await settle()
+    expect(h.markRead).toHaveBeenCalledWith(7)
+    // hash-префикс старых адресов снимается — роутеру нужен путь
+    expect(h.push).toHaveBeenCalledWith('/staff/5')
+    // прочитанная — тег обновился
+    expect(table(w).find('[data-testid="notification-read-7"]').text()).toBe('прочитано')
+  })
+
+  it('«Прочитать» — только отметка, без перехода', async () => {
+    const w = mountView()
+    await settle()
+    await table(w).find('[data-testid="notification-mark-7"]').trigger('click')
+    await settle()
+    expect(h.markRead).toHaveBeenCalledWith(7)
+    expect(h.push).not.toHaveBeenCalled()
+    expect(table(w).find('[data-testid="notification-read-7"]').text()).toBe('прочитано')
+  })
+
+  it('«Прочитать все» — read-all, перечитывание таблицы и событие prtool:refresh-unread', async () => {
+    const refresh = vi.fn()
+    window.addEventListener('prtool:refresh-unread', refresh)
+    try {
+      const w = mountView()
+      await settle()
+      await w.find('[data-testid="notifications-read-all"]').trigger('click')
+      await settle()
+      expect(h.readAll).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalled()
+      expect(h.mine).toHaveBeenCalledTimes(2) // перечитали таблицу после отметки
+    } finally {
+      window.removeEventListener('prtool:refresh-unread', refresh)
+    }
+  })
+
+  it('поиск уходит запросом q после debounce; варианты вида перечитываются', async () => {
+    const w = mountView()
+    await settle()
+    await w.find('[data-testid="filter-nq"]').setValue('стадия')
+    expect(h.mine).toHaveBeenCalledTimes(1) // debounce: сразу запроса нет
+    await settle(400)
+    expect(lastMine()).toMatchObject({ q: 'стадия', page: 1 })
+    // варианты фильтра вида — facets нового ответа «название (число)»
+    h.mine.mockImplementation(async () => pageOf({ events: { 'stage-started': 4 },
+      kinds: { 'stage-started': 'Стадия цикла началась' } }))
+    await w.find('[data-testid="filter-nq"]').setValue('стадия 2')
+    await settle(400)
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'filter-nevent')!
+    const options = sel.props('options') as { label: string }[]
+    expect(options[0]!.label).toBe('Стадия цикла началась (4)')
+  })
+
+  it('фильтр вида уходит запросом event', async () => {
+    const w = mountView()
+    await settle()
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'filter-nevent')!
+    sel.vm.$emit('update:modelValue', 'stage-started')
+    await settle()
+    expect(lastMine()).toMatchObject({ event: 'stage-started', page: 1 })
   })
 })

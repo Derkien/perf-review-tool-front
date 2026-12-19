@@ -589,4 +589,9 @@ async function sendNotify() {
 .notify-details { flex: 1; min-width: 0; }
 .notify-form label { display: flex; flex-direction: column; gap: 5px; font-size: 0.85rem; }
 .w100 { width: 100%; box-sizing: border-box; }
+/* узкий экран (openspec: adaptive-layout): селект цикла занимает доступную ширину,
+   а не фиксированные 230 px (инлайн min-width перебивается важно) */
+@media (max-width: 800px) {
+  .head-row :deep(.p-select) { min-width: min(100%, 230px) !important; }
+}
 </style>
