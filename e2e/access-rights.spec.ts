@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { adminAuth, employeeId, login, resetFreshSessions, sessions, syncRole,
+import { adminAuth, employeeId, login, resetFreshSessions, sessions, setRoleAdmin,
          userAuth, USERS } from './helpers'
 import { AdminRightsPage } from './pages/AdminRightsPage'
 
@@ -156,12 +156,14 @@ test('смена роли с последствиями: остатки до п�
     await expect(rights.leftovers()).toBeVisible()
     await expect(rights.leftovers()).toContainText('Строки реестра оценивающих')
   } finally {
-    // мир — обратно: тестовая сессия удалена, роль действующего возвращена. Действующий
-    // на открытых soft-сторонах — снова первый способный: запасной на миг теряет право
-    // (пересчёт отдаёт стороны действующему), затем его роль возвращается
+    // мир — обратно ТЕМ же путём, каким меняли: административная смена роли пересчитывает
+    // стороны открытых сессий, dev-вход (syncRole) — нет (так чужие сессии сида — Дзюба,
+    // Ванков — оставались на запасном, и соседи считали действующим не того). Тестовая
+    // сессия удалена; действующий снова первый способный: запасной на миг теряет право —
+    // пересчёт отдаёт стороны первому способному, затем его роль возвращается
     await resetFreshSessions(request, auth, backendov)
-    await syncRole(request, { email: acting.email, role: acting.role })
-    await syncRole(request, { email: spare.email, role: 'employee' })
-    await syncRole(request, { email: spare.email, role: spare.role })
+    await setRoleAdmin(request, auth, acting.id, acting.role)
+    await setRoleAdmin(request, auth, spare.id, 'employee')
+    await setRoleAdmin(request, auth, spare.id, spare.role)
   }
 })

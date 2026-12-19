@@ -281,9 +281,19 @@ export async function setSoftRegistry(r: APIRequestContext, auth: Auth,
 }
 
 /** Роль учётки синхронизируется первым запросом с dev-токеном: роль в токене —
- *  роль в users (для спеков — и «смена роли извне»: вход с другой ролью). */
+ *  роль в users (для спеков — и «смена роли извне»: вход с другой ролью). Пересчёт
+ *  сторон сессий при этом НЕ идёт (ленивая угроза сработает при чтении сессии):
+ *  роль действующего оценивающего снимают и возвращают через setRoleAdmin. */
 export async function syncRole(r: APIRequestContext, who: Who) {
   await r.get('/api/v1/auth/me', { headers: await userAuth(r, who) })
+}
+
+/** Смена роли учётки администратором — путь кнопки «Роль и доступ» (PATCH): с
+ *  пересчётом сторон открытых сессий и защитами. */
+export async function setRoleAdmin(r: APIRequestContext, auth: { Authorization: string },
+                                   userId: number, role: string) {
+  const resp = await r.patch(`/api/v1/admin/users/${userId}`, { headers: auth, data: { role } })
+  expect(resp.status(), `роль ${userId} → ${role}: ${await resp.text()}`).toBeLessThan(300)
 }
 
 /** Уведомления пользователя (in-app) — событие, текст, ссылка. */
