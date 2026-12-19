@@ -36,10 +36,13 @@ async function versionRowOf(schemas: SchemasPage, version: number) {
 
 /** Подсказка элемента полностью проявилась (кадр). Под нагрузкой блок успевает
  *  перерисоваться между наведением и проверкой — подсказка снимается; наводим заново,
- *  пока не устоится (ловилось на полном прогоне в четыре шарда). */
+ *  пока не устоится (ловилось на полном прогоне в четыре шарда). Перед повторным
+ *  наведением указатель уводится: hover() в ту же точку не даёт нового mouseenter
+ *  перерисованному узлу — 19.12 так и не дождались подсказки за 15 с. */
 async function tooltipShown(target: Locator, text: string) {
   const tip = target.page().locator('.p-tooltip').filter({ hasText: text })
   await expect(async () => {
+    await target.page().mouse.move(0, 0)
     await target.hover()
     await expect(tip).toContainText('его оценки сохранены')
     await expect(tip).toHaveCSS('opacity', '1')

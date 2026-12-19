@@ -1,5 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { flushPromises, mount, config } from '@vue/test-utils'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { flushPromises, mount, config, enableAutoUnmount } from '@vue/test-utils'
+import { reactive } from 'vue'
+import { routeLocationKey } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
@@ -126,11 +128,16 @@ const LinkStub = defineComponent({
   }, slots.default?.()),
 })
 
+/** адрес админки теста: вкладка «Входящие изменения»; в тестах меняется как при переходе */
+const route = reactive({ path: '/admin/incoming', fullPath: '/admin/incoming', query: {},
+  params: {}, hash: '', name: 'incoming', meta: {}, matched: [] })
 const MOUNT = {
   global: {
     stubs: { teleport: true, RouterLink: LinkStub },
     renderStubDefaultSlot: true,
     directives: { tooltip: {} },
+    // адрес для перечитки по возврату на вкладку (без роутера useRoute() пуст)
+    provide: { [routeLocationKey]: route },
   },
 }
 
@@ -150,8 +157,13 @@ function button(w: ReturnType<typeof mount>, testid: string) {
   return w.find(`[data-testid="${testid}"]`)
 }
 
+// каждый смонтированный компонент размонтируется после своего теста: живые вкладки
+// соседних тестов слушали бы общий адрес и перечитывались чужим переходом
+enableAutoUnmount(afterEach)
+
 beforeEach(() => {
   vi.clearAllMocks()
+  route.path = '/admin/incoming'
   ask.mockResolvedValue('')
   api.list.mockResolvedValue(BATCHES)
   api.card.mockResolvedValue(CARD)
@@ -183,6 +195,30 @@ describe('«Входящие изменения» — список пакето�
       // ждущих — числом; где их нет — прочерк
       expect(w.find('[data-testid="incoming-pending-12"]').text()).toBe('1')
       expect(w.find('[data-testid="incoming-pending-11"]').exists()).toBe(false)
+    })
+
+  it('вкладка живёт в KeepAlive: возврат из карточки на свой адрес перечитывает очередь и список, фильтры — на месте',
+    async () => {
+      // найдено на live 19.12: очередь «Ждут решения» не появлялась у того, у кого вкладка
+      // уже была открыта; в карточке тем временем закрыли решение — список стоял старый
+      const w = mount(IncomingTab, MOUNT)
+      await settle()
+      expect(api.decisions).toHaveBeenCalledTimes(1)
+      expect(w.find('[data-testid="incoming-pending"]').exists()).toBe(true)
+      await w.find('input[data-testid="filter-incoming-q"]').setValue('staff')
+      // ушли в карточку пакета — адрес другой, перезагрузки нет
+      route.path = '/admin/incoming/12'
+      await settle()
+      expect(api.decisions).toHaveBeenCalledTimes(1)
+      // вернулись — очередь и список перечитаны, фильтр не сброшен
+      api.decisions.mockResolvedValue([])
+      route.path = '/admin/incoming'
+      await settle()
+      expect(api.list).toHaveBeenCalledTimes(2)
+      expect(api.decisions).toHaveBeenCalledTimes(2)
+      expect(w.find('[data-testid="incoming-pending"]').exists()).toBe(false)
+      expect((w.find('input[data-testid="filter-incoming-q"]').element as HTMLInputElement).value)
+        .toBe('staff')
     })
 
   it('поиск и фильтры — на клиенте: по файлу и автору, по типу и статусу', async () => {
@@ -330,6 +366,23 @@ describe('карточка пакета', () => {
     await settle()
     expect(api.decide).toHaveBeenCalledWith(5, 'skip')
     expect(api.card).toHaveBeenCalledTimes(2)
+  })
+
+  it('после решения «ждёт решений» в карточке гаснет: счётчик — по текущим решениям, не по снимку пакета', async () => {
+    // снимок событий пакета (hr_events.pending) остаётся таким, каким был при применении;
+    // найдено по кадру e2e 19.12: решение применено, а блок рапортовал «ждёт решений: 1»
+    api.card.mockResolvedValueOnce(CARD).mockResolvedValue({ ...CARD, pending: 0,
+      decisions: [{ ...DECISION, status: 'applied', decided_by: 'Админ', decided_at: AT }] })
+    const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+    await settle()
+    const counter = () => w.find('[data-testid="batch-hr-events"] [data-testid="hr-events-pending"]')
+    expect(counter().text()).toContain('ждёт решений: 1')
+    await w.find('[data-testid="hr-decision-skip-5"]').trigger('click')
+    await settle()
+    expect(counter().exists()).toBe(false)
+    expect(w.find('[data-testid="incoming-card-pending"]').exists()).toBe(false)
+    // сводка — запись на момент применения, а не текущее состояние
+    expect(w.find('[data-testid="incoming-card-summary"]').text()).toContain('на момент применения')
   })
 
   it('пакет не загрузился — понятная ошибка', async () => {

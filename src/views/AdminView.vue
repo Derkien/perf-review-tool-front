@@ -438,20 +438,20 @@ const { sections: openSections, section: activeSection } = useAdminMenu()
 const open = (key: string) => openSections.value.includes(key)
 const route = useRoute()
 const router = useRouter()
+/** id сущности из адреса — только когда адрес стоит на этом разделе: панели разделов
+ *  живут в DOM одновременно, чужой id иначе грузил бы чужую карточку (на
+ *  /admin/incoming/11 скрытая панель «Запуски» грузила запуск №11 — тост «запуск
+ *  не найден» поверх карточки пакета; то же было у карточки матрицы) */
+const entityId = (section: string) => (String(route.params?.section || '') === section
+  ? String(route.params?.id || '') : '')
+const asId = (value: string) => (/^\d+$/.test(value) ? Number(value) : 0)
 /** сущность раздела «Матрицы»: id любой версии пары → карточка (/admin/schemas/12) */
-const schemasMatrixId = computed(() => {
-  const id = String(route.params?.id || '')
-  return /^\d+$/.test(id) ? Number(id) : 0
-})
+const schemasMatrixId = computed(() => asId(entityId('schemas')))
 /** что открыто во вкладке «Запуски»: '' — список, 'new' — мастер, иначе id запуска */
-const launchEntity = computed(() => String(route.params?.id || ''))
-const launchId = computed(() => launchEntity.value !== 'new' && /^\d+$/.test(launchEntity.value)
-  ? Number(launchEntity.value) : 0)
+const launchEntity = computed(() => entityId('reassessment'))
+const launchId = computed(() => asId(launchEntity.value))
 /** карточка пакета раздела «Входящие изменения»: /admin/incoming/12 */
-const incomingId = computed(() => {
-  const id = String(route.params?.id || '')
-  return /^\d+$/.test(id) ? Number(id) : 0
-})
+const incomingId = computed(() => asId(entityId('incoming')))
 // недоступный/чужой раздел в URL — замена на первый доступный (URL остаётся честным)
 watch(activeSection, (s) => {
   if (String(route.params?.section || 'users') !== s) void router.replace(`/admin/${s}`)

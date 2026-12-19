@@ -176,10 +176,15 @@ test.describe.serial('Внешние кадровые события (change ext
     await expect(page.getByTestId('batch-audit').locator('tbody tr').filter({ hasText: 'reassign-approver' }))
       .toHaveCount(2)
     await expect(page.getByTestId('batch-decisions')).toHaveCount(0)
+    // карточка пакета не грузит чужое: панели разделов живут в DOM одновременно, и id
+    // из адреса когда-то заводил скрытой панели «Запуски» запрос чужого запуска (live 19.12)
+    await expect(page.getByTestId('incoming-card')).toContainText(`Пакет #${batch} — Кадровая матрица`)
+    await page.waitForLoadState('networkidle')
+    await expect(toast(page).locator('.p-toast-message-error')).toHaveCount(0)
     await shot(page, '04-batch-card')
   })
 
-  test('ручной привод: последствие места уходит в «Ждут решения» и исполняется оттуда', async ({ page, request }) => {
+  test('ручной привод: последствие места уходит в «Ждут решения», исполняется из карточки пакета; назад — список перечитан', async ({ page, request }) => {
     // деактивация сотрудника с открытой сессией: место «Сессии деактивированного» — ручной привод
     await setModes(request, auth, { approver: 'auto', subject_sessions: 'manual' })
     let batch: number
@@ -200,18 +205,27 @@ test.describe.serial('Внешние кадровые события (change ext
       await expect(pending).toContainText('Аннулированы причиной «Сотрудник деактивирован»: 1 сессия')
       await shot(page, '05-pending-decision')
 
-      await incoming.applyDecision(decision.id)
+      // карточка пакета: «Решения по пакету» — применить оттуда; последствие закрыто
+      await incoming.openCard(batch)
+      await expect(incoming.card.getByTestId('batch-decisions')).toContainText('Хрпетров Пётр')
+      await incoming.applyDecision(decision.id, incoming.card)
       await expect(toast(page)).toContainText('Решение применено')
-      await incoming.expectPending(0)
+      await expect(incoming.cardEvents.getByTestId('hr-event-deactivated').getByTestId('hr-effect-subject_sessions-status'))
+        .toHaveText('решение применено')
+      await expect(incoming.card.getByTestId(`hr-decision-status-${decision.id}`)).toHaveText('применено')
+      // «ждёт решений» — по текущим решениям, не по снимку пакета на момент применения
+      await expect(incoming.cardEvents.getByTestId('hr-events-pending')).toHaveCount(0)
+      await expect(page.getByTestId('incoming-card-pending')).toHaveCount(0)
+      await shot(page, '06-batch-card-decision-applied')
       expect((await sessions(request, auth, world.emp2)).find((s) => s.id === world.s2)?.status,
         'сессия деактивированного').toBe('annulled')
 
-      // карточка пакета: последствие закрыто решением, решение — в составе пакета
-      await incoming.openCard(batch)
-      await expect(incoming.cardEvents.getByTestId('hr-event-deactivated').getByTestId('hr-effect-subject_sessions-status'))
-        .toHaveText('решение применено')
-      await expect(page.getByTestId(`hr-decision-status-${decision.id}`)).toHaveText('применено')
-      await shot(page, '06-batch-card-decision-applied')
+      // назад в список (вкладка живёт в KeepAlive): очередь и строка пакета перечитаны
+      // — найдено на live 19.12: список стоял старый
+      await page.getByTestId('incoming-back').click()
+      await expect(page).toHaveURL(/\/admin\/incoming$/)
+      await incoming.expectPending(0)
+      await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
     } finally {
       await setModes(request, auth, AUTO)
     }

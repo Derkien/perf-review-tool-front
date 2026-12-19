@@ -56,12 +56,13 @@ export class IncomingPage {
     await this.card.waitFor()
   }
 
-  /** «Применить» решение (очередь или карточка) — подтверждение модалкой; запрос
-   *  уходит с id решения. */
-  async applyDecision(decisionId: number) {
+  /** «Применить» решение — подтверждение модалкой; запрос уходит с id решения.
+   *  where — таблица решений: очередь списка (по умолчанию) или карточка пакета;
+   *  список живёт в KeepAlive и в режиме карточки остаётся в DOM скрытым. */
+  async applyDecision(decisionId: number, where: Locator | Page = this.page) {
     const sending = this.page.waitForRequest((r) => r.method() === 'POST'
       && r.url().includes(`/hr-events/decisions/${decisionId}/apply`))
-    await this.page.getByTestId(`hr-decision-apply-${decisionId}`).click()
+    await where.getByTestId(`hr-decision-apply-${decisionId}`).click()
     const confirm = this.page.getByRole('dialog').filter({ hasText: 'Применить решение?' })
     await confirm.getByRole('button', { name: 'Применить' }).click()
     return sending

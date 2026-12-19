@@ -63,7 +63,10 @@ vi.mock('../src/api/endpoints', () => ({
     list: vi.fn(async () => ({ items: [], total: 0,
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
   },
-  reassessmentApi: { launches: vi.fn(async () => []) },
+  reassessmentApi: { launches: vi.fn(async () => []),
+    launchCard: vi.fn(async () => ({ id: 3, kind: 'competency-reassessment', source: 'manual',
+      cycle_id: null, created_at: null, due_date: null, cancelled_at: null, created_by: '',
+      status: 'draft', counts: {}, skipped: [] })) },
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
   // раздел «Входящие изменения» (change external-hr-events) монтируется вместе со страницей;
   // карточка пакета — полный ответ (карточка читает все поля контракта IncomingCardOut)
@@ -170,6 +173,31 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     expect(card.find('[data-testid="incoming-tab"]').exists()).toBe(false)
     // адрес карточки честный — раздел тот же, замены адреса нет
     expect(replaceMock).not.toHaveBeenCalledWith('/admin/incoming')
+  })
+
+  it('id из адреса — только своего раздела: карточка пакета и карточка матрицы не грузят чужой запуск', async () => {
+    // найдено на live 19.12: на /admin/incoming/11 скрытая панель «Запуски» грузила
+    // запуск №11 — тост «запуск не найден» поверх карточки пакета
+    const { reassessmentApi, incomingApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_R_AUDIT', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT'])
+    const mountAt = async (params: Record<string, string>) => {
+      routeState.params = params
+      const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+      await settle()
+      return w
+    }
+    const card = await mountAt({ section: 'incoming', id: '12' })
+    expect(incomingApi.card).toHaveBeenCalledWith(12)
+    expect(reassessmentApi.launchCard).not.toHaveBeenCalled()
+    card.unmount()
+
+    const matrix = await mountAt({ section: 'schemas', id: '7' })
+    expect(reassessmentApi.launchCard).not.toHaveBeenCalled()
+    matrix.unmount()
+
+    // свой раздел — карточка запуска грузится
+    await mountAt({ section: 'reassessment', id: '3' })
+    expect(reassessmentApi.launchCard).toHaveBeenCalledWith(3)
   })
 })
 

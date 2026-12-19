@@ -88,7 +88,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppTable from './AppTable.vue'
 import HrDecisionsTable from './HrDecisionsTable.vue'
 import HrModesTable from './HrModesTable.vue'
@@ -103,6 +104,7 @@ import { importTypeLabel } from '../domain/importTypes'
 
 const STATUS_OPTIONS = [{ value: 'applied', label: 'applied' }, { value: 'preview', label: 'preview' },
   { value: 'failed', label: 'failed' }]
+const route = useRoute()
 
 const batches = ref<IncomingBatch[]>([])
 const pending = ref<HrDecision[]>([])
@@ -143,6 +145,14 @@ async function load() {
 
 /** после решения: очередь и число ждущих в списке перечитываются */
 function reload() { void load() }
+
+// вкладки админки не перемонтируются, список — в KeepAlive: возврат из карточки
+// пакета и возврат на вкладку перечитывают очередь и список, фильтры — на месте
+// (на live 19.12 очередь «Ждут решения» не появлялась у того, у кого вкладка
+// уже была открыта)
+watch(() => route.path, (path) => {
+  if (path === '/admin/incoming') reload()
+})
 
 onMounted(load)
 </script>

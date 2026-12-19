@@ -27,8 +27,10 @@
           · конфликтов {{ card.conflicts_count }}</template>
         · изменено записей: переходы {{ card.transitions }}, аудит {{ card.audit }}
       </p>
+      <!-- сводка — запись на момент применения (история импорта): «ждёт решений» в ней
+           относится к тому моменту, текущее состояние — ниже, по решениям -->
       <p v-if="card.summary" class="muted small summary" data-testid="incoming-card-summary">
-        {{ card.summary }}
+        Сводка на момент применения: {{ card.summary }}
       </p>
 
       <section v-if="card.hr_events" class="journal" data-testid="incoming-card-events">
@@ -40,7 +42,9 @@
             </p>
           </div>
         </div>
-        <HrEventsBlock :events="card.hr_events.events" :pending="card.hr_events.pending" applied
+        <!-- «ждёт решений» — по текущим решениям пакета (снимок событий хранит число
+             на момент применения и после решения не меняется) -->
+        <HrEventsBlock :events="card.hr_events.events" :pending="card.pending" applied
                        :decisions="card.decisions" testid="batch-hr-events" />
       </section>
       <p v-else-if="card.status === 'applied'" class="muted small" data-testid="incoming-card-untracked">
