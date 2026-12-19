@@ -23,11 +23,12 @@ export class ImportsPage {
     await this.page.getByRole('heading', { name: 'Импорт данных' }).waitFor()
   }
 
-  /** Тип «Кадровая матрица» → файл → предпросмотр (строка «кого заденет» — ассертит спек). */
+  /** Тип «Кадровая матрица» → файл → предпросмотр (строка «кого заденет» — ассертит спек).
+   *  file — имя фикстуры e2e/fixtures либо абсолютный путь (книга вне репо). */
   async previewStaff(file: string) {
     await this.page.locator('.upload-row .p-select').click()
     await this.page.getByRole('option', { name: 'Кадровая матрица' }).click()
-    await this.page.locator('input[type="file"]').setInputFiles(`e2e/fixtures/${file}`)
+    await this.page.locator('input[type="file"]').setInputFiles(file.startsWith('/') ? file : `e2e/fixtures/${file}`)
     await this.page.getByRole('button', { name: 'Предпросмотр' }).click()
     await this.page.locator('.preview').waitFor()
   }

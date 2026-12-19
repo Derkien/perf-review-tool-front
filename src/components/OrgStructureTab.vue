@@ -274,4 +274,5 @@ async function clearHead(u: OrgUnit) {
 .unit-name { display: inline-block; }
 .unit-branch { margin-right: 4px; color: #94a3b8; }
 .unit-head { display: inline-flex; align-items: center; gap: 6px; }
+.unit-head :deep(.p-tag) { white-space: nowrap; }
 </style>
