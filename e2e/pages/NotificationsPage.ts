@@ -20,10 +20,10 @@ export class NotificationsPage {
   /** «Прочитать все» и «Обновить» — в прибитом блоке фильтров */
   readonly readAll: Locator
   readonly refresh: Locator
-  /** колокольчик в шапке (у него нет своего data-testid — глиф внутри topbar) */
+  /** колокольчик в шапке */
   readonly bell: Locator
-  /** значок-счётчик у колокольчика, когда есть непрочитанные */
-  readonly bellBadge: Locator
+  /** счётчик непрочитанных в углу колокольчика (есть, только когда непрочитанные есть) */
+  readonly bellCount: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -35,8 +35,8 @@ export class NotificationsPage {
     this.chipUnread = page.getByTestId('unread-unread')
     this.readAll = page.getByTestId('notifications-read-all')
     this.refresh = page.getByTestId('notifications-refresh')
-    this.bell = page.locator('.topbar .pi-bell')
-    this.bellBadge = page.locator('.topbar .p-badge', { has: this.bell })
+    this.bell = page.getByTestId('bell-button')
+    this.bellCount = page.getByTestId('unread-count')
   }
 
   async open() {
@@ -44,11 +44,25 @@ export class NotificationsPage {
     await this.panel.waitFor()
   }
 
-  /** открытие кликом по колокольчику, как делает пользователь */
+  /** открытие кликом по колокольчику, как делает пользователь (сперва приложение
+   *  открыто — после login() страница ещё пустая) */
   async openFromBell() {
+    await this.page.goto('/')
+    await this.bell.waitFor()
     await this.bell.click()
     await this.page.waitForURL((u) => u.hash.includes('/notifications'))
     await this.panel.waitFor()
+  }
+
+  /** строки таблицы (без пустого состояния) */
+  rows(): Locator {
+    return this.table.locator('tbody tr')
+  }
+
+  /** фильтр вида — вариант с этим названием вида */
+  async pickKind(label: string | RegExp) {
+    await this.filterEvent.click()
+    await this.page.locator('.p-select-option', { hasText: label }).first().click()
   }
 
   /** строка уведомления по тексту (заголовок или body) */

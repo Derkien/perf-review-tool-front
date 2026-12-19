@@ -35,25 +35,19 @@ test.describe('инвариант: страница без горизонтал�
     const auth = await adminAuth(request)
     const empId = await employeeId(request, USERS.employee.email)
     const matrixId = await activeSoftMatrix(request, auth)
-    const launches = await request.get('/api/v1/admin/competency-reassessment/launches?page=1&page_size=1',
+    const launches = await request.get('/api/v1/admin/competency-reassessment/launches',
       { headers: auth })
-    const launchId = ((await launches.json()) as { items: { id: number }[] }).items[0]?.id
+    const launchId = ((await launches.json()) as { id: number }[])[0]?.id
     const empSessions = await sessions(request, auth, empId)
     const sessionId = empSessions[0]?.id
 
     const routes = [...COMMON_ROUTES, ...ADMIN_SECTIONS,
-      `/staff/${empId}`, '/staff/' + `${empId}/comp`,
+      `/staff/${empId}`, `/staff/${empId}/comp`,
       `/admin/schemas/${matrixId}`,
       launchId ? `/admin/reassessment/${launchId}` : null,
       sessionId ? `/staff/${empId}?session=${sessionId}` : null,
     ].filter((r): r is string => r !== null)
-
-    for (const route of routes) {
-      await page.goto(`/#${route}`)
-      await page.waitForURL((u) => u.hash === `#${route.split('?')[0]}` || u.hash.startsWith(`#${route}`))
-      const over = await overflowOf(page)
-      expect(over, route).toBeLessThanOrEqual(0)
-    }
+    await expectNoOverflow(page, routes)
 
     // кадры ключевых экранов — смотрит глазами сдающий
     const shots: [string, string][] = [
@@ -65,9 +59,7 @@ test.describe('инвариант: страница без горизонтал�
       [`/admin/schemas/${matrixId}`, '06-matrix-card'],
     ]
     for (const [route, name] of shots) {
-      await page.goto(`/#${route}`)
-      await page.waitForLoadState('networkidle')
-      await page.waitForTimeout(400)
+      await openRoute(page, route)
       await page.screenshot({ path: `e2e/screenshots/mobile/${name}.png` })
     }
   })
@@ -75,11 +67,23 @@ test.describe('инвариант: страница без горизонтал�
   test('сотрудник: общие маршруты и своя карточка', async ({ page, request }) => {
     await login(page, USERS.employee)
     const empId = await employeeId(request, USERS.employee.email)
-    for (const route of [...COMMON_ROUTES, `/staff/${empId}`]) {
-      await page.goto(`/#${route}`)
-      await page.waitForURL((u) => u.hash === `#${route.split('?')[0]}` || u.hash.startsWith(`#${route}`))
-      const over = await overflowOf(page)
-      expect(over, route).toBeLessThanOrEqual(0)
-    }
+    // маршруты без права роутер подменяет первым доступным — замеряется то, что открыто
+    await expectNoOverflow(page, [...COMMON_ROUTES, `/staff/${empId}`])
   })
 })
+
+/** открыть маршрут и дать ему загрузиться: смена hash не перезагружает документ,
+ *  поэтому сперва даём роутеру смонтировать экран и запустить его запросы */
+async function openRoute(page: import('@playwright/test').Page, route: string) {
+  await page.goto(`/#${route}`)
+  await page.waitForTimeout(700)
+  await page.waitForLoadState('networkidle')
+}
+
+async function expectNoOverflow(page: import('@playwright/test').Page, routes: string[]) {
+  for (const route of routes) {
+    await openRoute(page, route)
+    const over = await overflowOf(page)
+    expect(over, route).toBeLessThanOrEqual(0)
+  }
+}

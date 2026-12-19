@@ -150,6 +150,9 @@ async function load() {
     unreadTotal.value = res.unread_total
     events.value = res.events
     kinds.value = res.kinds
+    // колокольчик шапки — в ногу с листом: первый запрос листа заводит приветствие
+    // первого входа, а счётчик шапки успел сойти раньше и остался бы нулём
+    window.dispatchEvent(new CustomEvent('prtool:refresh-unread'))
   } finally {
     loading.value = false
   }

@@ -35,27 +35,22 @@
           </button>
         </div>
         <div class="flex gap-8 align-center">
-          <Badge v-if="unread > 0" :value="unread" severity="warn">
-            <button type="button" class="topbar-btn" aria-label="Уведомления"
-                    v-tooltip.bottom="'Уведомления'" @click="$router.push('/notifications')">
-              <i class="pi pi-bell" />
-            </button>
-          </Badge>
-          <button v-else type="button" class="topbar-btn muted" aria-label="Уведомления"
-                  v-tooltip.bottom="'Уведомления'" @click="$router.push('/notifications')">
+          <!-- счётчики — свой значок в углу кнопки: PrimeVue Badge с иконкой в слоте
+               значение не печатает (<slot>{{ value }}</slot>) — получалась пилюля вокруг
+               иконки без числа (поймано e2e 19.12) -->
+          <button type="button" class="topbar-btn" :class="{ muted: !unread }" data-testid="bell-button"
+                  aria-label="Уведомления" v-tooltip.bottom="'Уведомления'"
+                  @click="$router.push('/notifications')">
             <i class="pi pi-bell" />
+            <span v-if="unread > 0" class="topbar-count warn" data-testid="unread-count">{{ unread }}</span>
           </button>
           <!-- журнал ошибок — раздел (openspec: error-journal): окно в этом шаблоне
                рендерилось нативным <dialog> без open (компонент не был импортирован) -->
-          <Badge v-if="errCount > 0" :value="errCount" severity="danger">
-            <button type="button" class="topbar-btn" data-testid="error-log-button" aria-label="Журнал ошибок"
-                    v-tooltip.bottom="'Журнал ошибок'" @click="$router.push('/errors')">
-              <i class="pi pi-exclamation-triangle" />
-            </button>
-          </Badge>
-          <button v-else type="button" class="topbar-btn muted" data-testid="error-log-button" aria-label="Журнал ошибок"
+          <button type="button" class="topbar-btn" :class="{ muted: !errCount }"
+                  data-testid="error-log-button" aria-label="Журнал ошибок"
                   v-tooltip.bottom="'Журнал ошибок'" @click="$router.push('/errors')">
             <i class="pi pi-exclamation-triangle" />
+            <span v-if="errCount > 0" class="topbar-count danger" data-testid="error-count">{{ errCount }}</span>
           </button>
           <button type="button" class="topbar-btn avatar-btn" aria-label="Мой профиль"
                   v-tooltip.bottom="'Мой профиль'" @click="goProfile">
@@ -299,6 +294,7 @@ async function goProfile() {
 .flex { display: flex; } .gap-8 { gap: 12px; } .align-center { align-items: center; }
 /* иконки шапки — настоящие кнопки с единой целью 40×40 (доступность и тач) */
 .topbar-btn {
+  position: relative;
   min-width: 40px; min-height: 40px; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: 50%; cursor: pointer;
@@ -307,6 +303,15 @@ async function goProfile() {
 .topbar-btn:hover { background: #f1f5f9; }
 .topbar-btn.muted { color: #94a3b8; }
 .topbar-btn.muted:hover { color: #475569; background: none; }
+/* счётчик в углу кнопки шапки: непрочитанные — янтарный, ошибки — красный (цвета
+  _badge темы), число — до трёх знаков */
+.topbar-count {
+  position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px; background: var(--p-badge-warn-background, #f59e0b); color: #fff;
+  font-size: .68rem; font-weight: 700; line-height: 17px; text-align: center;
+  pointer-events: none;
+}
+.topbar-count.danger { background: var(--p-badge-danger-background, #ef4444); }
 /* аватар — та же цель 40×40, но фирменный круг с инициалами */
 .topbar-btn.avatar-btn { background: #3b82f6; color: #fff; font-size: 0.8rem; font-weight: 700; }
 .topbar-btn.avatar-btn:hover { background: #2563eb; }

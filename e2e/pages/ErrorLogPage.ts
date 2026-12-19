@@ -40,9 +40,9 @@ export class ErrorLogPage {
     await this.panel.waitFor()
   }
 
-  /** значок-счётчик у кнопки шапки (Badge оборачивает глиф) */
+  /** счётчик ошибок в углу кнопки шапки (появляется, когда в журнале есть записи) */
   headerBadge(): Locator {
-    return this.page.locator('.p-badge', { has: this.headerButton })
+    return this.page.getByTestId('error-count')
   }
 
   /** строка журнала с текстом (сообщение, код, экран) */
