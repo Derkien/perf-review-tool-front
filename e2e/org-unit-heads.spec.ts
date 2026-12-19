@@ -83,6 +83,13 @@ async function expectRow(org: OrgStructurePage, unitId: number, head: [string, s
 test.describe('Руководители подразделений (change org-unit-heads)', () => {
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
+  // за собой: тестовая ветка деактивируется книгой сида — соседние по стеку спеки
+  // считают деактивируемых только по действующим (книга «без Логинова» ждёт ровно
+  // одного); проявлялось лишь при общей раскладке по стекам — «Деактивируются (9)»
+  test.afterAll(async ({ request }) => {
+    await importStaff(request, await adminAuth(request), 'staff-org-seed.xlsx', true)
+  })
+
   test('книга без колонки: руководители выведены из линейных, «Оргструктура» показывает; невыводимое названо в предпросмотре', async ({ page, request }) => {
     const auth = await adminAuth(request)
     const preview = await importStaff(request, auth, DERIVED)

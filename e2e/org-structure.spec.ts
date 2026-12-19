@@ -86,9 +86,13 @@ test.describe('Оргструктура любой глубины (change org-st
     await expect(rowOf(it)).toContainText('Отдел')
     await expect(rowOf(it)).toContainText(`${it.employees} · с вложенными ${it.employees_total}`)
     await shot(page, '01-org-structure')
-    // поиск по пути: отдел и его команды; само направление (путь короче) не показано
+    // поиск по пути: отдел и его команды; само направление (путь короче) не показано.
+    // Ожидание — по путям из API, а не «все минус один»: соседние по стеку спеки
+    // приносят свои ветки с собственным корнем (раскладка по времени — любая)
     await panel.getByTestId('org-unit-q').fill('разработка / it')
-    await expect(tree.locator('tbody tr')).toHaveCount(all.length - 1)
+    const inPath = all.filter((u) => u.path.toLowerCase().includes('разработка / it')).length
+    expect(inPath, 'отдел с командами в справочнике').toBeGreaterThan(0)
+    await expect(tree.locator('tbody tr')).toHaveCount(inPath)
     await expect(rowOf(dev)).toHaveCount(0)
     await shot(page, '02-org-structure-search')
   })

@@ -95,8 +95,9 @@ test('схемы: переключатель машин на одной стра
   const sm = new StateMachinesPage(page)
   await sm.open()
   // без машины в адресе открыта первая машина каталога, она же выбрана в переключателе;
-  // машин — тринадцать; журнала на страницах схем нет
-  await expect(page.locator('.sm-type')).toHaveCount(13)
+  // машин — четырнадцать (решение ручного привода кадровых событий — change
+  // external-hr-events); журнала на страницах схем нет
+  await expect(page.locator('.sm-type')).toHaveCount(14)
   await expect(sm.journal).toHaveCount(0)
   await expect(sm.title).toHaveText('Цикл ревью')
   await expect(sm.typeCard('review_cycle')).toHaveAttribute('aria-selected', 'true')
