@@ -3219,6 +3219,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/org-units/{unit_id}/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Org Unit Head
+         * @description Назначить руководителя подразделения у себя (исполнение обязанностей до прихода
+         *     кадра) или снять назначение (change org-unit-heads). Назначение живёт, пока
+         *     кадровый импорт не приносит руководителя этого подразделения. Право — как у
+         *     правки уровней оргструктуры (тот же раздел); сотрудник — активный и не из
+         *     подчинённого подразделения.
+         */
+        put: operations["set_org_unit_head_api_v1_staff_org_units__unit_id__head_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3929,12 +3953,37 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * OrgUnitHeadIn
+         * @description Назначить сотрудника руководителем подразделения у нас; null — снять.
+         */
+        OrgUnitHeadIn: {
+            /** Employee Id */
+            employee_id: number | null;
+        };
+        /** OrgUnitHeadOut */
+        OrgUnitHeadOut: {
+            /** Head Employee Id */
+            head_employee_id: number | null;
+            /** Head Name */
+            head_name: string | null;
+            /** Head Source */
+            head_source: string | null;
+            /** Id */
+            id: number;
+        };
         /** OrgUnitOut */
         OrgUnitOut: {
             /** Employees */
             employees: number;
             /** Employees Total */
             employees_total: number;
+            /** Head Employee Id */
+            head_employee_id?: number | null;
+            /** Head Name */
+            head_name?: string | null;
+            /** Head Source */
+            head_source?: string | null;
             /** Id */
             id: number;
             /** Kind */
@@ -9872,6 +9921,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrgUnitOut"][];
+                };
+            };
+        };
+    };
+    set_org_unit_head_api_v1_staff_org_units__unit_id__head_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgUnitHeadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitHeadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

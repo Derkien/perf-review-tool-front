@@ -19,6 +19,7 @@ const { importsMock, ask } = vi.hoisted(() => ({
 vi.mock('../src/api/endpoints', () => ({
   importsApi: importsMock,
   errMsg: (e: unknown) => String((e as Error)?.message || e),
+  ORG_UNIT_HEAD_SOURCE: { package: 'из книги', derived: 'выведен', manual: 'назначен у нас' },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 // память: мок confirm-композабла — отдельно от тестов модалки (тесты «клик → уходящий запрос»)
@@ -164,5 +165,62 @@ describe('Импорт данных — деактивация отсутств�
     await settle()
     expect(ask).not.toHaveBeenCalled()
     expect(importsMock.apply).toHaveBeenCalledWith(5, {})
+  })
+})
+
+// change org-unit-heads: предпросмотр называет последствия для руководителей
+// подразделений до применения — как с деактивацией
+describe('Импорт данных — руководители подразделений в предпросмотре', () => {
+  beforeEach(() => { importsMock.preview.mockClear(); importsMock.apply.mockClear(); ask.mockClear() })
+
+  const previewWith = (unitHeads: unknown) => importsMock.preview.mockResolvedValueOnce({
+    batch_id: 9, type: 'staff', rows_total: 12, conflicts: [], preview: [], unit_heads: unitHeads })
+
+  it('пакет меняет руководителей — блок называет поставленных, снятие назначений, невыведенные с причиной и достройки', async () => {
+    previewWith({
+      set: [{ path: 'Разработка / Backend', source: 'package', employee_id: 11, employee_name: 'Сидоров Сидор' },
+        { path: 'Разработка / QA', source: 'derived', employee_id: 12, employee_name: 'Петров Пётр' }],
+      clears_manual: [{ path: 'Разработка / Mobile', former_employee_name: 'Иванов Иван',
+        new_employee_name: 'Логинов Пётр', new_source: 'derived' }],
+      unresolved: [{ path: 'Разработка / Data', reason: 'разные линейные руководители сотрудников: А, Б' }],
+      managers_filled: [{ employee_id: 21, employee_name: 'Один', manager_id: 11, manager_name: 'Сидоров Сидор' },
+        { employee_id: 22, employee_name: 'Два', manager_id: 12, manager_name: 'Петров Пётр' },
+        { employee_id: 23, employee_name: 'Три', manager_id: 12, manager_name: 'Петров Пётр' }],
+    })
+    const w = await importScreen()
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    const block = w.get('[data-testid="unit-heads-preview"]')
+    expect(block.text()).toContain('Руководители подразделений')
+    expect(w.get('[data-testid="unit-heads-set"]').text()).toBe('Станут руководителями (2):')
+    expect([...block.findAll('[data-testid="unit-heads-set"] + ul li')].map((li) => li.text()))
+      .toEqual(['Разработка / Backend — Сидоров Сидор (из книги)', 'Разработка / QA — Петров Пётр (выведен)'])
+    expect(block.text()).toContain('Назначения у нас снимутся (1):')
+    expect(block.text()).toContain('Разработка / Mobile: Иванов Иван → Логинов Пётр (выведен)')
+    expect(block.text()).toContain('Руководителя не будет (1):')
+    expect(block.text()).toContain('Разработка / Data — разные линейные руководители сотрудников: А, Б')
+    expect(w.get('[data-testid="unit-heads-filled"]').text())
+      .toBe('Линейный руководитель достроится по подразделению: 3 сотрудникам.')
+  })
+
+  it('одна достройка — «сотруднику»; нечего менять и другой тип импорта — блока нет', async () => {
+    previewWith({ set: [], clears_manual: [], unresolved: [], managers_filled: [
+      { employee_id: 21, employee_name: 'Один', manager_id: 11, manager_name: 'Сидоров Сидор' }] })
+    const w = await importScreen()
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    expect(w.get('[data-testid="unit-heads-filled"]').text())
+      .toBe('Линейный руководитель достроится по подразделению: 1 сотруднику.')
+    expect(w.find('[data-testid="unit-heads-set"]').exists()).toBe(false)
+
+    previewWith({ set: [], clears_manual: [], unresolved: [], managers_filled: [] })
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="unit-heads-preview"]').exists()).toBe(false)
+
+    previewWith(null)  // другой тип импорта — последствий нет
+    await button(w, 'Предпросмотр').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="unit-heads-preview"]').exists()).toBe(false)
   })
 })

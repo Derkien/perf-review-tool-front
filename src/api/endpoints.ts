@@ -255,11 +255,36 @@ export const authApi = {
   },
 }
 
+/** Источник руководителя подразделения (change org-unit-heads): из кадровой книги,
+ *  выведен из линейных руководителей сотрудников, назначен у нас (ИО до прихода кадра) */
+export type OrgUnitHeadSource = 'package' | 'derived' | 'manual'
+
 /** Подразделение из «Оргструктуры»: уровень — глубина в дереве; сотрудники —
- *  активные в самом подразделении и с вложенными */
+ *  активные в самом подразделении и с вложенными; руководитель — не более одного */
 export type OrgUnit = {
   id: number; parent_id: number | null; name: string; kind: string; path: string
   level: number; employees: number; employees_total: number
+  head_employee_id: number | null; head_name: string | null
+  head_source: OrgUnitHeadSource | null
+}
+
+export type OrgUnitHead = Pick<OrgUnit, 'id' | 'head_employee_id' | 'head_name' | 'head_source'>
+
+/** Последствия кадрового пакета для руководителей подразделений — предпросмотр
+ *  (только изменения; невыведенные называются всегда) */
+export type UnitHeadsPreview = {
+  set: { path: string; source: OrgUnitHeadSource; employee_id: number | null; employee_name: string }[]
+  /** назначение у нас снимается: кем заменяется и с каким источником */
+  clears_manual: { path: string; former_employee_name: string; new_employee_name: string
+    new_source: OrgUnitHeadSource }[]
+  unresolved: { path: string; reason: string }[]
+  /** кому линейный руководитель достроится по подразделению */
+  managers_filled: { employee_id: number | null; employee_name: string; manager_id: number | null
+    manager_name: string }[]
+}
+
+export const ORG_UNIT_HEAD_SOURCE: Record<OrgUnitHeadSource, string> = {
+  package: 'из книги', derived: 'выведен', manual: 'назначен у нас',
 }
 
 export const staffApi = {
@@ -271,6 +296,14 @@ export const staffApi = {
   async orgUnits(): Promise<OrgUnit[]> {
     const { data, error } = await client.GET('/staff/org-units')
     if (error) raise(error, '/staff/org-units')
+    return data as never
+  },
+  /** назначить руководителя подразделения у нас или снять назначение (null) */
+  async setOrgUnitHead(unitId: number, employeeId: number | null): Promise<OrgUnitHead> {
+    const { data, error } = await client.PUT('/staff/org-units/{unit_id}/head', {
+      params: { path: { unit_id: unitId } }, body: { employee_id: employeeId },
+    })
+    if (error) raise(error, '/staff/org-units/{unit_id}/head')
     return data as never
   },
   async card(id: number | string): Promise<EmployeeCard> {

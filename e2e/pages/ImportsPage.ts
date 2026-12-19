@@ -8,10 +8,14 @@ export class ImportsPage {
   readonly page: Page
   /** строка предпросмотра «кого заденет деактивация» (тип «Кадровая матрица») */
   readonly toDeactivate: Locator
+  /** блок последствий для руководителей подразделений (change org-unit-heads) —
+   *  есть только когда пакет что-то меняет или что-то не вывелось */
+  readonly unitHeads: Locator
 
   constructor(page: Page) {
     this.page = page
     this.toDeactivate = page.getByTestId('to-deactivate')
+    this.unitHeads = page.getByTestId('unit-heads-preview')
   }
 
   async open() {
@@ -36,5 +40,12 @@ export class ImportsPage {
   async openApply() {
     await this.page.getByRole('button', { name: 'Применить' }).click()
     await this.page.getByRole('dialog').waitFor()
+  }
+
+  /** «Применить» без деактивации — модалки нет; возвращает запрос применения. */
+  async apply() {
+    const sending = this.page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/apply'))
+    await this.page.getByRole('button', { name: 'Применить' }).click()
+    return sending
   }
 }

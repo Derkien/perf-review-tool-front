@@ -11,6 +11,7 @@ import { orgSubtreeIds, orgUnitTree } from '../src/composables/useOrgUnits'
 // из «Оргструктуры», у узла — название и число сотрудников с вложенными; выбранный узел
 // означает узел со всеми вложенными; поиск — по названию и пути. Мокается только API-слой.
 const { UNITS } = vi.hoisted(() => ({
+  // руководитель подразделения выбору не нужен — в фикстуре пустой
   UNITS: [
     { id: 1, parent_id: null, name: 'Компания', kind: 'company', path: 'Компания',
       level: 1, employees: 0, employees_total: 4 },
@@ -20,7 +21,7 @@ const { UNITS } = vi.hoisted(() => ({
       level: 3, employees: 2, employees_total: 2 },
     { id: 4, parent_id: 1, name: 'Android', kind: 'dept', path: 'Компания / Android',
       level: 2, employees: 1, employees_total: 1 },
-  ],
+  ].map((u) => ({ ...u, head_employee_id: null, head_name: null, head_source: null })),
 }))
 vi.mock('../src/api/endpoints', () => ({
   staffApi: { orgUnits: vi.fn(async () => UNITS) },

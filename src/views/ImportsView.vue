@@ -27,6 +27,42 @@
           <Tag v-if="type === 'staff' && absent.length" class="absent" data-testid="to-deactivate"
                :value="(deactivateMissing ? 'Будут деактивированы: ' : 'Нет в файле (останутся активными): ') + absentNames"
                :severity="deactivateMissing ? 'warn' : 'secondary'" />
+          <!-- руководители подразделений (change org-unit-heads): последствия пакета —
+               до применения; нечего менять — блока нет -->
+          <div v-if="unitHeads" class="unit-heads" data-testid="unit-heads-preview">
+            <b>Руководители подразделений</b>
+            <template v-if="unitHeads.set.length">
+              <p data-testid="unit-heads-set">Станут руководителями ({{ unitHeads.set.length }}):</p>
+              <ul>
+                <li v-for="s in unitHeads.set" :key="s.path">
+                  {{ s.path }} — {{ s.employee_name }} ({{ ORG_UNIT_HEAD_SOURCE[s.source] }})
+                </li>
+              </ul>
+            </template>
+            <template v-if="unitHeads.clears_manual.length">
+              <p class="warn" data-testid="unit-heads-clears">
+                Назначения у нас снимутся ({{ unitHeads.clears_manual.length }}):</p>
+              <ul>
+                <li v-for="c in unitHeads.clears_manual" :key="c.path">
+                  {{ c.path }}: {{ c.former_employee_name }} → {{ c.new_employee_name }}
+                  ({{ ORG_UNIT_HEAD_SOURCE[c.new_source] }})
+                </li>
+              </ul>
+            </template>
+            <template v-if="unitHeads.unresolved.length">
+              <p data-testid="unit-heads-unresolved">
+                Руководителя не будет ({{ unitHeads.unresolved.length }}):</p>
+              <ul>
+                <li v-for="u in unitHeads.unresolved" :key="u.path">{{ u.path }} — {{ u.reason }}</li>
+              </ul>
+              <p class="muted">Назначить руководителя у нас можно в
+                <router-link to="/admin/org-structure">«Оргструктуре»</router-link>.</p>
+            </template>
+            <p v-if="unitHeads.managers_filled.length" data-testid="unit-heads-filled">
+              Линейный руководитель достроится по подразделению: {{ unitHeads.managers_filled.length }}
+              {{ unitHeads.managers_filled.length === 1 ? 'сотруднику' : 'сотрудникам' }}.
+            </p>
+          </div>
           <AppTable :value="previewData.preview" size="small">
             <Column v-for="f of previewFields" :key="f" :field="f" :header="f" />
           </AppTable>
@@ -72,7 +108,7 @@ import Column from 'primevue/column'
 import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
-import { importsApi } from '../api/endpoints'
+import { importsApi, ORG_UNIT_HEAD_SOURCE, type UnitHeadsPreview } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { staffDetails, staffIdsLink } from '../domain/confirmDetails'
@@ -124,6 +160,15 @@ type Deactivation = { id: number; full_name: string
     open_assignments: number; open_assignments_employees: number[] } }
 const toDeactivate = computed<Deactivation[]>(() => previewData.value?.to_deactivate || [])
 const assessorImpact = computed(() => toDeactivate.value.filter((x) => x.assessor))
+/** последствия пакета для руководителей подразделений (change org-unit-heads):
+ *  поставленные с источником, снимаемые назначения у нас, невыведенные с причиной,
+ *  достройки линейного руководителя. Блок — только когда есть что сказать */
+const unitHeads = computed<UnitHeadsPreview | null>(() => {
+  const h = previewData.value?.unit_heads as UnitHeadsPreview | null | undefined
+  if (!h) return null
+  return h.set.length || h.clears_manual.length || h.unresolved.length || h.managers_filled.length
+    ? h : null
+})
 
 onMounted(load)
 async function load() { batches.value = await importsApi.list() }
@@ -207,5 +252,9 @@ async function apply() {
 .upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .deactivate { display: flex; gap: 6px; align-items: center; }
 .absent { margin-bottom: 8px; }
+.unit-heads { margin-bottom: 12px; font-size: 0.9rem; }
+.unit-heads p { margin: 6px 0 2px; }
+.unit-heads ul { margin: 0; padding-left: 22px; }
+.unit-heads .warn { color: #b45309; }
 .preview { margin-top: 16px; }
 </style>
