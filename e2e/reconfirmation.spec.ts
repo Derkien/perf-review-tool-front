@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import { activeSoftMatrix, adminAuth, confirmSide, employeeId, login, markAll,
          resetFreshSessions, sessions, syncRole, userAuth, type SessionRow } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
@@ -31,6 +32,18 @@ type Group = { type_code: string; specialty: string
 async function versionRowOf(schemas: SchemasPage, version: number) {
   const rows = schemas.versionRows()
   return rows.filter({ has: schemas.page.locator('td:first-child', { hasText: new RegExp(`^v${version}$`) }) })
+}
+
+/** Подсказка элемента полностью проявилась (кадр). Под нагрузкой блок успевает
+ *  перерисоваться между наведением и проверкой — подсказка снимается; наводим заново,
+ *  пока не устоится (ловилось на полном прогоне в четыре шарда). */
+async function tooltipShown(target: Locator, text: string) {
+  const tip = target.page().locator('.p-tooltip').filter({ hasText: text })
+  await expect(async () => {
+    await target.hover()
+    await expect(tip).toContainText('его оценки сохранены')
+    await expect(tip).toHaveCSS('opacity', '1')
+  }).toPass({ timeout: 15_000 })
 }
 
 test('снятие → повторное подтверждение → возврат как было; «некому», значок и ?attention=1', async ({ page, request }) => {
@@ -150,10 +163,7 @@ test('снятие → повторное подтверждение → воз�
     const label = page.getByTestId('manager-reconfirmation-soft')
     await expect(label).toHaveText('требует повторного подтверждения')
     // причина — в подсказке метки: кого исключили, оценки сохранены (кадр — с подсказкой)
-    await label.hover()
-    const tip = page.locator('.p-tooltip').filter({ hasText: `${KOVALEV} исключён из оценки` })
-    await expect(tip).toContainText('его оценки сохранены')
-    await expect(tip).toHaveCSS('opacity', '1')  // кадр — с полностью проявившейся подсказкой
+    await tooltipShown(label, `${KOVALEV} исключён из оценки`)
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-session-label.png` })
     await page.mouse.move(640, 30)
     await page.goto('about:blank')
@@ -164,12 +174,8 @@ test('снятие → повторное подтверждение → воз�
     const tag = row.getByTestId('task-reconfirmation')
     await expect(tag).toHaveText('повторное подтверждение')
     await expect(row.getByTestId('session-goal')).toContainText('цель: плановый')
-    // подсказка метки называет исключённого
-    await tag.hover()
-    await expect(page.locator('.p-tooltip').filter({ hasText: `${KOVALEV} исключён из оценки` }))
-      .toContainText('его оценки сохранены')
-    await expect(page.locator('.p-tooltip').filter({ hasText: `${KOVALEV} исключён из оценки` }))
-      .toHaveCSS('opacity', '1')
+    // подсказка метки называет исключённого (кадр — с подсказкой)
+    await tooltipShown(tag, `${KOVALEV} исключён из оценки`)
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-hub-label.png` })
     await page.mouse.move(640, 30)
 

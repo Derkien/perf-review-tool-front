@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { USERS, adminAuth, confirmSide, employeeId, login, markAll, resetFreshSessions,
-  sessions } from './helpers'
+import { USERS, activeSoftMatrix, adminAuth, confirmSide, employeeId, login, markAll,
+  resetFreshSessions, sessions, setSoftRegistry, syncRole } from './helpers'
 import { ReassessmentPage } from './pages/ReassessmentPage'
 
 type Auth = { Authorization: string }
@@ -61,9 +61,21 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
 
     // мир спека (не зависящий от того, что оставили ранние спеки):
     // Логинов — свежая утверждённая пара (зачёт); Бэкендов — закрытый по норме
-    // хвост (запуск закрыт мин-периодом → «не включать сейчас»)
+    // хвост (запуск закрыт мин-периодом → «не включать сейчас»).
+    // Логинов — сам в реестре soft: без второго способного его сессию не запустить
+    // («единственный ответственный — сам сотрудник») — реестр и роль Ковалёва в силе
     const loginov = await employeeId(request, 'loginov_p_a@itgri.ru')
     const backendov = await employeeId(request, 'backendov_b_b@itgri.ru')
+    const kovalev = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
+    await syncRole(request, kovalev)
+    await setSoftRegistry(request, auth, await activeSoftMatrix(request, auth),
+      [await employeeId(request, kovalev.email), loginov])
+    // хвост Дзюбы — открытая сессия (в сиде есть; ранние спеки могли убрать)
+    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
+    await resetFreshSessions(request, auth, dzuba)
+    const tail = await request.post(LAUNCHES, { headers: auth,
+      data: { employee_id: dzuba, goal: 'regular', reason: 'e2e: хвост — открытая сессия' } })
+    expect(tail.status(), `сессия Дзюбы: ${await tail.text()}`).toBe(201)
     await freshApprovedPair(request, auth, loginov)
     await closedTodayByNorms(request, auth, backendov)
     const report = (await (await request.get(reportPath, { headers: auth })).json()) as { rows: PreflightRow[] }
@@ -135,7 +147,6 @@ test.describe('Гейты ревью по ассесментам (change 5)', ()
     const doJoinDialog = page.getByTestId('preflight-dialog')
     await expect(doJoinDialog).toBeVisible()
     await expect(page.getByTestId('preflight-start')).toHaveCount(0)  // режима старта нет
-    const dzuba = await employeeId(request, 'dziuba_v_s@itgri.ru')
     // решение Дзюбы → «Закрыть хвост» (force_close, доступно админу)
     const dzubaDecision = page.getByTestId(`preflight-decision-${dzuba}`)
     await dzubaDecision.getByText('Закрыть хвост').click()
