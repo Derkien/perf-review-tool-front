@@ -31,6 +31,7 @@ export const SECTION_LABELS: Record<string, string> = {
   'state-machines': 'Схемы переходов',
   'transitions-journal': 'Журнал переходов',
   activity: 'Активность и аудит', notifications: 'Уведомления', outbox: 'Лог рассылки',
+  incoming: 'Входящие изменения',
 }
 
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
@@ -65,7 +66,10 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     // уведомления: что и кому отправляет система (каталог видов, реестр) — за правом
     // журнала рассылки, как и сам журнал
     // активность и аудит — два журнала за двумя правами: раздел виден с любым из них
+    // входящие изменения (кадровые пакеты: события, решения, режимы мест; карточка
+    // пакета собирает журнал и аудит) — за правом чтения аудита
     sections: [section('activity', 'Активность и аудит', ['ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']),
+      section('incoming', 'Входящие изменения', 'ROLE_R_AUDIT'),
       section('notifications', 'Уведомления', 'ROLE_R_DELIVERY_LOG'),
       section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
 ]

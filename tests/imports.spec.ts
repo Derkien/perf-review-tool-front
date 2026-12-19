@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import { createPinia, setActivePinia } from 'pinia'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
 // мок API-слоя импортов (vi.hoisted: фабрика vi.mock поднимается вверх файла)
@@ -29,6 +30,8 @@ vi.mock('../src/composables/useAppConfirm', () => ({
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
+// экран читает право на раздел «Входящие изменения» (ссылка под блоком кадровых событий)
+beforeEach(() => { setActivePinia(createPinia()) })
 
 import ImportsView from '../src/views/ImportsView.vue'
 import Checkbox from 'primevue/checkbox'

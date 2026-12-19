@@ -60,8 +60,17 @@
                 <div class="kv"><span>Квартальный бонус</span>
                   <b>{{ emp.quarterly_bonus ? emp.quarterly_bonus.toLocaleString('ru') + ' ₽' : '—' }}</b></div>
               </template>
+              <!-- «Заменить во всех местах» — администратору: процедура по сотруднику до
+                   прихода кадра (change external-hr-events) — превью называет места -->
+              <div v-if="isAdmin" class="profile-actions">
+                <Button icon="pi pi-refresh" label="Заменить во всех местах" size="small" outlined
+                        v-tooltip.top="'Решения системы, где стоит сотрудник, заменяются как при его деактивации — без изменения кадров'"
+                        data-testid="employee-replace" @click="replaceVisible = true" />
+              </div>
             </template>
           </Card>
+          <EmployeeReplaceDialog v-model:visible="replaceVisible"
+                                 :employee="emp ? { id: emp.id, full_name: emp.full_name } : null" />
         </TabPanel>
 
         <TabPanel value="comp">
@@ -91,6 +100,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Badge from 'primevue/badge'
+import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
@@ -101,6 +111,7 @@ import Tag from 'primevue/tag'
 import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
 import CompetenciesTab from '../components/CompetenciesTab.vue'
 import EfficiencyTab from '../components/EfficiencyTab.vue'
+import EmployeeReplaceDialog from '../components/EmployeeReplaceDialog.vue'
 import PayTab from '../components/PayTab.vue'
 import ReviewTab from '../components/ReviewTab.vue'
 import { reviewsApi, staffApi, assignmentsApi } from '../api/endpoints'
@@ -108,10 +119,12 @@ import type { PublicSettings } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { isActiveCycle } from '../domain/cycle'
 import { useToast } from 'primevue/usetoast'
+import { useAuth } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const auth = useAuth()
 const emp = ref<any>(null)
 const perms = ref<any>({})
 const cycles = ref<any[]>([])
@@ -122,6 +135,10 @@ const effLabels = ref<Record<string, string>>({})
 const compActions = ref(0)
 
 const canLinkManagers = computed(() => perms.value.is_manager_view || perms.value.is_self)
+
+/** «Заменить во всех местах» — действие администратора (суперпользователь на сервере) */
+const isAdmin = computed(() => auth.me?.role === 'admin')
+const replaceVisible = ref(false)
 
 /** вкладки карточки — маршруты: рефреш/прямая ссылка сохраняют вкладку */
 const activeTab = computed(() => String(route.params.tab || 'overview'))
@@ -195,4 +212,5 @@ async function saveSelfEdit(draft: { text: string; self_rating?: string | null }
 .kv span { color: #64748b; flex-shrink: 0; }
 .person-link { color: #2563eb; text-decoration: none; }
 .person-link:hover { text-decoration: underline; }
+.profile-actions { display: flex; justify-content: flex-start; padding-top: 12px; }
 </style>

@@ -63,6 +63,16 @@
               {{ unitHeads.managers_filled.length === 1 ? 'сотруднику' : 'сотрудникам' }}.
             </p>
           </div>
+          <!-- кадровые события (change external-hr-events): деактивации и смены
+               руководителя — что процедура сделает по каждому месту, до применения.
+               Считаны для применения с деактивацией отсутствующих: события деактивации
+               показываются при включённом флаге; без событий блока нет -->
+          <HrEventsBlock v-if="hrEvents.length" :events="hrEvents" :pending="hrPending"
+                         testid="hr-preview" />
+          <p v-if="hrEvents.length && canSeeIncoming" class="muted hr-note">
+            После применения пакет и его последствия — в
+            <router-link to="/admin/incoming" class="ulink" data-testid="hr-incoming-link">«Входящих изменениях»</router-link>.
+          </p>
           <AppTable :value="previewData.preview" size="small">
             <Column v-for="f of previewFields" :key="f" :field="f" :header="f" />
           </AppTable>
@@ -108,14 +118,20 @@ import Column from 'primevue/column'
 import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
-import { importsApi, ORG_UNIT_HEAD_SOURCE, type UnitHeadsPreview } from '../api/endpoints'
+import HrEventsBlock from '../components/HrEventsBlock.vue'
+import { importsApi, ORG_UNIT_HEAD_SOURCE, type HrEvent, type HrEvents,
+  type UnitHeadsPreview } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { staffDetails, staffIdsLink } from '../domain/confirmDetails'
 import { useToast } from 'primevue/usetoast'
+import { useAuth } from '../stores/auth'
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const auth = useAuth()
+/** ссылка на раздел «Входящие изменения» — только тому, кто его видит */
+const canSeeIncoming = auth.can('ROLE_R_AUDIT')
 const types = [
   { value: 'amt', label: 'АМТ-справочник (4 листа)' },
   { value: 'staff', label: 'Кадровая матрица' },
@@ -169,6 +185,15 @@ const unitHeads = computed<UnitHeadsPreview | null>(() => {
   return h.set.length || h.clears_manual.length || h.unresolved.length || h.managers_filled.length
     ? h : null
 })
+/** кадровые события предпросмотра: смены руководителя — всегда; деактивации — только
+ *  когда пакет пойдёт с деактивацией отсутствующих (так их считает сервер) */
+const hrEvents = computed<HrEvent[]>(() => {
+  const h = previewData.value?.hr_events as HrEvents | null | undefined
+  if (!h) return []
+  return h.events.filter((e) => e.kind !== 'deactivated' || deactivateMissing.value)
+})
+const hrPending = computed(() => hrEvents.value
+  .flatMap((e) => e.effects).filter((x) => x.status === 'decision').length)
 
 onMounted(load)
 async function load() { batches.value = await importsApi.list() }
@@ -256,5 +281,7 @@ async function apply() {
 .unit-heads p { margin: 6px 0 2px; }
 .unit-heads ul { margin: 0; padding-left: 22px; }
 .unit-heads .warn { color: #b45309; }
+.hr-note { margin: 0 0 8px; font-size: 0.82rem; }
+.hr-note .ulink { color: #2563eb; text-decoration: none; }
 .preview { margin-top: 16px; }
 </style>

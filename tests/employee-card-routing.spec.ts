@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import PrimeVue from 'primevue/config'
 import ToastService from 'primevue/toastservice'
+import { createPinia, setActivePinia } from 'pinia'
 import { staffApi } from '../src/api/endpoints'
+import { useAuth } from '../src/stores/auth'
 import EmployeeCardView from '../src/views/EmployeeCardView.vue'
 
 // адрес — реактивный, как настоящий route: компонент карточки реиспользуется
@@ -32,7 +34,14 @@ vi.mock('../src/api/endpoints', () => ({
 
 let wrapper: ReturnType<typeof shallowMount> | undefined
 
-function openAt(path: string) {
+/** профиль — PrimeVue Card с именованными слотами: стаб рисует их содержимое (по умолчанию
+ *  стаб — только default-слот, профиль оставался пустым) */
+const CardStub = defineComponent({
+  setup: (_, { slots }) => () => h('div', { 'data-testid': 'card' },
+    [slots.title?.(), slots.content?.(), slots.footer?.(), slots.default?.()]),
+})
+
+function openAt(path: string, role?: string) {
   const [params, query] = path.split('?')
   // /staff/{id}/{tab}?… — hash-режим без ведущего слэша в params
   const [, , id, tab] = params.split('/')
@@ -40,13 +49,20 @@ function openAt(path: string) {
   // в адресах теста один параметр — session=N
   const [key, value] = (query ?? '').split('=')
   routeMock.query = key ? { [key]: value } : {}
+  // хранилище auth — действию администратора «Заменить во всех местах»: роль задаёт тест
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  if (role) {
+    useAuth().me = { id: 1, email: 'admin@itgri.ru', full_name: 'Админ', role, roles: [role],
+      permissions: [] } as never
+  }
   wrapper = shallowMount(EmployeeCardView, {
     global: {
       // карточка берёт useToast при создании — без сервиса PrimeVue падает
-      plugins: [PrimeVue, ToastService],
+      plugins: [PrimeVue, ToastService, pinia],
       // тултип — глобальная директив приложения (main.ts); здесь не нужна
       directives: { tooltip: {} },
-      stubs: { RouterLink: true, teleport: true },
+      stubs: { RouterLink: true, teleport: true, Card: CardStub },
       // стабы рисуют слоты: вкладки-стабы внутри стаба TabList видны тестам прав
       renderStubDefaultSlot: true,
     },
@@ -132,5 +148,29 @@ describe('вкладка «Обзор» — по праву просмотра �
     await flushPromises()
     expect(replaceMock).not.toHaveBeenCalled()
     expect(tabValues()).toContain('overview')
+  })
+})
+
+describe('«Заменить во всех местах» — действие администратора на «Обзоре»', () => {
+  // change external-hr-events: процедура по сотруднику до прихода кадра; сервер пускает
+  // только суперпользователя — кнопка тоже только его роли
+  it('без роли администратора действия нет', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { full_name: 'Тестов Т.Т.', permissions: { profile: true } } as never)
+    openAt('/staff/5', 'employee')
+    await flushPromises()
+    expect(wrapper!.find('[data-testid="employee-replace"]').exists()).toBe(false)
+  })
+
+  it('администратору — кнопка; клик открывает окно замены этого сотрудника', async () => {
+    vi.mocked(staffApi.card).mockResolvedValueOnce(
+      { id: 5, full_name: 'Тестов Т.Т.', permissions: { profile: true } } as never)
+    openAt('/staff/5', 'admin')
+    await flushPromises()
+    expect(wrapper!.find('[data-testid="employee-replace"]').exists()).toBe(true)
+    await wrapper!.find('[data-testid="employee-replace"]').trigger('click')
+    const dialog = wrapper!.findComponent({ name: 'EmployeeReplaceDialog' })
+    expect(dialog.props('visible')).toBe(true)
+    expect(dialog.props('employee')).toEqual({ id: 5, full_name: 'Тестов Т.Т.' })
   })
 })

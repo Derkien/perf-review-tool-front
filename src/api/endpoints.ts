@@ -209,6 +209,8 @@ export type StateTransitionPage = components['schemas']['StateTransitionPage']
 export type StateTransitionFilter = {
   entity_type?: string; entity_id?: number; transition?: string; to_state?: string
   actor?: 'system' | 'user'; period_days?: number; q?: string
+  /** записи, сделанные пакетом импорта (карточка пакета, change external-hr-events) */
+  import_batch_id?: number
   page?: number; page_size?: number
   sort_by?: string; sort_order?: 'asc' | 'desc'
 }
@@ -1349,7 +1351,7 @@ export const adminApi = {
     if (error) raise(error, '/admin/activity')
     return data as ActivityPage
   },
-  async audit(params: { entity?: string; action?: string; q?: string;
+  async audit(params: { entity?: string; action?: string; q?: string; import_batch_id?: number
                         page?: number; page_size?: number
                         sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<AuditPage> {
     const { data, error } = await client.GET('/admin/audit', {
@@ -1435,6 +1437,71 @@ export const importsApi = {
     })
     if (error) raise(error, '/imports/{batch_id}/apply')
     return data as Record<string, unknown>
+  },
+}
+
+// ---- входящие изменения и внешние кадровые события (change external-hr-events) ----
+
+export type IncomingBatch = components['schemas']['IncomingBatchOut']
+export type IncomingCard = components['schemas']['IncomingCardOut']
+/** кадровые события с последствиями по местам — предпросмотр пакета, карточка пакета,
+ *  превью «Заменить во всех местах»: одна форма на три места */
+export type HrEvents = components['schemas']['HrEventsOut']
+export type HrEvent = components['schemas']['HrEventOut']
+export type HrEffect = components['schemas']['HrEffectOut']
+export type HrRef = components['schemas']['EntityRef']
+export type HrPlace = components['schemas']['HrPlaceOut']
+export type HrDecision = components['schemas']['HrDecisionOut']
+
+export const incomingApi = {
+  async list(): Promise<IncomingBatch[]> {
+    const { data, error } = await client.GET('/admin/incoming')
+    if (error) raise(error, '/admin/incoming')
+    return data as IncomingBatch[]
+  },
+  async card(batchId: number): Promise<IncomingCard> {
+    const { data, error } = await client.GET('/admin/incoming/{batch_id}', {
+      params: { path: { batch_id: batchId } },
+    })
+    if (error) raise(error, '/admin/incoming/{batch_id}')
+    return data as IncomingCard
+  },
+}
+
+export const hrEventsApi = {
+  async places(): Promise<HrPlace[]> {
+    const { data, error } = await client.GET('/admin/hr-events/places')
+    if (error) raise(error, '/admin/hr-events/places')
+    return data as HrPlace[]
+  },
+  /** очередь ждущих решений — по всем пакетам и «Заменить во всех местах» */
+  async decisions(): Promise<HrDecision[]> {
+    const { data, error } = await client.GET('/admin/hr-events/decisions')
+    if (error) raise(error, '/admin/hr-events/decisions')
+    return data as HrDecision[]
+  },
+  async decide(decisionId: number, action: 'apply' | 'skip'): Promise<HrDecision> {
+    const path = action === 'apply' ? '/admin/hr-events/decisions/{decision_id}/apply'
+      : '/admin/hr-events/decisions/{decision_id}/skip'
+    const { data, error } = await client.POST(path, {
+      params: { path: { decision_id: decisionId } },
+    })
+    if (error) raise(error, path)
+    return data as HrDecision
+  },
+  async replacePreview(employeeId: number): Promise<HrEvents> {
+    const { data, error } = await client.GET('/admin/hr-events/employees/{employee_id}/replace-preview', {
+      params: { path: { employee_id: employeeId } },
+    })
+    if (error) raise(error, '/admin/hr-events/employees/{employee_id}/replace-preview')
+    return data as HrEvents
+  },
+  async replace(employeeId: number): Promise<HrEvents> {
+    const { data, error } = await client.POST('/admin/hr-events/employees/{employee_id}/replace', {
+      params: { path: { employee_id: employeeId } },
+    })
+    if (error) raise(error, '/admin/hr-events/employees/{employee_id}/replace')
+    return data as HrEvents
   },
 }
 

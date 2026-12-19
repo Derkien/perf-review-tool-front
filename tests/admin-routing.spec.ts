@@ -65,6 +65,16 @@ vi.mock('../src/api/endpoints', () => ({
   },
   reassessmentApi: { launches: vi.fn(async () => []) },
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
+  // раздел «Входящие изменения» (change external-hr-events) монтируется вместе со страницей;
+  // карточка пакета — полный ответ (карточка читает все поля контракта IncomingCardOut)
+  incomingApi: {
+    list: vi.fn(async () => []),
+    card: vi.fn(async () => ({ id: 12, type: 'staff', filename: 'staff.xlsx', status: 'applied',
+      author_email: '', rows_total: 0, rows_ok: 0, conflicts_count: 0, created_at: null,
+      applied_at: null, events: 0, pending: 0, transitions: 0, audit: 0, summary: '',
+      conflicts: [], hr_events: null, decisions: [] })),
+  },
+  hrEventsApi: { decisions: vi.fn(async () => []), places: vi.fn(async () => []) },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String(e),
 }))
@@ -125,6 +135,42 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     expect(w.find('h1').text()).toBe('Права доступа')
     expect(replaceMock).toHaveBeenCalledWith('/admin/rights')
   })
+
+  // сценарий change external-hr-events («Без права раздел не показывается и не монтируется»):
+  // «Входящие изменения» — за правом чтения аудита (карточка пакета собирает журналы)
+  it('«Входящие изменения» без права чтения аудита: панель не монтируется и не спрашивает запретное', async () => {
+    const { incomingApi, hrEventsApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_R_ACTIVITY'])
+    routeState.params = { section: 'incoming' }
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[aria-label="Входящие изменения"]').exists()).toBe(false)
+    expect(incomingApi.list).not.toHaveBeenCalled()
+    expect(hrEventsApi.decisions).not.toHaveBeenCalled()
+  })
+
+  it('/admin/incoming — список пакетов; /admin/incoming/12 — карточка пакета с запросом его id', async () => {
+    const { incomingApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_R_AUDIT'])
+    routeState.params = { section: 'incoming' }
+    const list = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(list.find('h1').text()).toBe('Входящие изменения')
+    expect(list.find('[data-testid="incoming-tab"]').exists()).toBe(true)
+    expect(incomingApi.list).toHaveBeenCalledTimes(1)
+    expect(incomingApi.card).not.toHaveBeenCalled()
+    list.unmount()
+
+    routeState.params = { section: 'incoming', id: '12' }
+    const card = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(card.find('h1').text()).toBe('Входящие изменения')
+    expect(incomingApi.card).toHaveBeenCalledWith(12)
+    expect(card.find('[data-testid="incoming-back"]').exists()).toBe(true)
+    expect(card.find('[data-testid="incoming-tab"]').exists()).toBe(false)
+    // адрес карточки честный — раздел тот же, замены адреса нет
+    expect(replaceMock).not.toHaveBeenCalledWith('/admin/incoming')
+  })
 })
 
 describe('AppLayout: меню админки — группы в боковой колонке (приёмка 16.12)', () => {
@@ -163,7 +209,7 @@ describe('AppLayout: меню админки — группы в боковой 
       .toEqual(['Пользователи и роли', 'Права доступа', 'Оргструктура', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Запуски',
                 'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Активность и аудит',
-                'Уведомления', 'Лог рассылки'])
+                'Входящие изменения', 'Уведомления', 'Лог рассылки'])
     expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
@@ -220,6 +266,8 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(settingsOnly).toContain('Настройки цикла')
     const auditOnly = labels(['ROLE_R_AUDIT'])
     expect(auditOnly).toContain('Активность и аудит')
+    expect(auditOnly).toContain('Входящие изменения')
+    expect(labels(['ROLE_R_ACTIVITY'])).not.toContain('Входящие изменения')
     expect(auditOnly).not.toContain('Пользователи и роли')
     expect(labels(['ROLE_R_ACTIVITY'])).toContain('Активность и аудит')
     expect(labels(['ROLE_R_USERS'])).toContain('Пользователи и роли')

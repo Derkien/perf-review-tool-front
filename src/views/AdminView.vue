@@ -328,6 +328,14 @@
         <TabPanel v-if="open('outbox')" value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
         </TabPanel>
+        <!-- «Входящие изменения» — сущность: список (/admin/incoming), карточка пакета
+             (…/:id). Список живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
+        <TabPanel v-if="open('incoming')" value="incoming" aria-label="Входящие изменения">
+          <KeepAlive include="IncomingTab">
+            <IncomingBatchCard v-if="incomingId" :key="incomingId" :batch-id="incomingId" />
+            <IncomingTab v-else />
+          </KeepAlive>
+        </TabPanel>
         <TabPanel v-if="open('rights')" value="rights" aria-label="Права доступа">
           <p class="muted">
             Матрица прав: роли × пермишены (fixes5). Роль <b>{{ superuserRole }}</b> — неявный
@@ -407,6 +415,8 @@ import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
 import NotificationsTab from '../components/NotificationsTab.vue'
+import IncomingTab from '../components/IncomingTab.vue'
+import IncomingBatchCard from '../components/IncomingBatchCard.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AuditPage, AuditRow, PermissionsCatalog } from '../api/endpoints'
 import { useServerSort } from '../composables/useServerSort'
@@ -437,6 +447,11 @@ const schemasMatrixId = computed(() => {
 const launchEntity = computed(() => String(route.params?.id || ''))
 const launchId = computed(() => launchEntity.value !== 'new' && /^\d+$/.test(launchEntity.value)
   ? Number(launchEntity.value) : 0)
+/** карточка пакета раздела «Входящие изменения»: /admin/incoming/12 */
+const incomingId = computed(() => {
+  const id = String(route.params?.id || '')
+  return /^\d+$/.test(id) ? Number(id) : 0
+})
 // недоступный/чужой раздел в URL — замена на первый доступный (URL остаётся честным)
 watch(activeSection, (s) => {
   if (String(route.params?.section || 'users') !== s) void router.replace(`/admin/${s}`)

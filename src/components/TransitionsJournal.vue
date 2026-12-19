@@ -15,7 +15,7 @@
       </div>
     </div>
     <!-- в окне одной сущности колонки «Сущность» нет — кто это, сказано строкой над таблицей -->
-    <p v-if="embedded && items[0]" class="muted small journal-note" data-testid="sm-entity-caption">
+    <p v-if="embedded && !importBatchId && items[0]" class="muted small journal-note" data-testid="sm-entity-caption">
       {{ items[0].entity_title }} · #{{ items[0].entity_id }}
     </p>
     <AppTable :value="items" size="small" row-key="id" :table-testid="`${testid}-table`" :loading="loading"
@@ -82,10 +82,16 @@
           <div class="muted small">{{ r.actor_name || 'система' }}</div>
         </template>
       </Column>
-      <Column v-if="!embedded" field="entity_title" header="Сущность" sortable style="min-width: 240px">
+      <!-- в карточке пакета сущностей много — колонка «Сущность» остаётся; её название —
+           ссылкой на окно переходов сущности (каждая запись пакета — переходом к сущности) -->
+      <Column v-if="!embedded || importBatchId" field="entity_title" header="Сущность" sortable style="min-width: 240px">
         <template #body="{ data: r }">
           <div class="muted small">{{ typeLabel(r.entity_type) }}</div>
-          <span>{{ r.entity_title }} · #{{ r.entity_id }}</span>
+          <button v-if="importBatchId" type="button" class="ulink" :data-testid="`${testid}-entity-${r.id}`"
+                  @click="openTransitions({ entityType: r.entity_type, entityId: r.entity_id })">
+            {{ r.entity_title }} · #{{ r.entity_id }}
+          </button>
+          <span v-else>{{ r.entity_title }} · #{{ r.entity_id }}</span>
         </template>
       </Column>
       <Column field="transition" header="Переход" sortable style="width: 140px">
@@ -112,8 +118,11 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { computed, onMounted, ref, watch } from 'vue'
 import { statesApi, type StateTransitionPage, type StateTransitionRow } from '../api/endpoints'
+import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { useServerSort } from '../composables/useServerSort'
+
+const { open: openTransitions } = useEntityTransitions()
 
 const props = withDefaults(defineProps<{
   /** заголовок панели; null — несёт страница раздела (без второго такого же) */
@@ -124,9 +133,11 @@ const props = withDefaults(defineProps<{
   entityId?: number | null
   /** окно переходов одной сущности: без шапки панели, колонки «Сущность», фильтра типа и чипа */
   embedded?: boolean
+  /** пакет импорта (карточка пакета): переходы, сделанные применением пакета */
+  importBatchId?: number | null
   testid?: string
 }>(), { title: 'Журнал переходов', entityType: undefined, entityId: null, embedded: false,
-  testid: 'sm-journal' })
+  importBatchId: null, testid: 'sm-journal' })
 
 const emit = defineEmits<{ (e: 'clear-entity'): void }>()
 
@@ -202,6 +213,7 @@ async function load() {
       actor: fActor.value || undefined,
       period_days: fPeriod.value || undefined,
       q: fQ.value.trim() || undefined,
+      import_batch_id: props.importBatchId || undefined,
       page: page.value, page_size: PAGE_SIZE, ...sort.query(),
     })
     items.value = res.items
@@ -249,4 +261,7 @@ onMounted(() => { void ensure(); void load() })
 <style scoped>
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
+button.ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+  text-align: left; color: #2563eb; text-decoration: none; }
+button.ulink:hover { text-decoration: underline; }
 </style>

@@ -119,6 +119,7 @@ export interface paths {
          * List Audit
          * @description Журнал аудита: типовая обвязка списков — страница, сортировка, фильтры по
          *     колонкам; варианты сущности и действия — с числом строк (списки выбора фильтров).
+         *     import_batch_id — записи, сделанные пакетом импорта (карточка пакета).
          */
         get: operations["list_audit_api_v1_admin_audit_get"];
         put?: never;
@@ -602,6 +603,170 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/hr-events/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending Decisions
+         * @description Очередь ждущих решений — по всем пакетам и «Заменить во всех местах».
+         */
+        get: operations["pending_decisions_api_v1_admin_hr_events_decisions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hr-events/decisions/{decision_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Decision
+         * @description Применить ждущее решение: последствие исполняется как процедурой — аудит,
+         *     смена состояния — в журнал переходов.
+         */
+        post: operations["apply_decision_api_v1_admin_hr_events_decisions__decision_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hr-events/decisions/{decision_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip Decision
+         * @description Пропустить ждущее решение: ничего не меняется, в аудите — кто пропустил.
+         */
+        post: operations["skip_decision_api_v1_admin_hr_events_decisions__decision_id__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hr-events/employees/{employee_id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace
+         * @description «Заменить во всех местах» — применить: решения системы заменены, кадры и
+         *     собственные сессии сотрудника не тронуты.
+         */
+        post: operations["replace_api_v1_admin_hr_events_employees__employee_id__replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hr-events/employees/{employee_id}/replace-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replace Preview
+         * @description «Заменить во всех местах» — превью: места, где сотрудник стоит, и что
+         *     произойдёт по каждому; ничего не меняет.
+         */
+        get: operations["replace_preview_api_v1_admin_hr_events_employees__employee_id__replace_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/hr-events/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Places
+         * @description Таблица режимов: место, что делает процедура, переключается ли, текущий режим.
+         */
+        get: operations["places_api_v1_admin_hr_events_places_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/incoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Incoming
+         * @description Последние 50 пакетов — список раздела «Входящие изменения».
+         */
+        get: operations["list_incoming_api_v1_admin_incoming_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/incoming/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Incoming Card
+         * @description Карточка пакета: автор, статус, строки, резюме, конфликты, события пакета,
+         *     решения по нему (ждущие и закрытые).
+         */
+        get: operations["incoming_card_api_v1_admin_incoming__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/launches/{launch_id}/cancel": {
         parameters: {
             query?: never;
@@ -817,7 +982,8 @@ export interface paths {
          * State Transitions
          * @description Журнал переходов (требует ROLE_R_AUDIT — как журнал аудита): страница типовой
          *     обвязкой, фильтры по колонкам; числа фильтров считаются под остальными фильтрами —
-         *     свой фильтр число не меняет.
+         *     свой фильтр число не меняет. import_batch_id — переходы, сделанные пакетом импорта
+         *     (карточка пакета, change external-hr-events).
          */
         get: operations["state_transitions_api_v1_admin_state_transitions_get"];
         put?: never;
@@ -3732,6 +3898,17 @@ export interface components {
             /** Salary Total */
             salary_total: number;
         };
+        /** EntityRef */
+        EntityRef: {
+            /** Employee Id */
+            employee_id?: number | null;
+            /** Entity Id */
+            entity_id: number;
+            /** Entity Type */
+            entity_type: string;
+            /** Title */
+            title: string;
+        };
         /** FinalizeIn */
         FinalizeIn: {
             /** Borderline Flag */
@@ -3759,6 +3936,185 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HrDecisionOut */
+        HrDecisionOut: {
+            /** Count */
+            count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Employee Id */
+            employee_id: number;
+            /** Employee Name */
+            employee_name: string;
+            /** Id */
+            id: number;
+            /** Import Batch Id */
+            import_batch_id: number | null;
+            /** Kind */
+            kind: string;
+            /** New Manager Id */
+            new_manager_id: number | null;
+            /** New Manager Name */
+            new_manager_name: string;
+            /** Old Manager Id */
+            old_manager_id: number | null;
+            /** Old Manager Name */
+            old_manager_name: string;
+            /** Place */
+            place: string;
+            /** Place Title */
+            place_title: string;
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+        };
+        /** HrEffectOut */
+        HrEffectOut: {
+            /** Count */
+            count: number;
+            /** Decision Id */
+            decision_id?: number | null;
+            /** Mode */
+            mode: string;
+            /** Place */
+            place: string;
+            /** Place Title */
+            place_title: string;
+            /** Refs */
+            refs: components["schemas"]["EntityRef"][];
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+        };
+        /** HrEventOut */
+        HrEventOut: {
+            /** Effects */
+            effects: components["schemas"]["HrEffectOut"][];
+            /** Employee Id */
+            employee_id: number;
+            /** Employee Name */
+            employee_name: string;
+            /** Kind */
+            kind: string;
+            /** New Manager Id */
+            new_manager_id: number | null;
+            /** New Manager Name */
+            new_manager_name: string;
+            /** Old Manager Id */
+            old_manager_id: number | null;
+            /** Old Manager Name */
+            old_manager_name: string;
+        };
+        /** HrEventsOut */
+        HrEventsOut: {
+            /** Events */
+            events: components["schemas"]["HrEventOut"][];
+            /** Pending */
+            pending: number;
+        };
+        /** HrPlaceOut */
+        HrPlaceOut: {
+            /** Code */
+            code: string;
+            /** Does */
+            does: string;
+            /** Mode */
+            mode: string;
+            /** Switchable */
+            switchable: boolean;
+            /** Title */
+            title: string;
+        };
+        /** IncomingBatchOut */
+        IncomingBatchOut: {
+            /** Applied At */
+            applied_at: string | null;
+            /** Audit */
+            audit: number;
+            /** Author Email */
+            author_email: string;
+            /** Conflicts Count */
+            conflicts_count: number;
+            /** Created At */
+            created_at: string | null;
+            /** Events */
+            events: number;
+            /** Filename */
+            filename: string;
+            /** Id */
+            id: number;
+            /** Pending */
+            pending: number;
+            /** Rows Ok */
+            rows_ok: number;
+            /** Rows Total */
+            rows_total: number;
+            /** Status */
+            status: string;
+            /** Transitions */
+            transitions: number;
+            /** Type */
+            type: string;
+        };
+        /** IncomingCardOut */
+        IncomingCardOut: {
+            /** Applied At */
+            applied_at: string | null;
+            /** Audit */
+            audit: number;
+            /** Author Email */
+            author_email: string;
+            /** Conflicts */
+            conflicts: {
+                [key: string]: unknown;
+            }[];
+            /** Conflicts Count */
+            conflicts_count: number;
+            /** Created At */
+            created_at: string | null;
+            /** Decisions */
+            decisions: components["schemas"]["HrDecisionOut"][];
+            /** Events */
+            events: number;
+            /** Filename */
+            filename: string;
+            hr_events: components["schemas"]["HrEventsOut"] | null;
+            /** Id */
+            id: number;
+            /** Pending */
+            pending: number;
+            /** Rows Ok */
+            rows_ok: number;
+            /** Rows Total */
+            rows_total: number;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: string;
+            /** Transitions */
+            transitions: number;
+            /** Type */
+            type: string;
         };
         /** ItemIn */
         ItemIn: {
@@ -4668,6 +5024,7 @@ export interface operations {
                 entity?: string | null;
                 action?: string | null;
                 q?: string | null;
+                import_batch_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -5470,6 +5827,221 @@ export interface operations {
             };
         };
     };
+    pending_decisions_api_v1_admin_hr_events_decisions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrDecisionOut"][];
+                };
+            };
+        };
+    };
+    apply_decision_api_v1_admin_hr_events_decisions__decision_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrDecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_decision_api_v1_admin_hr_events_decisions__decision_id__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrDecisionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_api_v1_admin_hr_events_employees__employee_id__replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrEventsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_preview_api_v1_admin_hr_events_employees__employee_id__replace_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrEventsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    places_api_v1_admin_hr_events_places_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrPlaceOut"][];
+                };
+            };
+        };
+    };
+    list_incoming_api_v1_admin_incoming_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingBatchOut"][];
+                };
+            };
+        };
+    };
+    incoming_card_api_v1_admin_incoming__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingCardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_launch_api_v1_admin_launches__launch_id__cancel_post: {
         parameters: {
             query?: never;
@@ -5771,6 +6343,7 @@ export interface operations {
                 actor?: ("system" | "user") | null;
                 period_days?: number | null;
                 q?: string | null;
+                import_batch_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
