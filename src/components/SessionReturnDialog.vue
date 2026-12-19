@@ -90,7 +90,7 @@ async function submit() {
 .return-form { display: flex; flex-direction: column; gap: 10px; }
 .return-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .side-opt { flex-direction: row !important; align-items: center; gap: 8px !important;
-  cursor: pointer; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 8px; }
+  cursor: pointer; padding: 6px 10px; border: 1px solid var(--t-border); border-radius: 8px; }
 .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
 .w100 { width: 100%; box-sizing: border-box; }
 .small { font-size: 0.78rem; }

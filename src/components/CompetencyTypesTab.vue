@@ -184,6 +184,6 @@ async function toggleActive(t: CompetencyTypeAllRow) {
 .type-form { display: flex; flex-direction: column; gap: 10px; }
 .type-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
 .type-form .switch-row { flex-direction: row; align-items: center; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

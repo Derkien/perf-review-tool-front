@@ -42,11 +42,11 @@ const ratingOptions = [
 </script>
 
 <style scoped>
-.ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.ach { border: 1px solid var(--t-border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
 .ach-head { display: flex; justify-content: space-between; align-items: center; }
 .w100 { width: 100%; box-sizing: border-box; }
-.counter { text-align: right; font-size: 0.75rem; color: #64748b; margin-top: 2px; }
-.counter.over { color: #dc2626; font-weight: 700; }
+.counter { text-align: right; font-size: 0.75rem; color: var(--t-text-subtle); margin-top: 2px; }
+.counter.over { color: var(--t-danger); font-weight: 700; }
 .self-rating { display: flex; gap: 10px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
 .rating-select { min-width: 280px; }
 .add-btn { margin-top: 4px; }

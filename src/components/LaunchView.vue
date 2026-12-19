@@ -176,12 +176,12 @@ async function cancelLaunch() {
 .back { align-self: flex-start; margin-bottom: 8px; }
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .summary { margin: 0 0 12px; }
-.skipped { border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
+.skipped { border: 1px solid var(--t-warn-band); background: var(--t-warn-tint); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
 .skipped h3 { margin: 0 0 6px; font-size: .95rem; }
 .skipped ul { margin: 0; padding-left: 18px; }
 .skipped li { margin: 2px 0; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

@@ -177,7 +177,7 @@ onBeforeUnmount(() => widthObserve.disconnect())
    Правило — только «текущим» таблицам (app-table-flow, см. скрипт): у таблиц с
    прокруткой внутри заголовки прибиты самим PrimeVue */
 .app-table-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
-  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px;
+  background: var(--t-surface-alt-2); border: 1px solid var(--t-border); border-radius: 10px; padding: 8px 10px;
   position: sticky; top: 0; z-index: 5; }
 .app-table-flow :deep(.p-datatable > .p-datatable-table-container) { overflow: visible !important; }
 .app-table-flow :deep(.p-datatable-thead) {
@@ -185,7 +185,7 @@ onBeforeUnmount(() => widthObserve.disconnect())
 .app-table-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .app-table-count { margin-left: auto; white-space: nowrap; }
 .app-table-empty { padding: 18px 4px; text-align: left; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 /* компактная плотность: минимум ширины колонки задаёт содержимое — отступы ячейки
    плотнее, чтобы все колонки (и «Действия») влезли в панель на 1440. Селектор с двумя
@@ -203,11 +203,11 @@ onBeforeUnmount(() => widthObserve.disconnect())
 .app-table-filters :deep(.f-field.wide),
 .app-table-filters :deep(.f-search.wide) { width: 320px; }
 .app-table-filters :deep(.f-search) { width: 280px; min-width: 210px; display: flex;
-  align-items: center; gap: 6px; border: 1px solid #e2e8f0; border-radius: 8px;
-  padding: 4px 8px; background: #fff; }
+  align-items: center; gap: 6px; border: 1px solid var(--t-border); border-radius: 8px;
+  padding: 4px 8px; background: var(--t-surface); }
 .app-table-filters :deep(.w100) { width: 100%; }
 .app-table-filters :deep(.value-chip) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+  background: var(--t-primary-tint); border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
 .app-table-filters :deep(.value-chip .pi-times) { cursor: pointer; font-size: .75rem; }
 @media (max-width: 800px) {
   /* узкий экран (openspec: adaptive-layout): широкая таблица прокручивается внутри

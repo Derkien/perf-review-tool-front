@@ -208,9 +208,9 @@ async function saveSelfEdit(draft: { text: string; self_rating?: string | null }
 </script>
 
 <style scoped>
-.kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; }
-.kv span { color: #64748b; flex-shrink: 0; }
-.person-link { color: #2563eb; text-decoration: none; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--t-border); }
+.kv span { color: var(--t-text-subtle); flex-shrink: 0; }
+.person-link { color: var(--t-primary); text-decoration: none; }
 .person-link:hover { text-decoration: underline; }
 .profile-actions { display: flex; justify-content: flex-start; padding-top: 12px; }
 </style>

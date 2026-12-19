@@ -29,11 +29,11 @@ withDefaults(defineProps<{
 
 <style scoped>
 /* янтарные — гейт включён и задания; серый замок — гейт выключен */
-.sm-badge circle { fill: #fef3c7; stroke: #d97706; stroke-width: 1; }
-.sm-badge-body { fill: #92400e; }
-.sm-badge-shackle { fill: none; stroke: #92400e; stroke-width: 1.3; }
-.sm-badge-i { font-size: 8px; font-weight: 700; fill: #92400e; }
-.sm-badge.gate[data-on="false"] circle { fill: #f1f5f9; stroke: #94a3b8; }
-.sm-badge.gate[data-on="false"] .sm-badge-body { fill: #64748b; }
-.sm-badge.gate[data-on="false"] .sm-badge-shackle { stroke: #64748b; }
+.sm-badge circle { fill: var(--t-warn-tint-2); stroke: var(--t-warn-bright); stroke-width: 1; }
+.sm-badge-body { fill: var(--t-warn-strong); }
+.sm-badge-shackle { fill: none; stroke: var(--t-warn-strong); stroke-width: 1.3; }
+.sm-badge-i { font-size: 8px; font-weight: 700; fill: var(--t-warn-strong); }
+.sm-badge.gate[data-on="false"] circle { fill: var(--t-surface-alt); stroke: var(--t-text-faint); }
+.sm-badge.gate[data-on="false"] .sm-badge-body { fill: var(--t-text-subtle); }
+.sm-badge.gate[data-on="false"] .sm-badge-shackle { stroke: var(--t-text-subtle); }
 </style>

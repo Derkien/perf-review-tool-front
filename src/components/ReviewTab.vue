@@ -144,6 +144,7 @@ import { errMsg } from '../api/errors'
 import { stageLabel } from '../domain/cycle'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
+import { letterColor } from '../domain/gradeColors'
 
 const props = defineProps<{ employeeId: string | number; limits: PublicSettings }>()
 const emit = defineEmits<{
@@ -169,10 +170,6 @@ const cycleOptions = computed(() => cycles.value.map((c: any) => ({
   label: `${c.name}${c.period_end ? ' · ' + c.period_end.slice(0, 10) : ''} · ${stageLabel(c.stage)}`,
 })))
 
-function letterColor(l?: string | null): string {
-  const c = (l || ' ')[0]
-  return { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }[c] || '#334155'
-}
 
 async function openResult(cycleId: number) {
   selectedCycle.value = cycleId
@@ -227,13 +224,13 @@ onMounted(async () => {
 <style scoped>
 .review-wrap { max-width: 640px; }
 .review-selector { margin-bottom: 12px; }
-.radar-link { color: #2563eb; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-.radar-link:hover { text-decoration: underline; color: #1d4ed8; }
+.radar-link { color: var(--t-primary); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.radar-link:hover { text-decoration: underline; color: var(--t-primary-strong); }
 .ach-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #e2e8f0; }
-.kv span { color: #64748b; flex-shrink: 0; }
+.kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--t-border); }
+.kv span { color: var(--t-text-subtle); flex-shrink: 0; }
 .edit-line { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .w100 { width: 100%; box-sizing: border-box; }
 .small { font-size: 0.78rem; }

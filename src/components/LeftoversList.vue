@@ -24,8 +24,8 @@ defineEmits<{ (e: 'open', item: UserImpactLeftover): void }>()
   flex-direction: column; gap: 2px; }
 /* отступ, а не пробел в разметке: Vue (whitespace: condense) выбрасывает перенос
    строки между элементами — ссылка приклеивалась к числу («1открыть») */
-.ulink { color: #2563eb; text-decoration: none; margin-left: 6px; }
+.ulink { color: var(--t-primary); text-decoration: none; margin-left: 6px; }
 .ulink:hover { text-decoration: underline; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

@@ -221,12 +221,12 @@ onMounted(reload)
 </script>
 
 <style scoped>
-.kind-icon { color: #2563eb; }
+.kind-icon { color: var(--t-primary); }
 .n-text { min-width: 240px; }
 .n-title { font-weight: 600; overflow-wrap: anywhere; }
 .n-body { overflow-wrap: anywhere; }
 /* непрочитанная строка выделяется, как выделялась в карточках (голубой фон) */
-:deep(tr.row-unread > td) { background: #eff6ff; }
+:deep(tr.row-unread > td) { background: var(--t-primary-tint); }
 @media (max-width: 800px) {
   /* телефон: колонка «Прочитано» скрыта — непрочитанное видно подсветкой строки
      и плашкой «Непрочитанные»; остальное прокручивается внутри блока */

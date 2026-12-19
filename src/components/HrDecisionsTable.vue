@@ -105,8 +105,8 @@ async function decide(d: HrDecision, action: 'apply' | 'skip') {
 
 <style scoped>
 .row-actions { display: flex; gap: 6px; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

@@ -302,17 +302,17 @@ async function load() {
 .toolbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .wf-nowrap { white-space: nowrap; }
 .resp-more { margin-left: 6px; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 button.ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left; }
 /* путь настройки: четыре шага в ряд; закрытый — зелёный, незакрытый — с числом и действием.
    auto-fit: на узком экране шаги переносятся, а не сжимаются в узкую полосу */
 .setup-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 10px; list-style: none; padding: 0; margin: 0 0 12px; }
-.setup-path .step { display: flex; flex-direction: column; gap: 4px; border: 1px solid #fde68a; background: #fffbeb; border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
-.setup-path .step.done { border-color: #bbf7d0; background: #f0fdf4; }
-.step-name { font-weight: 600; color: #1e293b; }
-.step-state { color: #475569; }
-.step-state.bad { color: #b91c1c; }
+.setup-path .step { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--t-warn-band); background: var(--t-warn-tint); border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
+.setup-path .step.done { border-color: var(--t-success-band); background: var(--t-success-tint); }
+.step-name { font-weight: 600; color: var(--t-text-2); }
+.step-state { color: var(--t-text-muted); }
+.step-state.bad { color: var(--t-danger-strong); }
 </style>

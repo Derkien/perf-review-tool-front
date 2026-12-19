@@ -329,6 +329,6 @@ onMounted(async () => {
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .wf-nowrap { white-space: nowrap; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

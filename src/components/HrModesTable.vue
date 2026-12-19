@@ -109,8 +109,8 @@ onMounted(load)
 
 <style scoped>
 .state { margin: 8px 0; }
-.state-error { color: #b91c1c; }
+.state-error { color: var(--t-danger-strong); }
 .ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
-  color: #2563eb; text-decoration: none; }
+  color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 </style>

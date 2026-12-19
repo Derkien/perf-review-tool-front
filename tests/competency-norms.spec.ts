@@ -310,8 +310,9 @@ describe('RadarChart: обе стороны пары на радаре срав�
     expect(byName[`${second} · руководитель`].lineStyle).toEqual({ type: 'dashed', color: '#0d9488' })
     expect(byName[`${second} · самооценка`].lineStyle).toEqual({ color: '#0d9488' })
     // легенда echarts — включатель контуров: клик по подписи стороны скрывает её
-    // до обратного клика (selectedMode по умолчанию); подписи — внизу, в одну строку
-    expect(option.legend).toEqual({ bottom: 0 })
+    // до обратного клика (selectedMode по умолчанию); подписи — внизу, в одну строку,
+    // цвет подписей — по действующей теме (в тестах — светлой)
+    expect(option.legend).toEqual({ bottom: 0, textStyle: { color: '#475569' } })
   })
 
   it('системные пункты самооценки — отдельная полая линия «по норме грейда»', async () => {

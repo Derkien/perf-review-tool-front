@@ -393,7 +393,7 @@ async function closeReview() {
 .res-option { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
 .res-option :deep(.p-radiobutton) { margin-top: 2px; }
 .res-text { display: flex; flex-direction: column; }
-.res-label { font-weight: 600; color: #334155; }
+.res-label { font-weight: 600; color: var(--t-text-3); }
 .summary { margin: 0 0 10px; }
 .mark-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .mark-row { display: flex; align-items: center; gap: 8px; }
@@ -405,16 +405,16 @@ async function closeReview() {
 .note { line-height: 1.35; text-align: left; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
-  font-size: 0.85rem; font-weight: 600; color: #334155; }
+  font-size: 0.85rem; font-weight: 600; color: var(--t-text-3); }
 .field-label .muted { font-weight: 400; }
 .counter { margin-left: auto; }
-.req { color: #dc2626; }
-.warn { color: #b45309; }
+.req { color: var(--t-danger); }
+.warn { color: var(--t-warn); }
 .edit-facts { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
 .edit-facts > div { display: flex; gap: 12px; font-size: 0.875rem; }
-.edit-facts span { flex-shrink: 0; width: 70px; color: #64748b; }
-.edit-facts b { color: #0f172a; }
+.edit-facts span { flex-shrink: 0; width: 70px; color: var(--t-text-subtle); }
+.edit-facts b { color: var(--t-text); }
 .w100 { width: 100%; }
 .small { font-size: 0.78rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 </style>

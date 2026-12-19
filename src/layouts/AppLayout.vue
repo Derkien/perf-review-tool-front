@@ -52,6 +52,7 @@
             <i class="pi pi-exclamation-triangle" />
             <span v-if="errCount > 0" class="topbar-count danger" data-testid="error-count">{{ errCount }}</span>
           </button>
+          <ThemeToggle />
           <button type="button" class="topbar-btn avatar-btn" aria-label="Мой профиль"
                   v-tooltip.bottom="'Мой профиль'" @click="goProfile">
             {{ initials }}
@@ -86,6 +87,7 @@ import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import EntityTransitionsDialog from '../components/EntityTransitionsDialog.vue'
+import ThemeToggle from '../components/ThemeToggle.vue'
 import { useNarrowScreen } from '../composables/useNarrowScreen'
 
 const auth = useAuth()
@@ -238,34 +240,34 @@ async function goProfile() {
 <style scoped>
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
-  width: 230px; background: #1e293b; color: #e2e8f0; display: flex; flex-direction: column;
+  width: 230px; background: var(--t-ink-2); color: var(--t-on-ink); display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh;
 }
-.brand { font-weight: 700; font-size: 1.1rem; padding: 18px 16px; color: #fff; }
+.brand { font-weight: 700; font-size: 1.1rem; padding: 18px 16px; color: var(--t-on-color); }
 .menu { list-style: none; padding: 0; margin: 8px 0; flex: 1; }
 .menu a, .menu-back {
-  display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: #cbd5e1;
+  display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: var(--t-on-ink-soft);
   text-decoration: none; font-size: 0.92rem;
 }
-.menu a.active, .menu a:hover, .menu-back:hover { background: #334155; color: #fff; }
+.menu a.active, .menu a:hover, .menu-back:hover { background: var(--t-ink-3); color: var(--t-on-color); }
 .menu-back { background: none; border: 0; cursor: pointer; font-family: inherit; width: 100%; text-align: left; }
 .admin-menu { margin: 0; padding-bottom: 10px; overflow-y: auto; }
 .menu-caption { padding: 4px 16px 6px; font-size: .72rem; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; color: #94a3b8; }
+  text-transform: uppercase; color: var(--t-on-ink-muted); }
 /* PanelMenu в тёмной колонке: цвета темы — переменные компонента, заданные на его корне */
 .admin-nav {
   --p-panelmenu-gap: 0;
   --p-panelmenu-panel-background: transparent;
   --p-panelmenu-panel-border-color: transparent;
   --p-panelmenu-panel-padding: 0;
-  --p-panelmenu-panel-color: #cbd5e1;
-  --p-panelmenu-item-color: #cbd5e1;
-  --p-panelmenu-item-focus-background: #334155;
-  --p-panelmenu-item-focus-color: #fff;
-  --p-panelmenu-item-icon-color: #94a3b8;
-  --p-panelmenu-item-icon-focus-color: #fff;
-  --p-panelmenu-submenu-icon-color: #94a3b8;
-  --p-panelmenu-submenu-icon-focus-color: #fff;
+  --p-panelmenu-panel-color: var(--t-on-ink-soft);
+  --p-panelmenu-item-color: var(--t-on-ink-soft);
+  --p-panelmenu-item-focus-background: var(--t-ink-3);
+  --p-panelmenu-item-focus-color: var(--t-on-color);
+  --p-panelmenu-item-icon-color: var(--t-text-faint);
+  --p-panelmenu-item-icon-focus-color: var(--t-on-color);
+  --p-panelmenu-submenu-icon-color: var(--t-text-faint);
+  --p-panelmenu-submenu-icon-focus-color: var(--t-on-color);
   --p-panelmenu-item-padding: 9px 14px;
   --p-panelmenu-item-gap: 8px;
   --p-panelmenu-submenu-indent: 34px;
@@ -273,19 +275,19 @@ async function goProfile() {
 }
 .admin-nav :deep(.p-panelmenu-header-content),
 .admin-nav :deep(.p-panelmenu-item-content) { border-radius: 0; }
-.admin-nav :deep(.p-panelmenu-header-label) { color: #fff; font-weight: 600; }
+.admin-nav :deep(.p-panelmenu-header-label) { color: var(--t-on-color); font-weight: 600; }
 /* группы раскрываются без анимации: высота колонки сразу окончательная — текущий пункт
    доводится до глаз при входе, а не в середине анимации */
 .admin-nav :deep(.p-collapsible-enter-active),
 .admin-nav :deep(.p-collapsible-leave-active) { animation: none; }
 .admin-nav :deep(.p-panelmenu-item.is-current > .p-panelmenu-item-content) {
-  background: #334155; color: #fff; box-shadow: inset 3px 0 0 #818cf8;
+  background: var(--t-ink-3); color: var(--t-on-color); box-shadow: inset 3px 0 0 var(--t-violet-light);
 }
 .sidebar-footer { padding: 14px 16px; }
 .content { flex: 1; min-width: 0; }
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 20px; background: #fff; border-bottom: 1px solid #e2e8f0;
+  padding: 10px 20px; background: var(--t-surface); border-bottom: 1px solid var(--t-border);
 }
 .flex { display: flex; } .gap-8 { gap: 12px; } .align-center { align-items: center; }
 /* иконки шапки — настоящие кнопки с единой целью 40×40 (доступность и тач) */
@@ -294,23 +296,23 @@ async function goProfile() {
   min-width: 40px; min-height: 40px; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: 50%; cursor: pointer;
-  color: #334155; font-family: inherit; font-size: 1.05rem; user-select: none;
+  color: var(--t-text-3); font-family: inherit; font-size: 1.05rem; user-select: none;
 }
-.topbar-btn:hover { background: #f1f5f9; }
-.topbar-btn.muted { color: #94a3b8; }
-.topbar-btn.muted:hover { color: #475569; background: none; }
+.topbar-btn:hover { background: var(--t-surface-alt); }
+.topbar-btn.muted { color: var(--t-text-faint); }
+.topbar-btn.muted:hover { color: var(--t-text-muted); background: none; }
 /* счётчик в углу кнопки шапки: непрочитанные — янтарный, ошибки — красный (цвета
   _badge темы), число — до трёх знаков */
 .topbar-count {
   position: absolute; top: 1px; right: 0; min-width: 17px; height: 17px; padding: 0 4px;
-  border-radius: 9px; background: var(--p-badge-warn-background, #f59e0b); color: #fff;
+  border-radius: 9px; background: var(--p-badge-warn-background, var(--t-warn-bright)); color: var(--t-on-color);
   font-size: .68rem; font-weight: 700; line-height: 17px; text-align: center;
   pointer-events: none;
 }
-.topbar-count.danger { background: var(--p-badge-danger-background, #ef4444); }
+.topbar-count.danger { background: var(--p-badge-danger-background, var(--t-danger-solid)); }
 /* аватар — та же цель 40×40, но фирменный круг с инициалами */
-.topbar-btn.avatar-btn { background: #3b82f6; color: #fff; font-size: 0.8rem; font-weight: 700; }
-.topbar-btn.avatar-btn:hover { background: #2563eb; }
+.topbar-btn.avatar-btn { background: var(--t-primary-soft); color: var(--t-on-color); font-size: 0.8rem; font-weight: 700; }
+.topbar-btn.avatar-btn:hover { background: var(--t-primary-solid); }
 @media (max-width: 800px) {
   /* колонка — выдвижная панель (openspec: adaptive-layout): прибита к левому краю
      поверх контента, скрыта сдвигом, «Меню» выдвигает; содержимое занимает всю ширину */
@@ -318,7 +320,7 @@ async function goProfile() {
     position: fixed; left: 0; top: 0; bottom: 0; width: 230px; z-index: 60;
     transform: translateX(-105%); transition: transform 0.2s ease;
   }
-  .sidebar.open { transform: translateX(0); box-shadow: 0 8px 24px rgba(15, 23, 42, .3); }
-  .menu-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .45); }
+  .sidebar.open { transform: translateX(0); box-shadow: 0 8px 24px rgba(var(--t-shadow-rgb), .3); }
+  .menu-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(var(--t-shadow-rgb), .45); }
 }
 </style>

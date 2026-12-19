@@ -691,12 +691,12 @@ async function saveRules() {
 
 <style scoped>
 .assign-row { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .settings label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
 .small { font-size: 0.78rem; }
-.diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: #f8fafc; padding: 6px; border-radius: 6px; }
+.diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: var(--t-surface-alt-2); padding: 6px; border-radius: 6px; }
 .delegate-block { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .delegate-block label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
 </style>

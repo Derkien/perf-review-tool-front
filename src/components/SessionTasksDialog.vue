@@ -65,7 +65,7 @@ const header = computed(() =>
 
 <style scoped>
 .head { margin: 0 0 8px; }
-.ulink { color: #1d4ed8; text-decoration: underline; }
-.muted { color: #64748b; }
+.ulink { color: var(--t-primary-strong); text-decoration: underline; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

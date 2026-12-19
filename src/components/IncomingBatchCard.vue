@@ -199,13 +199,13 @@ onMounted(() => { void ensure(); void load() })
 <style scoped>
 .back { display: inline-block; margin-bottom: 8px; }
 .ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left;
-  color: #2563eb; text-decoration: none; }
-a.ulink { color: #2563eb; }
+  color: var(--t-primary); text-decoration: none; }
+a.ulink { color: var(--t-primary); }
 .ulink:hover { text-decoration: underline; }
 .summary { white-space: pre-line; margin: 4px 0 0; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 .conflicts { margin: 0; padding-left: 20px; font-size: 0.85rem; }
-.diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: #f8fafc; padding: 6px;
+.diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: var(--t-surface-alt-2); padding: 6px;
   border-radius: 6px; }
 </style>

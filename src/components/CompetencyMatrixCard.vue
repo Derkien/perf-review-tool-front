@@ -1159,24 +1159,24 @@ async function markReady() {
 .acts { display: flex; gap: 8px; }
 .resp-list { display: flex; flex-direction: column; gap: 2px; }
 .resp { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.resp-role { font-size: 0.78rem; color: #64748b; }
-.resp-role.acting { color: #0f172a; font-weight: 600; }
-.resp-role.bad { color: #b45309; }
+.resp-role { font-size: 0.78rem; color: var(--t-text-subtle); }
+.resp-role.acting { color: var(--t-text); font-weight: 600; }
+.resp-role.bad { color: var(--t-warn); }
 .panel-title { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.items-list { border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 12px; }
+.items-list { border: 1px solid var(--t-border); border-radius: 8px; padding: 4px 12px; }
 /* пункт — раскрытие описаний по грейдам (только чтение) */
 .item-row summary { display: flex; gap: 12px; align-items: baseline; padding: 6px 0; cursor: pointer; list-style: none; }
 .item-row summary::-webkit-details-marker { display: none; }
-.item-row summary::after { content: '▾'; color: #94a3b8; margin-left: auto; }
+.item-row summary::after { content: '▾'; color: var(--t-text-faint); margin-left: auto; }
 .item-row[open] summary::after { content: '▴'; }
 .item-name { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ord { color: #64748b; }
+.ord { color: var(--t-text-subtle); }
 .levels { margin: 0 0 8px 22px; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px;
   font-size: 0.85rem; }
 .levels dt { font-weight: 600; }
-.levels dd { margin: 0; color: #334155; }
+.levels dd { margin: 0; color: var(--t-text-3); }
 .demo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 8px; }
-.demo-table { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; align-self: start; }
+.demo-table { border: 1px solid var(--t-border); border-radius: 8px; padding: 8px 12px; align-self: start; }
 .demo-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
 .assessors-body { display: flex; flex-direction: column; gap: 12px; }
 .failed-list { margin: 4px 0 0 18px; padding: 0; }
@@ -1185,17 +1185,17 @@ async function markReady() {
 .assign-row .grow { flex: 1; min-width: 180px; }
 .assign-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .assign-filters .f { width: 170px; }
-.ord-role { font-size: 0.78rem; color: #64748b; }
-.ord-role.acting { color: #0f172a; font-weight: 600; }
+.ord-role { font-size: 0.78rem; color: var(--t-text-subtle); }
+.ord-role.acting { color: var(--t-text); font-weight: 600; }
 .col-head { display: inline-flex; align-items: center; gap: 6px; }
 .tag-nowrap { white-space: nowrap; }
-.awaiting { margin-top: 4px; font-size: 0.8rem; color: #b45309;
+.awaiting { margin-top: 4px; font-size: 0.8rem; color: var(--t-warn);
   display: flex; flex-direction: column; gap: 2px; }
-.awaiting a { color: #2563eb; text-decoration: none; }
+.awaiting a { color: var(--t-primary); text-decoration: none; }
 .awaiting a:hover { text-decoration: underline; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

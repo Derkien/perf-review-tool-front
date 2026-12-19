@@ -4,8 +4,9 @@
       <span>{{ points[0]?.label }}</span><span>{{ points[points.length-1]?.label }}</span>
     </div>
     <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`">
-      <polyline :points="polyline" fill="none" :stroke="color" stroke-width="2" />
-      <circle v-for="(p, i) in pts" :key="i" :cx="p.x" :cy="p.y" r="2.5" :fill="color">
+      <!-- цвет — через style: значением бывает токен темы (атрибут SVG var() не понимает) -->
+      <polyline :points="polyline" fill="none" :style="{ stroke: color }" stroke-width="2" />
+      <circle v-for="(p, i) in pts" :key="i" :cx="p.x" :cy="p.y" r="2.5" :style="{ fill: color }">
         <title>{{ p.label }}: {{ p.value }}</title>
       </circle>
     </svg>
@@ -18,7 +19,7 @@ import { computed } from 'vue'
 
 const props = withDefaults(defineProps<{
   points: { label: string; value: number }[]; width?: number; height?: number; color?: string
-}>(), { width: 220, height: 48, color: '#3b82f6' })
+}>(), { width: 220, height: 48, color: 'var(--t-primary-soft)' })
 
 const pts = computed(() => {
   const vals = props.points.map((p) => p.value)

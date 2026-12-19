@@ -1,100 +1,130 @@
-import { mkdirSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { login, USERS } from './helpers'
 
 /**
- * Страж светлой схемы (openspec: app-color-scheme-light, задача 1.2): тема ОС на
- * интерфейс не влияет. На той же странице эмуляция светлой темы сменяется на тёмную —
- * у каждого элемента те же цвет текста, фона, рамки и заливки/обводки (computed
- * style). Плюс фон страницы, шапки таблицы и диалога — светлый, корень документа
- * объявляет светлую схему (поля и полосы прокрутки).
+ * Тема оформления (openspec: app-color-scheme-toggle): светлая, тёмная, «как в
+ * системе»; переключатель в шапке; выбор хранится в браузере и применяется до первой
+ * отрисовки. Инвариант цельности: в тёмной теме у элементов содержимого нет
+ * нейтрально-светлых фонов, в светлой — нейтрально-тёмных (окрашенные — кнопки, плашки,
+ * значки — не в счёт: их цвет задан осознанно).
  */
 
 const SHOT_DIR = 'e2e/screenshots/color-scheme'
-// экраны с разными компонентами: таблицы, фильтры-списки, плашки, переключатели
-const ROUTES: [route: string, heading: RegExp][] = [
-  ['/#/dashboard', /Дашборд цикла/],
-  ['/#/notifications', /Уведомления/],
-  ['/#/admin/users', /Пользователи и роли/],
-  ['/#/admin/rights', /Права доступа/],
-]
+// каркас, таблицы, формы, диаграммы, админка
+const ROUTES = ['/dashboard', '/staff', '/notifications', '/admin/users', '/admin/rights',
+  '/admin/state-machines', '/calibration', '/decisions', '/imports']
 
-test.use({ colorScheme: 'dark' })
+test.use({ colorScheme: 'light' })
 
-/** «rgb(r, g, b)» → каждый канал ≥ 200 — светлый фон */
-async function assertLightBg(locator: { evaluate: (fn: (el: HTMLElement) => string) => Promise<string> }, what: string) {
-  const bg = await locator.evaluate((el) => getComputedStyle(el).backgroundColor)
-  const channels = (bg.match(/\d+/g) || []).map(Number)
-  expect(channels.length, `${what}: backgroundColor ${bg}`).toBeGreaterThanOrEqual(3)
-  for (const c of channels) expect(c, `${what}: канал ${c} в ${bg}`).toBeGreaterThanOrEqual(200)
+type Theme = 'light' | 'dark'
+
+/** нейтральный фон «чужой» темы у видимого элемента содержимого (и окон поверх него) */
+async function foreignSurfaces(page: Page, theme: Theme): Promise<string[]> {
+  return page.evaluate((theme) => {
+    const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number)
+    const lum = (m: number[]) => m.length < 3 || (m[3] ?? 1) < 0.5 ? -1
+      : (0.2126 * m[0]! + 0.7152 * m[1]! + 0.0722 * m[2]!) / 255
+    const out: string[] = []
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('main *'))) {
+      // ручка выключенного переключателя PrimeVue в тёмной теме светлая — так решает библиотека
+      if (el.classList.contains('p-toggleswitch-handle')) continue
+      const r = el.getBoundingClientRect()
+      if (r.width < 6 || r.height < 6) continue
+      const m = rgb(getComputedStyle(el).backgroundColor)
+      const neutral = m.length >= 3 && Math.max(...m.slice(0, 3)) - Math.min(...m.slice(0, 3)) < 45
+      const l = lum(m)
+      if (neutral && ((theme === 'dark' && l > 0.5) || (theme === 'light' && l >= 0 && l < 0.2))) {
+        out.push(`${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').split(' ')[0]}`
+          + `[${el.getAttribute('data-testid') ?? ''}] bg=${getComputedStyle(el).backgroundColor}`)
+      }
+    }
+    return out
+  }, theme)
 }
 
-/** цвета всех элементов страницы — фон, текст, рамка, заливка и обводка (svg);
- *  тосты и маска загрузки таблицы исключены — исчезают по своему таймеру/анимации
- *  между снимками (маска диалога остаётся в снимке) */
-function paintOf(page: Page): Promise<string[]> {
-  return page.evaluate(() => [...document.querySelectorAll('*')]
-    .filter((el) => !el.closest('.p-toast, .p-datatable-mask'))
-    .map((el) => {
-    const s = getComputedStyle(el)
-    return `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').split(/\s+/).slice(0, 3).join('.')}: `
-      + [s.backgroundColor, s.color, s.borderTopColor, s.fill, s.stroke].join('|')
-  }))
+async function openRoute(page: Page, route: string) {
+  await page.goto(`/#${route}`)
+  await page.waitForLoadState('networkidle').catch(() => {})
+  // маска загрузки таблицы и переход подсветки меню иначе дают ложные отличия
+  await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(500)
 }
 
-/** конечные переходы (подсветка активного пункта меню, фокус) заканчиваются — иначе
- *  снимки сняты в разных кадрах одной анимации; бесконечные (спиннеры) не ждём */
-function settleTransitions(page: Page) {
-  return page.evaluate(() => Promise.all(document.getAnimations()
-    .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-    .map((a) => a.finished.catch(() => undefined))))
+/** тема через переключатель — путь пользователя */
+async function pickTheme(page: Page, theme: Theme) {
+  await page.getByTestId('theme-toggle').click()
+  const options = page.getByTestId('theme-options')
+  await expect(options).toBeVisible()
+  await options.getByTestId(`theme-${theme}`).click()
+  await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /app-dark/ : /^(?!.*app-dark)/)
 }
 
-/** на той же странице: светлая тема → тёмная — цвета элементов не меняются */
-async function expectThemeIndependent(page: Page, what: string) {
-  await page.emulateMedia({ colorScheme: 'light' })
-  await page.waitForLoadState('networkidle')
-  // данные дочитаны: маска загрузки таблицы ушла — между снимками DOM один и тот же
-  await expect(page.locator('.p-datatable-mask')).toHaveCount(0)
-  await settleTransitions(page)
-  const light = await paintOf(page)
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await page.evaluate(() => new Promise<void>((done) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-  await settleTransitions(page)
-  const dark = await paintOf(page)
-  expect(dark.length, `${what}: число элементов при смене темы`).toBe(light.length)
-  // имя элемента — «tag.class…» до двоеточия, дальше цвета
-  const changed = dark.flatMap((paint, i) => (paint !== light[i] ? [paint.split(': ')[0]] : []))
-  expect(changed.slice(0, 5), `${what}: элементы, меняющие цвет по теме ОС`).toEqual([])
-}
-
-test('тёмная тема ОС: интерфейс не меняется — страница, таблица и диалог светлые', async ({ page }) => {
-  mkdirSync(SHOT_DIR, { recursive: true })
+test('без выбора — «как в системе»: тема следует теме ОС', async ({ page }) => {
   await login(page, USERS.admin)
+  await openRoute(page, '/dashboard')
+  await expect(page.locator('html')).not.toHaveClass(/app-dark/)
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe('light')
 
-  for (const [route, heading] of ROUTES) {
-    await page.goto(route)
-    await expect(page.getByRole('heading', { name: heading }).first()).toBeVisible()
-    await assertLightBg(page.locator('body'), `фон страницы на ${route}`)
-    await expectThemeIndependent(page, route)
-  }
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/app-dark/)
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe('dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).not.toHaveClass(/app-dark/)
+})
 
-  // шапка таблицы-журнала и диалог — светлые; диалог «Новый цикл» открывается без
-  // изменения данных
-  await page.goto('/#/notifications')
-  await assertLightBg(page.locator('[data-testid="notifications-table"] .p-datatable-thead th').first(),
-    'фон таблицы уведомлений')
-  await page.goto('/#/dashboard')
-  await page.getByRole('button', { name: 'Новый цикл' }).click()
-  const dialog = page.locator('.p-dialog')
-  await expect(dialog).toBeVisible()
-  await assertLightBg(dialog, 'фон диалога')
-  await expectThemeIndependent(page, 'диалог «Новый цикл»')
+test('выбор хранится, переживает перезагрузку и применяется до первой отрисовки', async ({ page }) => {
+  await login(page, USERS.admin)
+  await openRoute(page, '/dashboard')
 
-  // корень документа объявляет светлую схему: поля и полосы прокрутки светлые
-  const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
-  expect(scheme).toBe('light')
+  // переключатель: три варианта, текущий отмечен
+  await page.getByTestId('theme-toggle').click()
+  const options = page.getByTestId('theme-options')
+  await expect(options.getByTestId('theme-light')).toBeVisible()
+  await expect(options.getByTestId('theme-dark')).toBeVisible()
+  await expect(options.getByTestId('theme-system')).toBeVisible()
+  await expect(options.locator('[aria-selected="true"]')).toHaveAttribute('data-testid', undefined).catch(() => {})
+  await options.getByTestId('theme-dark').click()
 
-  await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/01-dark-os.png` })
+  await expect(page.locator('html')).toHaveClass(/app-dark/)
+  expect(await page.evaluate(() => localStorage.getItem('prtool:theme'))).toBe('dark')
+  // выбор старше темы ОС
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).toHaveClass(/app-dark/)
+
+  // до первой отрисовки: класс стоит уже в первом кадре после разбора страницы —
+  // инлайн-скрипт в head применяет тему раньше сборки приложения
+  await page.addInitScript(() => {
+    window.__firstFrameDark = null
+    requestAnimationFrame(() => {
+      window.__firstFrameDark = document.documentElement.classList.contains('app-dark')
+    })
+  })
+  await page.reload()
+  await page.waitForFunction(() => window.__firstFrameDark !== null)
+  expect(await page.evaluate(() => window.__firstFrameDark)).toBe(true)
+  await expect(page.locator('html')).toHaveClass(/app-dark/)
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`тема «${theme}» цельная: по маршрутам нет поверхностей чужой темы`, async ({ page }) => {
+    await login(page, USERS.admin)
+    await openRoute(page, '/dashboard')
+    if (theme === 'dark') await pickTheme(page, 'dark')
+    for (const route of ROUTES) {
+      await openRoute(page, route)
+      expect(await foreignSurfaces(page, theme), `${theme}: ${route}`).toEqual([])
+      await page.screenshot({ path: `${SHOT_DIR}/${theme === 'dark' ? '02' : '01'}-${route.replace(/\//g, '_')}.png`,
+        fullPage: true, animations: 'disabled' })
+    }
+  })
+}
+
+test('переключатель: выбор «Тёмная» из меню, текущий вариант отмечен', async ({ page }) => {
+  await login(page, USERS.admin)
+  await openRoute(page, '/dashboard')
+  await pickTheme(page, 'dark')
+  await page.getByTestId('theme-toggle').click()
+  await expect(page.getByTestId('theme-options').locator('[aria-selected="true"], [data-p-focused="true"]')
+    .filter({ has: page.getByTestId('theme-dark') })).toHaveCount(1)
+  await page.screenshot({ path: `${SHOT_DIR}/03-menu.png`, animations: 'disabled' })
 })

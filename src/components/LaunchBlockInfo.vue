@@ -39,6 +39,6 @@ const sessionHref = computed(() =>
 
 <style scoped>
 .block-info { display: inline; }
-.ulink { color: #2563eb; text-decoration: none; margin-left: 6px; white-space: nowrap; }
+.ulink { color: var(--t-primary); text-decoration: none; margin-left: 6px; white-space: nowrap; }
 .ulink:hover { text-decoration: underline; }
 </style>

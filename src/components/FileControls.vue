@@ -76,6 +76,6 @@ function clear() {
 <style scoped>
 .file-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .file-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  background: #eef2ff; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+  background: var(--t-primary-tint); border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
 .file-chip .pi-times { cursor: pointer; font-size: .75rem; }
 </style>

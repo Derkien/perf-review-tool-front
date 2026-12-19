@@ -280,8 +280,8 @@ async function apply() {
 .unit-heads { margin-bottom: 12px; font-size: 0.9rem; }
 .unit-heads p { margin: 6px 0 2px; }
 .unit-heads ul { margin: 0; padding-left: 22px; }
-.unit-heads .warn { color: #b45309; }
+.unit-heads .warn { color: var(--t-warn); }
 .hr-note { margin: 0 0 8px; font-size: 0.82rem; }
-.hr-note .ulink { color: #2563eb; text-decoration: none; }
+.hr-note .ulink { color: var(--t-primary); text-decoration: none; }
 .preview { margin-top: 16px; }
 </style>

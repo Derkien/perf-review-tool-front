@@ -67,7 +67,7 @@
             <Tag v-if="it.status === 'final'" :value="it.final_letter + (it.borderline_flag || '')"
                  severity="success" />
             <Tag v-else-if="it.status === 'revealed'" value="вскрыто" severity="warn" />
-            <i v-if="it.my_vote" class="pi pi-check-circle" style="color:#16a34a" v-tooltip="'ваш голос'" />
+            <i v-if="it.my_vote" class="pi pi-check-circle" style="color:var(--t-success)" v-tooltip="'ваш голос'" />
           </div>
         </template>
       </Card>
@@ -117,7 +117,7 @@
               <div class="ins-card">
                 <h2>Эффективность / светофор</h2>
                 <SparkLine v-if="pack.efficiency?.length" :points="pack.efficiency.map((e: any) => ({ label: e.month, value: e.value }))" :height="40" />
-                <SparkLine v-if="pack.traffic?.length" color="#f59e0b" :points="pack.traffic.map((e: any) => ({ label: e.month, value: e.value }))" :height="40" />
+                <SparkLine v-if="pack.traffic?.length" color="var(--t-warn-bright)" :points="pack.traffic.map((e: any) => ({ label: e.month, value: e.value }))" :height="40" />
                 <p v-if="!pack.efficiency?.length && !pack.traffic?.length" class="muted">нет данных</p>
               </div>
             </div>
@@ -196,6 +196,7 @@ import { calibrationApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
+import { letterColor } from '../domain/gradeColors'
 
 const route = useRoute()
 const auth = useAuth()
@@ -225,9 +226,6 @@ const participants = computed(() => {
   return ids.map((id: number) => ({ id, full_name: `Участник #${id}` }))
 })
 
-function letterColor(l?: string) {
-  return { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }[l || ''] || '#334155'
-}
 function letterOf(ratings: any[]): string {
   if (!ratings?.length) return '—'
   const vals = ratings.map((r) => 'ABCDE'.indexOf(r.letter) + 1)
@@ -340,25 +338,25 @@ async function transferHost() {
 
 <style scoped>
 .head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .small { font-size: .85rem; }
 .grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
 .queue-row { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 6px; cursor: pointer; justify-content: space-between; }
-.queue-row:hover, .queue-row.active { background: #f1f5f9; }
+.queue-row:hover, .queue-row.active { background: var(--t-surface-alt); }
 .queue-row > span:first-child { flex: 1; }
 .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-.ins-card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
+.ins-card { border: 1px solid var(--t-border); border-radius: 8px; padding: 10px; }
 .big-letter { font-size: 2.2rem; font-weight: 800; }
 .comp { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.8rem; }
 .comp > span:first-child { width: 100px; }
-.comp-bar { flex: 1; height: 8px; background: #f1f5f9; border-radius: 4px; }
-.comp-bar > div { height: 100%; background: #3b82f6; border-radius: 4px; }
+.comp-bar { flex: 1; height: 8px; background: var(--t-surface-alt); border-radius: 4px; }
+.comp-bar > div { height: 100%; background: var(--t-primary-soft); border-radius: 4px; }
 .kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.ach { border-left: 3px solid #cbd5e1; padding: 4px 10px; margin: 8px 0; }
+.ach { border-left: 3px solid var(--t-border-strong); padding: 4px 10px; margin: 8px 0; }
 .ach p { margin: 4px 0; }
 .vote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.revote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
-.host-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px dashed #e2e8f0; padding-top: 10px; }
+.revote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--t-border); }
+.host-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px dashed var(--t-border); padding-top: 10px; }
 @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
 </style>

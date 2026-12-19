@@ -257,28 +257,28 @@ async function submit() {
 .annul-body { display: flex; flex-direction: column; gap: 20px; }
 /* названия зон: мелкие, разреженные — структура читается до текста */
 .eyebrow { margin: 0 0 8px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em;
-  text-transform: uppercase; color: #64748b; }
+  text-transform: uppercase; color: var(--t-text-subtle); }
 /* числа — главный смысл массового действия; цена (переоценка) — единственный
    цветной акцент модалки */
 .impact { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .impact-tile { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px;
-  background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; }
+  background: var(--t-surface-alt); border: 1px solid var(--t-border); border-radius: 10px; }
 .impact-tile b { font-size: 1.5rem; font-weight: 650; line-height: 1.1;
-  font-variant-numeric: tabular-nums; color: #0f172a; }
-.impact-tile span { font-size: 0.85rem; color: #475569; }
-.impact-price { background: #fffbeb; border-color: #fcd34d; }
-.impact-price b { color: #b45309; }
-.who { margin: 10px 0 0; padding-left: 18px; font-size: 0.85rem; color: #334155;
+  font-variant-numeric: tabular-nums; color: var(--t-text); }
+.impact-tile span { font-size: 0.85rem; color: var(--t-text-muted); }
+.impact-price { background: var(--t-warn-tint); border-color: var(--t-warn-band-2); }
+.impact-price b { color: var(--t-warn); }
+.who { margin: 10px 0 0; padding-left: 18px; font-size: 0.85rem; color: var(--t-text-3);
   line-height: 1.5; }
-.who-more { margin: 2px 0 0; font-size: 0.85rem; color: #475569; }
-.who-link { color: #2563eb; margin-left: 6px; }
+.who-more { margin: 2px 0 0; font-size: 0.85rem; color: var(--t-text-muted); }
+.who-link { color: var(--t-primary); margin-left: 6px; }
 /* значок «в соседней вкладке» — на базовой линии текста ссылки, а не «подпрыгнувший»
    (приёмка 16.12: верстка) */
 .who-link i, .study i { font-size: .8rem; vertical-align: baseline; margin-left: 3px; line-height: 1; }
-.study { color: #2563eb; }
+.study { color: var(--t-primary); }
 .effects { --eff-fs: 0.875rem; --eff-lh: 1.45;
   list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: 6px; font-size: var(--eff-fs); color: #1e293b; }
+  gap: 6px; font-size: var(--eff-fs); color: var(--t-text-2); }
 /* значок строки — бокс высотой ровно в одну строку текста (font-size списка ×
    line-height: 0.875rem × 1.45 = 1.26875rem), глиф отцентрирован в боксе, li —
    flex-start: верх бокса значка совпадает с верхом бокса первой строки, равные
@@ -289,21 +289,21 @@ async function submit() {
   line-height: var(--eff-lh); }
 .effects > li > i { flex-shrink: 0; display: inline-flex; align-items: center;
   justify-content: center; width: 1rem; height: calc(var(--eff-fs) * var(--eff-lh));
-  font-size: 0.9rem; color: #64748b; }
+  font-size: 0.9rem; color: var(--t-text-subtle); }
 .form { display: flex; flex-direction: column; gap: 16px; padding-top: 18px;
-  border-top: 1px solid #e2e8f0; }
+  border-top: 1px solid var(--t-border); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
-  font-size: 0.85rem; font-weight: 600; color: #334155; }
+  font-size: 0.85rem; font-weight: 600; color: var(--t-text-3); }
 .field-label .muted { font-weight: 400; }
 .counter { margin-left: auto; }
-.req { color: #dc2626; }
+.req { color: var(--t-danger); }
 .chk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; }
 .chk-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .chk .who-link { margin-left: 0; }
 .w100 { width: 100%; }
 .state { margin: 0; font-size: 0.85rem; }
-.state-error { color: #b45309; }
+.state-error { color: var(--t-warn); }
 .small { font-size: 0.78rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 </style>

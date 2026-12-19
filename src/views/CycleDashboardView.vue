@@ -253,6 +253,7 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 import { useSessionGoals } from '../composables/useSessionGoals'
 import { roleLabel } from '../domain/roles'
 import { useToast } from 'primevue/usetoast'
+import { GRADE_COLOR } from '../domain/gradeColors'
 
 const auth = useAuth()
 const toast = useToast()
@@ -403,7 +404,7 @@ async function applyPreflightAndTransition() {
 
 watch(preflightVisible, (v) => { if (!v) doJoinMode.value = false })
 const stageLabel = computed(() => CYCLE_STAGE_NAMES[cycle.value?.stage || ''] || cycle.value?.stage)
-const colors: Record<string, string> = { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }
+const colors: Record<string, string> = GRADE_COLOR
 
 const deptRows = computed(() =>
   Object.entries(data.value?.by_department || {}).map(([dept, v]: [string, any]) => ({ dept, ...v })))
@@ -523,8 +524,8 @@ async function createCycle() {
 .head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .head-actions { display: flex; gap: 10px; align-items: center; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-.actions-card { border-color: #fcd34d; }
-.actions-card big.zero { color: #16a34a; }
+.actions-card { border-color: var(--t-warn-band-2); }
+.actions-card big.zero { color: var(--t-success); }
 .action-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .action-title { font-size: 0.84rem; }
 /* minmax(0, …): карточки (таблица «Прогресс по отделам» с 5+ колонками) могут
@@ -532,10 +533,10 @@ async function createCycle() {
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; margin-top: 16px; }
 .dist-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .dist-row b { width: 16px; }
-.dist-bar { flex: 1; background: #f1f5f9; border-radius: 4px; height: 14px; }
+.dist-bar { flex: 1; background: var(--t-surface-alt); border-radius: 4px; height: 14px; }
 .dist-bar > div { height: 100%; border-radius: 4px; }
 .transitions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.tails-card { border-color: #fca5a5; }
+.tails-card { border-color: var(--t-danger-tint); }
 .tail-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; flex-wrap: wrap; }
 .tail-name { min-width: 160px; }
 /* устаревшие версии снапшота хвоста — поимённо, каждая своей строкой */

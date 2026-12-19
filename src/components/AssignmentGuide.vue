@@ -58,7 +58,7 @@ const types = [
 </script>
 
 <style scoped>
-.guide { border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 14px; background: #f8fafc; }
+.guide { border: 1px solid var(--t-border); border-radius: 10px; margin-bottom: 14px; background: var(--t-surface-alt-2); }
 .guide-head { all: unset; cursor: pointer; display: flex; gap: 8px; align-items: center;
   padding: 10px 14px; font-weight: 600; width: 100%; box-sizing: border-box; }
 .guide-head .chev { margin-left: auto; }
@@ -66,10 +66,10 @@ const types = [
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 10px; }
 .step { display: flex; gap: 8px; align-items: flex-start; }
 .step-dot { flex: none; width: 22px; height: 22px; border-radius: 50%;
-  background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center;
+  background: var(--t-primary-solid); color: var(--t-on-color); display: flex; align-items: center; justify-content: center;
   font-size: .8rem; font-weight: 700; }
 .branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
-.branch { border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; }
+.branch { border: 1px dashed var(--t-border-strong); border-radius: 8px; padding: 8px 10px; }
 .types { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
 .type { display: flex; gap: 6px; align-items: center; }
 .small { font-size: .82rem; }

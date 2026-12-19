@@ -37,7 +37,7 @@
         </template>
         <template #body="{ data: n }">
           <i v-for="(w, i) in n.warnings" :key="i" class="pi pi-exclamation-triangle"
-             style="color:#f59e0b; margin-right:4px" v-tooltip.top="w as string" />
+             style="color:var(--t-warn-bright); margin-right:4px" v-tooltip.top="w as string" />
         </template>
       </Column>
       <Column field="status" header="Статус" sortable sort-field="status">

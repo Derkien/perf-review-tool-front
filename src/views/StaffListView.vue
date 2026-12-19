@@ -577,8 +577,8 @@ async function sendNotify() {
 .head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 /* пометка «список по ссылке» — как фильтр-шапка, но без рамки: одна строка */
 .link-note { display: flex; align-items: center; gap: 6px; margin: -4px 0 10px;
-  font-size: 0.85rem; color: #475569; }
-.side-empty { color: #b45309; font-weight: 600; }
+  font-size: 0.85rem; color: var(--t-text-muted); }
+.side-empty { color: var(--t-warn); font-weight: 600; }
 .side-note { font-weight: 400; }
 .tag-gap { margin-left: 6px; }
 .mine-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; cursor: pointer; white-space: nowrap; }

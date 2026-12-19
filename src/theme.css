@@ -1,0 +1,130 @@
+/* Токены оформления — единственное место, где в приложении встречаются цвета-литералы
+   (openspec: app-color-scheme-toggle). Светлая тема — :root, тёмная — .app-dark на <html>.
+   Поверхности и рамки берутся у темы PrimeVue, чтобы панели приложения и компоненты
+   библиотеки не различались ни в одной теме; текст, статусные цвета и «чернильные»
+   панели — свои значения (тёмная тема — светлые ступени тех же оттенков). */
+:root {
+  color-scheme: light;
+
+  /* поверхности: у PrimeVue палитра в тёмной теме не инвертируется — тёмный вид строят
+     старшие ступени, поэтому ступени поверхностей заданы по темам ниже */
+  --t-surface: var(--p-content-background);
+  --t-surface-alt-2: var(--p-surface-50);
+  --t-surface-alt: var(--p-surface-100);
+  --t-surface-sunken: var(--p-surface-200);
+  --t-border: var(--p-content-border-color);
+  --t-border-strong: var(--p-inputtext-border-color);
+
+  /* текст */
+  --t-text: #0f172a;
+  --t-text-2: #1e293b;
+  --t-text-3: #334155;
+  --t-text-muted: #475569;
+  --t-text-subtle: #64748b;
+  --t-text-faint: #94a3b8;
+  --t-separator: #cbd5e1;
+
+  /* «чернильные» панели (боковое меню, панель массовых действий) и текст на них */
+  --t-ink: #0f172a;
+  --t-ink-2: #1e293b;
+  --t-ink-3: #334155;
+  --t-on-ink: #e2e8f0;
+  --t-on-ink-soft: #cbd5e1;
+  --t-on-ink-muted: #94a3b8;
+  --t-on-color: #ffffff;
+  --t-shadow-rgb: 15, 23, 42;
+
+  /* акцент */
+  --t-primary: #2563eb;
+  --t-primary-strong: #1d4ed8;
+  --t-primary-deep: #3730a3;
+  --t-primary-soft: #3b82f6;
+  --t-primary-solid: #2563eb;
+  --t-primary-tint: #eff6ff;
+  --t-violet: #9333ea;
+  --t-violet-light: #818cf8;
+  --t-teal: #0d9488;
+
+  /* статус: опасное */
+  --t-danger: #dc2626;
+  --t-danger-strong: #b91c1c;
+  --t-danger-solid: #dc2626;
+  --t-danger-tint: #fca5a5;
+
+  /* статус: предупреждение */
+  --t-warn: #b45309;
+  --t-warn-strong: #92400e;
+  --t-warn-bright: #f59e0b;
+  --t-warn-tint: #fffbeb;
+  --t-warn-tint-2: #fef3c7;
+  --t-warn-band: #fde68a;
+  --t-warn-band-2: #fcd34d;
+  --t-warn-band-3: #fde047;
+
+  /* статус: успех */
+  --t-success: #16a34a;
+  --t-success-strong: #15803d;
+  --t-success-solid: #16a34a;
+  --t-success-tint: #f0fdf4;
+  --t-success-band: #86efac;
+
+  /* буквы итога (A–E) — domain/gradeColors.ts */
+  --t-grade-a: #16a34a;
+  --t-grade-b: #65a30d;
+  --t-grade-c: #3b82f6;
+  --t-grade-d: #f59e0b;
+  --t-grade-e: #dc2626;
+}
+
+.app-dark {
+  color-scheme: dark;
+
+  --t-surface-alt-2: var(--p-surface-900);
+  --t-surface-alt: var(--p-surface-950);
+  --t-surface-sunken: var(--p-surface-800);
+
+  --t-text: #f8fafc;
+  --t-text-2: #f1f5f9;
+  --t-text-3: #e2e8f0;
+  --t-text-muted: #cbd5e1;
+  --t-text-subtle: #94a3b8;
+  --t-text-faint: #64748b;
+  --t-separator: #52525b;
+
+  --t-ink: #09090b;
+  --t-ink-2: #18181b;
+  --t-ink-3: #27272a;
+  --t-shadow-rgb: 0, 0, 0;
+
+  --t-primary: #60a5fa;
+  --t-primary-strong: #93c5fd;
+  --t-primary-deep: #a5b4fc;
+  --t-primary-tint: rgba(96, 165, 250, 0.15);
+  --t-violet: #c084fc;
+  --t-violet-light: #a5b4fc;
+  --t-teal: #2dd4bf;
+
+  --t-danger: #f87171;
+  --t-danger-strong: #fca5a5;
+  --t-danger-tint: rgba(248, 113, 113, 0.3);
+
+  --t-warn: #fbbf24;
+  --t-warn-strong: #fcd34d;
+  --t-warn-bright: #fbbf24;
+  --t-warn-tint: rgba(251, 191, 36, 0.12);
+  --t-warn-tint-2: rgba(251, 191, 36, 0.2);
+  --t-warn-band: rgba(252, 211, 77, 0.28);
+  --t-warn-band-2: #d97706;
+  --t-warn-band-3: rgba(250, 204, 21, 0.3);
+
+  --t-success: #4ade80;
+  --t-success-strong: #86efac;
+  --t-success-tint: rgba(74, 222, 128, 0.12);
+  --t-success-band: rgba(134, 239, 172, 0.4);
+
+  --t-grade-a: #4ade80;
+  --t-grade-b: #a3e635;
+  --t-grade-c: #60a5fa;
+  --t-grade-d: #fbbf24;
+  --t-grade-e: #f87171;
+}

@@ -213,30 +213,30 @@ async function submitAct() {
 <style scoped>
 .dlg-head { display: inline-flex; align-items: center; gap: 6px; }
 .resp-body { display: flex; flex-direction: column; gap: 16px; }
-.side { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px;
+.side { border: 1px solid var(--t-border); border-radius: 10px; padding: 10px 14px;
   display: flex; flex-direction: column; gap: 8px; }
 .side-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .resp-row { display: flex; align-items: center; gap: 8px; }
-.resp-row .num { color: #64748b; min-width: 18px; }
+.resp-row .num { color: var(--t-text-subtle); min-width: 18px; }
 .resp-row .who { min-width: 200px; }
-.role { color: #475569; font-size: 0.85rem; }
-.role.acting { color: #0f172a; font-weight: 600; }
+.role { color: var(--t-text-muted); font-size: 0.85rem; }
+.role.acting { color: var(--t-text); font-weight: 600; }
 .act { margin-left: auto; }
-.act-form { border-top: 1px dashed #e2e8f0; padding-top: 10px;
+.act-form { border-top: 1px dashed var(--t-border); padding-top: 10px;
   display: flex; flex-direction: column; gap: 8px; }
-.impact { margin: 0; font-size: 0.9rem; color: #0f172a; }
-.effects { list-style: disc; margin: 0; padding-left: 18px; font-size: 0.85rem; color: #1e293b; }
+.impact { margin: 0; font-size: 0.9rem; color: var(--t-text); }
+.effects { list-style: disc; margin: 0; padding-left: 18px; font-size: 0.85rem; color: var(--t-text-2); }
 .effects li { line-height: 1.45; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
-  font-size: 0.85rem; font-weight: 600; color: #334155; }
+  font-size: 0.85rem; font-weight: 600; color: var(--t-text-3); }
 .counter { margin-left: auto; font-weight: 400; }
-.req { color: #dc2626; }
+.req { color: var(--t-danger); }
 .form-actions { display: flex; gap: 8px; }
 .hint { margin: 0; }
 .w100 { width: 100%; box-sizing: border-box; }
 .state { margin: 0; font-size: 0.85rem; }
-.state-error { color: #b45309; }
+.state-error { color: var(--t-warn); }
 .small { font-size: 0.78rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 </style>

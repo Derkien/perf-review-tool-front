@@ -70,5 +70,5 @@ function cell(t: StateMachine['transitions'][number], place: string | null): str
 <style scoped>
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
-.cell-nochange { color: #64748b; font-style: italic; }
+.cell-nochange { color: var(--t-text-subtle); font-style: italic; }
 </style>

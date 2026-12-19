@@ -115,9 +115,9 @@ const view = ref<'graph' | 'table'>('graph')
 .sm-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 /* переключатель машин — прибит к верху прокрутки; фон закрывает то, что прокручивается под ним */
 .sm-types { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 8px;
-  margin-bottom: 14px; padding: 8px 0; background: var(--p-content-background, #fff); }
-.sm-type { padding: 3px 12px; border: 1px solid #e2e8f0; border-radius: 999px; background: #fff;
-  font: inherit; font-size: .82rem; color: #1e293b; cursor: pointer; }
-.sm-type:hover { border-color: #94a3b8; background: #f8fafc; }
-.sm-type.is-active { border-color: #2563eb; background: #2563eb; color: #fff; }
+  margin-bottom: 14px; padding: 8px 0; background: var(--t-surface); }
+.sm-type { padding: 3px 12px; border: 1px solid var(--t-border); border-radius: 999px; background: var(--t-surface);
+  font: inherit; font-size: .82rem; color: var(--t-text-2); cursor: pointer; }
+.sm-type:hover { border-color: var(--t-border-strong); background: var(--t-surface-alt-2); }
+.sm-type.is-active { border-color: var(--t-primary); background: var(--t-primary-solid); color: var(--t-on-color); }
 </style>

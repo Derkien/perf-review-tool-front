@@ -55,6 +55,6 @@ function download() {
 </script>
 
 <style scoped>
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

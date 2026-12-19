@@ -483,7 +483,7 @@ onMounted(() => {
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .wf-nowrap { white-space: nowrap; }
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
-.ulink { color: #2563eb; cursor: pointer; }
+.ulink { color: var(--t-primary); cursor: pointer; }
 .ulink:hover { text-decoration: underline; }
 .row-transitions { display: block; white-space: nowrap; margin-top: 2px; }
 </style>

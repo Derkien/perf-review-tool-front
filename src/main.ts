@@ -18,8 +18,10 @@ import Aura from '@primevue/themes/aura'
 import Tooltip from 'primevue/tooltip'
 import ToastService from 'primevue/toastservice'
 import 'primeicons/primeicons.css'
+import './theme.css'
 
 import App from './App.vue'
+import { startTheme } from './composables/useTheme'
 import router from './router'
 
 const app = createApp(App)
@@ -76,8 +78,8 @@ function showFatalError(message: string) {
   if (!el) {
     el = document.createElement('div')
     el.id = 'fatal-error'
-    el.style.cssText = 'position:fixed;inset:0;z-index:9999;padding:24px;background:#fef2f2;' +
-      'color:#7f1d1d;font:14px/1.5 monospace;overflow:auto;white-space:pre-wrap'
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;padding:24px;background:var(--t-danger-tint);' +
+      'color:var(--t-danger-strong);font:14px/1.5 monospace;overflow:auto;white-space:pre-wrap'
     document.body.appendChild(el)
   }
   el.textContent = 'Ошибка приложения: ' + message
@@ -85,12 +87,13 @@ function showFatalError(message: string) {
 
 app.use(createPinia())
 app.use(router)
+startTheme()
 app.directive('tooltip', Tooltip)
 app.use(ToastService)
-// светлая схема всегда: без darkModeSelector опция = 'system' — палитра компонентов
-// переворачивалась по теме ОС вперемешку со светлыми стилями приложения
-// (openspec: app-color-scheme-light)
-app.use(PrimeVue, { theme: { preset: Aura, options: { darkModeSelector: false } }, locale: {
+// тема оформления — класс .app-dark на <html> (openspec: app-color-scheme-toggle): по нему
+// включаются тёмные токены PrimeVue и токены приложения. Дефолтный 'system' (медиазапрос темы
+// ОС) не годится: палитра компонентов темнела вперемешку со светлыми стилями приложения
+app.use(PrimeVue, { theme: { preset: Aura, options: { darkModeSelector: '.app-dark' } }, locale: {
   accept: 'Ок', reject: 'Отмена', choose: 'Выбрать', upload: 'Загрузить', cancel: 'Отмена',
   dayNames: ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'],
   dayNamesShort: ['вс','пн','вт','ср','чт','пт','сб'],

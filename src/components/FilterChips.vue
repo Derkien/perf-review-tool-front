@@ -39,9 +39,9 @@ function toggle(value: string) {
 <style scoped>
 .filter-chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .fchip { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; cursor: pointer;
-  border: 1px solid #e2e8f0; border-radius: 999px; background: #fff; color: #1e293b;
+  border: 1px solid var(--t-border); border-radius: 999px; background: var(--t-surface); color: var(--t-text-2);
   padding: 4px 12px; font-size: .85rem; font-family: inherit; }
-.fchip:hover { border-color: #94a3b8; }
-.fchip.on { background: #eef2ff; border-color: #6366f1; color: #3730a3; }
+.fchip:hover { border-color: var(--t-border-strong); }
+.fchip.on { background: var(--t-primary-tint); border-color: var(--t-violet); color: var(--t-primary-deep); }
 .fchip b { font-weight: 600; }
 </style>

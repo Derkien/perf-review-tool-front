@@ -36,8 +36,8 @@ defineEmits<{ (e: 'leave'): void }>()
 .confirm-details-label { font-size: 0.85rem; font-weight: 600; }
 .confirm-details-list { margin: 0; padding-left: 18px; font-size: 0.85rem; display: flex;
   flex-direction: column; gap: 2px; }
-.confirm-link { color: #2563eb; text-decoration: none; font-size: 0.85rem; align-self: flex-start; }
+.confirm-link { color: var(--t-primary); text-decoration: none; font-size: 0.85rem; align-self: flex-start; }
 .confirm-link:hover { text-decoration: underline; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

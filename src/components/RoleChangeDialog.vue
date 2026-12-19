@@ -213,8 +213,8 @@ async function submit() {
 
 <style scoped>
 .state { margin: 8px 0; }
-.state-error { color: #b91c1c; }
-.eyebrow { margin: 0 0 4px; font-size: 0.8rem; font-weight: 600; color: #475569; }
+.state-error { color: var(--t-danger-strong); }
+.eyebrow { margin: 0 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--t-text-muted); }
 .target-row { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 12px; flex-wrap: wrap; }
 .target-row label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
 .target-active { flex-direction: row !important; align-items: center; }
@@ -223,6 +223,6 @@ async function submit() {
 .right-item { font-size: 0.85rem; }
 .impact-leftovers { margin-top: 12px; }
 .impact-body > p { margin: 8px 0 0; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

@@ -16,8 +16,8 @@ defineProps<{ items: { label: string; to?: string }[] }>()
 
 <style scoped>
 .crumbs { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; margin-bottom: 10px; flex-wrap: wrap; }
-.crumb-link { color: #64748b; text-decoration: none; }
-.crumb-link:hover { color: #1e293b; text-decoration: underline; }
-.crumb-current { color: #1e293b; font-weight: 600; }
-.sep { font-size: 0.7rem; color: #cbd5e1; }
+.crumb-link { color: var(--t-text-subtle); text-decoration: none; }
+.crumb-link:hover { color: var(--t-text-2); text-decoration: underline; }
+.crumb-current { color: var(--t-text-2); font-weight: 600; }
+.sep { font-size: 0.7rem; color: var(--t-separator); }
 </style>

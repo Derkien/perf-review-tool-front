@@ -262,6 +262,6 @@ onMounted(() => { void ensure(); void load() })
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
 button.ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
-  text-align: left; color: #2563eb; text-decoration: none; }
+  text-align: left; color: var(--t-primary); text-decoration: none; }
 button.ulink:hover { text-decoration: underline; }
 </style>

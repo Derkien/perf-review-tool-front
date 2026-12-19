@@ -47,14 +47,14 @@ defineEmits<{ (e: 'exclude'): void; (e: 'include'): void; (e: 'notify'): void
 .mass-bar {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px; z-index: 30;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  background: #0f172a; color: #e2e8f0; border-radius: 14px;
-  padding: 10px 16px; box-shadow: 0 12px 32px rgba(15, 23, 42, .35);
+  background: var(--t-ink); color: var(--t-on-ink); border-radius: 14px;
+  padding: 10px 16px; box-shadow: 0 12px 32px rgba(var(--t-shadow-rgb), .35);
   max-width: min(96vw, 860px);
 }
 .mass-count { font-size: 0.86rem; margin-right: 6px; white-space: nowrap; }
-.mass-bar :deep(.p-button-text) { color: #e2e8f0; }
-.mass-bar :deep(.p-button-text:hover) { background: #1e293b; color: #fff; }
-.mass-bar :deep(.p-button.p-button-text:disabled) { color: #64748b; }
+.mass-bar :deep(.p-button-text) { color: var(--t-on-ink); }
+.mass-bar :deep(.p-button-text:hover) { background: var(--t-ink-2); color: var(--t-on-color); }
+.mass-bar :deep(.p-button.p-button-text:disabled) { color: var(--t-text-subtle); }
 .mass-bar-enter-active, .mass-bar-leave-active { transition: all .18s ease; }
 .mass-bar-enter-from, .mass-bar-leave-to { opacity: 0; transform: translateX(-50%) translateY(12px); }
 </style>

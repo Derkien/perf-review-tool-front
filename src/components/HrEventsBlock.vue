@@ -83,11 +83,11 @@ function status(x: HrEffect): { label: string; severity: 'success' | 'info' | 'w
 .hr-events { margin: 10px 0 14px; font-size: 0.9rem; }
 .hr-heading { margin: 0 0 2px; display: flex; gap: 8px; align-items: center; }
 .hr-note { margin: 0 0 8px; }
-.hr-event { border-top: 1px solid #e2e8f0; padding: 8px 0 4px; }
+.hr-event { border-top: 1px solid var(--t-border); padding: 8px 0 4px; }
 .hr-event-title { margin: 0 0 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hr-effects { margin: 0; padding-left: 4px; list-style: none; }
 .hr-effects li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 3px 0; }
-.hr-effects li.none { color: #64748b; }
-.hr-effects li.none b { color: #64748b; font-weight: 500; }
+.hr-effects li.none { color: var(--t-text-subtle); }
+.hr-effects li.none b { color: var(--t-text-subtle); font-weight: 500; }
 .hr-refs { display: inline-flex; gap: 10px; flex-wrap: wrap; }
 </style>

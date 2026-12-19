@@ -31,14 +31,14 @@
             <Column header="Динамика">
               <template #body="{ data: p }">
                 <SparkLine v-if="p.series.length > 1" :width="160" :height="36"
-                           :color="p.dir === 'спад' ? '#dc2626' : '#16a34a'"
+                           :color="p.dir === 'спад' ? 'var(--t-danger)' : 'var(--t-success)'"
                            :points="p.series.map((v: number, i: number) => ({ label: effRows[i]?.month || '', value: v }))" />
                 <span v-else class="muted">одно значение</span>
               </template>
             </Column>
             <Column header="Тренд">
               <template #body="{ data: p }">
-                <span :style="{ color: p.dir === 'рост' ? '#16a34a' : p.dir === 'спад' ? '#dc2626' : '#64748b', fontSize: '1.1rem' }">
+                <span :style="{ color: p.dir === 'рост' ? 'var(--t-success)' : p.dir === 'спад' ? 'var(--t-danger)' : 'var(--t-text-subtle)', fontSize: '1.1rem' }">
                   {{ p.dir === 'рост' ? '↑' : p.dir === 'спад' ? '↓' : '=' }}
                 </span>
               </template>
@@ -106,7 +106,7 @@ const effTrend = computed(() => {
     from, to, delta,
     text: delta > 0.3 ? 'рост' : delta < -0.3 ? 'спад' : 'стабильно',
     arrow: delta > 0.3 ? '↑' : delta < -0.3 ? '↓' : '=',
-    color: delta > 0.3 ? '#16a34a' : delta < -0.3 ? '#dc2626' : '#475569',
+    color: delta > 0.3 ? 'var(--t-success)' : delta < -0.3 ? 'var(--t-danger)' : 'var(--t-text-muted)',
   }
 })
 
@@ -153,5 +153,5 @@ function trafficLabel(t: any): string {
 .reco { margin-top: 10px; }
 .reco ul { margin: 6px 0 0 18px; padding: 0; }
 .traffic-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.t-green { background: #16a34a; } .t-yellow { background: #eab308; } .t-red { background: #dc2626; }
+.t-green { background: var(--t-success-solid); } .t-yellow { background: var(--t-warn-band-3); } .t-red { background: var(--t-danger-solid); }
 </style>

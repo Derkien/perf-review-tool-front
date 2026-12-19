@@ -11,7 +11,7 @@
       <template #content>
         <div class="budget">
           <div>ФОТ: <b>{{ fmt(budget.total_fot) }}</b> ₽/мес</div>
-          <div>Планируемый прирост: <b :style="{ color: budget.within_budget ? '#16a34a' : '#dc2626' }">
+          <div>Планируемый прирост: <b :style="{ color: budget.within_budget ? 'var(--t-success)' : 'var(--t-danger)' }">
             +{{ fmt(budget.planned_increase) }}</b> ₽/мес</div>
           <div>Лимит: <b>{{ fmt(budget.limit) }}</b> ₽/мес</div>
           <ProgressBar :value="budgetPct" :class="{ over: !budget.within_budget }" />
@@ -69,7 +69,7 @@
         </template>
         <template #body="{ data: d }">
           <i v-for="(w, i) in d.warnings" :key="i" class="pi pi-exclamation-triangle"
-             style="color:#f59e0b; margin-right:4px" v-tooltip.top="w" />
+             style="color:var(--t-warn-bright); margin-right:4px" v-tooltip.top="w" />
         </template>
       </Column>
     </AppTable>
@@ -100,6 +100,7 @@ import ProgressBar from 'primevue/progressbar'
 import { decisionsApi, reviewsApi, staffApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useToast } from 'primevue/usetoast'
+import { letterColor } from '../domain/gradeColors'
 
 const toast = useToast()
 const cycles = ref<any[]>([])
@@ -121,10 +122,6 @@ const budgetPct = computed(() =>
   budget.value?.limit ? Math.min(150, Math.round((budget.value.planned_increase / budget.value.limit) * 100)) : 0)
 
 function fmt(v: number) { return (v || 0).toLocaleString('ru-RU') }
-function letterColor(l?: string) {
-  const c = (l || '')[0]
-  return { A: '#16a34a', B: '#65a30d', C: '#3b82f6', D: '#f59e0b', E: '#dc2626' }[c] || '#334155'
-}
 
 onMounted(async () => {
   grades.value = (await reviewsApi.publicSettings()).grades || []
@@ -175,6 +172,6 @@ async function exportXlsx() {
 <style scoped>
 .head { display: flex; gap: 10px; flex-wrap: wrap; }
 .budget { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-.budget .over :deep(.p-progressbar-value) { background: #dc2626; }
+.budget .over :deep(.p-progressbar-value) { background: var(--t-danger-solid); }
 .create-form { display: flex; flex-direction: column; gap: 10px; min-width: 320px; }
 </style>

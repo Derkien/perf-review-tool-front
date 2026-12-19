@@ -116,9 +116,9 @@ watch(visible, (open) => {
 
 <style scoped>
 .state { margin: 8px 0; }
-.state-error { color: #b91c1c; }
-.eyebrow { margin: 0 0 2px; font-size: 0.8rem; font-weight: 600; color: #475569; }
+.state-error { color: var(--t-danger-strong); }
+.eyebrow { margin: 0 0 2px; font-size: 0.8rem; font-weight: 600; color: var(--t-text-muted); }
 .replace-body > p { margin: 8px 0 0; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

@@ -192,7 +192,7 @@ async function applyUpload() {
 <style scoped>
 .diff-counts { margin-left: 6px; }
 .diff-details { margin: 6px 0; font-size: 0.85rem; }
-.diff-details summary { cursor: pointer; color: #2563eb; }
+.diff-details summary { cursor: pointer; color: var(--t-primary); }
 .force-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .small { font-size: 0.78rem; }
 </style>

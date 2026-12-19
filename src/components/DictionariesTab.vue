@@ -617,9 +617,9 @@ async function saveItem() {
 <style scoped>
 .schemas-toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
-.warn-text { color: #b45309; }
+.warn-text { color: var(--t-warn); }
 .dict-code-tag { margin-left: 6px; }
 .diff-sheet { margin-bottom: 10px; }
 .type-form { display: flex; flex-direction: column; gap: 10px; }

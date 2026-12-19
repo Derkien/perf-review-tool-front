@@ -76,6 +76,6 @@ watch(visible, (open) => {
 
 <style scoped>
 .small { font-size: 0.78rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .corrected-note { display: block; }
 </style>

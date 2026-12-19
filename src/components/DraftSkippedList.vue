@@ -87,8 +87,8 @@ const summary = computed(() =>
 
 <style scoped>
 .skipped { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 10px;
-  padding: 8px 12px; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; color: #92400e; font-size: .9rem; }
+  padding: 8px 12px; border: 1px solid var(--t-warn-band-2); border-radius: 8px; background: var(--t-warn-tint); color: var(--t-warn-strong); font-size: .9rem; }
 .skipped-text { flex: 1; min-width: 260px; }
-.skipped-muted { color: #92723b; }
+.skipped-muted { color: var(--t-warn); }
 .small { font-size: .82rem; }
 </style>

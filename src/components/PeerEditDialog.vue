@@ -193,11 +193,11 @@ async function send() {
 <style scoped>
 .cycle-line { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.88rem; }
 .peer-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; }
-.section-title { display: block; font-size: 0.82rem; margin-bottom: 6px; color: #475569; }
+.section-title { display: block; font-size: 0.82rem; margin-bottom: 6px; color: var(--t-text-muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-radius: 12px; }
 .chip-x { margin-left: 6px; cursor: pointer; }
-.hint-box { margin-top: 14px; border: 1px dashed #e2e8f0; border-radius: 8px; padding: 8px 10px; }
+.hint-box { margin-top: 14px; border: 1px dashed var(--t-border); border-radius: 8px; padding: 8px 10px; }
 .actions-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .w100 { width: 100%; }
 @media (max-width: 760px) { .peer-grid { grid-template-columns: 1fr; } }

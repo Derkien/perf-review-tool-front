@@ -712,14 +712,14 @@ function openTasks(s: AdminSessionRow) {
 <style scoped>
 .head-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .head-acts { display: flex; align-items: center; gap: 4px; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .acts { display: flex; gap: 10px; }
-.act { cursor: pointer; color: #2563eb; }
-.act:hover { color: #1d4ed8; }
-.act.danger { color: #dc2626; }
-.ext { color: #2563eb; margin-left: 4px; }
-.dl-overdue { color: #dc2626; font-weight: 600; }
+.act { cursor: pointer; color: var(--t-primary); }
+.act:hover { color: var(--t-primary-strong); }
+.act.danger { color: var(--t-danger); }
+.ext { color: var(--t-primary); margin-left: 4px; }
+.dl-overdue { color: var(--t-danger); font-weight: 600; }
 .wf-nowrap { white-space: nowrap; }
 :deep(.wf-nowrap) { white-space: nowrap; }
 </style>

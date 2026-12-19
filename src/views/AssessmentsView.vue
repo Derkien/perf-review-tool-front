@@ -667,7 +667,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .counters-note { margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
 .filter-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.88rem;
@@ -676,18 +676,18 @@ onMounted(load)
 .nowrap { white-space: nowrap; }
 .session-link { display: block; }
 /* комментарий возврата — под типом задания */
-.returned { color: #b45309; font-size: 0.8rem; margin-top: 2px; white-space: normal; }
+.returned { color: var(--t-warn); font-size: 0.8rem; margin-top: 2px; white-space: normal; }
 /* цель и дедлайн сессии — строкой под видом задания */
 .session-goal { display: block; margin-top: 2px; white-space: normal; }
 .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 /* действие — словами в одну строку: «Заполнить оценку» не переносится */
 .acts:not(.marks) { white-space: nowrap; }
 .acts.marks { margin-top: 4px; }
-.ach { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+.ach { border: 1px solid var(--t-border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
 .ach-text { margin: 0 0 8px; white-space: pre-wrap; }
 .rate-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .w100 { width: 100%; box-sizing: border-box; }
 .actions { display: flex; gap: 10px; margin-top: 10px; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

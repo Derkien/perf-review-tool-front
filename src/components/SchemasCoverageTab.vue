@@ -284,7 +284,7 @@ async function includeSelected() {
 
 <style scoped>
 .toolbar { margin-bottom: 10px; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
 .small { font-size: 0.82rem; }
 </style>

@@ -117,20 +117,20 @@ async function submit() {
 <style scoped>
 section { margin-bottom: 14px; }
 .eyebrow { margin: 0 0 8px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em;
-  text-transform: uppercase; color: #64748b; display: flex; align-items: center; gap: 6px; }
+  text-transform: uppercase; color: var(--t-text-subtle); display: flex; align-items: center; gap: 6px; }
 .kv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: 4px; font-size: 0.9rem; color: #1e293b; }
+  gap: 4px; font-size: 0.9rem; color: var(--t-text-2); }
 .effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-  gap: 6px; font-size: 0.875rem; color: #1e293b; }
+  gap: 6px; font-size: 0.875rem; color: var(--t-text-2); }
 .effects li { line-height: 1.45; }
 .form { display: flex; flex-direction: column; gap: 16px; padding-top: 14px;
-  border-top: 1px solid #e2e8f0; }
+  border-top: 1px solid var(--t-border); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px;
-  font-size: 0.85rem; font-weight: 600; color: #334155; }
+  font-size: 0.85rem; font-weight: 600; color: var(--t-text-3); }
 .counter { margin-left: auto; font-weight: 400; }
-.req { color: #dc2626; }
+.req { color: var(--t-danger); }
 .w100 { width: 100%; box-sizing: border-box; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .small { font-size: 0.78rem; }
 </style>

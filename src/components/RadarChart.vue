@@ -5,6 +5,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import { isDark } from '../composables/useTheme'
+import { chartColors } from '../theme'
 
 const props = withDefaults(defineProps<{
   axis: string[]
@@ -44,6 +46,7 @@ const LABEL_FONT = 11
 const el = ref<HTMLElement>()
 let chart: echarts.ECharts | null = null
 let ro: ResizeObserver | null = null
+const palette = chartColors(isDark)
 
 /** радиус в % от min(w,h)/2 — один источник для опции радара и геометрии клика */
 function radiusPct(): number {
@@ -108,6 +111,8 @@ function render() {
       emit('axis-click', props.axis[best])
     })
   }
+  // цвета рядов и осей — по действующей теме: ECharts рисует сам, CSS-переменных не читает
+  const c = palette()
   const series: any[] = []
   const push = (name: string, data: any, color: string, dashed = false, area = false,
                 hollow = false) =>
@@ -117,8 +122,8 @@ function render() {
       itemStyle: hollow ? { color: 'transparent', borderColor: color } : { color },
       areaStyle: area ? { color, opacity: 0.15 } : undefined,
     })
-  if (props.manager?.length) push('Руководитель', props.manager, '#2563eb', false, true)
-  if (props.self?.length) push('Самооценка', props.self, '#f59e0b')
+  if (props.manager?.length) push('Руководитель', props.manager, c.primary, false, true)
+  if (props.self?.length) push('Самооценка', props.self, c.warn)
   // сравниваемая сессия: системные пункты — отдельной полой линией (подпись «по норме
   // грейда»); легенда называет сессию и сторону; оценка руководителя — пунктир той же
   // сессии, самооценка — сплошная (цвет — цвет сессии)
@@ -134,26 +139,29 @@ function render() {
            color, side === 'manager', false, true)
     }
   }
-  pushSession(1, props.session1, props.session1Default, '#9333ea', props.session1Label, 'manager')
-  pushSession(1, props.session1Self, props.session1SelfDefault, '#9333ea', props.session1Label, 'self')
-  pushSession(2, props.session2, props.session2Default, '#0d9488', props.session2Label, 'manager')
-  pushSession(2, props.session2Self, props.session2SelfDefault, '#0d9488', props.session2Label, 'self')
-  if (props.current?.length) push('Текущий', props.current, '#2563eb', false, true)
-  if (props.prev?.length) push('Прошлый', props.prev, '#94a3b8', true)
+  pushSession(1, props.session1, props.session1Default, c.violet, props.session1Label, 'manager')
+  pushSession(1, props.session1Self, props.session1SelfDefault, c.violet, props.session1Label, 'self')
+  pushSession(2, props.session2, props.session2Default, c.teal, props.session2Label, 'manager')
+  pushSession(2, props.session2Self, props.session2SelfDefault, c.teal, props.session2Label, 'self')
+  if (props.current?.length) push('Текущий', props.current, c.primary, false, true)
+  if (props.prev?.length) push('Прошлый', props.prev, c.faint, true)
   if (props.norm != null && props.axis.length) {
     // норма грейда — полигон по осям (категориям); скаляр разворачивается в окружность
     const normData = Array.isArray(props.norm)
       ? props.norm
       : props.axis.map(() => props.norm as number)
-    push('Норма грейда', normData, '#94a3b8')
+    push('Норма грейда', normData, c.faint)
   }
   chart.setOption({
     tooltip: { trigger: 'item' },
-    legend: { bottom: 0 },
+    legend: { bottom: 0, textStyle: { color: c.label } },
     radar: {
       indicator: props.axis.map((a) => ({ name: wrapLabel(a), max: 10 })),
-      axisName: { fontSize: LABEL_FONT },
+      axisName: { fontSize: LABEL_FONT, color: c.label },
       radius: `${radiusPct()}%`,
+      axisLine: { lineStyle: { color: c.axisLine } },
+      splitLine: { lineStyle: { color: c.axisLine } },
+      splitArea: { areaStyle: { color: [...c.area] } },
     },
     series,
   } as never, true)
@@ -173,6 +181,7 @@ onMounted(() => {
 watch(() => [props.axis, props.self, props.manager, props.norm, props.session1, props.session2,
   props.session1Default, props.session2Default, props.session1Label, props.session2Label,
   props.session1Self, props.session2Self, props.session1SelfDefault, props.session2SelfDefault], render)
+watch(isDark, render)  // смена темы — перерисовать ряды и оси
 onBeforeUnmount(() => {
   ro?.disconnect()
   chart?.dispose()

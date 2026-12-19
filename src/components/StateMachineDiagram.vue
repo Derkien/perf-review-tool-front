@@ -12,7 +12,7 @@
       <defs>
         <marker id="sm-arrow" viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" />
+          <path d="M 0 0 L 10 5 L 0 10 z" style="fill: var(--t-text-subtle)" />
         </marker>
       </defs>
 
@@ -147,19 +147,19 @@ function openTransition(ev: Event, items: MachineTransition[]) {
 <style scoped>
 .sm-diagram { position: relative; }
 .sm-svg { width: 100%; height: auto; display: block; }
-.sm-edge > path { stroke: #64748b; stroke-width: 1.6; }
+.sm-edge > path { stroke: var(--t-text-subtle); stroke-width: 1.6; }
 .sm-edge.back > path { stroke-dasharray: 6 4; }
-.sm-node rect { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.5; }
-.sm-node.final rect { stroke: #1d4ed8; stroke-width: 2.5; }
-.sm-node-label { font-size: 12px; fill: #1e293b; font-weight: 600; }
-.sm-start { fill: #334155; }
-.sm-dot { fill: #64748b; }
-.sm-label-bg { fill: #ffffff; stroke: #e2e8f0; }
-.sm-label { font-size: 10.5px; fill: #475569; }
+.sm-node rect { fill: var(--t-primary-tint); stroke: var(--t-primary-soft); stroke-width: 1.5; }
+.sm-node.final rect { stroke: var(--t-primary-strong); stroke-width: 2.5; }
+.sm-node-label { font-size: 12px; fill: var(--t-text-2); font-weight: 600; }
+.sm-start { fill: var(--t-text-3); }
+.sm-dot { fill: var(--t-text-subtle); }
+.sm-label-bg { fill: var(--t-on-color); stroke: var(--t-surface-sunken); }
+.sm-label { font-size: 10.5px; fill: var(--t-text-muted); }
 .sm-info { cursor: pointer; }
-.sm-info circle { fill: #e2e8f0; stroke: #94a3b8; stroke-width: 1; }
-.sm-info:hover circle, .sm-info:focus circle { fill: #cbd5e1; }
-.sm-info-i { font-size: 9px; font-weight: 700; fill: #334155; font-family: Georgia, serif; font-style: italic; }
+.sm-info circle { fill: var(--t-surface-sunken); stroke: var(--t-text-faint); stroke-width: 1; }
+.sm-info:hover circle, .sm-info:focus circle { fill: var(--t-border-strong); }
+.sm-info-i { font-size: 9px; font-weight: 700; fill: var(--t-text-3); font-family: Georgia, serif; font-style: italic; }
 /* значок перехода на схеме кликабелен (открывает подробности); рисунок — в StateBadge */
 .sm-badge { cursor: pointer; }
 /* Vue выкидывает пробелы между элементами по переводу строки — отбивки отступами */
@@ -167,10 +167,10 @@ function openTransition(ev: Event, items: MachineTransition[]) {
 .sm-nochange > .muted { margin-right: 8px; }
 .sm-nc-item { margin-right: 14px; white-space: nowrap; }
 .sm-nc-item > .muted { margin-left: 4px; }
-.sm-nc { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: #1e293b;
-  text-decoration: underline; text-decoration-color: #cbd5e1; }
-.sm-nc:hover { text-decoration-color: #2563eb; color: #2563eb; }
-.sm-pop-item + .sm-pop-item { border-top: 1px solid #e2e8f0; padding-top: 8px; }
+.sm-nc { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--t-text-2);
+  text-decoration: underline; text-decoration-color: var(--t-border-strong); }
+.sm-nc:hover { text-decoration-color: var(--t-primary); color: var(--t-primary); }
+.sm-pop-item + .sm-pop-item { border-top: 1px solid var(--t-border); padding-top: 8px; }
 .small { font-size: 0.82rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 </style>

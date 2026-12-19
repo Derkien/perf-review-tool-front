@@ -127,15 +127,15 @@ async function submit() {
 
 <style scoped>
 .head-body { display: flex; flex-direction: column; gap: 10px; }
-.impact { margin: 0; font-size: 0.9rem; color: #0f172a; }
+.impact { margin: 0; font-size: 0.9rem; color: var(--t-text); }
 .eyebrow { margin: 4px 0 0; font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.04em; color: #64748b; }
-.effects { list-style: disc; margin: 0; padding-left: 18px; font-size: 0.85rem; color: #1e293b; }
+  letter-spacing: 0.04em; color: var(--t-text-subtle); }
+.effects { list-style: disc; margin: 0; padding-left: 18px; font-size: 0.85rem; color: var(--t-text-2); }
 .effects li { line-height: 1.45; }
 .field { display: flex; flex-direction: column; gap: 6px; }
-.field-label { font-size: 0.85rem; font-weight: 600; color: #334155; }
+.field-label { font-size: 0.85rem; font-weight: 600; color: var(--t-text-3); }
 .w100 { width: 100%; }
 .state { margin: 0; font-size: 0.85rem; }
-.state-error { color: #b45309; }
-.muted { color: #64748b; }
+.state-error { color: var(--t-warn); }
+.muted { color: var(--t-text-subtle); }
 </style>

@@ -269,12 +269,12 @@ async function clearHead(u: OrgUnit) {
 .w100 { width: 100%; }
 .add-level { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .acts { display: inline-flex; gap: 8px; }
-.act { cursor: pointer; color: var(--p-text-muted-color, #64748b); }
+.act { cursor: pointer; color: var(--t-text-subtle); }
 .act:hover { color: var(--p-primary-color); }
-.act.danger:hover { color: var(--p-red-500, #e11d48); }
+.act.danger:hover { color: var(--t-danger); }
 .act-off { opacity: 0.3; pointer-events: none; }
 .unit-name { display: inline-block; }
-.unit-branch { margin-right: 4px; color: #94a3b8; }
+.unit-branch { margin-right: 4px; color: var(--t-text-faint); }
 .unit-head { display: inline-flex; align-items: center; gap: 6px; }
 .unit-head :deep(.p-tag) { white-space: nowrap; }
 </style>

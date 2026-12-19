@@ -159,9 +159,9 @@ onMounted(load)
 
 <style scoped>
 .ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
-  text-align: left; color: #2563eb; text-decoration: none; }
-a.ulink { color: #2563eb; }
+  text-align: left; color: var(--t-primary); text-decoration: none; }
+a.ulink { color: var(--t-primary); }
 .ulink:hover { text-decoration: underline; }
-.warn { color: #b45309; }
-.muted { color: #64748b; }
+.warn { color: var(--t-warn); }
+.muted { color: var(--t-text-subtle); }
 </style>

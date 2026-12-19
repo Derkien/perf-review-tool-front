@@ -337,23 +337,23 @@ onMounted(reload)
   .perm-desc { max-width: none; }
 }
 .perm-where { display: flex; flex-direction: column; gap: 0; font-size: 0.78rem; }
-.perm-where .ulink { align-self: flex-start; color: #2563eb; text-decoration: none; }
+.perm-where .ulink { align-self: flex-start; color: var(--t-primary); text-decoration: none; }
 .perm-where .ulink:hover { text-decoration: underline; }
-.ulink { color: #2563eb; text-decoration: none; }
+.ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .small { font-size: 0.78rem; }
-.muted { color: #64748b; }
+.muted { color: var(--t-text-subtle); }
 .role-head { display: flex; flex-direction: column; align-items: center; gap: 1px; }
 .cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.cell-mark { font-size: 0.68rem; color: #2563eb; white-space: nowrap; }
-.cell-mark.off { color: #b45309; }
+.cell-mark { font-size: 0.68rem; color: var(--t-primary); white-space: nowrap; }
+.cell-mark.off { color: var(--t-warn); }
 /* строка области — группирующая: фон и верхний отступ */
-.rights-group-row > td { background: #f8fafc; }
-.rights-group-row > td:first-child { border-top: 1px solid #e2e8f0; }
+.rights-group-row > td { background: var(--t-surface-alt-2); }
+.rights-group-row > td:first-child { border-top: 1px solid var(--t-border); }
 /* трей черновика — прибит к низу прокручиваемой области страницы */
 .draft-tray { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 16px; align-items: flex-start;
-  justify-content: space-between; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
-  box-shadow: 0 -4px 16px rgba(15, 23, 42, .08); padding: 10px 14px; margin-top: 10px; }
+  justify-content: space-between; background: var(--t-surface); border: 1px solid var(--t-border); border-radius: 10px;
+  box-shadow: 0 -4px 16px rgba(var(--t-shadow-rgb), .08); padding: 10px 14px; margin-top: 10px; }
 .tray-line { white-space: pre-wrap; }
 .tray-acts { display: flex; gap: 8px; flex-shrink: 0; }
 </style>
