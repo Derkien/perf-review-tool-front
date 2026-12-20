@@ -48,4 +48,36 @@ describe('useBack', () => {
     useBack('/admin/incoming')()
     expect(nav.push).toHaveBeenCalledWith('/admin/incoming')
   })
+
+  it('подпись не врёт: назад — только если предыдущая запись и есть названное место, страница внутри раздела — не раздел',
+    () => {
+      // петля (20.12): закрыли мастер импорта → страница направления → «К импорту данных»
+      // открывал мастер снова: страница внутри раздела считалась самим разделом
+      current = '/imports/staff'
+      cameFrom('/imports/staff?draft=5')
+      useBack('/imports')()
+      expect(nav.push).toHaveBeenCalledWith('/imports')
+      expect(nav.back).not.toHaveBeenCalled()
+
+      // то же у запуска: из мастера запуска «К запускам» возвращал в пустую форму
+      current = '/admin/reassessment/12'
+      cameFrom('/admin/reassessment/new')
+      useBack('/admin/reassessment')()
+      expect(nav.push).toHaveBeenCalledWith('/admin/reassessment')
+      expect(nav.back).not.toHaveBeenCalled()
+
+      // карточка → карточка: «К пакетам импорта» ведёт к списку, а не к прежней карточке
+      cameFrom('/admin/incoming/7')
+      useBack('/admin/incoming')()
+      expect(nav.push).toHaveBeenCalledWith('/admin/incoming')
+      expect(nav.back).not.toHaveBeenCalled()
+    })
+
+  it('страница направления под мастером — то же место: закрытие мастера возвращается на неё', () => {
+    current = '/imports/staff?draft=5'
+    cameFrom('/imports/staff?tab=drafts')
+    useBack('/imports/staff')()
+    expect(nav.back).toHaveBeenCalledOnce()
+    expect(nav.push).not.toHaveBeenCalled()
+  })
 })

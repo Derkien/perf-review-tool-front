@@ -6,16 +6,19 @@ import { useRouter } from 'vue-router'
  * списка, — возвращается та же запись истории, фильтры списка на месте, а цепочка не
  * зарастает повторными «список → карточка → список». По прямой ссылке (уведомление,
  * рефреш) истории под списком нет — открывается список.
+ *
+ * Подпись не врёт: назад по истории — только когда предыдущая запись истории и есть
+ * названное место (тот же путь; фильтры — любые). Страница внутри раздела местом не
+ * считается: иначе закрытый мастер импорта (`/imports/<тип>?draft=N`) открывался снова
+ * кнопкой «К импорту данных», а «К запускам» из карточки возвращал в пустую форму запуска.
  */
-/** адрес — сам раздел или страница внутри него (не другой раздел с тем же началом пути) */
-export const isUnder = (fullPath: string, base: string) =>
-  fullPath === base || fullPath.startsWith(`${base}?`) || fullPath.startsWith(`${base}/`)
+const pathOf = (fullPath: string) => fullPath.split(/[?#]/, 1)[0] ?? ''
 
 export function useBack(parent: string) {
   const router = useRouter()
   return () => {
     const back = String(window.history.state?.back ?? '')
-    if (isUnder(back, parent) && back !== router.currentRoute.value.fullPath) router.back()
+    if (pathOf(back) === parent && back !== router.currentRoute.value.fullPath) router.back()
     else void router.push(parent)
   }
 }
