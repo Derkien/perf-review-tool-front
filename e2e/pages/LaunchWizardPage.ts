@@ -14,7 +14,7 @@ export class LaunchWizardPage extends ReassessmentPage {
   readonly deadline: Locator
   /** Состояние автосохранения черновика («Сохранение…» / «Сохранено в HH:MM» / «Не сохранено»). */
   readonly saveState: Locator
-  /** Крошка с номером черновика («Черновик #N»). */
+  /** Тропа страницы каркаса: «Perf Review › Запуски › Черновик #N» (последняя крошка — подпись мастера). */
   readonly crumbDraft: Locator
   /** Модалка добавления сотрудников. */
   readonly addDialog: Locator
@@ -24,7 +24,7 @@ export class LaunchWizardPage extends ReassessmentPage {
     // testid — на корне DatePicker; ввод — во вложенном input
     this.deadline = this.scope.getByTestId('filter-due').locator('input')
     this.saveState = this.scope.getByTestId('draft-save-state')
-    this.crumbDraft = this.scope.getByTestId('crumb-draft')
+    this.crumbDraft = page.getByTestId('breadcrumbs')
     this.addDialog = this.page.getByTestId('add-dialog')
   }
 

@@ -169,6 +169,7 @@ import LaunchView from '../src/components/LaunchView.vue'
 import LaunchWizardView from '../src/components/LaunchWizardView.vue'
 import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
+import { labelFor, pageLabel } from '../src/composables/usePageLabel'
 import { useAuth } from '../src/stores/auth'
 
 async function settle(ms = 20) {
@@ -204,6 +205,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
+    pageLabel.value = null
   })
 
   it('строки — сводка запуска; «Открыть» в колонке действий — карточка, клик по строке ничего не открывает; «Создать запуск» — мастер', async () => {
@@ -510,6 +512,7 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
+    pageLabel.value = null
   })
 
   const mountCard = async (launchId = 7) => {
@@ -716,6 +719,7 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
+    pageLabel.value = null
   })
 
   /** шаг 2 — «Показать» с фильтрами */
@@ -757,9 +761,9 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('2')
     expect(skippedNote).toContain('открытая сессия ассесмента — 1')
     expect(skippedNote).toContain('свежая оценка — 1')
-    // крошка: список запусков достижим, черновик ещё не создан
-    expect(w.find('[data-testid="crumb-draft"]').text()).toBe('Новый запуск')
-    expect(w.find('[data-testid="launch-back"]').attributes('to')).toBe('/admin/reassessment')
+    // список запусков достижим по крошке-родителю каркаса; черновик ещё не создан —
+    // страница зовёт себя для последней крошки («Perf Review › Запуски › Новый запуск»)
+    expect(labelFor(routeMock.path)).toBe('Новый запуск')
     // «Показать» — первая правка с содержимым: черновик создаётся на сервере
     await settle(700)
     expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
@@ -998,9 +1002,9 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     // не включённый — подсвечен, в таблице его нет
     expect(w.find('[data-testid="draft-skipped-count"]').text()).toBe('1')
     expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Бэкендов Борис')
-    // шаг 2 открыт сразу, крошка называет черновик
+    // шаг 2 открыт сразу, страница называет черновик для крошки каркаса
     expect(w.find('[data-testid="wizard-step-2"]').exists()).toBe(true)
-    expect(w.find('[data-testid="crumb-draft"]').text()).toBe('Черновик #12')
+    expect(labelFor(routeMock.path)).toBe('Черновик #12')
     // срок — из выборки (блок параметров шага 2)
     expect(w.findAllComponents(DatePicker)
       .find((c) => c.attributes('data-testid') === 'filter-due')!.props('modelValue'))

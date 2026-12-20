@@ -1,6 +1,7 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
 import { USERS, login, adminAuth, resetFreshSessions } from './helpers'
 import { ReassessmentPage } from './pages/ReassessmentPage'
+import { LayoutPage } from './pages/LayoutPage'
 import { LaunchWizardPage } from './pages/LaunchWizardPage'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { AssignmentsPage } from './pages/AssignmentsPage'
@@ -87,7 +88,7 @@ test('мастер → карточка запуска → состав → за
 
   // правка с содержимым создала черновик на сервере (launch-drafts) — крошка называет его
   const draftId = await draftCreated
-  await expect(launches.crumbDraft).toHaveText(`Черновик #${draftId}`)
+  await expect(launches.crumbDraft).toContainText(`Черновик #${draftId}`)
 
   // совсем без условий выборки — пустая: случайный запуск по всем не собирается.
   // «Показать» у существующего черновика — пересборка с подтверждением
@@ -137,9 +138,10 @@ test('мастер → карточка запуска → состав → за
   await expect(page).toHaveURL(new RegExp(`/admin/reassessment/${launchId}$`))
   await expect(launches.cardRow(emp.full_name)).toContainText('в работе')
 
-  // «← К запускам» — список перечитан: созданный запуск уже в строках (список
-  // живёт в KeepAlive, обновляется по возврату — без перезагрузки страницы)
-  await launches.card.getByTestId('launch-back').click()
+  // крошка-родитель «Запуски» — возврат к списку по цепочке входа (ui-rules-guard):
+  // пришли из карточки сотрудника — переход к списку; список перечитан, созданный
+  // запуск уже в строках (KeepAlive, обновляется по возврату — без перезагрузки)
+  await new LayoutPage(page).goBackToParent()
   await expect(launches.launchRow(launchId)).toContainText('в работе')
 
   // строка — не кнопка: клик по ней ничего не открывает; в карточку ведёт «Открыть»
@@ -493,7 +495,7 @@ test('черновик живёт на сервере: автосохранен�
   await expect(wizard.wizardRow(subject.full_name)).toContainText('запустится')
   // автосохранение: черновик создан, состояние — «Сохранено в HH:MM»
   const draftId = await draftCreated
-  await expect(wizard.crumbDraft).toHaveText(`Черновик #${draftId}`)
+  await expect(wizard.crumbDraft).toContainText(`Черновик #${draftId}`)
   await expect(wizard.saveState).toContainText('Сохранено')
   // срок — вторая правка после создания: уходит обновлением черновика; ответ ждём
   // заранее — под нагрузкой PUT успевает уйти раньше, чем тест начнёт его ждать
@@ -507,7 +509,7 @@ test('черновик живёт на сервере: автосохранен�
   await expect(page.getByTestId('wizard-step-2')).toBeVisible()
   await expect(wizard.wizardRow(subject.full_name)).toContainText('запустится')
   await expect(wizard.deadline).toHaveValue('2030-06-15')
-  await expect(wizard.crumbDraft).toHaveText(`Черновик #${draftId}`)
+  await expect(wizard.crumbDraft).toContainText(`Черновик #${draftId}`)
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/08-draft-resumed.png' })
 
   // список: строка «Черновик #N» со статусом «черновик», без галочки и отмены

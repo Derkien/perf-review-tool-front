@@ -11,10 +11,8 @@
         </p>
       </div>
       <div v-else>
-        <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-        <Button icon="pi pi-arrow-left" label="К справочникам" text rounded size="small"
-                aria-label="К справочникам" v-tooltip.top="'Вернуться к списку справочников'"
-                data-testid="dict-back" @click="closeDict" />
+        <!-- возврат к списку — родительская крошка каркаса («Perf Review › Справочники»):
+             выбранный справочник живёт в адресе, отдельной стрелки нет (openspec ui-rules-guard) -->
         <h2 style="margin:2px 0 4px">{{ selected.title }} <Tag class="dict-code-tag" v-if="selected.code_managed" severity="secondary" value="в коде" v-tooltip.top="'Справочник зарегистрирован в коде константой: слаг изменить нельзя'" /></h2>
         <p class="muted small" style="margin:0">
           <code>{{ selected.slug }}</code><span v-if="selected.description"> — {{ selected.description }}</span>
@@ -279,6 +277,7 @@
 import AppTable from './AppTable.vue'
 import FileControls from './FileControls.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -291,13 +290,15 @@ import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
 import type { DictionaryItemRow, DictionaryRow, DictDiffSheet } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 
+const route = useRoute()
+const router = useRouter()
 const dictionaries = ref<DictionaryRow[]>([])
-const selectedSlug = ref('')
 const items = ref<DictionaryItemRow[]>([])
 const busy = ref(false)
 const file = ref<File | null>(null)
@@ -400,21 +401,37 @@ async function loadGlobalItems() {
 // глобальный поиск лениво тянет значения всех справочников (один раз)
 watch(search, (v) => { if (v.trim()) void loadGlobalItems() })
 
+/** выбранный справочник — в адресе (/admin/dictionaries/<слаг>): рефреш и прямая ссылка
+ *  сохраняют выбор (правило «подразделы = URL-роуты»), возврат к списку — родительская
+ *  крошка каркаса (useBack). Слаг читаем только своего раздела: чужой id в адресе
+ *  (/admin/incoming/12) панели других разделов не поднимают */
+const selectedSlug = computed(() =>
+  String(route.params?.section || '') === 'dictionaries' ? String(route.params?.id || '') : '')
+
 function openDict(ev: { data: DictionaryRow }) {
-  selectedSlug.value = ev.data.slug
+  void router.push(`/admin/dictionaries/${ev.data.slug}`)
   search.value = ''
-  void loadItems()
 }
 
 async function gotoDict(slug: string) {
-  const d = dictionaries.value.find((x) => x.slug === slug)
-  if (d) openDict({ data: d })
+  await router.push(`/admin/dictionaries/${slug}`)
 }
 
-function closeDict() {
-  selectedSlug.value = ''
+// выбор сменился адресом — значения перечитываются; вернулись к списку — чистим
+// (immediate: прямой ссылкой на /admin/dictionaries/<слаг> — без смены адреса)
+watch(selectedSlug, () => {
   items.value = []
-}
+  void loadItems()
+}, { immediate: true })
+
+// подпись страницы для крошек каркаса: открытый справочник называет себя («Perf Review ›
+// Справочники › Грейды»), список — без подписи
+const pageLabel = usePageLabel()
+watch([selectedSlug, () => dictionaries.value], ([slug, dicts]) => {
+  const d = dicts.find((x) => x.slug === slug)
+  if (d) pageLabel.set(d.title)
+  else pageLabel.clear()
+})
 
 async function loadItems() {
   if (!selectedSlug.value) return

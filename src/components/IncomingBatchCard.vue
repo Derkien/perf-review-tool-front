@@ -7,10 +7,6 @@
        один раздел — одна таблица): «События и решения», «Журнал переходов», «Аудит»;
        активная вкладка — в адресе (?tab=), переживает рефреш -->
   <div class="batch-card" data-testid="incoming-card">
-    <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-    <Button icon="pi pi-arrow-left" label="К пакетам импорта" text rounded size="small"
-            aria-label="К пакетам импорта" v-tooltip.top="'К пакетам импорта'"
-            data-testid="incoming-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="incoming-card-error">
       Пакет #{{ batchId }} не загрузился
     </Message>
@@ -156,7 +152,6 @@ import AppTable from './AppTable.vue'
 import HrDecisionsTable from './HrDecisionsTable.vue'
 import HrEventsBlock from './HrEventsBlock.vue'
 import TransitionsJournal from './TransitionsJournal.vue'
-import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Message from 'primevue/message'
 import Tab from 'primevue/tab'
@@ -166,8 +161,8 @@ import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import { adminApi, incomingApi, type AuditRow, type IncomingCard } from '../api/endpoints'
-import { useBack } from '../composables/useBack'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { IMPORT_STATUS_SEVERITY, type ImportBatchRow } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
@@ -202,8 +197,9 @@ function setTab(value: string | number) {
   void router.replace({ query: { ...route.query, tab: t === 'events' ? undefined : t } })
 }
 
-/** «откуда ушёл — туда и пришёл»: из списка — назад по истории, иначе — к списку */
-const back = useBack('/admin/incoming')
+/** подпись страницы для крошек каркаса («Perf Review › Пакеты импорта › Пакет #N»);
+ *  возврат к списку — родительская крошка каркаса, отдельной стрелки у карточки нет */
+const pageLabel = usePageLabel()
 
 const auth = useAuth()
 
@@ -237,6 +233,7 @@ async function load() {
   failed.value = false
   try {
     card.value = await incomingApi.card(props.batchId)
+    pageLabel.set(`Пакет #${card.value.id}`)
   } catch {
     failed.value = true
   }

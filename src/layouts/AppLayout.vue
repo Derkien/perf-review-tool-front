@@ -65,6 +65,9 @@
           </button>
         </div>
       </header>
+      <!-- тропа страницы — одна на приложение, над содержимым (openspec ui-rules-guard);
+           своей стартовой странице крошек нет -->
+      <AppBreadcrumbs :items="crumbs" class="layout-crumbs" />
       <router-view />
     </main>
     <!-- «наверх» (заказчик 20.12): длинная таблица прокручена — круглая кнопка справа внизу
@@ -86,11 +89,14 @@ import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import ScrollTop from 'primevue/scrolltop'
 import { useAuth } from '../stores/auth'
-import { adminBackLabel, adminSectionOf, SECTION_LABELS, useAdminMenu } from './adminMenu'
+import { SECTION_LABELS, useAdminMenu } from './adminMenu'
+import { homeForAuth, trailFor } from './breadcrumbs'
 import { menuCounters, visibleMenu } from './mainMenu'
 import { backLabelForPath, titleForPath } from './routeTitles'
+import { labelFor } from '../composables/usePageLabel'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
+import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import EntityTransitionsDialog from '../components/EntityTransitionsDialog.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
@@ -177,34 +183,28 @@ watch(adminSection, async (sec) => {
   adminNav.value?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
 }, { immediate: true })
 const adminNav = ref<HTMLElement | null>(null)
-// «Назад» — по истории, если в раздел пришли из другого места (откуда ушёл — туда и
-// пришёл): вне админки (уведомление, карточка сотрудника) или другой раздел админки
-// (журнал уведомлений → карточка пакета). Предыдущая запись — тот же раздел (список →
-// карточка) или истории нет (прямая ссылка, рефреш) — последний маршрут вне админки
-// (после рефреша — дашборд)
-const lastMainPath = ref('/dashboard')
-watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath.value = p })
-/** предыдущая запись истории — другое место, откуда пришли в текущий раздел */
-function cameFromElsewhere(back: string) {
-  if (!back) return false
-  const section = adminSectionOf(back)
-  return section === undefined || section !== route.params.section
-}
+// «Назад» — канон (openspec ui-rules-guard «„Назад“ в админке — выход одним кликом»):
+// последний маршрут вне админки в этом визите (целиком, с фильтрами в адресе), после
+// перезагрузки — дашборд. К истории браузера кнопка больше не касается — она не
+// перебирает разделы по одному. Вход по прямой ссылке вне админки считается первым
+// маршрутом визита; вход сразу в админку — вне её пользователь ещё не был, ведёт на
+// дашборд
+const lastMainPath = ref(route.path.startsWith('/admin') ? '/dashboard' : route.fullPath)
+watch(() => route.fullPath, (p) => { if (!p.startsWith('/admin')) lastMainPath.value = p })
 function leaveAdmin() {
   closeMenu()
-  if (cameFromElsewhere(String(window.history.state?.back ?? ''))) router.back()
-  else void router.push(lastMainPath.value)
+  void router.push(lastMainPath.value)
 }
-// подпись «Назад» называет место, куда ведёт (openspec ui-rules-guard): цель — та же,
-// что выберет leaveAdmin — запись истории (раздел вне админки или раздел админки своим
-// названием) или последний маршрут вне её
-const backLabel = computed(() => {
-  // зависит и от раздела: при переходе между разделами админки цель из истории меняется
-  void route.params.section
-  const back = String(window.history.state?.back ?? '')
-  const target = cameFromElsewhere(back) ? back : lastMainPath.value
-  return backLabelForPath(target) ?? adminBackLabel(target) ?? 'На дашборд'
-})
+// подпись «Назад» называет место, куда ведёт (ui-rules-guard): тот же lastMainPath,
+// что выберет leaveAdmin; подпись — по пути без фильтров адреса
+const backLabel = computed(() =>
+  backLabelForPath(lastMainPath.value.split(/[?#]/, 1)[0] ?? '') ?? 'На дашборд')
+// тропа страницы — из адреса (иерархия разделов, не история); подпись сущности
+// (ФИО карточки, «Черновик #N») ставит сама страница и только для своего адреса
+// (labelFor); своей стартовой странице (дашборд или «Моё ревью») крошек не нужно
+const home = computed(() => homeForAuth((p: string) => auth.can(p)))
+const crumbs = computed(() =>
+  route.path === home.value ? [] : trailFor(route.path, home.value, labelFor(route.path)))
 // заголовок вкладки браузера называет раздел — дешёвая ориентация во вкладках;
 // админка — названием своего раздела
 watch(() => route.path, (p) => {
@@ -320,6 +320,8 @@ async function goProfile() {
 }
 .sidebar-footer { padding: 14px 16px; }
 .content { flex: 1; min-width: 0; }
+/* тропа выравнивается с содержимым страницы (.page) */
+.layout-crumbs { margin: 0; padding: 12px 20px 0; }
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 10px 20px; background: var(--t-surface); border-bottom: 1px solid var(--t-border);

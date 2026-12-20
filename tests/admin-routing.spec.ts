@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config, RouterLinkStub } from '@vue/test-utils'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { enableAutoUnmount, mount, config, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
@@ -7,10 +7,12 @@ import { createPinia, setActivePinia } from 'pinia'
 const pushMock = vi.hoisted(() => vi.fn())
 const replaceMock = vi.hoisted(() => vi.fn())
 const backMock = vi.hoisted(() => vi.fn())
-// без reactive: тесты меняют params ДО mount — чтения в computed хватает
-const routeState = vi.hoisted(() => ({
+// reactive: тесты «Назад» меняют путь ПОСЛЕ mount — lastMainPath слушает watcher;
+// как в настоящем роутере, адрес целиком (fullPath) следует за путём — его и запоминает «Назад»
+const vue = await vi.hoisted(async () => await import('vue'))
+const routeState = vue.reactive({
   path: '/admin', params: {} as Record<string, string>, query: {} as Record<string, string>,
-  fullPath: '/admin/users' }))
+  get fullPath() { return `${this.path}${Object.keys(this.query).length ? `?x=1` : ''}` } })
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
@@ -106,6 +108,10 @@ async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
+// изоляция: компоненты не доживают до соседа — их watcher'и пишут общий
+// sessionStorage (память раздела) после ассертов следующего теста
+enableAutoUnmount(afterEach)
+
 function setAuth(perms: string[]) {
   setActivePinia(createPinia())
   const auth = useAuth()
@@ -120,6 +126,7 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
   beforeEach(() => {
     vi.clearAllMocks()
     routeState.params = {}
+    sessionStorage.clear()
   })
 
   // меню разделов — в боковой колонке (AppLayout, ниже); страница показывает заголовок раздела
@@ -179,7 +186,8 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     await settle()
     expect(card.find('h1').text()).toBe('Пакеты импорта')
     expect(incomingApi.card).toHaveBeenCalledWith(12)
-    expect(card.find('[data-testid="incoming-back"]').exists()).toBe(true)
+    // стрелки возврата нет (ui-rules-guard): роль возврата играет крошка-родитель каркаса
+    expect(card.find('[data-testid="incoming-back"]').exists()).toBe(false)
     expect(card.find('[data-testid="incoming-batches"]').exists()).toBe(false)
     // адрес карточки честный — раздел тот же, замены адреса нет
     expect(replaceMock).not.toHaveBeenCalledWith('/admin/incoming')
@@ -208,6 +216,38 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     // свой раздел — карточка запуска грузится
     await mountAt({ section: 'reassessment', id: '3' })
     expect(reassessmentApi.launchCard).toHaveBeenCalledWith(3)
+  })
+
+  // «Админ» и голый /admin — в последний открытый раздел визита (openspec ui-rules-guard
+  // «Возврат в админку»): вернулся — оказался там, где был
+  it('открытый раздел визита запоминается в sessionStorage', async () => {
+    setAuth(['ROLE_R_AUDIT'])
+    routeState.params = { section: 'incoming' }
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(sessionStorage.getItem('prtool.admin.lastSection')).toBe('incoming')
+    w.unmount()
+  })
+
+  it('«Админ» (голый /admin) открывает запомненный раздел визита, если он доступен', async () => {
+    setAuth(['ROLE_R_AUDIT', 'ROLE_R_DELIVERY_LOG'])
+    sessionStorage.setItem('prtool.admin.lastSection', 'incoming')
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    // замена адреса на запомненный раздел (мок роутера не навигирует — h1 не трогаем)
+    expect(replaceMock).toHaveBeenCalledWith('/admin/incoming')
+    w.unmount()
+  })
+
+  it('запомненный раздел, ставший недоступным по праву, — первый доступный', async () => {
+    setAuth(['ROLE_U_SETTINGS'])
+    sessionStorage.setItem('prtool.admin.lastSection', 'incoming')
+    routeState.params = { section: 'dictionaries' }
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('h1').text()).toBe('Права доступа')
+    expect(replaceMock).toHaveBeenCalledWith('/admin/rights')
+    w.unmount()
   })
 })
 
@@ -370,54 +410,61 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
   })
 
-  it('«Назад» — по истории, если в админку пришли извне (откуда ушёл — туда и пришёл); подпись — по цели из истории', async () => {
-    // цепочка «уведомление → карточка пакета → Назад» вела в список пакетов, а не назад
-    // к уведомлению (заказчик 20.12)
-    window.history.replaceState({ back: '/notifications' }, '')
-    try {
-      const w = mountLayout(['ROLE_U_SETTINGS'])
-      await settle()
-      // подпись считается из реальной цели перехода (ui-rules-guard)
-      expect(w.find('[data-testid="admin-back"]').text()).toContain('К уведомлениям')
-      await w.find('[data-testid="admin-back"]').trigger('click')
-      expect(backMock).toHaveBeenCalledOnce()
-      expect(pushMock).not.toHaveBeenCalled()
-    } finally {
-      window.history.replaceState({}, '')
-    }
+  it('«Назад» — один клик из любого раздела и из карточки, сколько разделов ни открыто: история не перебирается', async () => {
+    // канон ui-rules-guard: перебор разделов по одному (история) заказчик отклонил —
+    // «задолбался тыкать… пока добрался до самого главного раздела»
+    routeState.path = '/staff'
+    const w = mountLayout(ALL_PERMS)
+    await settle()
+    routeState.path = '/admin/users'; await settle()
+    routeState.path = '/admin/incoming'; await settle()
+    routeState.path = '/admin/incoming/12'; await settle()
+    // подпись — последний маршрут вне админки визита (/staff), а не запись истории
+    expect(w.find('[data-testid="admin-back"]').text()).toContain('К сотрудникам')
+    await w.find('[data-testid="admin-back"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/staff')
+    expect(backMock).not.toHaveBeenCalled()
   })
 
-  it('«Назад» — по истории и из другого раздела админки (журнал уведомлений → карточка пакета); подпись — тот раздел', async () => {
-    // с журналом уведомлений админки «Назад» уводил на дашборд: к журналу, откуда
-    // пришли, вёл только браузер (сцена заказчика 20.12, найдена после снятия скипа e2e)
-    routeState.params = { section: 'incoming' }
-    window.history.replaceState({ back: '/admin/notifications' }, '')
-    try {
-      const w = mountLayout(['ROLE_R_AUDIT', 'ROLE_R_DELIVERY_LOG'])
-      await settle()
-      expect(w.find('[data-testid="admin-back"]').text()).toContain('К журналу уведомлений')
-      await w.find('[data-testid="admin-back"]').trigger('click')
-      expect(backMock).toHaveBeenCalledOnce()
-      expect(pushMock).not.toHaveBeenCalled()
-    } finally {
-      window.history.replaceState({}, '')
-    }
+  it('«Назад» — тот же последний маршрут при повторном нажатии (вход извне — /notifications)', async () => {
+    routeState.path = '/notifications'
+    const w = mountLayout(ALL_PERMS)
+    await settle()
+    routeState.path = '/admin/incoming/12'; await settle()
+    expect(w.find('[data-testid="admin-back"]').text()).toContain('К уведомлениям')
+    await w.find('[data-testid="admin-back"]').trigger('click')
+    expect(pushMock).toHaveBeenLastCalledWith('/notifications')
+    // повторное нажатие не уводит глубже по истории — цель та же
+    await w.find('[data-testid="admin-back"]').trigger('click')
+    expect(pushMock).toHaveBeenLastCalledWith('/notifications')
+    expect(backMock).not.toHaveBeenCalled()
   })
 
-  it('список → карточка одного раздела: «Назад» — из админки, к последнему маршруту вне её', async () => {
-    // карточке назад в список даёт её собственная кнопка; «Назад» админки — другое место
-    routeState.params = { section: 'incoming' }
-    window.history.replaceState({ back: '/admin/incoming' }, '')
-    try {
-      const w = mountLayout(['ROLE_R_AUDIT'])
-      await settle()
-      expect(w.find('[data-testid="admin-back"]').text()).toContain('На дашборд')
-      await w.find('[data-testid="admin-back"]').trigger('click')
-      expect(backMock).not.toHaveBeenCalled()
-      expect(pushMock).toHaveBeenCalledWith('/dashboard')
-    } finally {
-      window.history.replaceState({}, '')
-    }
+  it('тропа страницы — в каркасе: «Perf Review › раздел»; стартовой странице крошек нет', async () => {
+    routeState.path = '/dashboard'
+    const w = mountLayout([...ALL_PERMS, 'ROLE_R_DASHBOARD'])
+    await settle()
+    expect(w.find('[data-testid="breadcrumbs"]').exists()).toBe(false)
+    routeState.path = '/errors'; await settle()
+    const nav = w.find('[data-testid="breadcrumbs"]')
+    expect(nav.exists()).toBe(true)
+    expect(nav.attributes('aria-label')).toBe('Хлебные крошки')
+    expect(w.find('[data-testid="crumb-0"]').text()).toBe('Perf Review')
+    // последняя — название текущей страницы, не ссылка
+    expect(w.find('[data-testid="crumb-1"]').text()).toBe('Журнал ошибок')
+    expect(w.find('[data-testid="crumb-1"]').element.tagName).toBe('SPAN')
+    expect(w.find('[data-testid="crumb-2"]').exists()).toBe(false)
+  })
+
+  it('тропа карточки сущности: раздел — ссылка, страницу называет сама страница (нет подписи — «Карточка»)', async () => {
+    routeState.path = '/admin/incoming/12'
+    const w = mountLayout(ALL_PERMS)
+    await settle()
+    expect(w.find('[data-testid="crumb-1"]').text()).toBe('Пакеты импорта')
+    expect(w.find('[data-testid="crumb-1"]').element.tagName).toBe('A')
+    expect(w.find('[data-testid="crumb-2"]').text()).toBe('Карточка')
+    expect(w.find('[data-testid="crumb-2"]').element.tagName).toBe('SPAN')
+    w.unmount()
   })
 
   it('вне админки — общее меню с пунктом «Админ», меню разделов не показывается', async () => {

@@ -2,6 +2,10 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { ADMIN_ENTRY_PERMS } from '../layouts/adminMenu'
+import { homeForAuth } from '../layouts/breadcrumbs'
+
+// реализация живёт в breadcrumbs.ts (первая крошка — на стартовую страницу пользователя)
+export { homeForAuth }
 
 const Login = () => import('../views/LoginView.vue')
 const Layout = () => import('../layouts/AppLayout.vue')
@@ -61,11 +65,6 @@ setUnauthorizedHandler(() => {
   useAuth().logout()
   void router.push('/login')
 })
-
-// куда попадает пользователь после логина (dashboard — только с правом ROLE_R_DASHBOARD)
-export function homeForAuth(can: (code: string) => boolean): string {
-  return can('ROLE_R_DASHBOARD') ? '/dashboard' : '/my-review'
-}
 
 // трек навигации для админ-аналитики (тихий, не блокирует и не ломает выход)
 router.afterEach((to) => {

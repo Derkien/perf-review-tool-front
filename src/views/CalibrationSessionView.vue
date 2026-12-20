@@ -1,6 +1,5 @@
 <template>
   <div class="page" v-if="session">
-    <AppBreadcrumbs :items="[{ label: 'Калибровки', to: '/calibration' }, { label: session.title }]" />
     <div class="head">
       <h1 style="margin:0">{{ session.title }}</h1>
       <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[session.status] || session.status" />
@@ -177,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -188,12 +187,12 @@ import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import AppTable from '../components/AppTable.vue'
 import Column from 'primevue/column'
-import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
 import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import RadarChart from '../components/RadarChart.vue'
 import SparkLine from '../components/SparkLine.vue'
 import { calibrationApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
 import { letterColor } from '../domain/gradeColors'
@@ -201,6 +200,8 @@ import { letterColor } from '../domain/gradeColors'
 const route = useRoute()
 const auth = useAuth()
 const toast = useToast()
+// подпись страницы для крошек каркаса («Perf Review › Калибровки › <сессия>»)
+const pageLabel = usePageLabel()
 const session = ref<any>(null)
 const pack = ref<any>(null)
 const currentItem = ref<any>(null)
@@ -233,9 +234,12 @@ function letterOf(ratings: any[]): string {
   return avg >= 4.5 ? 'A' : avg >= 3.5 ? 'B' : avg >= 2.5 ? 'C' : avg >= 1.5 ? 'D' : 'E'
 }
 
-onMounted(load)
+// переход между сессиями по ссылке (/calibration/5 → /calibration/6) реиспользует
+// компонент — перезагружаем данные и подпись страницы
+watch(() => route.params.id, (id) => { if (id) void load() }, { immediate: true })
 async function load() {
   session.value = await calibrationApi.detail(String(route.params.id))
+  pageLabel.set(session.value.title)
   const first = session.value.items.find((i: any) => i.status !== 'final')
   if (first) await openPack(first)
 }

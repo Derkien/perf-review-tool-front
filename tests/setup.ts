@@ -15,6 +15,21 @@ Object.defineProperty(globalThis, 'localStorage', {
   },
 })
 
+// sessionStorage — те же jsdom-грабли: память визита («последний раздел админки»,
+// ключ prtool.admin.lastSection) читается и в юнит-тестах
+const sessionStore = new Map<string, string>()
+Object.defineProperty(globalThis, 'sessionStorage', {
+  configurable: true,
+  value: {
+    getItem: (k: string) => sessionStore.get(k) ?? null,
+    setItem: (k: string, v: string) => void sessionStore.set(k, String(v)),
+    removeItem: (k: string) => void sessionStore.delete(k),
+    clear: () => void sessionStore.clear(),
+    key: (i: number) => Array.from(sessionStore.keys())[i] ?? null,
+    get length() { return sessionStore.size },
+  },
+})
+
 // jsdom не даёт matchMedia (нужен PrimeVue-темой/ripple) — минимальный стаб
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {

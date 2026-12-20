@@ -8,6 +8,7 @@ import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { MyReviewPage } from './pages/MyReviewPage'
 import { ReassessmentPage } from './pages/ReassessmentPage'
+import { LayoutPage } from './pages/LayoutPage'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { OutboxPage } from './pages/OutboxPage'
 import { CycleSettingsPage } from './pages/CycleSettingsPage'
@@ -422,10 +423,10 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(launches.card.getByTestId('launch-status')).toHaveText('в работе')
     await expect(launches.counter('tasks')).toBeVisible()
 
-    // «← К запускам» — список перечитан по возврату (список живёт в KeepAlive,
-    // обновляется сам, без перезагрузки страницы): строка нового запуска с прогрессом;
-    // массовая отмена незаполненных — из карточки
-    await launches.card.getByTestId('launch-back').click()
+    // крошка-родитель «Запуски» — возврат к списку (ui-rules-guard): пришли не из
+    // списка — переход к нему; список перечитан по возврату (KeepAlive), строка
+    // нового запуска с прогрессом; массовая отмена незаполненных — из карточки
+    await new LayoutPage(page).goBackToParent()
     await expect(launches.launchRow(launchId)).toContainText('выполнено')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-row.png' })
     await launches.openLaunch(launchId)

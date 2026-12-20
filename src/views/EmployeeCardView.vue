@@ -1,6 +1,5 @@
 <template>
   <div class="page" v-if="emp">
-    <AppBreadcrumbs :items="[{ label: 'Сотрудники', to: '/staff' }, { label: emp.full_name }]" />
     <h1>{{ emp.full_name }}</h1>
     <Tabs :value="activeTab" @update:value="goTab">
       <TabList>
@@ -108,7 +107,6 @@ import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
-import AppBreadcrumbs from '../components/AppBreadcrumbs.vue'
 import CompetenciesTab from '../components/CompetenciesTab.vue'
 import EfficiencyTab from '../components/EfficiencyTab.vue'
 import EmployeeReplaceDialog from '../components/EmployeeReplaceDialog.vue'
@@ -118,6 +116,7 @@ import { reviewsApi, staffApi, assignmentsApi } from '../api/endpoints'
 import type { PublicSettings } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { isActiveCycle } from '../domain/cycle'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useToast } from 'primevue/usetoast'
 import { useAuth } from '../stores/auth'
 
@@ -126,6 +125,8 @@ const router = useRouter()
 const toast = useToast()
 const auth = useAuth()
 const emp = ref<any>(null)
+// подпись страницы для крошек каркаса («Perf Review › Сотрудники › ФИО»)
+const pageLabel = usePageLabel()
 const perms = ref<any>({})
 const cycles = ref<any[]>([])
 const limits = ref<any>({ self_min_ach: 2, self_max_ach: 4, self_max_chars: 300 })
@@ -164,6 +165,7 @@ async function load() {
   gradeOptions.value = (pub.grades || []).map((g: string, i: number) => ({ label: `${g} · ${i + 1}`, value: g }))
   effLabels.value = pub.eff_param_labels || {}
   emp.value = await staffApi.card(id)
+  pageLabel.set(emp.value.full_name)
   perms.value = emp.value.permissions || {}
   // без права просмотра профиля карточка живёт на «Компетенциях» — работа по сессии
   if (!perms.value.profile && activeTab.value === 'overview')

@@ -37,33 +37,8 @@ export const SECTION_LABELS: Record<string, string> = {
   outbox: 'Лог рассылки',
 }
 
-/** подпись цели внутри админки для кнопок возврата («К …»; ui-rules-guard «Кнопка
- *  „назад“ называет место») — дательный падеж вручную: «К » + название не склоняется
- *  («К журнал уведомлений»). Ключи — те же, что SECTION_LABELS */
-export const SECTION_BACK_LABELS: Record<string, string> = {
-  users: 'К пользователям и ролям', rights: 'К правам доступа',
-  settings: 'К настройкам цикла', rules: 'К правилам повышений',
-  schemas: 'К матрицам компетенций', types: 'К типам компетенций', dictionaries: 'К справочникам',
-  'org-scheme': 'К схеме оргструктуры', 'org-structure': 'К подразделениям',
-  positions: 'К должностям', amt: 'К должностям АМТ',
-  'schemas-coverage': 'К покрытию схем', assessors: 'К оценивающим',
-  reassessment: 'К запускам', 'assessment-sessions': 'К ассесмент-сессиям', assignments: 'К заданиям',
-  'state-machines': 'К схемам переходов',
-  'transitions-journal': 'К журналу переходов',
-  activity: 'К действиям пользователей', audit: 'К аудиту изменений',
-  incoming: 'К пакетам импорта', 'hr-decisions': 'К решениям по событиям',
-  notifications: 'К журналу уведомлений', 'notification-kinds': 'К видам уведомлений',
-  outbox: 'К логу рассылки',
-}
-
 /** раздел админки по адресу — второй сегмент пути (/admin/<section>[/…]) */
 export const adminSectionOf = (path: string) => path.match(/^\/admin\/([^/?#]+)/)?.[1]
-
-/** подпись возврата для адреса внутри админки; адрес вне админки — null */
-export function adminBackLabel(path: string): string | null {
-  const key = adminSectionOf(path)
-  return key ? SECTION_BACK_LABELS[key] ?? null : null
-}
 
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
 export const MENU_GROUPS: { key: string; title: string; icon: string; sections: MenuSection[] }[] = [

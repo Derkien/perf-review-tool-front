@@ -3,8 +3,8 @@
     <!-- подразделы — URL-роуты (/admin/dictionaries и т.д.): рефреш и ссылки
          сохраняют раздел (единое правило навигации, приёмка 16.11);
          меню разделов — группы в боковой колонке (AppLayout) -->
-    <!-- мастер запуска вместо заголовка раздела несёт хлебные крошки «Запуски › Черновик
-         #N» (заказчик 16.12): заголовок рядом с крошкой печатал бы «Запуски» дважды -->
+    <!-- у мастера запуска тропа в каркасе («Perf Review › Запуски › Черновик #N»),
+         свой заголовок h2; заголовок раздела рядом с крошкой «Запуски» печатался бы дважды -->
     <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
@@ -505,10 +505,23 @@ const positionsEntity = computed(() => entityId('positions'))
 const positionsId = computed(() => asId(positionsEntity.value))
 const amtEntity = computed(() => entityId('amt'))
 const amtId = computed(() => asId(amtEntity.value))
-// недоступный/чужой раздел в URL — замена на первый доступный (URL остаётся честным)
-watch(activeSection, (s) => {
-  if (String(route.params?.section || 'users') !== s) void router.replace(`/admin/${s}`)
+// раздел админки визита: каждый открытый /admin/<section> запоминается в sessionStorage,
+// «Админ» и голый /admin открывают запомненный — если он доступен по праву, иначе первый
+// доступный (openspec ui-rules-guard «Возврат в админку»); недоступный/чужой раздел в URL
+// заменяется — адрес остаётся честным
+const LAST_ADMIN_SECTION = 'prtool.admin.lastSection'
+const targetSection = computed(() => {
+  const cur = String(route.params?.section || '')
+  if (cur && openSections.value.includes(cur)) return cur
+  const saved = sessionStorage.getItem(LAST_ADMIN_SECTION)
+  return saved && openSections.value.includes(saved) ? saved : activeSection.value
+})
+watch(targetSection, (s) => {
+  // голый /admin тоже переписывается — адрес всегда называет открытый раздел
+  if (String(route.params?.section ?? '') !== s) void router.replace(`/admin/${s}`)
 }, { immediate: true })
+// открытый раздел — память визита (immediate: прямой заход на /admin/<section> — тоже заход)
+watch(targetSection, (s) => { sessionStorage.setItem(LAST_ADMIN_SECTION, s) }, { immediate: true })
 
 const users = ref<any[]>([])
 const assignEmail = ref('')

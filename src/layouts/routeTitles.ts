@@ -8,7 +8,7 @@
 const SECTIONS: { base: string; title: string; back: string | null }[] = [
   { base: '/dashboard', title: 'Дашборд цикла', back: 'На дашборд' },
   { base: '/staff', title: 'Сотрудники', back: 'К сотрудникам' },
-  { base: '/my-review', title: 'Моё ревью', back: null },
+  { base: '/my-review', title: 'Моё ревью', back: 'К моему ревью' },
   { base: '/assessments', title: 'Оценки', back: 'К оценкам' },
   { base: '/calibration', title: 'Калибровки', back: 'К калибровкам' },
   { base: '/decisions', title: 'Решения и бюджет', back: 'К решениям и бюджету' },
@@ -30,4 +30,10 @@ export function titleForPath(path: string): string | null {
 
 export function backLabelForPath(path: string): string | null {
   return find(path)?.back ?? null
+}
+
+/** раздел по адресу: база и название — тропа крошек (breadcrumbs.ts) */
+export function sectionForPath(path: string): { base: string; title: string } | null {
+  const s = find(path)
+  return s ? { base: s.base, title: s.title } : null
 }

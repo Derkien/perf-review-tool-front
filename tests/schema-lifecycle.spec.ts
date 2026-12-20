@@ -141,10 +141,8 @@ describe('CompetencyMatrixCard: ЖЦ версии и реестр оценщик
     expect(w.find('[data-testid="matrix-title"]').text()).toContain('Backend-разработчик')
     expect(w.find('[data-testid="matrix-active-tag"]').text()).toBe('активная v3')
     expect(w.find('[data-testid="draft-badge"]').text()).toBe('есть черновик')
-    // «К матрицам» — действие-значком, ведёт в реестр (откуда ушёл — туда и пришёл)
-    const back = w.find('[data-testid="matrix-back"]')
-    expect(back.attributes('aria-label')).toBe('К матрицам')
-    expect(back.find('.pi-arrow-left').exists()).toBe(true)
+    // стрелки возврата нет (ui-rules-guard): к реестру ведёт крошка-родитель каркаса
+    expect(w.find('[data-testid="matrix-back"]').exists()).toBe(false)
   })
 
   // «Переходы» обещает журнал — без права чтения аудита его не показываем (D9)

@@ -4,10 +4,6 @@
        аналогии с запусками). Версии пары — таблицей (активная первой); пункты
        версии и реестр ответственных — действиями, строка кнопкой не является -->
   <div class="matrix-card" data-testid="matrix-card">
-    <!-- «откуда ушёл — туда и пришёл»: из реестра — назад по истории, иначе — к реестру;
-         стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-    <Button icon="pi pi-arrow-left" label="К матрицам" text rounded size="small" class="back"
-            aria-label="К матрицам" v-tooltip.top="'К матрицам'" data-testid="matrix-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="matrix-error">
       Матрица #{{ matrixId }} не найдена — вернитесь к реестру матриц.
     </Message>
@@ -429,7 +425,6 @@ import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { roleLabel } from '../domain/roles'
 import { useAppConfirm, type ConfirmOptions } from '../composables/useAppConfirm'
-import { useBack } from '../composables/useBack'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
 import { sessionsWord, sidesWord } from '../domain/plural'
@@ -443,7 +438,6 @@ const confirmDialog = useAppConfirm()
 const { open: openTransitions } = useEntityTransitions()
 const route = useRoute()
 const router = useRouter()
-const back = useBack('/admin/schemas')
 const auth = useAuth()
 
 const CHECK_LABELS: Record<string, string> = {
@@ -1160,7 +1154,6 @@ async function markReady() {
 
 <style scoped>
 .matrix-card { display: flex; flex-direction: column; }
-.back { align-self: flex-start; margin-bottom: 8px; }
 .card-toolbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .acts { display: flex; gap: 8px; }
 .resp-list { display: flex; flex-direction: column; gap: 2px; }

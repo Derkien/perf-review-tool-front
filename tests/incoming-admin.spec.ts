@@ -11,6 +11,7 @@ import ToggleSwitch from 'primevue/toggleswitch'
 import type { HrDecision, HrEffect, HrEvent, HrEvents, HrPlace, IncomingBatch,
   IncomingCard } from '../src/api/endpoints'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
+import { labelFor, pageLabel } from '../src/composables/usePageLabel'
 
 // Разделы «Пакеты импорта» (список → карточка пакета: события с последствиями, решения,
 // переходы и аудит по вкладкам), «Решения по событиям» (очередь ручного привода) и
@@ -495,23 +496,16 @@ describe('карточка пакета', () => {
       expect(pushMock).toHaveBeenLastCalledWith({ path: '/imports/amt', query: { draft: '11' } })
     })
 
-  it('«К пакетам импорта»: из списка — назад по истории; по прямой ссылке (уведомление) — к списку',
+  it('стрелки возврата нет: к списку ведёт крошка-родитель каркаса, страница зовёт себя «Пакет #12»',
     async () => {
+      // семантика возврата (из списка — назад по истории, по прямой ссылке — к списку)
+      // одна на всё приложение и живёт в крошках каркаса — tests/use-back.spec.ts
+      pageLabel.value = null
       route.query = {}
-      const cameFromList = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+      const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
       await settle()
-      window.history.replaceState({ back: '/admin/incoming?type=staff' }, '')
-      await cameFromList.find('[data-testid="incoming-back"]').trigger('click')
-      expect(backMock).toHaveBeenCalledOnce()
-      expect(pushMock).not.toHaveBeenCalled()
-
-      window.history.replaceState({ back: '/notifications' }, '')
-      const byLink = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
-      await settle()
-      await byLink.find('[data-testid="incoming-back"]').trigger('click')
-      expect(pushMock).toHaveBeenCalledWith('/admin/incoming')
-      expect(backMock).toHaveBeenCalledTimes(1)
-      window.history.replaceState({}, '')
+      expect(w.find('[data-testid="incoming-back"]').exists()).toBe(false)
+      expect(labelFor(route.path)).toBe('Пакет #12')
     })
 
   it('решение из карточки — запрос с id, карточка перечитана', async () => {

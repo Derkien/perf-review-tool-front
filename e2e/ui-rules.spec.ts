@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { login, USERS } from './helpers'
+import { LayoutPage } from './pages/LayoutPage'
 
 /**
  * Гон правил интерфейса (openspec: ui-rules-guard) — «поставь guard, чтобы больше такого
@@ -9,9 +10,14 @@ import { login, USERS } from './helpers'
  *    вторая информация — вкладкой или отдельным разделом;
  *  - «Действия строки — значки»: в колонке «Действия» нет текста;
  *  - «Скачать таблицу — у каждой таблицы»: у таблицы вне окон есть кнопка выгрузки;
- *  - «Кнопка „наверх“»: длинная страница возвращается к началу одной кнопкой.
+ *  - «Кнопка „наверх“»: длинная страница возвращается к началу одной кнопкой;
+ *  - «Хлебные крошки — на каждой странице»: «Perf Review › … › страница»,
+ *    последняя — не ссылка, первая уводит из админки на стартовую;
+ *  - «Сущность — отдельная страница»: действие первой строки списка ведёт на адрес
+ *    глубже списка, без панели сущности на странице списка.
  * Обходит маршруты под администратором; таблицы в окнах (диалоги, панели) не в счёт —
- * они телепортируются в body.
+ * они телепортируются в body. Выход из админки одним кликом и возврат «Админ» —
+ * e2e/navigation-chain.spec.ts.
  */
 
 /** действие, текст в колонке действий и маршрут — для отчёта о нарушении */
@@ -30,6 +36,21 @@ const ROUTES = [
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
   '/admin/state-machines', '/admin/activity', '/admin/audit', '/admin/incoming',
   '/admin/hr-decisions', '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
+]
+
+/** страницы сущностей внутри раздела (адрес глубже базы): последняя крошка — подпись
+ *  сущности, раздел — ссылка-родитель */
+const ENTITY_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
+
+/** реестр «список → сущность»: действие первой строки ведёт на адрес глубже адреса
+ *  списка; на странице списка нет панели сущности мастера импорта — у сущности
+ *  отдельная страница (панель мастера придёт потоком C по импорту) */
+const LISTS: { list: string; action: string; deeper: RegExp; section: string }[] = [
+  { list: '/admin/incoming', action: 'incoming-open-', deeper: /\/admin\/incoming\/\d+/, section: 'Пакеты импорта' },
+  { list: '/admin/positions', action: 'position-open-', deeper: /\/admin\/positions\/\d+/, section: 'Должности' },
+  { list: '/admin/amt', action: 'amt-open-', deeper: /\/admin\/amt\/\d+/, section: 'Должности АМТ' },
+  { list: '/admin/schemas', action: 'matrix-open-', deeper: /\/admin\/schemas\/[^/?#]+/, section: 'Матрицы компетенций' },
+  { list: '/admin/reassessment', action: 'launch-', deeper: /\/admin\/reassessment\/(new|\d+)/, section: 'Запуски' },
 ]
 
 async function open(page: Page, route: string) {
@@ -149,5 +170,65 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await top.click()
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(4)
     await expect(top).toHaveCount(0)
+  })
+
+  test('хлебные крошки на всех маршрутах: «Perf Review › … › страница», последняя — не ссылка', async ({ page }) => {
+    await login(page, USERS.admin)
+    const layout = new LayoutPage(page)
+    for (const route of ROUTES) {
+      await open(page, route)
+      const base = route.split('?')[0]!
+      if (base === '/dashboard') {
+        // стартовая страница пользователя тропы не имеет
+        expect(await layout.crumbCount(), route).toBe(0)
+        continue
+      }
+      // название страницы — одно с document.title (каркас ставит оба из таблиц разделов)
+      const title = (await page.title()).replace(/ — Perf Review Tool$/, '')
+      await expect(layout.crumbs, route).toBeVisible()
+      const count = await layout.crumbCount()
+      expect(count, `${route}: крошек`).toBeGreaterThanOrEqual(2)
+      await expect(layout.crumb(0), route).toHaveText('Perf Review')
+      expect(await layout.crumb(0).getAttribute('href'), route).not.toBeNull()
+      for (let i = 1; i < count - 1; i++) {
+        expect(await layout.crumb(i).getAttribute('href'), `${route}: крошка ${i}`).not.toBeNull()
+      }
+      const last = layout.crumb(count - 1)
+      if (ENTITY_ROUTES.has(base)) {
+        // страница сущности: раздел — ссылка-родитель, подпись сущности — не ссылка
+        await expect(layout.crumb(count - 2), route).toHaveText(title)
+        expect(await last.getAttribute('href'), route).toBeNull()
+        expect((await last.innerText()).trim(), `${route}: подпись страницы`).not.toBe('')
+      } else {
+        // последняя крошка — название текущей страницы, не ссылка
+        await expect(last, route).toHaveText(title)
+        expect(await last.getAttribute('href'), route).toBeNull()
+      }
+      // клик по первой крошке уводит из админки — на стартовую страницу
+      if (base.startsWith('/admin')) {
+        await layout.crumb(0).click()
+        await expect.poll(() => page.url(), route).not.toContain('/admin')
+      }
+    }
+  })
+
+  test('гон «список → сущность»: действие первой строки ведёт на адрес глубже списка; на странице списка нет панели сущности', async ({ page }) => {
+    await login(page, USERS.admin)
+    const layout = new LayoutPage(page)
+    for (const { list, action, deeper, section } of LISTS) {
+      await open(page, list)
+      // панель сущности, вставленная в список над таблицей, не применяется: у сущности
+      // отдельный адрес («в таблице, которая внизу, отъедет в ебеня» — заказчик 20.12)
+      expect(await page.locator('[data-testid^="import-panel-"]').count(), list).toBe(0)
+      const first = page.locator(`[data-testid^="${action}"]`).first()
+      await first.waitFor()
+      await first.click()
+      expect(page.url(), `${list}: адрес глубже списка`).toMatch(deeper)
+      // тропа карточки: «Perf Review › раздел › сущность», сущность — не ссылка
+      const count = await layout.crumbCount()
+      expect(count, `${list}: крошек`).toBeGreaterThanOrEqual(3)
+      await expect(layout.crumb(1), list).toHaveText(section)
+      expect(await layout.crumb(count - 1).getAttribute('href'), list).toBeNull()
+    }
   })
 })

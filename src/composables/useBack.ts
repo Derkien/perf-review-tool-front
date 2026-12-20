@@ -1,4 +1,4 @@
-import { useRouter } from 'vue-router'
+import { useRouter, type Router } from 'vue-router'
 
 /**
  * «Откуда ушёл — туда и пришёл» (заказчик 20.12; ui-design-system «Возврат — по цепочке
@@ -11,11 +11,13 @@ import { useRouter } from 'vue-router'
  * названное место (тот же путь; фильтры — любые). Страница внутри раздела местом не
  * считается: иначе закрытый мастер импорта (`/imports/<тип>?draft=N`) открывался снова
  * кнопкой «К импорту данных», а «К запускам» из карточки возвращал в пустую форму запуска.
+ *
+ * router — для вызова вне setup (крошка-родитель AppBreadcrumbs кликает в обработчике
+ * события, где useRouter уже не достать); компоненты в setup второго аргумента не передают.
  */
 const pathOf = (fullPath: string) => fullPath.split(/[?#]/, 1)[0] ?? ''
 
-export function useBack(parent: string) {
-  const router = useRouter()
+export function useBack(parent: string, router: Router = useRouter()) {
   return () => {
     const back = String(window.history.state?.back ?? '')
     if (pathOf(back) === parent && back !== router.currentRoute.value.fullPath) router.back()

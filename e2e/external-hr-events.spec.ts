@@ -7,6 +7,7 @@ import {
 } from './helpers'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { IncomingPage } from './pages/IncomingPage'
+import { LayoutPage } from './pages/LayoutPage'
 import { ImportsPage } from './pages/ImportsPage'
 
 /**
@@ -236,9 +237,10 @@ test.describe.serial('Внешние кадровые события (change ext
       expect((await sessions(request, auth, world.emp2)).find((s) => s.id === world.s2)?.status,
         'сессия деактивированного').toBe('annulled')
 
-      // назад — к пакетам (кнопка пришла не из списка — открывает список; вкладка живёт в
-      // KeepAlive): строка пакета перечитана — найдено на live 19.12: список стоял старый
-      await page.getByTestId('incoming-back').click()
+      // назад — крошка-родитель «Пакеты импорта» (пришли из очереди решений — переход
+      // к списку; вкладка живёт в KeepAlive): строка пакета перечитана — найдено на
+      // live 19.12: список стоял старый
+      await new LayoutPage(page).goBackToParent()
       await expect(page).toHaveURL(/\/admin\/incoming$/)
       await expect(incoming.batches).toBeVisible()
       await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)

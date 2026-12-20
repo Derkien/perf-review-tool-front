@@ -5,13 +5,8 @@
        сброс перед уходом), возобновление по /new?draft=ID, «Черновик #N» в списке
        запусков. Ссылки из черновика — в соседней вкладке: контекст не теряется -->
   <div class="wizard" data-testid="launch-wizard">
-    <!-- хлебные крошки — заголовок страницы (заголовок раздела скрыт: рядом с крошкой
-         «Запуски» печатался бы дважды); список всегда достижим -->
-    <nav class="crumbs" aria-label="Хлебные крошки">
-      <router-link to="/admin/reassessment" class="ulink" data-testid="launch-back">Запуски</router-link>
-      <span class="crumb-sep">›</span>
-      <span class="crumb-current" data-testid="crumb-draft">{{ draftId !== null ? `Черновик #${draftId}` : 'Новый запуск' }}</span>
-    </nav>
+    <!-- тропа страницы — в каркасе («Perf Review › Запуски › <подпись>»), подпись
+         черновика ниже (watch draftId) -->
     <h2 style="margin:0 0 4px">Новый запуск переоценки</h2>
     <ol class="steps" data-testid="wizard-steps">
       <li :class="{ current: step === 1, done: step === 2 }">1. Кого оцениваем</li>
@@ -186,6 +181,7 @@ import { reassessmentApi, staffApi, type Employee, type LaunchDraftBody,
 import { VERDICT_LABELS, isLaunchable } from '../domain/launchDraft'
 import { localDate, localIsoDate } from '../domain/date'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { usePageLabel } from '../composables/usePageLabel'
 
 const router = useRouter()
 const route = useRoute()
@@ -217,6 +213,11 @@ const choices = ref<Record<string, Record<string, number>>>({})
 // --- черновик на сервере: id и состояние автосохранения (заказчик 16.12:
 //     «черновик должен иметь возможность сохраняться») ---
 const draftId = ref<number | null>(null)
+// подпись страницы для крошек каркаса: «Черновик #N» после создания/возобновления,
+// «Новый запуск» — пока черновика нет
+const pageLabel = usePageLabel()
+watch(draftId, (id) => pageLabel.set(id !== null ? `Черновик #${id}` : 'Новый запуск'),
+      { immediate: true })
 const addDialogVisible = ref(false)
 /** окно добавления: кандидаты — только те, кого система запустит; список считается
  *  предпросмотром при каждом открытии (запускаемость меняется: сессии закрываются,
@@ -579,10 +580,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* крошки — заголовок страницы: размер заголовка раздела, текущая крошка — полужирная */
-.crumbs { display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; font-size: 1.35rem; }
-.crumb-current { font-weight: 700; color: var(--t-text-2); }
-.crumb-sep { color: var(--t-text-faint); }
 .draft-hint { flex: 1; min-width: 260px; }
 .steps { display: flex; gap: 18px; list-style: none; padding: 0; margin: 0 0 12px; font-size: .9rem; color: var(--t-text-subtle); }
 .steps li.current { color: var(--t-text-2); font-weight: 600; }

@@ -83,7 +83,28 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), resolve: vi.fn(() => ({ href: '#' })) }), useRoute: () => ({ path: '/admin', query: {} }), onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined, }))
+// маршрут — реактивный стаб: push применяется как навигация (выбор справочника живёт
+// в адресе /admin/dictionaries/<слаг> и открывается из списка переходом push — DictionariesTab
+// читает params; вкладки — replace, сущность из списка — push)
+const vue = await vi.hoisted(async () => await import('vue'))
+const routeState = vue.reactive({
+  path: '/admin/dictionaries', params: {} as Record<string, string>,
+  query: {} as Record<string, string>,
+})
+vi.mock('vue-router', () => ({
+  useRoute: () => routeState,
+  useRouter: () => ({
+    replace: vi.fn(), resolve: vi.fn(() => ({ href: '#' })),
+    push: async (to: string | { path: string }) => {
+      const p = typeof to === 'string' ? to : to.path
+      const m = p.match(/^\/admin\/([^/]+)(?:\/(.+))?$/)
+      routeState.path = p
+      routeState.params = m ? { section: m[1]!, ...(m[2] ? { id: m[2] } : {}) } : {}
+    },
+  }),
+  onBeforeRouteUpdate: () => undefined,
+  onBeforeRouteLeave: () => undefined,
+}))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
 config.global.config.warnHandler = () => undefined
@@ -109,7 +130,11 @@ function setAuth(perms: string[]) {
 }
 
 describe('AdminView: вкладка «Справочники»', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.path = '/admin/dictionaries'
+    routeState.params = {}
+  })
 
   // видимость пункта меню по праву — AppLayout (admin-routing.spec.ts)
   it('с правом раздел монтируется; список справочников с пометкой «в коде»', async () => {
@@ -126,6 +151,8 @@ describe('AdminView: вкладка «Справочники»', () => {
 describe('DictionariesTab: значения и словарные операции', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    routeState.path = '/admin/dictionaries'
+    routeState.params = {}
     setAuth(['ROLE_U_COMPETENCY_MATRIX'])
     // confirm-диалог в тестах не смонтирован: освобождаем синглтон после прошлых тестов
     const { _release } = await import('../src/composables/useAppConfirm')

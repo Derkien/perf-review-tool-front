@@ -72,10 +72,14 @@ export class DictionariesPage extends AdminPage {
 
   async openDictionary(slug: string) {
     await this.page.getByTestId(`dict-open-${slug}`).click()
+    // выбор справочника живёт в адресе (/admin/dictionaries/<слаг>)
+    await this.page.waitForURL(new RegExp(`/admin/dictionaries/${slug}`))
   }
 
+  /** к списку — родительская крошка каркаса «Справочники» (стрелки возврата сняты,
+   *  openspec ui-rules-guard) */
   async back() {
-    await this.page.getByTestId('dict-back').click()
+    await this.page.getByTestId('crumb-1').click()
     await this.listTable.waitFor()
   }
 }

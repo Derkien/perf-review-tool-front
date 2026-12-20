@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { adminBackLabel, MENU_GROUPS, SECTION_BACK_LABELS, SECTION_LABELS } from '../src/layouts/adminMenu'
+import { MENU_GROUPS, SECTION_LABELS } from '../src/layouts/adminMenu'
 import { backLabelForPath, titleForPath } from '../src/layouts/routeTitles'
 
 /**
- * Названия разделов по адресу — подписи «назад» админки и заголовки вкладки
- * (openspec ui-rules-guard «Кнопка „назад“ называет место, куда ведёт»):
- * карточки сущностей отвечают своим разделом, неизвестный адрес — null.
+ * Названия разделов по адресу — подпись «назад» админки, заголовок вкладки и тропа
+ * крошек (openspec ui-rules-guard «„Назад“ в админке — выход в приложение одним
+ * кликом»): подпись называет место вне админки, куда ведёт кнопка.
  */
 describe('routeTitles: раздел по адресу', () => {
   it('раздел — названием, страница внутри него — тем же разделом', () => {
@@ -32,6 +32,9 @@ describe('routeTitles: раздел по адресу', () => {
     for (const path of ['/my-review', '/assessments', '/decisions', '/nominations']) {
       expect(titleForPath(path), path).not.toBeNull()
     }
+    // «Моё ревью» — стартовая только для сотрудников; для администратора «Назад» из
+    // админки туда подписан местом, а не дашбордом
+    expect(backLabelForPath('/my-review')).toBe('К моему ревью')
     // другой раздел с тем же началом пути — не «свой»
     expect(titleForPath('/staffother')).toBeNull()
     expect(backLabelForPath('/staffother')).toBeNull()
@@ -43,28 +46,16 @@ describe('routeTitles: раздел по адресу', () => {
 })
 
 /**
- * Подписи возврата для целей внутри админки (ui-rules-guard: «Назад» возвращает и в
- * другой раздел админки — журнал уведомлений → карточка пакета): дательный падеж
- * задаётся явно — «К » + название его не даёт («К журнал уведомлений»).
+ * У каждого раздела админки — название (SECTION_LABELS): им называются крошки
+ * «Perf Review › <раздел> › …» и заголовок страницы.
  */
-describe('adminBackLabel: подпись цели внутри админки', () => {
-  it('адрес раздела и страница в нём — подписью раздела; вне админки — null', () => {
-    expect(adminBackLabel('/admin/notifications')).toBe('К журналу уведомлений')
-    expect(adminBackLabel('/admin/incoming/12?tab=audit')).toBe('К пакетам импорта')
-    expect(adminBackLabel('/admin/state-machines/session')).toBe('К схемам переходов')
-    expect(adminBackLabel('/notifications')).toBeNull()
-    expect(adminBackLabel('/admin')).toBeNull()
-  })
-
-  it('у каждого раздела админки — своя подпись в дательном падеже', () => {
+describe('SECTION_LABELS: название каждого раздела админки', () => {
+  it('все разделы меню названы', () => {
     const keys = MENU_GROUPS.flatMap((g) => g.sections.map((s) => s.key))
     expect(keys.length).toBeGreaterThan(20)
     for (const key of keys) {
-      const label = SECTION_BACK_LABELS[key]
-      expect(label, `раздел «${key}»`).toBeTruthy()
-      // падеж задан вручную: подпись — «К » + слово в дательном (не совпадает с названием)
-      expect(label, `раздел «${key}»`).toMatch(/^К [а-яё]/)
-      expect(label, `раздел «${key}»: подпись всех разделов`).not.toBe(`К ${SECTION_LABELS[key]}`)
+      expect(SECTION_LABELS[key], `раздел «${key}»`).toBeTruthy()
     }
   })
 })
+

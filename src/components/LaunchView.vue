@@ -5,10 +5,6 @@
        сужение состава и строковые/массовые действия — в самой таблице
        (change assessment-launch-linkage, tables-unified-format) -->
   <div class="launch-card" data-testid="launch-card">
-    <!-- «откуда ушёл — туда и пришёл»: из списка запусков — назад по истории, иначе — к списку;
-         стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-    <Button icon="pi pi-arrow-left" label="К запускам" text rounded size="small" class="back"
-            aria-label="К запускам" v-tooltip.top="'К запускам'" data-testid="launch-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="launch-error">
       Запуск #{{ launchId }} не загрузился
     </Message>
@@ -82,7 +78,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
-import { useBack } from '../composables/useBack'
+import { usePageLabel } from '../composables/usePageLabel'
 import { staffDetails } from '../domain/confirmDetails'
 import { useAuth } from '../stores/auth'
 import {
@@ -92,7 +88,9 @@ import {
 const props = defineProps<{ launchId: number }>()
 
 const router = useRouter()
-const back = useBack('/admin/reassessment')
+// подпись страницы для крошек каркаса («Perf Review › Запуски › Запуск #N»); возврат
+// к списку — родительская крошка каркаса (useBack), отдельной стрелки у карточки нет
+const pageLabel = usePageLabel()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 const auth = useAuth()
@@ -110,6 +108,7 @@ async function load() {
   launch.value = null
   try {
     launch.value = await reassessmentApi.launchCard(props.launchId)
+    pageLabel.set(`Запуск #${launch.value.id}`)
     // черновик не имеет карточки запуска — продолжается в мастере (launch-drafts)
     if (launch.value.status === 'draft') {
       await router.replace(`/admin/reassessment/new?draft=${launch.value.id}`)
@@ -178,7 +177,6 @@ async function cancelLaunch() {
 
 <style scoped>
 .launch-card { display: flex; flex-direction: column; }
-.back { align-self: flex-start; margin-bottom: 8px; }
 .head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .summary { margin: 0 0 12px; }
 .skipped { border: 1px solid var(--t-warn-band); background: var(--t-warn-tint); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; }
