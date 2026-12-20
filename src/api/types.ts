@@ -760,7 +760,8 @@ export interface paths {
         };
         /**
          * List Incoming
-         * @description Последние 50 пакетов — список раздела «Входящие изменения».
+         * @description Последние 50 пакетов — список раздела «Пакеты импорта» (вкладка «История
+         *     импортов» страницы импорта — те же пакеты по праву импорта).
          */
         get: operations["list_incoming_api_v1_admin_incoming_get"];
         put?: never;
@@ -2748,6 +2749,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/staff/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Staff Template
+         * @description Шаблон кадровой книги по схеме оргструктуры: колонки уровней названы именами
+         *     уровней по порядку (change org-structure-configurable Д.3). Парсер книги
+         *     позиционный — чтение от заголовков не зависит.
+         */
+        get: operations["staff_template_api_v1_imports_staff_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Import
+         * @description Пакет по id — повторное чтение черновика: тот же черновик (проверка и
+         *     предстоящие действия), без пересчёта — снимок расчёта хранится на пакете.
+         */
+        get: operations["get_import_api_v1_imports__batch_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Draft
+         * @description Удалить черновик (автор — свой, администратор — любой); применённый пакет
+         *     удалить нельзя (spec «История импортов»).
+         */
+        delete: operations["delete_draft_api_v1_imports__batch_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/{batch_id}/apply": {
         parameters: {
             query?: never;
@@ -2759,6 +2808,27 @@ export interface paths {
         put?: never;
         /** Apply Import */
         post: operations["apply_import_api_v1_imports__batch_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/imports/{batch_id}/errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Errors File
+         * @description Файл ошибок черновика (xlsx): строка файла на каждую ошибку проверки —
+         *     исходные значения и причина (spec «Файл ошибок черновика», Д.3).
+         */
+        get: operations["errors_file_api_v1_imports__batch_id__errors_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2818,6 +2888,28 @@ export interface paths {
         get: operations["my_notifications_api_v1_notifications_mine_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Read Bulk
+         * @description Массовая отметка прочитанными (openspec: notifications-journal-table, «Массовая
+         *     отметка уведомлений»): только свои; чужие и несуществующие id молча игнорируются —
+         *     массовое действие идемпотентно; updated — сколько среди выбранных было непрочитанных.
+         */
+        post: operations["mark_read_bulk_api_v1_notifications_read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3468,6 +3560,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/org-levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Org Levels
+         * @description Справочник уровней по цепочке сверху вниз: id, родитель и число подразделений
+         *     на уровне (уровень подразделения — его глубина в дереве).
+         */
+        get: operations["list_org_levels_api_v1_staff_org_levels_get"];
+        put?: never;
+        /**
+         * Add Org Level
+         * @description Добавить уровень в конец цепочки.
+         */
+        post: operations["add_org_level_api_v1_staff_org_levels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/org-levels/{level_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Org Level
+         * @description Удалить уровень: только пустой (без подразделений), только последний в
+         *     цепочке; единственный уровень не удаляется — справочник не может стать пустым.
+         */
+        delete: operations["delete_org_level_api_v1_staff_org_levels__level_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename Org Level
+         * @description Переименовать уровень; подразделения и сотрудники не меняются.
+         */
+        patch: operations["rename_org_level_api_v1_staff_org_levels__level_id__patch"];
+        trace?: never;
+    };
+    "/staff/org-levels/{level_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Org Level
+         * @description Переставить уровень на одну позицию вверх/вниз — перепривязка родителей
+         *     всей цепочки (по одному родителю на уровень, циклы исключены).
+         */
+        post: operations["move_org_level_api_v1_staff_org_levels__level_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/org-units": {
         parameters: {
             query?: never;
@@ -3684,6 +3847,11 @@ export interface components {
         BulkAssignmentsIn: {
             /** Action */
             action: string;
+            /** Ids */
+            ids: number[];
+        };
+        /** BulkReadIn */
+        BulkReadIn: {
             /** Ids */
             ids: number[];
         };
@@ -4172,10 +4340,14 @@ export interface components {
             pending: number;
             /** Rows Ok */
             rows_ok: number;
+            /** Rows Skipped */
+            rows_skipped: number;
             /** Rows Total */
             rows_total: number;
             /** Status */
             status: string;
+            /** Status Label */
+            status_label: string;
             /** Transitions */
             transitions: number;
             /** Type */
@@ -4210,10 +4382,14 @@ export interface components {
             pending: number;
             /** Rows Ok */
             rows_ok: number;
+            /** Rows Skipped */
+            rows_skipped: number;
             /** Rows Total */
             rows_total: number;
             /** Status */
             status: string;
+            /** Status Label */
+            status_label: string;
             /** Summary */
             summary: string;
             /** Transitions */
@@ -4413,6 +4589,35 @@ export interface components {
             decision_comment: string;
             /** Status */
             status: string;
+        };
+        /** OrgLevelIn */
+        OrgLevelIn: {
+            /** Name */
+            name: string;
+        };
+        /** OrgLevelMoveIn */
+        OrgLevelMoveIn: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "up" | "down";
+        };
+        /**
+         * OrgLevelOut
+         * @description Уровень оргструктуры — запись справочника-цепочки (change
+         *     org-structure-configurable, приёмка 20.12): первый без родителя, порядок —
+         *     по цепочке; units — подразделений на уровне (глубина = позиция в цепочке).
+         */
+        OrgLevelOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: number | null;
+            /** Units */
+            units: number;
         };
         /**
          * OrgUnitHeadIn
@@ -9454,6 +9659,88 @@ export interface operations {
             };
         };
     };
+    staff_template_api_v1_imports_staff_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_import_api_v1_imports__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_draft_api_v1_imports__batch_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     apply_import_api_v1_imports__batch_id__apply_post: {
         parameters: {
             query?: {
@@ -9490,11 +9777,44 @@ export interface operations {
             };
         };
     };
+    errors_file_api_v1_imports__batch_id__errors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_import_api_v1_imports__import_type__preview_post: {
         parameters: {
             query?: {
                 /** @description YYYY-MM для светофора/эффективности */
                 month?: string | null;
+                /** @description id черновика, заменяемого этим файлом */
+                replace_of?: number | null;
             };
             header?: never;
             path: {
@@ -9564,6 +9884,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_read_bulk_api_v1_notifications_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkReadIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10707,6 +11060,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_org_levels_api_v1_staff_org_levels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgLevelOut"][];
+                };
+            };
+        };
+    };
+    add_org_level_api_v1_staff_org_levels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_org_level_api_v1_staff_org_levels__level_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_org_level_api_v1_staff_org_levels__level_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_org_level_api_v1_staff_org_levels__level_id__move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrgLevelMoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgLevelOut"][];
                 };
             };
             /** @description Validation Error */

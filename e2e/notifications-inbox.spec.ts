@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { login } from './helpers'
+import { adminAuth, employeeId, login, USERS, userAuth } from './helpers'
 import { NotificationsPage } from './pages/NotificationsPage'
 
 /**
@@ -75,12 +75,12 @@ test('«Прочитать все» обнуляет счётчик колоко
 
 // телефон (openspec: adaptive-layout): юнит-тесты не считают media-правила — геометрия
 // журнала на 390×844 проверяется здесь: текст не сжат до нескольких слов, «Прочитано»
-// скрыт (непрочитанное видно подсветкой строки), колонка действий не прибита (110 px
-// съедали треть экрана) и достигается прокруткой внутри блока
+// скрыт (непрочитанное видно подсветкой строки), колонка действий прибита справа, как в
+// браузере (заказчик 20.12), и уплотнена до значков; остальное прокручивается внутри блока
 test.describe('журнал на телефоне (390×844)', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('текст держит ширину, «Прочитано» скрыт, действия — прокруткой внутри блока', async ({ page, request }) => {
+  test('текст держит ширину, «Прочитано» скрыт, действия — значками в прибитой колонке', async ({ page, request }) => {
     mkdirSync(SHOT_DIR, { recursive: true })
     await login(page, await freshUser(request, 'inbox-e2e-3'))
     const inbox = new NotificationsPage(page)
@@ -96,27 +96,87 @@ test.describe('журнал на телефоне (390×844)', () => {
       // его контейнер таблицы (scrollable); ищется тот, у кого содержимое шире
       const scroller = [block, ...table.querySelectorAll<HTMLElement>('.p-datatable-table-container')]
         .find((el) => el.scrollWidth > el.clientWidth)
+      const actions = head('Действия')
       return {
         readHidden: head('Прочитано') ? getComputedStyle(head('Прочитано')!).display === 'none' : null,
-        actionsFrozen: head('Действия')?.classList.contains('p-datatable-frozen-column'),
+        actionsFrozen: actions?.classList.contains('p-datatable-frozen-column') ?? false,
+        actionsBox: box(actions ?? null),
+        actionsPadding: actions ? parseFloat(getComputedStyle(actions).paddingLeft) : 99,
         textWidth: box(table.querySelector('.n-text'))?.width ?? 0,
         scrollsInside: !!scroller,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
       }
     })
     expect(geometry.readHidden, '«Прочитано» на телефоне скрыт').toBe(true)
-    expect(geometry.actionsFrozen, 'колонка действий не прибита').toBe(false)
+    expect(geometry.actionsFrozen, 'колонка действий прибита').toBe(true)
+    // прибитая колонка целиком на экране и плотная (сжата до значков)
+    expect(geometry.actionsBox!.x, 'колонка действий на экране').toBeGreaterThanOrEqual(0)
+    expect(geometry.actionsBox!.right, 'колонка действий не за краем').toBeLessThanOrEqual(390)
+    expect(geometry.actionsPadding, 'отступ ячейки уплотнён').toBeLessThanOrEqual(5)
     expect(geometry.textWidth, 'текст не уже 240 px').toBeGreaterThanOrEqual(240)
     expect(geometry.scrollsInside, 'таблица прокручивается внутри блока').toBe(true)
     expect(geometry.pageOverflow, 'страница не распирается').toBeLessThanOrEqual(0)
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-phone.png` })
 
-    // действие строки достижимо: прокрутка блока доводит колонку действий до экрана
-    const actions = inbox.table.locator('th', { hasText: 'Действия' })
-    await actions.scrollIntoViewIfNeeded()
-    const box = (await actions.boundingBox())!
-    expect(box.x, 'колонка действий после прокрутки — на экране').toBeGreaterThanOrEqual(0)
+    // действие строки — на экране без прокрутки блока
+    const mark = inbox.table.locator('[data-testid^="notification-mark-"]').first()
+    const box = (await mark.boundingBox())!
+    expect(box.x, 'действие строки на экране').toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(390)
-    await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/03-phone-actions.png` })
   })
+})
+
+test('массовая отметка: галочки у непрочитанных → «Прочитать выбранные» — один запрос с id выбранных', async ({ page, request }) => {
+  mkdirSync(SHOT_DIR, { recursive: true })
+  // событие — две рассылки по циклу сотруднику (вызывает администратор): у сотрудника
+  // минимум два непрочитанных; отметим ровно их
+  const auth = await adminAuth(request)
+  const cycle = ((await (await request.get('/api/v1/reviews/cycles',
+    { headers: auth })).json() as { id: number }[])[0])!
+  const employee = await employeeId(request, USERS.employee.email)
+  const mark = `Массовая отметка e2e ${Date.now()}`
+  for (const tail of [' — раз', ' — два']) {
+    const res = await request.post(`/api/v1/reviews/cycles/${cycle.id}/notify`, {
+      headers: auth, data: { employee_ids: [employee], template: 'custom', text: mark + tail } })
+    expect(res.status(), 'рассылка по циклу').toBe(200)
+  }
+  const employeeAuth = await userAuth(request, USERS.employee)
+  /** лист сотрудника — эталон: id, текст и число непрочитанных */
+  const mine = async () => (await (await request.get('/api/v1/notifications/mine?limit=100',
+    { headers: employeeAuth })).json()) as { unread_total: number
+      items: { id: number; event: string; body: string }[] }
+  const before = await mine()
+  const sent = before.items.filter((n) => n.event === 'cycle-broadcast' && n.body.startsWith(mark))
+  expect(sent, 'обе рассылки дошли').toHaveLength(2)
+  expect(before.unread_total, 'непрочитанных до отметки').toBeGreaterThanOrEqual(2)
+
+  await login(page, USERS.employee)
+  const inbox = new NotificationsPage(page)
+  await inbox.open()
+  // поиск сужает журнал до двух рассылок
+  await inbox.filterQ.fill(mark)
+  await expect(inbox.rows()).toHaveCount(2)
+
+  // выбрать обе → панель массовых действий → один запрос ровно с двумя id
+  for (const n of sent) {
+    await inbox.table.locator(`[data-testid="notifications-table-check-${n.id}"] input`).check()
+  }
+  const bar = page.locator('.mass-bar')
+  await expect(bar).toContainText('выбрано: 2')
+  await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/04-mass-bar.png` })
+  const sending = page.waitForResponse((r) => r.request().method() === 'POST'
+    && r.url().includes('/notifications/read'))
+  await page.getByTestId('notifications-read-selected').click()
+  const read = await sending
+  const body = read.request().postDataJSON() as { ids: number[] }
+  expect(body.ids.slice().sort(), 'один запрос с id выбранных').toEqual(sent.map((n) => n.id).sort())
+  expect(read.status()).toBe(200)
+
+  // строки прочитаны, выбор снят, счётчик плашки — уменьшен на две
+  await expect(bar).toHaveCount(0)
+  for (const n of sent) {
+    await expect(inbox.readTag(n.id)).toHaveText('прочитано')
+  }
+  await expect(inbox.chipUnread).toHaveText(`Непрочитанные · ${before.unread_total - 2}`)
+  expect((await mine()).unread_total, 'счётчик сервера').toBe(before.unread_total - 2)
 })

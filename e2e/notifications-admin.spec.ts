@@ -84,7 +84,9 @@ test.describe('Виды уведомлений и реестр (change notificat
 
     await login(page, USERS.admin)
     const view = new NotificationsAdminPage(page)
-    await view.open()
+    // каталог — свой раздел (один раздел — одна таблица): реестра на нём нет
+    await view.openKinds()
+    await expect(view.registry).toHaveCount(0)
     // каталог описан целиком: колонки по описанию вида, все виды реестра — в таблице
     await expect(view.kinds.locator('thead th'))
       .toHaveText(['Вид', 'Когда возникает', 'Кому', 'Ссылка ведёт', 'Стейт-машина', 'Состояние'])
@@ -140,9 +142,10 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(held.first()).toContainText(KIND)
     await shot(page, '04-outbox-held')
 
-    // реестр: фильтры по виду и получателю — строки этого вида этому сотруднику,
-    // новой (не доставленной) строки нет
+    // реестр — свой раздел: фильтры по виду и получателю — строки этого вида этому
+    // сотруднику, новой (не доставленной) строки нет; каталога на нём нет
     await view.open()
+    await expect(view.kinds).toHaveCount(0)
     const byKindAndUser = page.waitForRequest((r) =>
       r.url().includes('/api/v1/admin/notifications?') && r.url().includes(`user_id=${me.id}`))
     await view.filterKind(kind.title)
@@ -158,7 +161,8 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(view.registry).not.toContainText('Тест: вид выключен')
     await shot(page, '05-registry', view.registry)
 
-    // включить обратно — доставляется
+    // включить обратно (в разделе каталога) — доставляется
+    await view.openKinds()
     await view.kindSwitch(KIND).click()
     const confirmOn = view.confirm('Включить уведомление?')
     await expect(confirmOn).toContainText(`Снова будет приходить: ${kind.audience}`)
@@ -167,6 +171,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(view.kindSwitch(KIND)).toHaveAttribute('aria-checked', 'true')
     expect((await broadcast(request, auth, cycle.id, employee, 'Тест: вид включён')).sent).toBe(1)
     expect(await received(request, 'Тест: вид включён')).toHaveLength(1)
+    await view.open()
     await view.registry.locator('.app-table-filters button[aria-label="Обновить"]').click()
     await expect(view.registry).toContainText('Тест: вид включён')
     await countIs(view.registry, shown.total + 1)
@@ -186,10 +191,12 @@ test.describe('Виды уведомлений и реестр (change notificat
     expect(all.total).toBeGreaterThan(0)
     await view.filterKind('Первый вход')
     await countIs(view.registry, all.total)
-    // куда ведёт уведомление — действием в закреплённой колонке
+    // куда ведёт уведомление — действием-значком в закреплённой колонке (в колонке
+    // действий нет текста, заказчик 20.12); адрес — в подсказке
     const first = all.items[0]!
-    await expect(view.registry.getByTestId(`notification-open-${first.id}`))
-      .toHaveAttribute('href', `#${first.url}`)
+    const open = view.registry.getByTestId(`notification-open-${first.id}`)
+    await expect(open).toHaveText('')
+    await expect(open).toHaveAttribute('aria-label', 'Открыть')
 
     // плашка — с числом сервера; нажатие сужает до непрочитанных, повторное — снимает
     const unread = await oracle({ unread: 'true' })
@@ -218,16 +225,26 @@ test.describe('Виды уведомлений и реестр (change notificat
     await expect(view.calendar).toBeHidden()
     await countIs(view.registry, 0)
     await expect(view.registry.getByTestId('notifications-empty')).toBeVisible()
-    const today = await page.evaluate(() => new Date())
+    // «сегодня» — по UTC: сервер хранит время в UTC (правило app-clock), локальная дата
+    // в 00:00–03:00 МСК уже завтра — фильтр по ней срезал бы свежие строки (прогон в 02:56)
+    const todayIso = await page.evaluate(() => new Date().toISOString().slice(0, 10))
     await view.openPeriod()
     await view.nextMonth()
-    const todayIso = isoDate(today)
+    // месяц UTC не позже локального: на границе месяца календарь — на месяц назад
+    if (todayIso.slice(0, 7) !== isoDate(new Date()).slice(0, 7)) {
+      await view.prevMonth()
+    }
     const todayOnly = page.waitForRequest((r) => r.url().includes(`date_from=${todayIso}`)
       && r.url().includes(`date_to=${todayIso}`))
-    await view.day(today.getDate()).click()
-    await view.day(today.getDate()).click()
+    await view.day(Number(todayIso.slice(8, 10))).click()
+    await view.day(Number(todayIso.slice(8, 10))).click()
     await todayOnly
     await countIs(view.registry, (await oracle({ date_from: todayIso, date_to: todayIso })).total)
     await shot(page, '08-registry-today', view.registry)
+
+    // значок ведёт по адресу уведомления (строки «первого входа» созданы сегодня —
+    // фильтр периода их не срезал) — переход без перезагрузки страницы
+    await open.click()
+    await expect(page).toHaveURL(new RegExp(`${first.url}$`))
   })
 })

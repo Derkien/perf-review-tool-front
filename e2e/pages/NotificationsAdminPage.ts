@@ -1,8 +1,9 @@
 import { Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 
-/** Раздел «Уведомления» админки (change notifications-admin-registry): каталог видов
- *  (переключатель — с подтверждением) и реестр уведомлений всех пользователей. */
+/** Разделы группы «Уведомления» (change notifications-admin-registry; один раздел —
+ *  одна таблица, заказчик 20.12): «Журнал уведомлений» — реестр уведомлений всех
+ *  пользователей; «Виды уведомлений» — каталог видов (переключатель — с подтверждением). */
 export class NotificationsAdminPage extends AdminPage {
   readonly kinds: Locator
   readonly registry: Locator
@@ -11,13 +12,22 @@ export class NotificationsAdminPage extends AdminPage {
 
   constructor(page: Page) {
     super(page)
-    this.kinds = page.getByTestId('notification-kinds')
-    this.registry = page.getByTestId('notifications')
+    // вкладки админки не перемонтируются: ушедшая панель остаётся в DOM скрытой —
+    // локаторы берут видимую
+    this.kinds = page.locator('[data-testid="notification-kinds"]:visible')
+    this.registry = page.locator('[data-testid="notifications"]:visible')
     this.calendar = page.locator('.p-datepicker-panel')
   }
 
+  /** «Журнал уведомлений» — реестр */
   async open() {
     await this.gotoSection('/admin/notifications')
+    await this.registry.waitFor()
+  }
+
+  /** «Виды уведомлений» — каталог */
+  async openKinds() {
+    await this.gotoSection('/admin/notification-kinds')
     await this.kinds.waitFor()
   }
 

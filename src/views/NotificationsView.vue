@@ -2,7 +2,9 @@
   <!-- Уведомления пользователя — журнал по общему каркасу (openspec:
        notifications-journal-table): таблица (время, вид с иконкой, текст, прочтение,
        действия), фильтры в блоке таблицы, плашка «Непрочитанные · N». Строка —
-       не кнопка: «Открыть» и «Прочитать» — действиями в колонке -->
+       не кнопка: «Открыть» и «Прочитать» — действиями в колонке. Массово: галочки
+       (только у непрочитанных) → «Прочитать выбранные» одним запросом; «Прочитать все» —
+       кнопка с подписью (заказчик 20.12: значок не находили) -->
   <div class="page">
     <section class="journal" data-testid="notifications-journal">
       <div class="journal-head">
@@ -21,7 +23,8 @@
                 :row-class="(d: NotificationItem) => (d.is_read ? null : 'row-unread')"
                 lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
                 :total-records="total" :total="total" :first="(page - 1) * PAGE_SIZE"
-                @page="onPage($event.page + 1)">
+                :selected-keys="selectedKeys" :selectable="unreadRow"
+                @page="onPage($event.page + 1)" @toggle-key="toggleKey" @toggle-all="toggleAll">
         <template #filters>
           <span class="f-search">
             <i class="pi pi-search" />
@@ -41,21 +44,24 @@
                        @update:model-value="setUnread($event.includes('unread'))" />
         </template>
         <template #actions>
-          <Button icon="pi pi-check-double" text rounded size="small" severity="secondary"
-                  aria-label="Прочитать все" data-testid="notifications-read-all"
-                  v-tooltip.top="'Прочитать все'" :disabled="!unreadTotal" @click="readAll" />
+          <Button label="Прочитать все" icon="pi pi-check-double" size="small" severity="secondary"
+                  text data-testid="notifications-read-all" :disabled="!unreadTotal" @click="readAll" />
           <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
                   aria-label="Обновить" data-testid="notifications-refresh"
                   v-tooltip.top="'Обновить'" @click="reload" />
         </template>
-        <Column field="created_at" header="Время" style="width: 160px">
-          <template #body="{ data: n }">{{ when(n.created_at) }}</template>
+        <Column field="created_at" header="Время" style="width: 160px"
+                 header-class="col-time" body-class="col-time">
+          <template #body="{ data: n }">{{ when(n.created_at, narrow) }}</template>
         </Column>
-        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст) -->
-        <Column header="Вид" style="width: 200px">
+        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст);
+             на телефоне вид — одной иконкой, название — в подсказке -->
+        <Column header="Вид" style="width: 200px" header-class="col-kind" body-class="col-kind">
           <template #body="{ data: n }">
-            <div v-tooltip.top="n.event"><i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" />
-              {{ kindTitle(n.event) }}</div>
+            <div v-tooltip.top="`${kindTitle(n.event)} (${n.event})`">
+              <i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" />
+              <span class="kind-title">{{ kindTitle(n.event) }}</span>
+            </div>
           </template>
         </Column>
         <Column header="Текст">
@@ -76,9 +82,10 @@
           </template>
         </Column>
         <!-- действия — в колонке, строка не кнопка; «Открыть» есть только с адресом.
-             На телефоне колонка не прибита: 110 px справа съедали треть экрана —
-             достигается прокруткой (openspec: adaptive-layout) -->
-        <Column header="Действия" style="width: 110px" :frozen="!narrow" align-frozen="right">
+             Колонка закреплена справа на любом экране (заказчик 20.12), на телефоне
+             уплотняется до значков (AppTable) -->
+        <Column header="Действия" style="width: 110px" frozen align-frozen="right"
+                 header-class="col-actions" body-class="col-actions">
           <template #body="{ data: n }">
             <Button v-if="n.url" icon="pi pi-eye" text rounded size="small" severity="secondary"
                     aria-label="Открыть" :data-testid="`notification-open-${n.id}`"
@@ -89,6 +96,10 @@
           </template>
         </Column>
       </AppTable>
+      <MassActionBar :count="selectedKeys.size" :busy="marking" @clear="clearSelection">
+        <Button label="Прочитать выбранные" size="small" severity="info" text :loading="marking"
+                data-testid="notifications-read-selected" @click="readSelected" />
+      </MassActionBar>
     </section>
   </div>
 </template>
@@ -98,6 +109,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
 import FilterChips from '../components/FilterChips.vue'
+import MassActionBar from '../components/MassActionBar.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
@@ -107,7 +119,6 @@ import { notificationsApi, type NotificationItem } from '../api/endpoints'
 import { useNarrowScreen } from '../composables/useNarrowScreen'
 
 const router = useRouter()
-const narrow = useNarrowScreen()
 
 const PAGE_SIZE = 30
 const rows = ref<NotificationItem[]>([])
@@ -137,12 +148,14 @@ const eventOptions = computed(() =>
   })))
 const kindTitle = (code: string) => kinds.value[code] ?? code
 
-/** «дд.ММ.гггг ЧЧ:мм» — как в журналах системы */
-function when(iso: string | null): string {
+/** «дд.ММ.гггг ЧЧ:мм» — как в журналах системы; на узком экране — без года */
+function when(iso: string | null, short = false): string {
   if (!iso) return '—'
   const d = new Date(iso)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const date = short ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}`
+    : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`
+  return `${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 async function load() {
@@ -210,6 +223,44 @@ async function mark(n: NotificationItem) {
   afterMark(n)
 }
 
+// --- массовая отметка (заказчик 20.12): выбор по ключам — переживает смену страницы;
+//     галочка — только у непрочитанных (у прочитанных отмечать нечего)
+const narrow = useNarrowScreen()
+const selectedKeys = ref(new Set<string>())
+const marking = ref(false)
+/** галочка — только у непрочитанной строки: прочитанное отмечать нечего */
+const unreadRow = (row: object) => !(row as NotificationItem).is_read
+function toggleKey(key: string) {
+  const next = new Set(selectedKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  selectedKeys.value = next
+}
+/** «все» — непрочитанные строки текущей страницы */
+function toggleAll(checked: boolean) {
+  const unread = rows.value.filter((n) => !n.is_read).map((n) => String(n.id))
+  selectedKeys.value = checked ? new Set([...selectedKeys.value, ...unread])
+    : new Set([...selectedKeys.value].filter((k) => !unread.includes(k)))
+}
+function clearSelection() { selectedKeys.value = new Set() }
+
+/** один запрос с id выбранных; строки и счётчик — по числу непрочитанных из ответа */
+async function readSelected() {
+  marking.value = true
+  try {
+    const ids = [...selectedKeys.value].map(Number)
+    const { updated } = await notificationsApi.read(ids)
+    for (const n of rows.value) if (selectedKeys.value.has(String(n.id))) n.is_read = true
+    unreadTotal.value = Math.max(0, unreadTotal.value - updated)
+    window.dispatchEvent(new CustomEvent('prtool:refresh-unread'))
+    clearSelection()
+    // при фильтре «Непрочитанные» отмеченные уходят из списка — состав знает сервер
+    if (unreadOnly.value) void load()
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally {
+    marking.value = false
+  }
+}
+
 async function readAll() {
   await notificationsApi.readAll()
   unreadTotal.value = 0
@@ -229,7 +280,13 @@ onMounted(reload)
 :deep(tr.row-unread > td) { background: var(--t-primary-tint); }
 @media (max-width: 800px) {
   /* телефон: колонка «Прочитано» скрыта — непрочитанное видно подсветкой строки
-     и плашкой «Непрочитанные»; остальное прокручивается внутри блока */
+     и плашкой «Непрочитанные»; остальное прокручивается внутри блока.
+     Колонка действий прибита всегда (заказчик 20.12) — чтобы текст был виден сразу,
+     а не за горизонтальной прокруткой, время короткое, вид — одной иконкой */
   :deep(.col-read) { display: none; }
+  :deep(.col-time) { width: 92px !important; min-width: 92px !important; white-space: nowrap; }
+  :deep(.col-kind) { width: 44px !important; min-width: 44px !important; }
+  :deep(.col-kind) .kind-title { display: none; }
+  :deep(.col-actions) { width: 76px !important; min-width: 76px !important; }
 }
 </style>

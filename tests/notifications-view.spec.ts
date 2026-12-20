@@ -6,20 +6,22 @@ import Select from 'primevue/select'
 
 // Уведомления — журнал по общему каркасу (change notifications-journal-table):
 // таблица (время, вид с иконкой, текст, прочтение, действия), поиск, фильтр вида,
-// плашка «Непрочитанные · N», «Открыть» → отметка + переход, «Прочитать все» →
-// read-all + событие prtool:refresh-unread. Мокается только API-слой — клики
-// проверяются по уходящим запросам с точными аргументами.
+// плашка «Непрочитанные · N», «Открыть» → отметка + переход, «Прочитать все» (кнопка с
+// подписью) → read-all + событие prtool:refresh-unread, массовая отметка выбранных —
+// одним запросом с id. Мокается только API-слой — клики проверяются по уходящим
+// запросам с точными аргументами.
 const h = vi.hoisted(() => ({
   mine: vi.fn(),
   markRead: vi.fn(async () => ({ ok: true })),
   readAll: vi.fn(async () => ({ ok: true })),
+  read: vi.fn(async () => ({ updated: 3 })),
   push: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: h.push }) }))
 
 vi.mock('../src/api/endpoints', () => ({
-  notificationsApi: { mine: h.mine, markRead: h.markRead, readAll: h.readAll },
+  notificationsApi: { mine: h.mine, markRead: h.markRead, readAll: h.readAll, read: h.read },
 }))
 
 config.global.config.warnHandler = () => undefined
@@ -64,6 +66,8 @@ beforeEach(() => {
   h.mine.mockImplementation(async () => pageOf())
   h.markRead.mockClear()
   h.readAll.mockClear()
+  h.read.mockClear()
+  h.read.mockImplementation(async () => ({ updated: 3 }))
   h.push.mockClear()
 })
 
@@ -72,8 +76,9 @@ describe('NotificationsView: журнал уведомлений', () => {
     const w = mountView()
     await settle()
     expect(table(w).find('.p-datatable').exists()).toBe(true)
-    const heads = table(w).findAll('th').map((th) => th.text().trim())
-    expect(heads).toEqual(['Время', 'Вид', 'Текст', 'Прочитано', 'Действия'])
+    // первая колонка — галочки массовой отметки (без заголовка)
+    expect(table(w).findAll('th').map((th) => th.text().trim()))
+      .toEqual(['', 'Время', 'Вид', 'Текст', 'Прочитано', 'Действия'])
     // иконка вида — из карты иконок (stage-started — флаг); название из kinds
     expect(table(w).find('.kind-icon').classes()).toContain('pi-flag')
     expect(table(w).text()).toContain('Стадия цикла началась')
@@ -137,20 +142,84 @@ describe('NotificationsView: журнал уведомлений', () => {
     expect(table(w).find('[data-testid="notification-read-7"]').text()).toBe('прочитано')
   })
 
-  it('«Прочитать все» — read-all, перечитывание таблицы и событие prtool:refresh-unread', async () => {
-    const refresh = vi.fn()
-    window.addEventListener('prtool:refresh-unread', refresh)
-    try {
-      const w = mountView()
-      await settle()
-      await w.find('[data-testid="notifications-read-all"]').trigger('click')
-      await settle()
-      expect(h.readAll).toHaveBeenCalledTimes(1)
-      expect(refresh).toHaveBeenCalled()
-      expect(h.mine).toHaveBeenCalledTimes(2) // перечитали таблицу после отметки
-    } finally {
-      window.removeEventListener('prtool:refresh-unread', refresh)
-    }
+  it('«Прочитать все» — кнопка с подписью (заказчик 20.12: значок не находили); read-all, перечитывание, событие prtool:refresh-unread',
+    async () => {
+      const refresh = vi.fn()
+      window.addEventListener('prtool:refresh-unread', refresh)
+      try {
+        const w = mountView()
+        await settle()
+        const all = w.find('[data-testid="notifications-read-all"]')
+        expect(all.text()).toBe('Прочитать все')
+        expect(all.attributes('disabled')).toBeUndefined()
+        await all.trigger('click')
+        await settle()
+        expect(h.readAll).toHaveBeenCalledTimes(1)
+        expect(refresh).toHaveBeenCalled()
+        expect(h.mine).toHaveBeenCalledTimes(2) // перечитали таблицу после отметки
+        w.unmount()
+        // непрочитанных нет — кнопка недоступна
+        h.mine.mockImplementation(async () => pageOf({ unread_total: 0 }))
+        const quiet = mountView()
+        await settle()
+        expect(quiet.find('[data-testid="notifications-read-all"]').attributes('disabled')).toBeDefined()
+      } finally {
+        window.removeEventListener('prtool:refresh-unread', refresh)
+      }
+    })
+
+  it('массовая отметка: галочки только у непрочитанных; «Прочитать выбранные» — один запрос с id выбранных',
+    async () => {
+      const item = (id: number, is_read: boolean) => ({
+        id, event: 'stage-started', title: `Уведомление ${id}`, body: '', url: null,
+        is_read, created_at: '2026-12-19T10:00:00' })
+      h.mine.mockImplementation(async () => pageOf({ unread_total: 4,
+        items: [item(7, false), item(6, true), item(5, false), item(4, false)] }))
+      h.read.mockImplementation(async () => ({ updated: 3 }))
+      const refresh = vi.fn()
+      window.addEventListener('prtool:refresh-unread', refresh)
+      try {
+        const w = mountView()
+        await settle()
+        // у прочитанной строки галочки нет — отмечать нечего
+        expect(table(w).find('[data-testid="notifications-table-check-6"]').exists()).toBe(false)
+        expect(w.find('[data-testid="notifications-read-selected"]').exists()).toBe(false)
+        for (const id of [7, 5, 4]) {
+          await table(w).find(`[data-testid="notifications-table-check-${id}"] input`).trigger('change')
+        }
+        const bar = w.find('.mass-bar')
+        expect(bar.text()).toContain('выбрано: 3')
+        await w.find('[data-testid="notifications-read-selected"]').trigger('click')
+        await settle()
+        // один запрос ровно с тремя идентификаторами
+        expect(h.read).toHaveBeenCalledTimes(1)
+        expect(h.read).toHaveBeenCalledWith([7, 5, 4])
+        // строки отмечены; выбор снят
+        for (const id of [7, 5, 4]) {
+          expect(table(w).find(`[data-testid="notification-read-${id}"]`).text()).toBe('прочитано')
+        }
+        expect(w.find('.mass-bar').exists()).toBe(false)
+        // счётчик плашки — уменьшен на число непрочитанных из ответа: 4 − 3
+        expect(w.find('[data-testid="unread-unread"]').text()).toBe('Непрочитанные · 1')
+        expect(refresh).toHaveBeenCalled()
+      } finally {
+        window.removeEventListener('prtool:refresh-unread', refresh)
+      }
+    })
+
+  it('«выбрать все» — непрочитанные строки страницы; «Снять выбор» очищает панель', async () => {
+    const item = (id: number, is_read: boolean) => ({
+      id, event: 'stage-started', title: `Уведомление ${id}`, body: '', url: null,
+      is_read, created_at: '2026-12-19T10:00:00' })
+    h.mine.mockImplementation(async () => pageOf({ items: [item(7, false), item(6, true), item(5, false)] }))
+    const w = mountView()
+    await settle()
+    await table(w).find('[data-testid="notifications-table-check-all"] input').trigger('change')
+    expect(w.find('.mass-bar').text()).toContain('выбрано: 2')
+    const clear = w.find('.mass-bar').findAll('button').find((b) => b.text() === 'Снять выбор')!
+    await clear.trigger('click')
+    expect(w.find('.mass-bar').exists()).toBe(false)
+    expect(h.read).not.toHaveBeenCalled()
   })
 
   it('поиск уходит запросом q после debounce; варианты вида перечитываются', async () => {
@@ -181,7 +250,7 @@ describe('NotificationsView: журнал уведомлений', () => {
     expect(lastMine()).toMatchObject({ event: 'stage-started', page: 1 })
   })
 
-  it('телефон: колонка действий не прибита (достигается прокруткой), «Прочитано» — под скрытие, действия на месте', async () => {
+  it('телефон: колонка действий остаётся прибитой (заказчик 20.12), «Прочитано» — под скрытие, действия на месте', async () => {
     const media = window.matchMedia
     window.matchMedia = ((q: string) => ({
       matches: q === '(max-width: 800px)', media: q, onchange: null,
@@ -192,9 +261,9 @@ describe('NotificationsView: журнал уведомлений', () => {
     try {
       const w = mountView()
       await settle()
-      // прибитые 110 px съедали треть экрана телефона; скрытие «Прочитано» — тем же
-      // классом в media-правиле: css jsdom не считает, геометрия — в e2e (390×844)
-      expect(actionsHead(w).classes()).not.toContain('p-datatable-frozen-column')
+      // закреплена на любом экране — как в браузере; уплотнение до значков — тем же
+      // правилом AppTable в media: css jsdom не считает, геометрия — в e2e (390×844)
+      expect(actionsHead(w).classes()).toContain('p-datatable-frozen-column')
       expect(table(w).findAll('.col-read').length).toBeGreaterThan(0)
       expect(table(w).find('[data-testid="notification-open-7"]').exists()).toBe(true)
       expect(table(w).find('[data-testid="notification-mark-7"]').exists()).toBe(true)

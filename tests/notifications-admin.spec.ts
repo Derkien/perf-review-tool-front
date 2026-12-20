@@ -4,16 +4,17 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
-// change notifications-admin-registry: раздел «Уведомления» (каталог видов + реестр
-// уведомлений) и фильтр вида «Лога рассылки». Мокается только API-слой — клики
+// change notifications-admin-registry: разделы «Журнал уведомлений» (реестр) и «Виды
+// уведомлений» (каталог) и фильтр вида «Лога рассылки». Мокается только API-слой — клики
 // проверяются по уходящим запросам с точными аргументами.
-const { ask, catalog, putSettings } = vi.hoisted(() => {
+const { ask, catalog, putSettings, pushMock } = vi.hoisted(() => {
   const kind = (code: string, title: string, extra: Record<string, unknown> = {}) => ({
     code, title, trigger: `Когда: ${title}`, audience: `Кому: ${title}`, link: 'Без ссылки',
     machine: null, machine_title: null, enabled: true, disabled_by: null, disabled_at: null,
     ...extra,
   })
   return {
+    pushMock: vi.fn(),
     // как настоящий диалог: ОК без инпута — пустая строка, отмена — null
     ask: vi.fn(async (): Promise<string | null> => ''),
     catalog: { channels: ['inapp'], kinds: [
@@ -33,7 +34,7 @@ vi.mock('../src/composables/useAppConfirm', () => ({ useAppConfirm: () => ({ ask
 // «Лог рассылки» читает status из адреса (ссылка «Сбои доставки» раздела /errors)
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} as Record<string, unknown> }),
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: pushMock }),
   onBeforeRouteUpdate: () => undefined, onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('../src/api/endpoints', () => ({
@@ -70,6 +71,7 @@ const RouterLinkStub = { template: '<a :href="to"><slot /></a>', props: ['to'] }
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
+import NotificationKindsTab from '../src/components/NotificationKindsTab.vue'
 import NotificationsTab from '../src/components/NotificationsTab.vue'
 import OutboxLogTab from '../src/components/OutboxLogTab.vue'
 import DatePicker from 'primevue/datepicker'
@@ -97,9 +99,14 @@ beforeEach(() => {
 
 type Wrapper = ReturnType<typeof mount>
 
-function mountTab(perms = ['ROLE_R_DELIVERY_LOG']) {
+/** раздел = одна таблица (заказчик 20.12): реестр и каталог разведены по разделам */
+function mountKinds(perms = ['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS']) {
+  return mountTab(NotificationKindsTab, perms)
+}
+function mountTab(component: typeof NotificationsTab | typeof NotificationKindsTab,
+                  perms = ['ROLE_R_DELIVERY_LOG']) {
   setAuth(perms)
-  return mount(NotificationsTab, {
+  return mount(component, {
     global: { stubs: { teleport: true, RouterLink: RouterLinkStub } },
   })
 }
@@ -119,10 +126,12 @@ const registry = (w: Wrapper) => w.find('[data-testid="notifications"]')
 const lastNotifications = () =>
   (deliveryApi.notifications as unknown as ReturnType<typeof vi.fn>).mock.lastCall?.[0] as Record<string, unknown>
 
-describe('NotificationsTab: каталог видов (4.1)', () => {
+describe('NotificationKindsTab: каталог видов (4.1)', () => {
   it('колонки по описанию; стейт-машина — ссылкой на её страницу, без машины — без ссылки', async () => {
-    const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_C_CYCLE'])
+    const w = mountKinds(['ROLE_R_DELIVERY_LOG', 'ROLE_C_CYCLE', 'ROLE_U_SETTINGS'])
     await settle()
+    // раздел — одна таблица (каталог); реестра здесь нет
+    expect(w.findAll('.p-datatable').length).toBe(1)
     expect(kindsTable(w).findAll('th').map((th) => th.text().trim()))
       .toEqual(['Вид', 'Когда возникает', 'Кому', 'Ссылка ведёт', 'Стейт-машина', 'Состояние'])
     const text = kindsTable(w).text()
@@ -140,7 +149,7 @@ describe('NotificationsTab: каталог видов (4.1)', () => {
     expect(kindsTable(w).find('[data-testid="kind-machine-first-login-self"]').exists()).toBe(false)
     expect(kindsTable(w).findAll('tbody tr')[2]!.text()).toContain('—')
     // страница машины цикла без права цикла закрыта: название — текстом, не ссылкой
-    const noCycle = mountTab()
+    const noCycle = mountKinds()
     await settle()
     expect(kindsTable(noCycle).find('[data-testid="kind-machine-cycle-closed"]').exists()).toBe(false)
     expect(kindsTable(noCycle).text()).toContain('Цикл перф-ревью')
@@ -149,7 +158,7 @@ describe('NotificationsTab: каталог видов (4.1)', () => {
   })
 
   it('фильтры каталога: поиск и стейт-машина сужают, плашка «Выключены · N» — под ними', async () => {
-    const w = mountTab()
+    const w = mountKinds()
     await settle()
     const rows = () => kindsTable(w).findAll('tbody tr')
     expect(rows().length).toBe(3)
@@ -170,14 +179,14 @@ describe('NotificationsTab: каталог видов (4.1)', () => {
   })
 })
 
-describe('NotificationsTab: переключатель вида (4.2)', () => {
+describe('NotificationKindsTab: переключатель вида (4.2)', () => {
   const toggle = (w: Wrapper, code: string) => w.findAllComponents(ToggleSwitch)
     .find((c) => c.attributes('data-testid') === `kind-toggle-${code}`)!
   const question = (n: number) =>
     ask.mock.calls[n] as unknown as [{ header: string; message: string; okLabel: string }]
 
   it('модалка называет вид и кому перестанет приходить; подтверждение — правка настройки точным списком', async () => {
-    const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS'])
+    const w = mountKinds()
     await settle()
     // отказ — настройка не тронута
     ask.mockResolvedValueOnce(null)
@@ -208,7 +217,7 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
 
   it('отказ — переключатель остаётся включённым: PrimeVue переключает его до подтверждения', async () => {
     // найдено глазами: после «Отмена» переключатель оставался выключенным, хотя вид включён
-    const w = mountTab(['ROLE_R_DELIVERY_LOG', 'ROLE_U_SETTINGS'])
+    const w = mountKinds()
     await settle()
     ask.mockResolvedValueOnce(null)
     const sw = () => w.find('[data-testid="kind-toggle-cycle-closed"] [role="switch"]')
@@ -220,7 +229,7 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
   })
 
   it('без права настроек переключателя нет — состояние вида только читается', async () => {
-    const w = mountTab()
+    const w = mountKinds(['ROLE_R_DELIVERY_LOG'])
     await settle()
     expect(kindsTable(w).find('[data-testid^="kind-toggle-"]').exists()).toBe(false)
     expect(kindsTable(w).find('[data-testid="kind-state-cycle-closed"]').text()).toBe('включён')
@@ -229,9 +238,12 @@ describe('NotificationsTab: переключатель вида (4.2)', () => {
 })
 
 describe('NotificationsTab: реестр уведомлений (4.3)', () => {
-  it('строки — получатель, вид названием и кодом, тема, прочтение, ссылка; фильтры уходят точными параметрами', async () => {
-    const w = mountTab()
+  it('строки — получатель, вид названием и кодом, тема, прочтение, ссылка-значок; фильтры уходят точными параметрами', async () => {
+    const w = mountTab(NotificationsTab)
     await settle()
+    // раздел — одна таблица (реестр); каталога видов здесь нет
+    expect(w.findAll('.p-datatable').length).toBe(1)
+    expect(w.find('[data-testid="notification-kinds"]').exists()).toBe(false)
     const table = registry(w)
     expect(table.text()).toContain('Тестов Тест')
     expect(table.text()).toContain('Цикл закрыт')
@@ -239,8 +251,12 @@ describe('NotificationsTab: реестр уведомлений (4.3)', () => {
     expect(table.text()).toContain('Цикл «Тест» закрыт')
     expect(table.find('[data-testid="notification-read-7"]').text()).toBe('не прочитано')
     expect(table.find('[data-testid="notification-read-6"]').text()).toBe('прочитано')
-    // ссылка ведёт по адресу уведомления; без ссылки — прочерк, не кнопка
-    expect(table.find('[data-testid="notification-open-7"]').attributes('href')).toBe('/dashboard')
+    // ссылка — действием-значком: клик ведёт по адресу уведомления; без ссылки — прочерк
+    const open = table.find('[data-testid="notification-open-7"]')
+    expect(open.text()).toBe('')  // в колонке действий — значок, не текст
+    expect(open.attributes('aria-label')).toBe('Открыть')
+    await open.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/dashboard')
     expect(table.find('[data-testid="notification-open-6"]').exists()).toBe(false)
     expect(deliveryApi.notificationRecipients).toHaveBeenCalledTimes(1)
     expect(lastNotifications()).toMatchObject({ page: 1, page_size: 50 })
@@ -265,7 +281,7 @@ describe('NotificationsTab: реестр уведомлений (4.3)', () => {
   })
 
   it('сортировка — серверная по колонкам реестра', async () => {
-    const w = mountTab()
+    const w = mountTab(NotificationsTab)
     await settle()
     const header = (title: string) =>
       registry(w).findAll('th').find((th) => th.text().trim().startsWith(title))!
