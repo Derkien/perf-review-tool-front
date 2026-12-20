@@ -112,7 +112,7 @@ const DECISION: HrDecision = {
   status: 'pending', result: {}, created_at: AT, created_by: 'admin@itgri.ru',
   decided_at: null, decided_by: null,
 }
-const CARD: IncomingCard = { ...BATCHES[0], summary: 'Кадровая матрица: upsert 6, деактивировано 1',
+const CARD: IncomingCard = { ...BATCHES[0], summary: 'Кадровая матрица: загружено 6, деактивировано 1',
   conflicts: [], hr_events: HR, decisions: [DECISION] }
 /** превью «Заменить во всех местах»: места, которые наступают с самим кадром, не названы */
 const REPLACE_PREVIEW: HrEvents = { events: [{ ...EVENTS[0]!, effects: [EVENTS[0]!.effects[0]!] }],
@@ -397,7 +397,7 @@ describe('карточка пакета', () => {
       expect(meta).toContain('staff.xlsx')
       expect(meta).toContain('admin@itgri.ru')
       expect(meta).toContain('переходы 4, аудит 3')
-      expect(w.find('[data-testid="incoming-card-summary"]').text()).toContain('upsert 6')
+      expect(w.find('[data-testid="incoming-card-summary"]').text()).toContain('загружено 6')
       expect(w.find('[data-testid="incoming-card-pending"]').text()).toContain('ждёт решений: 1')
       // событие названо, места — с итогом; ждущее решение — своим статусом
       expect(w.find('[data-testid="batch-hr-events"]').text()).toContain('Смена руководителя')

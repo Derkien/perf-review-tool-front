@@ -26,7 +26,7 @@ const { ask, api, pushMock, replaceMock, toastAdd } = vi.hoisted(() => ({
     preview: vi.fn(async (_type: string, _file: File,
                            _params: { month?: string; replace_of?: number }
     ): Promise<Record<string, unknown> & { batch_id: number }> => ({ batch_id: 5 })),
-    apply: vi.fn(async () => ({ summary: 'Кадровая матрица: upsert 6, деактивировано 1' })),
+    apply: vi.fn(async () => ({ summary: 'Кадровая матрица: загружено 6, деактивировано 1' })),
     remove: vi.fn(async () => undefined),
     errorsFile: vi.fn(async () => new Blob(['x'])),
     staffTemplate: vi.fn(async () => new Blob(['t'])),
@@ -333,7 +333,7 @@ describe('Импорт данных — проверочный барьер', ()
 
   it('после применения пакет перечитан: статус «Применён», сколько применено и пропущено', async () => {
     const w = await draftScreen()
-    api.apply.mockResolvedValueOnce({ summary: 'Кадровая матрица: upsert 5' })
+    api.apply.mockResolvedValueOnce({ summary: 'Кадровая матрица: загружено 5' })
     api.get.mockResolvedValue(draftOf({ status: 'applied', status_label: 'Применён',
       applied_at: AT, conflicts: [{ row: 4, fio: 'Нет Такого', error: 'руководитель не найден' }] }))
     await button(w, 'import-apply').trigger('click')
@@ -343,7 +343,7 @@ describe('Импорт данных — проверочный барьер', ()
     expect(w.get('[data-testid="import-verdict"]').text())
       .toBe('Пакет применён: применено 5 из 6 строк, пропущено 1 — причины на вкладке «Проверка», файл ошибок — кнопкой там же.')
     expect(toastAdd).toHaveBeenCalledWith({ severity: 'success', summary: 'Пакет применён',
-      detail: 'Кадровая матрица: upsert 5', life: 8000 })
+      detail: 'Кадровая матрица: загружено 5', life: 8000 })
     // применённый пакет — без действий: применить повторно нельзя
     expect(button(w, 'import-apply').exists()).toBe(false)
     expect(button(w, 'import-delete').exists()).toBe(false)
