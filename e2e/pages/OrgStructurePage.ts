@@ -1,7 +1,7 @@
 import { Locator, Page } from '@playwright/test'
 
 /**
- * Раздел админки «Оргструктура» — дерево подразделений таблицей: у подразделения
+ * Раздел админки «Подразделения» — дерево подразделений таблицей: у подразделения
  * руководитель и источник («из книги», «выведен», «назначен у нас»), назначение
  * у нас — окном выбора сотрудника, снятие назначения — модалкой
  * (change org-unit-heads).
@@ -14,7 +14,7 @@ export class OrgStructurePage {
 
   constructor(page: Page) {
     this.page = page
-    this.panel = page.getByRole('tabpanel', { name: 'Оргструктура' })
+    this.panel = page.getByRole('tabpanel', { name: 'Подразделения' })
     this.dialog = page.getByTestId('unit-head-dialog')
   }
 

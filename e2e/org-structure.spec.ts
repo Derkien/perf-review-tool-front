@@ -11,7 +11,8 @@ import { StaffListPage } from './pages/StaffListPage'
 /**
  * Оргструктура любой глубины (change org-structure-configurable). Мир сида — три уровня:
  * направление «Разработка» → отдел «IT» → команды (Android, Backend, Management).
- * Уровни правятся в разделе «Оргструктура» и сразу уходят в общие настройки; выбор
+ * Уровни — справочник-цепочка в разделе «Схема оргструктуры» (правка на схеме),
+ * подразделения — отдельный раздел «Подразделения»; выбор
  * подразделения везде — одно дерево, узел означает узел вместе со всеми вложенными
  * (поддерево считает сервер; где строка несёт только название — список по названиям
  * поддерева). Эталон списков — тот же API с id подразделения.
@@ -61,7 +62,7 @@ const listByUnit = (page: Page, urlPart: string, unitId: number) => page.waitFor
 test.describe('Оргструктура любой глубины (change org-structure-configurable)', () => {
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
-  test('раздел «Оргструктура»: три уровня и дерево с числом сотрудников; поиск — по названию и пути', async ({ page, request }) => {
+  test('раздел «Подразделения»: дерево с уровнем из схемы и числом сотрудников; поиск — по названию и пути; одна таблица', async ({ page, request }) => {
     const auth = await adminAuth(request)
     const all = byPath(await units(request, auth))
     const dev = all.find((u) => u.level === 1)!
@@ -69,12 +70,11 @@ test.describe('Оргструктура любой глубины (change org-st
     await login(page, USERS.admin)
     const admin = new AdminPage(page)
     await admin.gotoSection('/admin/org-structure')
-    const panel = admin.panel('Оргструктура')
-    // уровни — поля правки сверху вниз
-    for (const [i, name] of LEVELS.entries()) {
-      await expect(panel.getByTestId(`org-level-name-${i}`)).toHaveValue(name)
-    }
-    await expect(panel.getByTestId('org-levels').locator('tbody tr')).toHaveCount(LEVELS.length)
+    const panel = admin.panel('Подразделения')
+    // один раздел — одна таблица (заказчик 20.12): схемы уровней здесь нет — она в
+    // разделе «Схема оргструктуры»
+    await expect(panel.getByTestId('org-levels')).toHaveCount(0)
+    await expect(panel.locator('.p-datatable')).toHaveCount(1)
     // дерево целиком — по пути; у узла — названный уровень, свои сотрудники и с вложенными
     const tree = panel.getByTestId('org-units')
     const rowOf = (u: Unit) => tree.locator('tbody tr')
@@ -97,61 +97,94 @@ test.describe('Оргструктура любой глубины (change org-st
     await shot(page, '02-org-structure-search')
   })
 
-  test('уровни: переименование и добавление — сразу в общие настройки; пустой последний удаляется, занятый — нет', async ({ page, request }) => {
+  test('«Схема оргструктуры»: наглядная схема уровней, правка на схеме — запросы с id уровня; подразделения не меняются', async ({ page, request }) => {
     const auth = await adminAuth(request)
+    type Level = { id: number; name: string; parent_id: number | null; units: number }
+    const levels = async () => {
+      const res = await request.get('/api/v1/staff/org-levels', { headers: auth })
+      expect(res.status(), 'справочник уровней').toBe(200)
+      return (await res.json()) as Level[]
+    }
     const before = await units(request, auth)
     const backend = before.find((u) => u.name === 'Backend')!
-    const putSettings = () => page.waitForRequest((r) => r.method() === 'PUT'
-      && r.url().includes('/api/v1/admin/settings'))
-    const savedLevels = async () =>
-      ((await getJson(request, auth, '/api/v1/admin/settings')) as { org_levels: string[] }).org_levels
+    const start = await levels()
+    expect(start.map((l) => l.name)).toEqual(LEVELS)
+    const call = (method: string, path: string) => page.waitForRequest((r) =>
+      r.method() === method && r.url().includes(path))
     await login(page, USERS.admin)
     const admin = new AdminPage(page)
-    await admin.gotoSection('/admin/org-structure')
-    const panel = admin.panel('Оргструктура')
-    const levelRows = panel.getByTestId('org-levels').locator('tbody tr')
-    const team = panel.getByTestId('org-units').locator('tbody tr')
-      .filter({ has: page.getByTestId(`org-unit-${backend.id}`) })
-    await expect(team).toContainText('Команда')
-    // уровень, где есть подразделения, удалить нельзя — действия нет
-    await expect(panel.getByTestId('org-level-remove-2')).toHaveCount(0)
+    await admin.gotoSection('/admin/org-scheme')
+    const scheme = page.getByTestId('org-scheme')
+    // цепочка сверху вниз: номер, название и число подразделений уровня
+    for (const [i, level] of start.entries()) {
+      await expect(scheme.getByTestId(`org-level-${i}`)).toContainText(level.name)
+      await expect(scheme.getByTestId(`org-level-units-${i}`))
+        .toHaveText(new RegExp(`^${level.units} подразделени`))
+    }
+    // рядом — схема на реальных подразделениях: у узла — название его уровня
+    const sample = page.getByTestId('org-scheme-units')
+    await expect(sample).toContainText('IT · Отдел')
+    await expect(sample).toContainText('Backend · Команда')
+    await shot(page, '03-scheme')
 
-    // переименование: запрос — точный список уровней с новым названием
-    const renaming = putSettings()
-    await panel.getByTestId('org-level-name-2').fill('Группа')
-    await panel.getByTestId('org-level-save').click()
-    expect((await renaming).postDataJSON())
-      .toEqual({ values: { org_levels: ['Направление', 'Отдел', 'Группа'] } })
-    await expect(team).toContainText('Группа')
-    await expect(team).not.toContainText('Команда')
-    expect(await savedLevels()).toEqual(['Направление', 'Отдел', 'Группа'])
+    // переименование на схеме: карандаш → поле → Enter — запрос с id уровня и новым именем
+    const team = start.find((l) => l.name === 'Команда')!
+    await scheme.getByTestId('org-level-edit-2').click()
+    const renaming = call('PATCH', `/api/v1/staff/org-levels/${team.id}`)
+    await scheme.getByTestId('org-level-name-2').fill('Группа')
+    await scheme.getByTestId('org-level-name-2').press('Enter')
+    expect((await renaming).postDataJSON()).toEqual({ name: 'Группа' })
+    await expect(scheme.getByTestId('org-level-2')).toContainText('Группа')
+    await expect(sample).toContainText('Backend · Группа')
+    expect((await levels()).map((l) => l.name)).toEqual(['Направление', 'Отдел', 'Группа'])
     // сами подразделения и их сотрудники не изменились
     expect(await units(request, auth)).toEqual(before)
-    await shot(page, '03-level-renamed')
+    // подпись уровня — в разделе «Подразделения»
+    await admin.gotoSection('/admin/org-structure')
+    const row = admin.panel('Подразделения').getByTestId('org-units').locator('tbody tr')
+      .filter({ has: page.getByTestId(`org-unit-${backend.id}`) })
+    await expect(row).toContainText('Группа')
+    await shot(page, '04-scheme-renamed')
 
     // вернуть название — тем же путём
-    const back = putSettings()
-    await panel.getByTestId('org-level-name-2').fill('Команда')
-    await panel.getByTestId('org-level-save').click()
+    await admin.gotoSection('/admin/org-scheme')
+    await scheme.getByTestId('org-level-edit-2').click()
+    const back = call('PATCH', `/api/v1/staff/org-levels/${team.id}`)
+    await scheme.getByTestId('org-level-name-2').fill('Команда')
+    await scheme.getByTestId('org-level-name-2').press('Enter')
     await back
-    await expect(team).toContainText('Команда')
+    await expect(sample).toContainText('Backend · Команда')
 
-    // новый уровень — последний и пустой: удаляется после подтверждения модалкой
-    const adding = putSettings()
-    await panel.getByTestId('org-level-new').fill('Бригада')
-    await panel.getByTestId('org-level-add').click()
-    expect((await adding).postDataJSON())
-      .toEqual({ values: { org_levels: [...LEVELS, 'Бригада'] } })
-    await expect(levelRows).toHaveCount(LEVELS.length + 1)
-    await expect(panel.getByTestId('org-level-remove-3')).toBeVisible()
-    await panel.getByTestId('org-level-remove-3').click()
+    // порядок: стрелка вниз — запрос move с id и направлением; обратная стрелка возвращает
+    const top = start[0]!
+    const down = call('POST', `/api/v1/staff/org-levels/${top.id}/move`)
+    await scheme.getByTestId('org-level-down-0').click()
+    expect((await down).postDataJSON()).toEqual({ direction: 'down' })
+    await expect(scheme.getByTestId('org-level-1')).toContainText('Направление')
+    expect((await levels()).map((l) => l.id)).toEqual([start[1]!.id, top.id, team.id])
+    const up = call('POST', `/api/v1/staff/org-levels/${top.id}/move`)
+    await scheme.getByTestId('org-level-up-1').click()
+    expect((await up).postDataJSON()).toEqual({ direction: 'up' })
+    await expect(scheme.getByTestId('org-level-0')).toContainText('Направление')
+    expect((await levels()).map((l) => l.name)).toEqual(LEVELS)
+
+    // новый уровень — последний и пустой: снимается после подтверждения модалкой
+    const adding = call('POST', '/api/v1/staff/org-levels')
+    await scheme.getByTestId('org-level-new').fill('Бригада')
+    await scheme.getByTestId('org-level-add').click()
+    expect((await adding).postDataJSON()).toEqual({ name: 'Бригада' })
+    await expect(scheme.getByTestId('org-level-3')).toContainText('Бригада')
+    await expect(scheme.getByTestId('org-level-remove-3')).toBeEnabled()
+    await scheme.getByTestId('org-level-remove-3').click()
     await expect(admin.dialog()).toContainText('Бригада')
-    const removing = putSettings()
+    const added = (await levels()).find((l) => l.name === 'Бригада')!
+    const removing = call('DELETE', `/api/v1/staff/org-levels/${added.id}`)
     await admin.dialog().getByRole('button', { name: 'Удалить', exact: true }).click()
     await removing
-    await expect(levelRows).toHaveCount(LEVELS.length)
-    expect(await savedLevels()).toEqual(LEVELS)
+    await expect(scheme.getByTestId('org-level-3')).toHaveCount(0)
+    expect((await levels()).map((l) => l.name)).toEqual(LEVELS)
   })
+
 
   test('списки админки: узел уходит в запрос и означает поддерево — сессии, задания, запуски', async ({ page, request }) => {
     const auth = await adminAuth(request)

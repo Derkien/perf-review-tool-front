@@ -128,7 +128,7 @@ test.describe('Руководители подразделений (change org-u
     await expect(imports.unitHeads).toContainText('Руководителя не будет (1):')
     await expect(imports.unitHeads).toContainText(
       `${GROUP} — разные линейные руководители сотрудников: Отделовский Тест, Тестлидов Тимур`)
-    await expect(imports.unitHeads.getByRole('link', { name: '«Оргструктуре»' }))
+    await expect(imports.unitHeads.getByRole('link', { name: '«Подразделениях»' }))
       .toHaveAttribute('href', '#/admin/org-structure')
     await expect(page.getByTestId('unit-heads-set')).toHaveCount(0)
     await expect(page.getByTestId('unit-heads-clears')).toHaveCount(0)
@@ -224,7 +224,8 @@ test.describe('Руководители подразделений (change org-u
     await expect(page.getByTestId('unit-heads-unresolved')).toHaveCount(0)
     await shot(page, '07-preview-column')
 
-    // применение без деактивации — модалки нет; блок последствий ушёл с экраном
+    // применение без деактивации — модалка-барьер (подтверждение «Применить»); у применённого
+    // пакета расчёт последствий «что будет» скрыт — показано сделанное
     const applying = await imports.apply()
     expect((await (await applying).response())!.status()).toBe(200)
     await expect(imports.unitHeads).toHaveCount(0)
