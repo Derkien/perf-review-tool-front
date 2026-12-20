@@ -2,29 +2,23 @@
   <div class="layout" :class="{ 'menu-open': menuOpen }">
     <!-- затемнение под выдвижным меню на узком экране: клик по нему закрывает панель -->
     <div v-if="menuOpen" class="menu-overlay" data-testid="menu-overlay" @click="closeMenu" />
-    <aside class="sidebar" :class="{ 'in-admin': inAdmin, open: menuOpen }">
+    <aside class="sidebar" :class="{ open: menuOpen }">
       <div class="brand">PR Tool</div>
-      <!-- админка: вместо общего меню — её разделы группами (референс — боковое меню
-           настроек Jira / Ant Design Pro: группы раскрываются, текущий пункт подсвечен) -->
-      <nav v-if="inAdmin" ref="adminNav" class="menu admin-menu" data-testid="admin-menu" aria-label="Разделы админки">
-        <div class="admin-menu-head">
-          <button type="button" class="menu-back" data-testid="admin-back" @click="leaveAdmin">
-            <i class="pi pi-arrow-left" /> {{ backLabel }}
-          </button>
-          <div class="menu-caption">Админ</div>
-        </div>
-        <PanelMenu :model="adminMenu" v-model:expanded-keys="adminExpanded" class="admin-nav" />
-      </nav>
-      <ul v-else class="menu">
-        <li v-for="item in items" :key="item.to">
-          <router-link :to="item.to" :class="{ active: $route.path === (item.path || item.to) }"
-                       @click="closeMenu">
-            <i :class="item.icon" /> {{ item.label }}
-            <Badge v-if="item.counter && item.counter() > 0" :value="item.counter()"
+      <!-- единое меню системы (change ui-rules-guard): группы по смыслу, видимость по
+           правам; группы сворачиваются, активная раскрыта, пункт подсвечен. Отдельной
+           админ-зоны нет — разделы админки живут в своих группах рядом с рабочими -->
+      <nav ref="navEl" class="menu-scroll">
+        <PanelMenu :model="menu" v-model:expanded-keys="expanded" class="main-nav"
+                   data-testid="main-menu" aria-label="Разделы системы">
+          <!-- счётчик пункта — значок в своём слоте иконки (PrimeVue Badge значение
+               в слоте не печатает иначе); значок нерешённых вопросов реестра ведёт
+               прямо к проблемным матрицам -->
+          <template #itemicon="{ item }">
+            <Badge v-if="item.badge && item.badge() > 0" :value="item.badge()"
                    severity="warn" class="menu-badge" />
-          </router-link>
-        </li>
-      </ul>
+          </template>
+        </PanelMenu>
+      </nav>
       <div class="sidebar-footer muted">{{ auth.me?.email }} · {{ roleLabel }}</div>
     </aside>
     <main class="content">
@@ -91,10 +85,11 @@ import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import ScrollTop from 'primevue/scrolltop'
 import { useAuth } from '../stores/auth'
-import { SECTION_LABELS, useAdminMenu } from './adminMenu'
+import { SECTION_LABELS, adminSectionOf } from './adminMenu'
+import type { MainMenuItem } from './mainMenu'
+import { menuCounters, visibleGroups } from './mainMenu'
 import { homeForAuth, trailFor } from './breadcrumbs'
-import { menuCounters, visibleMenu } from './mainMenu'
-import { backLabelForPath, titleForPath } from './routeTitles'
+import { titleForPath } from './routeTitles'
 import { labelFor } from '../composables/usePageLabel'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
@@ -119,7 +114,7 @@ function closeMenu() {
 }
 // экран стал широким — панель больше не нужна
 watch(isNarrow, (narrow) => { if (!narrow) closeMenu() })
-// смена маршрута закрывает панель (выбор пункта общего меню, пункта админки, «Назад»)
+// смена маршрута закрывает панель (выбор пункта меню)
 watch(() => route.path, closeMenu)
 // тело страницы под открытой панелью не прокручивается
 watch(menuOpen, (open) => { document.body.style.overflow = open ? 'hidden' : '' })
@@ -140,68 +135,63 @@ const roleLabel = computed(
   () => ({ admin: 'админ', cto: 'СТО', 'line-manager': 'лин. рукль', 'functional-manager': 'функц. рукль', employee: 'сотрудник' }[auth.role] || auth.role),
 )
 
-// меню по правам (fixes5): пункты и их права — mainMenu.ts (один источник с матрицей прав);
-// счётчики пунктов — menuCounters, их выставляет refreshUnread
-const items = computed(() =>
-  visibleMenu((p) => auth.can(p), !!auth.me?.has_subordinates).map((i) => {
-    const counter = i.counter
-    return {
-      ...i,
-      path: i.to,
-      // значок нерешённых вопросов реестра: вход в админку ведёт к проблемным матрицам
-      to: i.to === '/admin' && menuCounters.registryAttention > 0 ? '/admin/schemas?attention=1' : i.to,
-      counter: counter ? () => menuCounters[counter] : undefined,
-    }
-  }))
+// --- единое меню по правам (change ui-rules-guard): пункты и их права — mainMenu.ts
+//     (один источник с domain/rights); группы без доступных пунктов скрыты ---
+const groups = computed(() => visibleGroups((p) => auth.can(p), !!auth.me?.has_subordinates))
 
-// --- меню админки в боковой колонке: группы раскрыты все сразу, свёрнутые раскрывает
-//     клик в заголовок; вход в раздел разворачивает его группу ---
-const { groups: adminGroups, section: adminSection } = useAdminMenu()
-const canAdmin = computed(() => items.value.some((i) => i.to === '/admin'))
-const inAdmin = computed(() => canAdmin.value && route.path.startsWith('/admin'))
-const adminMenu = computed(() => adminGroups.value.map((g) => ({
+/** активный пункт: раздел админки — по разделу URL (params или путь), обычный — по базе
+ *  адреса (страница сущности подсвечивает свой раздел: /staff/17 → «Сотрудники») */
+function isActive(item: MainMenuItem) {
+  if (item.section) {
+    const section = String(route.params?.section || '') || adminSectionOf(route.path)
+    return item.section === section
+  }
+  return route.path === item.to || route.path.startsWith(`${item.to}/`)
+}
+
+/** цель пункта: значок нерешённых вопросов реестра — вход сразу к проблемным матрицам */
+function targetOf(item: MainMenuItem) {
+  return item.to === '/admin/schemas' && menuCounters.registryAttention > 0
+    ? '/admin/schemas?attention=1' : item.to
+}
+
+const menu = computed(() => groups.value.map((g) => ({
   key: g.key, label: g.title, icon: g.icon,
-  items: g.sections.map((sec) => ({
-    key: sec.key, label: sec.label,
-    // «текущий» — совпадение раздела URL с ключом (страницы типа «Стейт-машин» — тот же раздел)
-    class: { 'is-current': sec.key === adminSection.value },
-    command: () => {
+  items: g.items.map((item) => ({
+    key: `${g.key}:${item.to}`,
+    label: item.label,
+    // href пункта — его адрес (hash-якорь: крошки и меню — одно дерево, Н6/G14;
+    // нативный переход и открытие в новой вкладке дают тот же диплинк); переход делает
+    // command — PanelMenu не пускает браузерную навигацию при команде
+    url: `#${item.to}`,
+    class: { 'is-current': isActive(item) },
+    badge: item.counter ? () => menuCounters[item.counter!] : undefined,
+    command: ({ originalEvent }: { originalEvent?: Event }) => {
+      // href — семантика/G14; переход один — через роутер
+      originalEvent?.preventDefault()
       closeMenu()
-      void router.push(sec.key === 'schemas' && menuCounters.registryAttention > 0
-        ? '/admin/schemas?attention=1' : `/admin/${sec.key}`)
+      void router.push(targetOf(item))
     },
   })),
 })))
-const adminExpanded = ref<Record<string, boolean>>({})
-watch(adminGroups, (gs) => {
-  adminExpanded.value = Object.fromEntries(gs.map((g) => [g.key, true]))
-}, { immediate: true })
-watch(adminSection, async (sec) => {
-  const g = adminGroups.value.find((x) => x.sections.some((s) => s.key === sec))
-  if (g) adminExpanded.value[g.key] = true
-  // на низком экране пункт ниже видимой части колонки — доводится до глаз; два кадра:
-  // классы раскрытия групп снимаются кадром позже высоты (анимация в колонке выключена)
+
+// активная группа раскрыта, пункт доведён до глаз (крошки и меню — одно дерево,
+// заказчик: «клики по хлебу должны вести в какой-то раздел слева»); остальные
+// группы раскрывает сам пользователь
+const expanded = ref<Record<string, boolean>>({})
+const activeGroupKey = computed(() =>
+  groups.value.find((g) => g.items.some(isActive))?.key ?? null)
+watch(activeGroupKey, (key) => { if (key) expanded.value[key] = true }, { immediate: true })
+const navEl = ref<HTMLElement | null>(null)
+watch(() => route.path, async () => {
+  // пункт ниже видимой части колонки — доводится до глаз; два кадра: классы раскрытия
+  // групп снимаются кадром позже высоты (анимация в колонке выключена)
   await nextTick()
   await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
-  adminNav.value?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
+  navEl.value?.querySelector('.p-panelmenu-item.is-current')
+    ?.scrollIntoView({ block: 'nearest' })
 }, { immediate: true })
-const adminNav = ref<HTMLElement | null>(null)
-// «Назад» — канон (openspec ui-rules-guard «„Назад“ в админке — выход одним кликом»):
-// последний маршрут вне админки в этом визите (целиком, с фильтрами в адресе), после
-// перезагрузки — дашборд. К истории браузера кнопка больше не касается — она не
-// перебирает разделы по одному. Вход по прямой ссылке вне админки считается первым
-// маршрутом визита; вход сразу в админку — вне её пользователь ещё не был, ведёт на
-// дашборд
-const lastMainPath = ref(route.path.startsWith('/admin') ? '/dashboard' : route.fullPath)
-watch(() => route.fullPath, (p) => { if (!p.startsWith('/admin')) lastMainPath.value = p })
-function leaveAdmin() {
-  closeMenu()
-  void router.push(lastMainPath.value)
-}
-// подпись «Назад» называет место, куда ведёт (ui-rules-guard): тот же lastMainPath,
-// что выберет leaveAdmin; подпись — по пути без фильтров адреса
-const backLabel = computed(() =>
-  backLabelForPath(lastMainPath.value.split(/[?#]/, 1)[0] ?? '') ?? 'На дашборд')
+
 // тропа страницы — из адреса (иерархия разделов, не история); подпись сущности
 // (ФИО карточки, «Черновик #N») ставит сама страница и только для своего адреса
 // (labelFor); своей стартовой странице (дашборд или «Моё ревью») крошек не нужно
@@ -212,7 +202,7 @@ const crumbs = computed(() =>
 // админка — названием своего раздела
 watch(() => route.path, (p) => {
   const title = p.startsWith('/admin')
-    ? SECTION_LABELS[adminSection.value] ?? 'Админ'
+    ? SECTION_LABELS[adminSectionOf(p) ?? ''] ?? 'Админ'
     : titleForPath(p)
   document.title = title ? `${title} — Perf Review Tool` : 'Perf Review Tool'
 }, { immediate: true })
@@ -282,24 +272,10 @@ async function goProfile() {
   position: sticky; top: 0; height: 100vh;
 }
 .brand { font-weight: 700; font-size: 1.1rem; padding: 18px 16px; color: var(--t-on-color); }
-.menu { list-style: none; padding: 0; margin: 8px 0; flex: 1; }
-.menu a, .menu-back {
-  display: flex; align-items: center; gap: 10px; padding: 10px 16px; color: var(--t-on-ink-soft);
-  text-decoration: none; font-size: 0.92rem;
-}
-.menu a.active, .menu a:hover, .menu-back:hover { background: var(--t-ink-3); color: var(--t-on-color); }
-.menu-back { background: none; border: 0; cursor: pointer; font-family: inherit; width: 100%; text-align: left; }
-.admin-menu { margin: 0; padding-bottom: 10px; overflow-y: auto; }
-/* «Назад» не уезжает с прокруткой длинного меню: выход из админки — один клик с любого
-   места (openspec ui-rules-guard); текущий пункт, доводимый до глаз, не прячется под
-   шапкой — отступ прокрутки высотой шапки */
-.admin-menu-head { position: sticky; top: 0; z-index: 1; background: var(--t-ink-2); }
-.admin-menu :deep(.p-panelmenu-header-content),
-.admin-menu :deep(.p-panelmenu-item-content) { scroll-margin-top: 64px; }
-.menu-caption { padding: 4px 16px 6px; font-size: .72rem; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--t-on-ink-muted); }
+/* колонка меню прокручивается независимо от подписи пользователя внизу */
+.menu-scroll { flex: 1; overflow-y: auto; margin: 8px 0 0; padding-bottom: 10px; }
 /* PanelMenu в тёмной колонке: цвета темы — переменные компонента, заданные на его корне */
-.admin-nav {
+.main-nav {
   --p-panelmenu-gap: 0;
   --p-panelmenu-panel-background: transparent;
   --p-panelmenu-panel-border-color: transparent;
@@ -317,14 +293,14 @@ async function goProfile() {
   --p-panelmenu-submenu-indent: 34px;
   font-size: 0.92rem;
 }
-.admin-nav :deep(.p-panelmenu-header-content),
-.admin-nav :deep(.p-panelmenu-item-content) { border-radius: 0; }
-.admin-nav :deep(.p-panelmenu-header-label) { color: var(--t-on-color); font-weight: 600; }
+.main-nav :deep(.p-panelmenu-header-content),
+.main-nav :deep(.p-panelmenu-item-content) { border-radius: 0; }
+.main-nav :deep(.p-panelmenu-header-label) { color: var(--t-on-color); font-weight: 600; }
 /* группы раскрываются без анимации: высота колонки сразу окончательная — текущий пункт
    доводится до глаз при входе, а не в середине анимации */
-.admin-nav :deep(.p-collapsible-enter-active),
-.admin-nav :deep(.p-collapsible-leave-active) { animation: none; }
-.admin-nav :deep(.p-panelmenu-item.is-current > .p-panelmenu-item-content) {
+.main-nav :deep(.p-collapsible-enter-active),
+.main-nav :deep(.p-collapsible-leave-active) { animation: none; }
+.main-nav :deep(.p-panelmenu-item.is-current > .p-panelmenu-item-content) {
   background: var(--t-ink-3); color: var(--t-on-color); box-shadow: inset 3px 0 0 var(--t-violet-light);
 }
 .sidebar-footer { padding: 14px 16px; }

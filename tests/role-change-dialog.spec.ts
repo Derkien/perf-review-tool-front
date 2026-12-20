@@ -120,7 +120,7 @@ describe('RoleChangeDialog: предпросмотр смены роли', () =>
     expect(text).toContain('Реестр заданий')
     expect(text).toContain('Дашборд цикла')
     // разделы производной меню: реестр заданий — админский раздел, дашборд — общий
-    expect(text).toContain('Админ → Задания')
+    expect(text).toContain('Админ: ассесменты → Задания')
     expect(text).toContain('Дашборд цикла')
     const leftovers = w.find('[data-testid="leftovers-list"]').text()
     expect(leftovers).toContain('Сессии ассесмента, ждущие его утверждения: 2')

@@ -1,31 +1,55 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config } from '@vue/test-utils'
+import { mount, config, RouterLinkStub } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import Select from 'primevue/select'
 import { createPinia, setActivePinia } from 'pinia'
 
+const { routerPush, confirmAsk } = await vi.hoisted(() => ({
+  routerPush: vi.fn(async () => undefined),
+  confirmAsk: vi.fn(async () => 'ok'),
+}))
+
+// страницы сессий по фильтрам: list — {items,total} (К.2: черновики и сессии вместе)
 vi.mock('../src/api/endpoints', () => ({
-  reviewsApi: { cycles: vi.fn(async () => [{ id: 3, name: 'Цикл осень', stage: 'calibration' }]) },
-  adminApi: { users: vi.fn(async () => [{ id: 2, full_name: 'Лидеров Лид', email: 'l@itgri.ru' }]) },
+  reviewsApi: { cycles: vi.fn(async () => [
+    { id: 3, name: 'Цикл осень', stage: 'calibration' },
+    { id: 4, name: 'Цикл зима', stage: 'closed' },
+  ]) },
+  adminApi: { users: vi.fn(async () => []) },
   calibrationApi: {
-    sessions: vi.fn(async () => [
-      { id: 5, title: 'Сессия бэкенд', group: 'backend', status: 'voting',
-        items_final: 2, items_total: 5, host: 'Лидеров Лид' },
-      { id: 6, title: 'Сессия фронтенд', group: 'frontend', status: 'closed',
-        items_final: 4, items_total: 4, host: 'Другов Друг' },
-    ]),
-    createSession: vi.fn(async () => ({ id: 9 })),
+    sessions: vi.fn(async () => ({
+      items: [
+        { id: 3, kind: 'draft', status: 'draft', title: 'Черновик #3', cycle_id: 3,
+          group: '', host_user_id: null, host: '', scheduled_at: null,
+          buckets: 2, employees: 14, participants: 5, items_total: 0, items_fixed: 0,
+          confirmed_step: 'params', launched: false },
+        { id: 5, kind: 'session', status: 'in_progress', title: 'Сессия бэкенд', cycle_id: 3,
+          group: 'backend', host_user_id: 2, host: 'Лидеров Лид',
+          scheduled_at: '2026-12-20T10:00', buckets: 0, employees: 5, participants: 4,
+          items_total: 5, items_fixed: 2, confirmed_step: null, launched: true },
+      ],
+      total: 2,
+    })),
+    createDraft: vi.fn(async () => ({ id: 9, cycle_id: 3, title: 'Черновик #9',
+      author_user_id: 1, confirmed_step: 'composition', launched_at: null,
+      buckets: [], excluded: [], sessions: [] })),
+    deleteDraft: vi.fn(async () => ({ ok: true })),
     aiExport: vi.fn(async () => new Blob(['x'])),
     aiImport: vi.fn(async () => ({ imported: 1, conflicts: [] })),
   },
   trackAction: vi.fn(),
 }))
-const { routerPush } = await vi.hoisted(() => ({ routerPush: vi.fn(async () => undefined) }))
+// RouterLink в моке — простой <a data-to>: факт ссылки и её адрес проверяются по атрибуту
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: routerPush }),
-  useRoute: () => ({ path: '/calibration' }),
+  useRoute: () => ({ path: '/calibration', query: {} }),
+  RouterLink: { props: ['to'], template: '<a :data-to="String(to)"><slot /></a>' },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('../src/composables/useAppConfirm', () => ({
+  useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
+}))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -40,50 +64,98 @@ function mountPage() {
   setActivePinia(createPinia())
   useAuth().me = {
     id: 1, email: 'a@itgri.ru', full_name: 'A', role: 'admin', roles: ['admin'],
-    permissions: ['ROLE_C_CALIBRATION', 'ROLE_R_USERS'], has_subordinates: false,
+    permissions: ['ROLE_C_CALIBRATION', 'ROLE_R_USERS', 'ROLE_U_AI_PACK'], has_subordinates: false,
   } as any
-  return mount(CalibrationListView, { global: { stubs: { teleport: true } } })
+  return mount(CalibrationListView, {
+    global: { stubs: { teleport: true, RouterLink: RouterLinkStub } },
+  })
 }
 
-describe('CalibrationListView: единый формат таблиц (02-TABLES)', () => {
+async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown) {
+  const sel = w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)
+  if (!sel) throw new Error(`Select ${testid} not found`)
+  // как пользователь: и модель, и событие change (на него смотрят фильтры)
+  sel.vm.$emit('update:modelValue', value)
+  sel.vm.$emit('change', { value })
+  await settle()
+}
+
+describe('CalibrationListView: одна таблица черновиков и сессий (К.2)', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('строка — не кнопка: клик по строке не ведёт в сессию, открытие иконкой в «Действиях»', async () => {
+  it('черновики и сессии — одна таблица, статус плашкой с подписью', async () => {
+    const w = mountPage()
+    await settle()
+    expect(w.findAll('[data-testid="calibration"] tbody tr')).toHaveLength(2)
+    expect(w.find('[data-testid="calibration-status-3"]').text()).toBe('Черновик')
+    expect(w.find('[data-testid="calibration-status-5"]').text()).toBe('Идёт')
+  })
+
+  it('строка — не кнопка; «Продолжить» открывает мастер на подтверждённом этапе (К.1)', async () => {
     const w = mountPage()
     await settle()
     await w.find('[data-testid="calibration"] tbody tr').trigger('click')
     expect(routerPush).not.toHaveBeenCalled()
+    // черновик #3 с confirmed_step=params — продолжение на этапе «Параметры»
+    await w.find('[data-testid="calibration-resume-3"]').trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/calibration/drafts/3/params')
+    // сессия — карточка
     await w.find('[data-testid="calibration-open-5"]').trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/calibration/5')
   })
 
-  it('колонки с данными sortable; «Действия» — нет', async () => {
+  it('число сотрудников — ссылка: черновик на «Состав», сессия в карточку (Т5)', async () => {
     const w = mountPage()
     await settle()
-    expect(w.findAll('[data-testid="calibration"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
-      .toEqual(['Сессия', 'Группа', 'Статус', 'Прогресс', 'Ведущий'])
-    const headers = w.findAll('[data-testid="calibration"] th').map((c) => c.text().trim())
-    expect(headers).toContain('Действия')
+    const links = w.findAll('[data-testid^="calibration-employees-"]')
+    expect(links[0].attributes('data-to')).toBe('/calibration/drafts/3/composition')
+    expect(links[1].attributes('data-to')).toBe('/calibration/5')
   })
 
-  it('селект цикла — фильтр внутри блока фильтров таблицы; форма создания — вне его', async () => {
-    const w = mountPage()
-    await settle()
-    const filters = w.find('[data-testid="calibration"] .app-table-filters')
-    expect(filters.exists()).toBe(true)
-    expect(filters.find('[data-testid="calibration-cycle-filter"]').exists()).toBe(true)
-    // форма создания (группа, ведущий, кнопка) — не фильтры, вне блока; в блоке —
-    // только дефолтная «Скачать таблицу» (у каждой таблицы, ui-rules-guard)
-    expect(filters.findAll('button').map((b) => b.attributes('data-testid'))).toEqual(['table-export'])
-    expect(w.find('.head-actions button').exists()).toBe(true)
-  })
-
-  it('смена цикла в фильтре перечитывает список', async () => {
+  it('фильтры — в блоке фильтров таблицы: статус и цикл перечитывают список (Т2/Т3)', async () => {
     const w = mountPage()
     await settle()
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    ;(w.vm as any).cycleId = 7
-    await (w.vm as any).loadSessions()
-    expect(calibrationApi.sessions).toHaveBeenCalledWith(7)
+    await pick(w, 'calibration-status-filter', 'draft')
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'draft', page: 1 }))
+    await pick(w, 'calibration-cycle-filter', 4)
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ cycle_id: 4 }))
+  })
+
+  it('«Создать сессию» → черновик с предложением → мастер на «Составе»', async () => {
+    const w = mountPage()
+    await settle()
+    await w.find('[data-testid="calibration-create"]').trigger('click')
+    await settle()
+    expect(calibrationApi.createDraft).toHaveBeenCalledWith(3) // активный цикл из фильтра
+    expect(routerPush).toHaveBeenCalledWith('/calibration/drafts/9/composition')
+  })
+
+  it('удаление черновика — с подтверждением; запрос после модалки', async () => {
+    const w = mountPage()
+    await settle()
+    ;(calibrationApi.deleteDraft as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="calibration-delete-3"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalled()
+    expect(calibrationApi.deleteDraft).toHaveBeenCalledWith(3)
+  })
+
+  it('право раньше списка: без ROLE_C_CALIBRATION нет ни кнопки создания, ни удаления (Ф2)', async () => {
+    setActivePinia(createPinia())
+    useAuth().me = {
+      id: 2, email: 'v@itgri.ru', full_name: 'V', role: 'user', roles: ['user'],
+      permissions: ['ROLE_V_REVIEW_RESULT'], has_subordinates: false,
+    } as any
+    const w = mount(CalibrationListView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await settle()
+    expect(w.find('[data-testid="calibration-create"]').exists()).toBe(false)
+    expect(w.find('[data-testid="calibration-delete-3"]').exists()).toBe(false)
+    // сессию открыть можно — просмотр не требует права калибровок
+    expect(w.find('[data-testid="calibration-open-5"]').exists()).toBe(true)
   })
 })

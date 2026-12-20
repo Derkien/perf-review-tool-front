@@ -1,11 +1,10 @@
-import { MAIN_MENU } from '../layouts/mainMenu'
-import { MENU_GROUPS } from '../layouts/adminMenu'
+import { SYSTEM_MENU, type MainMenuGroup } from '../layouts/mainMenu'
 
 /** «Где действует право» (change access-rights-matrix, design реш. 3): производная
- *  меню — раздел попадает в перечень, если код входит в его `perm` (одно право или
- *  любое из списка). Чистая функция от MAIN_MENU и MENU_GROUPS: новый раздел за
- *  правом появляется в перечне без правки матрицы. Пункт «Админ» — агрегат входа:
- *  перечисляются сами разделы админки, а не вход в неё. */
+ *  единого меню — пункт попадает в перечень, если код входит в его `perm` (одно право
+ *  или любое из списка). Чистая функция от SYSTEM_MENU: новый раздел за правом
+ *  появляется в перечне без правки матрицы. Путь называет группу меню — как до раздела
+ *  дойти кликами по колонке («Данные и импорт → Импорт данных»). */
 export type RightSection = { to: string; label: string }
 
 /** код входит в perm пункта (perm может быть строкой, списком или отсутствовать) */
@@ -14,28 +13,28 @@ function permHas(perm: string | string[] | undefined, code: string): boolean {
   return Array.isArray(perm) ? perm.includes(code) : perm === code
 }
 
-/** разделы системы, которые открывает право: общие — по to, админские — «Админ → …» */
-export function rightSections(code: string, menu = MAIN_MENU, groups = MENU_GROUPS): RightSection[] {
+/** разделы системы, которые открывает право: «<группа меню> → <пункт>» с адресом пункта */
+export function rightSections(code: string, groups: MainMenuGroup[] = SYSTEM_MENU): RightSection[] {
   const out: RightSection[] = []
-  for (const item of menu) {
-    if (item.to === '/admin') continue
-    if (permHas(item.perm, code)) out.push({ to: item.to, label: item.label })
-  }
   for (const group of groups) {
-    for (const s of group.sections) {
-      if (permHas(s.perm, code)) out.push({ to: `/admin/${s.key}`, label: `Админ → ${s.label}` })
+    for (const item of group.items) {
+      // агрегат входа («Схемы переходов» — любому, кто уже в админке) не перечисляется:
+      // в перечне сами разделы, а не вход в зону
+      if (item.entryOnly) continue
+      if (permHas(item.perm, code)) {
+        out.push({ to: item.to, label: `${group.title} → ${item.label}` })
+      }
     }
   }
   return out
 }
 
 /** разделы набора прав — без повторов (перечень «появятся / пропадут» в окнах воздействия) */
-export function sectionsForCodes(codes: string[], menu = MAIN_MENU,
-                                 groups = MENU_GROUPS): RightSection[] {
+export function sectionsForCodes(codes: string[], groups: MainMenuGroup[] = SYSTEM_MENU): RightSection[] {
   const seen = new Set<string>()
   const out: RightSection[] = []
   for (const code of codes) {
-    for (const section of rightSections(code, menu, groups)) {
+    for (const section of rightSections(code, groups)) {
       if (seen.has(section.to)) continue
       seen.add(section.to)
       out.push(section)

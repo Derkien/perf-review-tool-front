@@ -81,6 +81,52 @@ export type ImportChanges = {
   new_units: string[]
 }
 
+/** пара (тип, роль) файла схем: создать (нет активной), изменить (активная отличается —
+ *  с диффом пунктов) или «не изменится» (совпадает — версия не поднимется, кроме force);
+ *  activeId — ссылка на карточку активной версии в «Матрицах компетенций» */
+export type SchemaChanges = {
+  create: { type_code: string; specialty: string; items_count: number; next_version: number }[]
+  update: { type_code: string; specialty: string; items_count: number; next_version: number
+    active_version: number; active_id: number
+    diff: { added: { category: string; name: string }[]; removed: { category: string; name: string }[]
+      changed: { category: string; name: string; changes: string[] }[] } }[]
+  unchanged: { type_code: string; specialty: string; items_count: number
+    active_version: number; active_id: number }[]
+}
+
+/** части справочника АМТ: сколько записей файла создастся и обновится по ключам применения */
+export type DictionaryChanges = {
+  new_positions: string[]
+  groups: { title: string; total: number; create: number; update: number; rule?: string }[]
+}
+
+/** показатели месяца по сотрудникам (светофор, эффективность): запись создаётся или обновляется */
+export type SnapshotChanges = {
+  month: string
+  create: number
+  update: number
+  rows: { employee_id: number; fio: string; value: unknown; action: 'create' | 'update' }[]
+}
+
+/** история: по сотруднику — селф-ревью цикла и перенос грейда и оклада из файла */
+export type HistoryChanges = {
+  matched: number
+  rows: { employee_id: number; fio: string; fields: string[] }[]
+}
+
+/** перечень предстоящих действий — своя модель у каждого направления (Н.2) */
+export type ImportChangesPayload =
+  | ImportChanges
+  | SchemaChanges
+  | DictionaryChanges
+  | SnapshotChanges
+  | HistoryChanges
+
+/** сужение до модели кадровой книги (обзор с плитками действий по сотрудникам) */
+export function asStaffChanges(c: ImportChangesPayload | null | undefined): ImportChanges | null {
+  return c && 'new_units' in c ? c : null
+}
+
 /** Черновик — то, что проверяют перед применением (ответ загрузки и повторное чтение
  *  одного пакета — одна форма). report — снимок расчёта предпросмотра: что изменится. */
 export type ImportDraft = ImportBatchRow & {
@@ -101,8 +147,8 @@ export type ImportDraft = ImportBatchRow & {
     unit_heads: UnitHeadsPreview | null
     hr_events: HrEvents | null
   } | null
-  /** перечень предстоящих действий — как в ответе загрузки */
-  changes: ImportChanges | null
+  /** перечень предстоящих действий — как в ответе загрузки; своя модель у направления */
+  changes: ImportChangesPayload | null
   hr_events: HrEvents | null
 }
 
@@ -172,10 +218,10 @@ export function draftVerdict(draft: ImportDraft): { severity: 'success' | 'warn'
     return { severity: 'error', text: 'В файле нет строк для загрузки — проверьте, что выбран нужный файл и лист.' }
   }
   if (!draft.ready) {
-    return { severity: 'error', text: `Не готов к применению: строк с ошибками — ${draft.rows_errors}. `
+    return { severity: 'error', text: `Не готов к применению: строк файла с ошибками — ${draft.rows_errors}. `
       + 'Пакет применяется только целиком: исправьте ошибки ниже — в файле или в справочниках — и продолжите.' }
   }
-  return { severity: 'success', text: `Проверка пройдена: строк — ${draft.rows_total}, ошибок нет.` }
+  return { severity: 'success', text: `Проверка пройдена: распознано строк файла — ${draft.rows_total}, ошибок нет.` }
 }
 
 /** текст ячейки распознанной строки «Данных»: путь подразделения — через « / »,

@@ -36,7 +36,7 @@ export const SECTION_LABELS: Record<string, string> = {
   'state-machines': 'Схемы переходов',
   'transitions-journal': 'Журнал переходов',
   activity: 'Действия пользователей', audit: 'Аудит изменений',
-  incoming: 'Пакеты импорта', 'hr-decisions': 'Решения по событиям',
+  'hr-decisions': 'Решения по событиям',
   notifications: 'Журнал уведомлений', 'notification-kinds': 'Виды уведомлений',
   outbox: 'Лог рассылки',
 }
@@ -88,11 +88,11 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     section('state-machines', 'Схемы переходов')] },
   // «Один раздел — одна информация» (заказчик 20.12; ui-design-system «Раздел — одна
   // таблица»): бывшие «Активность и аудит» — два журнала за двумя правами, два раздела;
-  // кадровые пакеты — список, ждущие решения — отдельный раздел за правом настроек
+  // кадровые пакеты — единый раздел «Импорт данных» (/imports), ждущие решения —
+  // отдельный раздел за правом настроек
   { key: 'control', title: 'Контроль', icon: 'pi pi-history', sections: [
     section('activity', 'Действия пользователей', 'ROLE_R_ACTIVITY'),
     section('audit', 'Аудит изменений', 'ROLE_R_AUDIT'),
-    section('incoming', 'Пакеты импорта', 'ROLE_R_AUDIT'),
     section('hr-decisions', 'Решения по событиям', 'ROLE_U_SETTINGS')] },
   // уведомления: что и кому отправляет система (каталог видов, реестр, журнал рассылки)
   // — за правом журнала рассылки; каталог и реестр — два раздела

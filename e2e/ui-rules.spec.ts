@@ -11,16 +11,17 @@ import { LayoutPage } from './pages/LayoutPage'
  *    обход всех маршрутов (разделы + карточки сущностей + мастера);
  *  - «Кнопка „наверх“»: длинная страница возвращается к началу одной кнопкой;
  *  - «Хлебные крошки — на каждой странице»: «Perf Review › … › страница», последняя —
- *    не ссылка с aria-current="page", первая уводит из админки; на узком экране —
- *    первая и последняя;
+ *    не ссылка с aria-current="page"; на узком экране — первая и последняя;
+ *  - «Крошка — пункт меню» (Н6, G14): каждая крошка-ссылка ведёт на адрес пункта
+ *    единого меню, активный пункт виден и подсвечен;
  *  - «Сущность — отдельная страница»: действие первой строки списка ведёт на адрес
  *    глубже списка, без панели сущности на странице списка;
  *  - «Число в таблице — ссылка на отфильтрованный список»: пометка фильтра живёт
  *    в адресе, переживает обновление, снимается;
  *  - «Блоки с текстом — с внутренними отступами»: рамка/подложка — не ближе 12 px;
  *  - «Окно — в границах экрана»: реестр окон, замер при 390×844 и 1280×720.
- * Обход под администратором; таблицы и окна в body не в счёт. Выход из админки одним
- * кликом и возврат «Админ» — e2e/navigation-chain.spec.ts.
+ * Обход под администратором; таблицы и окна в body не в счёт. Цепочки возврата и
+ * редиректы старых адресов — e2e/navigation-chain.spec.ts.
  */
 
 /** действие, текст в колонке действий и маршрут — для отчёта о нарушении */
@@ -30,14 +31,14 @@ const SHOT_DIR = 'e2e/screenshots/ui-rules'
 
 /** маршруты-разделы: каждый несёт одну информацию */
 const SECTION_ROUTES = [
-  '/dashboard', '/staff', '/notifications', '/errors', '/errors?tab=delivery',
+  '/dashboard', '/staff', '/questionnaires', '/notifications', '/errors', '/errors?tab=delivery',
   '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
   '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
   '/admin/users', '/admin/rights', '/admin/org-scheme', '/admin/org-structure',
   '/admin/settings', '/admin/rules', '/admin/schemas', '/admin/types', '/admin/dictionaries',
   '/admin/schemas-coverage', '/admin/assessors', '/admin/reassessment',
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
-  '/admin/state-machines', '/admin/activity', '/admin/audit', '/admin/incoming',
+  '/admin/state-machines', '/admin/activity', '/admin/audit',
   '/admin/hr-decisions', '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
   '/admin/cycle-launch',
 ]
@@ -52,7 +53,9 @@ const DIRECTION_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
  *  action — селектор действия строки (префиксы полей фильтра не подхватывать:
  *  «launch-» ловил фильтр вида запуска, а не строку) */
 const LISTS: { list: string; action: string; deeper: RegExp; section: string; crumb?: number; draft?: boolean }[] = [
-  { list: '/admin/incoming', action: '[data-testid^="incoming-open-"]', deeper: /\/admin\/incoming\/\d+/, section: 'Пакеты импорта' },
+  // единый реестр пакетов всех направлений (change ui-rules-guard): список и карточка —
+  // один раздел «Импорт данных», крошки «Perf Review › Импорт данных › <пакет>»
+  { list: '/imports', action: '[data-testid^="import-open-"]', deeper: /\/imports\/[a-z-]+\/\d+/, section: 'Импорт данных' },
   { list: '/admin/positions', action: '[data-testid^="position-open-"]', deeper: /\/admin\/positions\/\d+/, section: 'Должности' },
   { list: '/admin/amt', action: '[data-testid^="amt-open-"]', deeper: /\/admin\/amt\/\d+/, section: 'Должности АМТ' },
   { list: '/admin/schemas', action: '[data-testid^="matrix-open-"]', deeper: /\/admin\/schemas\/[^/?#]+/, section: 'Матрицы компетенций' },
@@ -60,9 +63,8 @@ const LISTS: { list: string; action: string; deeper: RegExp; section: string; cr
   { list: '/admin/reassessment', action: '[data-testid^="launch-open-"], [data-testid^="launch-continue-"]', deeper: /\/admin\/reassessment\/(new|\d+)/, section: 'Запуски' },
   { list: '/admin/cycle-launch', action: '[data-testid^="cycle-launch-continue-"], [data-testid^="cycle-launch-open-"]', deeper: /\/admin\/cycle-launch\/(\d+|new\?draft=\d+)/, section: 'Запуски циклов', draft: true },
   { list: '/admin/dictionaries', action: '[data-testid^="dict-open-"]', deeper: /\/admin\/dictionaries\/[^/?#]+/, section: 'Справочники' },
-  { list: '/imports', action: '[data-testid^="import-direction-open-"]', deeper: /\/imports\/[a-z-]+$/, section: 'Импорт данных' },
-  { list: '/imports/staff', action: '[data-testid^="import-open-"]', deeper: /\/imports\/staff\/\d+/, section: 'Кадровая матрица', crumb: 2 },
-  { list: '/imports/traffic', action: '[data-testid^="import-open-"]', deeper: /\/imports\/traffic\/\d+/, section: 'Светофор', crumb: 2 },
+  { list: '/imports/staff', action: '[data-testid^="import-open-"]', deeper: /\/imports\/staff\/\d+/, section: 'Импорт данных' },
+  { list: '/imports/traffic', action: '[data-testid^="import-open-"]', deeper: /\/imports\/traffic\/\d+/, section: 'Импорт данных' },
   { list: '/staff', action: '[data-testid="staff-act-profile"]', deeper: /\/staff\/\d+/, section: 'Сотрудники' },
   { list: '/calibration', action: '[data-testid^="calibration-open-"]', deeper: /\/calibration\/\d+/, section: 'Калибровки' },
 ]
@@ -103,14 +105,36 @@ async function deleteCycleDrafts(request: APIRequestContext, ids: number[]) {
   }
 }
 
+async function deleteCalibrationDrafts(request: APIRequestContext, ids: number[]) {
+  const auth = await adminAuth(request)
+  for (const id of ids) {
+    const del = await request.delete(`/api/v1/calibration/drafts/${id}`, { headers: auth })
+    expect(del.status(), `удаление за собой черновика калибровки ${id}`).toBeLessThan(300)
+  }
+}
+
+/** за собой: черновики мастеров (цикл, калибровка, импорт), затем — цикл запуска */
+async function cleanupDeep(request: APIRequestContext,
+                           deep: Awaited<ReturnType<typeof collectDeepRoutes>>) {
+  await deleteCycleDrafts(request, deep.cycleDrafts)
+  await deleteCalibrationDrafts(request, deep.calibrationDrafts)
+  await deleteImportDrafts(request, deep.importDrafts)
+  await cancelCycles(request, deep.cycleIds)
+}
+
 /** cycles сида в разделе «Запуски циклов» не числятся (мир начинается с пустого списка):
  *  гон поднимает свой запуск API — черновик с полным составом, блокирующих исключаем
  *  с причиной, запуск. Цикл остаётся в подготовке — отменить за собой (cancelCycles). */
 async function launchCycleLaunch(request: APIRequestContext, auth: { Authorization: string }):
 Promise<{ id: number; cycleId: number }> {
   const selection = { org_unit_ids: [], functional_groups: [], grades: [], position_ids: [], employee_ids: [] }
-  const settings = { name: `Цикл e2e-гвардов ${Date.now()}`, period_start: null, period_end: null,
-    stage_deadlines: {}, prev_cycle_id: null }
+  // сервер перепроверяет настройки запуска (доработка 20.12, З.4): период целиком
+  // и дедлайны по порядку стадий внутри периода — без них запуск 422
+  const settings = { name: `Цикл e2e-гвардов ${Date.now()}`, period_start: '2027-01-01',
+    period_end: '2027-06-30',
+    stage_deadlines: { preparation: '2027-01-15', 'self-review': '2027-02-01',
+                       'peer-review': '2027-03-01', 'leader-assessment': '2027-04-01',
+                       calibration: '2027-05-01', decision: '2027-06-15' } }
   let excluded: { employee_id: number; reason: string }[] = []
   // тело черновика обязательным целиком (selection/excluded/settings)
   const created = await request.post('/api/v1/admin/cycle-launch/drafts',
@@ -144,19 +168,30 @@ async function cancelCycles(request: APIRequestContext, ids: number[]) {
   }
 }
 
-/** Калибровочная сессия гона: сид калибровок не создаёт — своя сессия в цикле запуска
- *  (DELETE в API нет — сессия остаётся в мире, название тестовое). */
+/** Калибровочная сессия гона: ручного создания нет (change calibration-session-management) —
+ *  черновик API с предложением состава, один готовый бакет (ведущий, дата, участники помимо
+ *  ведущего), запуск. Сессия остаётся в цикле запуска (DELETE в API нет); цикл отменяется
+ *  за собой. */
+type CalBucket = { zone: string; employee_ids: number[]; participant_ids: number[];
+  host_user_id: number | null; scheduled_at: string | null }
 async function createCalibrationSession(request: APIRequestContext,
                                         auth: { Authorization: string }, cycleId: number): Promise<number> {
-  const users = await (await request.get('/api/v1/admin/users', { headers: auth })).json() as
-    { items?: { id: number; email: string }[] } | { id: number; email: string }[]
-  const rows = Array.isArray(users) ? users : users.items ?? []
-  const host = rows.find((u) => u.email === USERS.admin.email) ?? rows[0]!
-  const created = await request.post('/api/v1/calibration/sessions', { headers: auth,
-    data: { cycle_id: cycleId, group: 'Backend', title: `Сессия e2e-гвардов ${Date.now()}`,
-      host_user_id: host.id, participant_ids: [] } })
-  expect(created.status(), `калибровочная сессия: ${await created.text()}`).toBeLessThan(300)
-  return ((await created.json()) as { id: number }).id
+  const created = await request.post('/api/v1/calibration/drafts', { headers: auth, data: { cycle_id: cycleId } })
+  expect(created.status(), `черновик калибровки: ${await created.text()}`).toBeLessThan(300)
+  const draft = (await created.json()) as { id: number; buckets: CalBucket[] }
+  const me = await (await request.get('/api/v1/auth/me', { headers: auth })).json() as { id: number }
+  const bucket = draft.buckets.find((b) => b.employee_ids.length > 0 && b.host_user_id)
+  if (!bucket) throw new Error('в черновике калибровки нет бакета с калибруемыми и ведущим')
+  // ведущий — предложенный зоной; администратор гона — второй участник (без него запуск
+  // отклоняется: «нет участников помимо ведущего»); дата — через час
+  const ready: CalBucket = { ...bucket, participant_ids: [...new Set([...bucket.participant_ids, me.id])],
+    scheduled_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() }
+  const saved = await request.patch(`/api/v1/calibration/drafts/${draft.id}`, { headers: auth,
+    data: { buckets: [ready], confirmed_step: 'check' } })
+  expect(saved.status(), `бакет черновика калибровки: ${await saved.text()}`).toBeLessThan(300)
+  const launched = await request.post(`/api/v1/calibration/drafts/${draft.id}/launch`, { headers: auth })
+  expect(launched.status(), `запуск черновика калибровки: ${await launched.text()}`).toBeLessThan(300)
+  return ((await launched.json()) as { sessions: { id: number }[] }).sessions[0]!.id
 }
 
 async function deleteImportDrafts(request: APIRequestContext, ids: number[]) {
@@ -168,13 +203,14 @@ async function deleteImportDrafts(request: APIRequestContext, ids: number[]) {
 }
 
 /** Глубокие маршруты: карточки сущностей (адрес — из первой строки списка), страница
- *  пакета импорта (черновик и применённый), мастер запуска цикла. Мастер создаёт
- *  черновик при входе, черновик импорта создаём API — оба удаляются за собой;
- *  карточка запуска цикла — свой запуск API (цикл отменяется за собой). */
+ *  пакета импорта (черновик и применённый), мастера (запуск цикла, черновик калибровки).
+ *  Мастер цикла создаёт черновик при входе, черновики импорта и калибровки создаём API —
+ *  все удаляются за собой; карточка запуска цикла — свой запуск API (цикл отменяется за
+ *  собой); карточка калибровочной сессии — запущенный черновик в том же цикле. */
 async function collectDeepRoutes(page: Page, request: APIRequestContext):
-Promise<{ routes: string[]; cycleDrafts: number[]; importDrafts: number[]; cycleIds: number[] }> {
+Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; importDrafts: number[];
+  cycleIds: number[] }> {
   const routes: string[] = []
-  routes.push(`/admin/incoming/${await firstRowId(page, '/admin/incoming', 'incoming-open-')}`)
   routes.push(`/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`)
   routes.push(`/admin/amt/${await firstRowId(page, '/admin/amt', 'amt-open-')}`)
   routes.push(`/admin/schemas/${await firstRowId(page, '/admin/schemas', 'matrix-open-')}`)
@@ -184,12 +220,16 @@ Promise<{ routes: string[]; cycleDrafts: number[]; importDrafts: number[]; cycle
   routes.push(`/admin/cycle-launch/${launch.id}`)
   routes.push(`/admin/dictionaries/${await firstRowId(page, '/admin/dictionaries', 'dict-open-')}`)
   routes.push(`/calibration/${await createCalibrationSession(request, auth, launch.cycleId)}`)
+  // мастер черновика калибровки — свой черновик: открывается на подтверждённом этапе
+  const calDraft = await request.post('/api/v1/calibration/drafts', { headers: auth, data: { cycle_id: launch.cycleId } })
+  expect(calDraft.status(), `черновик калибровки: ${await calDraft.text()}`).toBeLessThan(300)
+  const calibrationDraft = ((await calDraft.json()) as { id: number }).id
+  routes.push(`/calibration/drafts/${calibrationDraft}`)
   const empId = await employeeId(request, USERS.employee.email)
   routes.push(`/staff/${empId}`, `/staff/${empId}/comp`)
   // применённый пакет: /imports/<тип>/<id> — статус не «draft»
-  const page1 = await (await request.get('/api/v1/admin/incoming', { headers: auth })).json() as
-    { items?: { id: number; type: string; status: string }[] } | { id: number; type: string; status: string }[]
-  const rows = Array.isArray(page1) ? page1 : page1.items ?? []
+  const rows = await (await request.get('/api/v1/imports', { headers: auth })).json() as
+    { id: number; type: string; status: string }[]
   const applied = rows.find((b) => b.status !== 'draft')
   if (applied) routes.push(`/imports/${applied.type}/${applied.id}`)
   // черновик пакета и мастер запуска цикла — свои, за собой удаляем
@@ -199,7 +239,8 @@ Promise<{ routes: string[]; cycleDrafts: number[]; importDrafts: number[]; cycle
   const cycleDraft = Number(page.url().match(/draft=(\d+)/)?.[1] ?? 0)
   if (cycleDraft) routes.push(`/admin/cycle-launch/new?draft=${cycleDraft}`)
   routes.push('/admin/reassessment/new') // мастер переоценки черновика при входе не создаёт
-  return { routes, cycleDrafts: cycleDraft ? [cycleDraft] : [], importDrafts: [importDraft], cycleIds: [launch.cycleId] }
+  return { routes, cycleDrafts: cycleDraft ? [cycleDraft] : [], calibrationDrafts: [calibrationDraft],
+    importDrafts: [importDraft], cycleIds: [launch.cycleId] }
 }
 
 /** видимые таблицы содержимого: в main (окна телепортируются в body) */
@@ -384,9 +425,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         .toEqual([])
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
@@ -418,9 +457,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       })
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
@@ -441,9 +478,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       expect(actionsText, 'в колонке действий — значки, не текст').toEqual([])
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
@@ -465,32 +500,31 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         .toEqual([])
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
 
-  test('[G04] карточка пакета: на каждой вкладке одна таблица', async ({ page }) => {
+  test('[G04] страница пакета: на каждой вкладке одна таблица', async ({ page }) => {
     // маршруты с вкладками: открытая вкладка — одна таблица, остальные не собраны (lazy)
     await login(page, USERS.admin)
-    await open(page, '/admin/incoming')
-    // список пакетов всегда непустой (пакеты собирает демо-сид); скип здесь — тихий no-op
-    const link = page.locator('[data-testid^="incoming-open-"]').first()
+    await open(page, '/imports')
+    // список пакетов всегда непустой (пакеты собирает демо-сид); вкладки журналов —
+    // у применённого пакета, на ступени «Результат»
+    const link = page.locator('[data-testid="imports-table"] tbody tr')
+      .filter({ hasText: 'Применён' }).first()
+      .locator('[data-testid^="import-open-"]')
     await link.waitFor({ timeout: 15000 })
     await link.click({ timeout: 8000 })
-    const card = page.getByTestId('incoming-card')
-    await card.waitFor({ timeout: 15000 })
-    // последним в списке может оказаться пакет, применённый без событий (например, светофор):
-    // тогда вместо блока событий — пометка «последствия не записаны»
-    const events: [string, Locator[]][] = [['События и решения', [card.getByTestId('batch-hr-events'),
-                                                                   card.getByTestId('incoming-card-untracked')]],
-                                           ['Журнал переходов', [card.getByTestId('batch-journal')]],
-                                           ['Аудит', [card.getByTestId('batch-audit')]]]
-    for (const [title, targets] of events) {
-      await card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) }).click({ timeout: 8000 })
-      await expect(targets[0]!.or(targets[1] ?? targets[0]!).first()).toBeVisible()
+    await expect(page).toHaveURL(new RegExp('/imports/[^/?#]+/\\d+$'))
+    // «что сделано» — блоком над вкладками; журнал и аудит — вкладками (ленивые:
+    // открытая вкладка — одна таблица, соседняя не собрана)
+    const tracking = page.getByTestId('import-tracking')
+    const tabs: [string, Locator][] = [['Журнал переходов', page.getByTestId('batch-journal')],
+                                       ['Аудит', page.getByTestId('batch-audit')]]
+    for (const [title, target] of tabs) {
+      await tracking.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) }).click({ timeout: 8000 })
+      await expect(target).toBeVisible()
       expect(await tables(page).count(), `вкладка «${title}»: таблиц на странице`).toBeLessThanOrEqual(1)
       expect(await actionTexts(page), `вкладка «${title}»`).toEqual([])
     }
@@ -552,9 +586,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       }
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
@@ -693,9 +725,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       expect(offences, 'блоки с текстом — отступ от границы ≥ 12 px (--sp-3)').toEqual([])
     } finally {
       if (deep) {
-        await deleteCycleDrafts(request, deep.cycleDrafts)
-        await deleteImportDrafts(request, deep.importDrafts)
-        await cancelCycles(request, deep.cycleIds)
+        await cleanupDeep(request, deep)
       }
     }
   })
@@ -882,10 +912,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     const posCard = `/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`
     try {
       await page.setViewportSize({ width: 600, height: 800 })
-      // четыре крошки: «Perf Review › Импорт данных › Кадровая матрица › Черновик #N»
+      // три крошки: «Perf Review › Импорт данных › Черновик #N» (Н4: раздел — пункт меню,
+      // пакет — подпись страницы)
       await open(page, `/imports/staff/${importDraft}`)
       const count = await layout.crumbCount()
-      expect(count, 'крошек на странице пакета').toBeGreaterThanOrEqual(4)
+      expect(count, 'крошек на странице пакета').toBeGreaterThanOrEqual(3)
       await expect(layout.crumb(0), 'первая видна').toBeVisible()
       await expect(layout.crumb(count - 1), 'последняя видна').toBeVisible()
       for (let i = 1; i < count - 1; i++) {
@@ -903,6 +934,50 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 })
       await deleteImportDrafts(request, [importDraft])
+    }
+  })
+
+  test('[G14] крошка — пункт меню (Н6): каждая крошка-ссылка ведёт на адрес пункта единого меню; активный пункт виден и подсвечен', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    const layout = new LayoutPage(page)
+    // множество адресов пунктов меню — с живого меню (href пунктов; группы свёрнуты,
+    // но в DOM: v-show). Колонка — единственный источник истины: крошка обязана вести
+    // в то самое меню, которое видит пользователь
+    const menuAddresses = new Set<string>()
+    for (const a of await page.locator('[data-testid="main-menu"] .p-panelmenu-item-link[href]').all()) {
+      const href = await a.getAttribute('href')
+      if (href) menuAddresses.add(href.replace(/^#/, '').split('?')[0]!)
+    }
+    expect(menuAddresses.size, 'меню собрано').toBeGreaterThan(10)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        // каждая крошка-ссылка (в тропе это все, кроме последней на странице сущности)
+        // ведёт на адрес пункта меню — никаких «диплингов вглубь мимо меню»
+        const count = await layout.crumbCount()
+        if (count > 0) {
+          for (let i = 0; i < count; i++) {
+            const crumb = layout.crumb(i)
+            const href = await crumb.getAttribute('href')
+            if (href === null) continue // текущая страница — текст
+            const path = href.replace(/^#/, '').split('?')[0]!
+            expect(menuAddresses.has(path),
+               `${route}: крошка ${i} ведёт на «${path}» — не пункт меню`).toBe(true)
+          }
+        }
+        // активный пункт меню существует, виден (группа раскрыта) и подсвечен:
+        // крошки и меню — одно дерево (заказчик: «клики по хлебу должны вести в
+        // какой-то раздел слева»)
+        const current = page.locator('[data-testid="main-menu"] .p-panelmenu-item.is-current')
+        await expect(current, `${route}: активный пункт меню`).toHaveCount(1)
+        await expect(current).toBeVisible()
+      }
+    } finally {
+      if (deep) {
+        await cleanupDeep(request, deep)
+      }
     }
   })
 })

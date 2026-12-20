@@ -1,23 +1,23 @@
 import { expect, test } from '@playwright/test'
 import { adminAuth, createDraft, importStaffBook, login, USERS } from './helpers'
-import { IncomingPage } from './pages/IncomingPage'
 import { LayoutPage } from './pages/LayoutPage'
 
 /**
- * Единая навигация (openspec: ui-rules-guard; заказчик 20.12: «должны быть единые
- * правила того, как мы переходим и навигаем»): тропа — хлебные крошки («Perf Review ›
- * раздел › страница», последняя — не ссылка), клик по родительской крошке — прежний
- * возврат к списку (из списка — назад по истории, по прямой ссылке — переход к списку);
- * «Назад» в колонке админки выходит из неё одним кликом — в последний маршрут вне
- * админки визита (после перезагрузки — дашборд), по истории разделы не перебирает;
- * пункт «Админ» возвращает в последний открытый раздел визита. Черновик из реестра
- * «Пакетов импорта» ведёт в мастер, где его продолжают (а не в пустую карточку).
+ * Единая навигация (openspec: ui-rules-guard; заказчик 20.12): тропа — хлебные крошки
+ * («Perf Review › раздел › страница», последняя — не ссылка), клик по родительской
+ * крошке — прежний возврат к списку (из списка — назад по истории, по прямой ссылке —
+ * переход к списку). Каждая крошка-ссылка — пункт единого меню (Н6, change
+ * ui-rules-guard): «подвисших» страниц нет — старый адрес реестра пакетов
+ * (/admin/incoming…) — редирект в единый раздел «Импорт данных» (/imports), карточка
+ * пакета — по адресу с типом; отдельной админ-зоны с «Назад» больше нет, возврат —
+ * крошкой-родителя.
  *
  * Списки приходят после адреса — строку ждём, а не считаем: подсчёт сразу после goto
- * читал пустую таблицу, и четыре сцены молча уходили в skip (проверки не было вовсе).
+ * читал пустую таблицу, и сцены молча уходили в skip (проверки не было вовсе).
  */
-const PACKAGES = '/#/admin/incoming'
-const OPEN_PACKAGE = '[data-testid^="incoming-open-"]'
+const REGISTRY = '/#/imports'
+const OPEN_PACKAGE = '[data-testid^="import-open-"]'
+const CARD_URL = /\/imports\/[a-z-]+\/\d+$/
 
 type RegistryPage = { items: { id: number; url: string | null }[] }
 
@@ -28,40 +28,45 @@ test.describe('возврат по цепочке входа', () => {
     await page.waitForLoadState('networkidle').catch(() => {})
   })
 
-  test('из списка в карточку и обратно: возврат — родительская крошка (назад по истории), браузерный «назад» из списка не возвращает в карточку', async ({ page }) => {
+  test('из реестра в карточку и обратно: возврат — крошкой раздела «Импорт данных», браузерный «назад» из реестра не возвращает в карточку', async ({ page }) => {
     const layout = new LayoutPage(page)
-    await page.goto(PACKAGES)
+    await page.goto(REGISTRY)
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     await link.click()
-    const cardUrl = page.url()
-    expect(cardUrl).toMatch(/\/admin\/incoming\/\d+$/)
+    expect(page.url()).toMatch(CARD_URL)
+    // раздел в крошке — пункт меню «Импорт данных» (Н6): клик возвращает к реестру,
+    // пришли из него — назад по истории (та же запись таблицы)
+    await expect(layout.crumb(1)).toHaveText('Импорт данных')
     await layout.goBackToParent()
-    await expect(page).toHaveURL(/\/admin\/incoming$/)
-    // записи «список → карточка → список» не стало: браузерный «назад» из списка ведёт
-    // туда, где были до списка, — не в карточку
+    await expect(page).toHaveURL(/\/imports$/)
+    // записи «список → карточка → список» не стало: браузерный «назад» из реестра ведёт
+    // туда, где были до него, — не в карточку
     await page.goBack()
-    await expect(page).not.toHaveURL(/\/admin\/incoming/)
+    await expect(page).not.toHaveURL(CARD_URL)
     await expect(page).toHaveURL(/\/dashboard$/)
   })
 
-  test('по прямой ссылке (истории под карточкой нет): родительская крошка открывает список', async ({ page }) => {
+  test('по прямой ссылке (истории под карточкой нет): родительская крошка открывает реестр', async ({ page }) => {
     const layout = new LayoutPage(page)
-    await page.goto(PACKAGES)
+    await page.goto(REGISTRY)
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
-    // название пакета — кнопка перехода (строка не кнопка): адрес карточки — из её testid
-    const id = (await link.getAttribute('data-testid'))!.slice('incoming-open-'.length)
+    // адрес карточки пакета — из testid действия строки (тип пакета — реальный)
+    const id = (await link.getAttribute('data-testid'))!.slice('import-open-'.length)
+    await link.click()
+    await expect(page).toHaveURL(new RegExp(`/imports/[a-z-]+/${id}$`))
     // прямая ссылка: приложение открыто заново сразу на карточке (как из письма или
-    // чужой ссылки) — под ней в истории нет списка
+    // чужой ссылки) — под ней в истории нет реестра
+    const cardHash = page.url().split('#')[1]!
     await page.goto('about:blank')
-    await page.goto(`${PACKAGES}/${id}`)
-    await page.getByTestId('incoming-card').waitFor()
+    await page.goto(`/#${cardHash}`)
+    await page.getByTestId('import-draft-title').waitFor()
     await layout.goBackToParent()
-    await expect(page).toHaveURL(/\/admin\/incoming$/)
+    await expect(page).toHaveURL(/\/imports$/)
   })
 
-  test('из журнала уведомлений — в карточку пакета: браузерный «назад» возвращает к журналу, крошки называют «Perf Review › Пакеты импорта › Пакет #N»',
+  test('из журнала уведомлений — в карточку пакета: браузерный «назад» возвращает к журналу; старый адрес карточки — редирект в «Импорт данных»',
     async ({ page, request }) => {
       const layout = new LayoutPage(page)
       // сцена заказчика: «из-за уведомления попал во входящие изменения… не смог попасть
@@ -72,6 +77,7 @@ test.describe('возврат по цепочке входа', () => {
       await importStaffBook(request, auth, 'staff-hr-world.xlsx')
       const gone = await importStaffBook(request, auth, 'staff-org-seed.xlsx', true)
       expect(gone.hr_events?.events.length).toBeGreaterThan(0)
+      // ссылка в уведомлении — старый адрес карточки: роутер редиректит в единый раздел
       const cardPath = `/admin/incoming/${gone.batch_id}`
       const registry = await request.get('/api/v1/admin/notifications',
         { headers: auth, params: { event: 'hr_events_processed' } })
@@ -84,11 +90,11 @@ test.describe('возврат по цепочке входа', () => {
       await open.waitFor()
       const here = page.url()
       await open.click()
-      await expect(page).toHaveURL(new RegExp(`${cardPath}$`))
-      // тропа карточки — иерархия раздела, не история (NN/g): раздел — ссылка,
-      // название пакета — последняя крошка без ссылки
+      await expect(page).toHaveURL(new RegExp(`/imports/[a-z-]+/${gone.batch_id}$`))
+      // тропа карточки — иерархия раздела, не история (NN/g): раздел — пункт меню
+      // «Импорт данных» (ссылка), название пакета — последняя крошка без ссылки
       await expect(layout.crumb(0)).toHaveText('Perf Review')
-      await expect(layout.crumb(1)).toHaveText('Пакеты импорта')
+      await expect(layout.crumb(1)).toHaveText('Импорт данных')
       await expect(layout.crumb(2)).toHaveText(`Пакет #${gone.batch_id}`)
       expect(await layout.crumb(2).getAttribute('href'), 'последняя крошка — не ссылка').toBeNull()
       // назад браузером — к журналу, откуда пришли
@@ -97,116 +103,38 @@ test.describe('возврат по цепочке входа', () => {
       await expect(page.getByTestId('notifications')).toBeVisible()
     })
 
-  test('«Назад» из админки — один клик из раздела и из карточки: последний маршрут вне админки; «Админ» — в последний раздел визита', async ({ page }) => {
-    const layout = new LayoutPage(page)
-    await page.goto('/#/staff')
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await page.getByRole('link', { name: 'Админ' }).click()
-    // первый доступный раздел в адресе (полный админ — «Пользователи и роли»)
-    await expect(page).toHaveURL(/\/admin\/users$/)
-    // прогулка по трём разделам подряд — история не должна влиять на «Назад»
-    for (const section of ['positions', 'incoming']) {
-      await page.goto(`/#/admin/${section}`)
-      await page.waitForLoadState('networkidle').catch(() => {})
-    }
-    // подпись называет место: последний маршрут вне админки визита — /staff
-    await expect(layout.adminBack).toContainText('К сотрудникам')
-    await layout.adminBack.click()
-    await expect(page).toHaveURL(/\/staff$/)
+  test('старые адреса реестра пакетов — редиректы: список в «Импорт данных», карточка — по адресу с типом пакета',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const draftId = await createDraft(request, auth, 'staff', 'staff-org-seed.xlsx')
+      // список: /admin/incoming — реестр единого раздела
+      await page.goto('/#/admin/incoming')
+      await expect(page).toHaveURL(/\/imports$/)
+      await page.locator(OPEN_PACKAGE).first().waitFor()
+      // карточка черновика: тип резолвится одним запросом — открывается мастер
+      await page.goto(`/#/admin/incoming/${draftId}`)
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${draftId}$`))
+      await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
+    })
 
-    // «Админ» общего меню — в последний открытый раздел визита
-    await page.getByRole('link', { name: 'Админ' }).click()
-    await expect(page).toHaveURL(/\/admin\/incoming$/)
-
-    // и из карточки сущности — тот же выход одним кликом
-    const link = page.locator(OPEN_PACKAGE).first()
-    await link.waitFor()
-    await link.click()
-    await expect(page).toHaveURL(/\/admin\/incoming\/\d+$/)
-    await layout.adminBack.click()
-    await expect(page).toHaveURL(/\/staff$/)
-  })
-
-  test('после перезагрузки раздела «Назад» ведёт на дашборд и подписан «На дашборд»', async ({ page }) => {
-    const layout = new LayoutPage(page)
-    await page.goto('/#/admin/users')
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await page.reload()
-    await page.getByTestId('admin-back').waitFor()
-    await expect(layout.adminBack).toContainText('На дашборд')
-    await layout.adminBack.click()
-    await expect(page).toHaveURL(/\/dashboard$/)
-  })
-
-  test('вкладка карточки — заменой записи истории: браузерный «назад» уходит из карточки, а не перебирает вкладки', async ({ page }) => {
-    await page.goto(PACKAGES)
-    const link = page.locator(OPEN_PACKAGE).first()
-    await link.waitFor()
-    await link.click()
-    const card = page.getByTestId('incoming-card')
-    for (const title of ['Журнал переходов', 'Аудит']) {
-      await card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) }).click()
-      await expect(page).toHaveURL(/tab=/)
-    }
-    await page.reload()
-    await expect(page).toHaveURL(/tab=audit/) // вкладка переживает рефреш
-    await page.goBack()
-    await expect(page).not.toHaveURL(/\/admin\/incoming\/\d+/)
-  })
-
-  test('хаб → направление → черновик → закрыть: возврат по цепочке крошками, к перечню — не снова на страницу пакета',
+  test('черновик из единого реестра — сразу в мастер; закрытие крошкой-родителем ведёт к реестру, а не снова на страницу пакета',
     async ({ page, request }) => {
       // петля (20.12, вечер): страница мастера считалась страницей перечня — «К импорту
       // данных» возвращала в закрытый мастер
       const auth = await adminAuth(request)
       const draftId = await createDraft(request, auth, 'staff', 'staff-org-seed.xlsx')
-      await page.goto('/#/imports')
-      const direction = page.getByTestId('import-direction-staff')
-      await direction.waitFor()
-      await direction.click()
-      await expect(page).toHaveURL(/\/imports\/staff$/)
+      await page.goto(REGISTRY)
+      await page.getByTestId(`import-open-${draftId}`).waitFor()
       await page.getByTestId(`import-open-${draftId}`).click()
       await expect(page).toHaveURL(new RegExp(`/imports/staff/${draftId}$`))
       await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
-      // закрыть — крошкой-родителем «Кадровая матрица» (кнопки закрытия и стрелок нет)
+      // закрыть — крошкой-родителем «Импорт данных» (кнопки закрытия и стрелок нет)
       const layout = new LayoutPage(page)
       await layout.goBackToParent()
-      await expect(page).toHaveURL(/\/imports\/staff$/)
-      await expect(page.getByTestId(`import-panel-${draftId}`)).toHaveCount(0)
-      // к перечню — крошкой-родителем «Импорт данных»
-      await expect(layout.crumb(1)).toHaveText('Импорт данных')
-      await layout.crumb(1).click()
       await expect(page).toHaveURL(/\/imports$/)
-      await expect(page.getByTestId('imports-lead')).toBeVisible()
-      // записи закрытой страницы под перечнем нет: браузерный «назад» уходит из перечня
+      await expect(page.getByTestId('imports-table')).toBeVisible()
+      // записи закрытой страницы под реестром нет: браузерный «назад» уходит из реестра
       await page.goBack()
       await expect(page).not.toHaveURL(new RegExp(`/imports/staff/${draftId}`))
-    })
-
-  test('черновик из реестра «Пакеты импорта» — в мастер, а не в пустую карточку; карточка черновика говорит, что применения не было',
-    async ({ page, request }) => {
-      // заказчик 20.12: «черновик лежит в пакетах импорта, то есть в другом отделе» — из
-      // реестра черновик открывался карточкой с пустыми вкладками и без выхода к работе
-      const auth = await adminAuth(request)
-      const draftId = await createDraft(request, auth, 'staff', 'staff-org-seed.xlsx')
-      const incoming = new IncomingPage(page)
-      await incoming.open()
-      await expect(incoming.batchLink(draftId)).toHaveCount(0)
-      await incoming.continueDraft(draftId)
-      // закрыли страницу пакета крошкой-родителем — на странице направления;
-      // к перечню — крошкой-родителем «Импорт данных» (стрелок «← к списку» нет)
-      const layout = new LayoutPage(page)
-      await layout.goBackToParent()
-      await expect(page).toHaveURL(/\/imports\/staff$/)
-      await expect(layout.crumb(1)).toHaveText('Импорт данных')
-      await layout.crumb(1).click()
-      await expect(page).toHaveURL(/\/imports$/)
-
-      // по прямой ссылке — карточка черновика: сказано, что применения не было, и ведёт в мастер
-      await page.goto(`/#/admin/incoming/${draftId}`)
-      await expect(incoming.draftNote).toContainText('Пакет ещё черновик — применение не запускалось')
-      await page.screenshot({ path: 'e2e/screenshots/navigation-chain/draft-card.png' })
-      await incoming.continueFromCard.click()
-      await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
     })
 })

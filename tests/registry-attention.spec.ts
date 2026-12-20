@@ -81,8 +81,8 @@ beforeEach(() => {
   routeState.query = {}
 })
 
-describe('значок нерешённых вопросов реестра на входе в админку', () => {
-  // общее меню (вне админки): пункт «Админ»; шаблон читает $route из глобальных свойств
+describe('значок нерешённых вопросов реестра в меню (change ui-rules-guard: единое меню)', () => {
+  // шаблон читает $route из глобальных свойств
   function mountLayout(perms: string[]) {
     setAuth(perms)
     return mount(AppLayout, {
@@ -92,24 +92,26 @@ describe('значок нерешённых вопросов реестра на
       },
     })
   }
+  const matrixItem = (w: ReturnType<typeof mountLayout>) =>
+    w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === 'Матрицы компетенций')!
 
-  it('число проблемных версий — значком у «Админа»; вход ведёт к проблемным матрицам', async () => {
+  it('число проблемных версий — значком у «Матриц компетенций»; вход ведёт к проблемным матрицам', async () => {
     counters.value.registry_attention = 2
     const w = mountLayout(['ROLE_U_COMPETENCY_MATRIX'])
     await settle()
     const badge = w.find('.menu-badge')
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('2')
-    const links = w.findAllComponents(RouterLinkStub).map((c) => c.props('to'))
-    expect(links).toContain('/admin/schemas?attention=1')
-    expect(links).not.toContain('/admin')
+    await matrixItem(w).find('.p-panelmenu-item-content').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/admin/schemas?attention=1')
   })
 
-  it('проблем нет — значка нет, вход в админку обычный', async () => {
+  it('проблем нет — значка нет, пункт ведёт на обычный реестр', async () => {
     const w = mountLayout(['ROLE_U_COMPETENCY_MATRIX'])
     await settle()
     expect(w.find('.menu-badge').exists()).toBe(false)
-    expect(w.findAllComponents(RouterLinkStub).map((c) => c.props('to'))).toContain('/admin')
+    await matrixItem(w).find('.p-panelmenu-item-content').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/admin/schemas')
   })
 
   it('без права управления матрицами значка нет — даже если счётчик пришёл', async () => {
@@ -117,7 +119,6 @@ describe('значок нерешённых вопросов реестра на
     const w = mountLayout(['ROLE_R_USERS'])
     await settle()
     expect(w.find('.menu-badge').exists()).toBe(false)
-    expect(w.findAllComponents(RouterLinkStub).map((c) => c.props('to'))).toContain('/admin')
   })
 })
 

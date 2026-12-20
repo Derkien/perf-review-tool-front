@@ -25,7 +25,9 @@ test.describe('меню на телефоне', () => {
     expect(await layout.menuVisible()).toBe(true)
     await expect(layout.overlay).toBeVisible()
 
-    // пункт ведёт в раздел, панель закрыта
+    // пункт ведёт в раздел, панель закрыта (единое меню сгруппировано: группа
+    // «Организация» свёрнута — раскрываем кликом по её заголовку)
+    await page.getByRole('button', { name: 'Организация' }).click()
     await page.getByRole('link', { name: 'Сотрудники' }).click()
     await expect(page).toHaveURL(/#\/staff/)
     expect(await layout.menuVisible()).toBe(false)

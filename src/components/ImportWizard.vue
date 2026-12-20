@@ -10,8 +10,6 @@
     <div class="wizard-head">
       <Tag :value="draft.status_label" :severity="IMPORT_STATUS_SEVERITY[draft.status]"
            data-testid="import-status" />
-      <Button v-if="isDraft" icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
-              data-testid="import-delete" @click="remove" />
     </div>
 
     <Message v-if="draft.status === 'failed'" severity="error" :closable="false" data-testid="import-verdict">
@@ -35,8 +33,8 @@
              перепроверка без файла); распознанные строки — рядом -->
         <StepPanel v-if="has('check')" :value="num('check')">
           <p class="step-lead" data-testid="import-check-summary">
-            Строк в файле: <b>{{ draft.rows_total }}</b> · проходит проверку: <b>{{ draft.rows_ok }}</b>
-            <span v-if="draft.rows_errors"> · с ошибками: <b class="warn">{{ draft.rows_errors }}</b></span>
+            Распознано строк файла: <b>{{ draft.rows_total }}</b> · проходят проверку: <b>{{ draft.rows_ok }}</b>
+            <span v-if="draft.rows_errors"> · строк с ошибками: <b class="warn">{{ draft.rows_errors }}</b></span>
           </p>
           <Tabs v-model:value="checkTab">
             <TabList>
@@ -119,6 +117,8 @@
             <Button v-if="draft.conflicts.length" icon="pi pi-download" label="Скачать ошибки" size="small"
                     severity="secondary" :loading="downloading" data-testid="import-errors-file"
                     @click="downloadErrors" />
+            <Button icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
+                    data-testid="import-delete" @click="remove" />
             <span class="spacer" />
             <Button icon="pi pi-arrow-right" :label="nextLabel" size="small" :disabled="maxIndex === 0"
                     data-testid="import-check-next" @click="goTo(num(maxStep))" />
@@ -144,10 +144,6 @@
             Название цикла истории
             <InputText v-model="cycleName" placeholder="например: Осень 2025" size="small" data-testid="import-cycle-name" />
           </label>
-          <div v-else-if="draft.type === 'competency-schema'" class="setting">
-            <Checkbox v-model="force" binary input-id="schema-force" :disabled="!isDraft" data-testid="schema-force" />
-            <label for="schema-force">Создать версии и для пар, которые не изменились</label>
-          </div>
           <div v-if="isDraft" class="step-actions">
             <Button icon="pi pi-arrow-left" label="К проверке" size="small" severity="secondary" text
                     data-testid="import-settings-back" @click="goTo(num('check'))" />
@@ -158,16 +154,153 @@
           </div>
         </StepPanel>
 
-        <!-- 3. Что изменится: обзор последствий в масштабе тысячи строк — плитки-сводки по
-             типам действий с числами, выбор плитки открывает одну таблицу этого типа
-             (пагинация 20/50/100, поиск по ФИО, фильтр по подразделению); руководители
-             подразделений и кадровые события — своими таблицами на вкладках: на экране
-             одна таблица. Применение — отсюда, после подтверждения -->
+        <!-- 3. Что изменится: у каждого направления — своя модель изменений от сервера
+             (Н.2): схема компетенций — пары «создастся / изменится / не изменится» со
+             ссылками на активные версии; справочник АМТ — части справочника с числами;
+             светофор и эффективность — записи месяца по сотрудникам; история — загрузка
+             в цикл. У кадровой матрицы — плитки-сводки по типам действий с числами,
+             выбор плитки открывает одну таблицу этого типа (пагинация 20/50/100, поиск
+             по ФИО, фильтр по подразделению); руководители подразделений и кадровые
+             события — своими таблицами на вкладках: на экране одна таблица.
+             Применение — отсюда, после подтверждения -->
         <StepPanel v-if="has('review')" :value="num('review')">
           <Message severity="secondary" :closable="false" data-testid="import-impact-note">
             {{ impactNote }}
           </Message>
-          <Tabs v-if="reviewGroups.length" :value="reviewTab" class="review-tabs" lazy
+
+          <!-- схема компетенций: force — настройка самой ступени обзора (отдельной
+               ступени настроек у схем нет — Н.4: черновик открывается сразу с обзором) -->
+          <template v-if="schemaChanges">
+            <div class="setting">
+              <Checkbox v-model="schemaForce" binary input-id="schema-force" :disabled="!isDraft"
+                        data-testid="schema-force" />
+              <label for="schema-force">Создать версии и для пар, которые не изменились</label>
+            </div>
+            <AppTable :value="filteredSchemaRows" :rows="20" row-key="key" table-testid="schema-changes-table"
+                      empty-text="Пар с таким фильтром нет">
+              <template #quick>
+                <FilterChips v-model="schemaTypeModel" :options="schemaTypeOptions" :multiple="false"
+                             testid="schema-changes-chip" aria-label="Тип действий" />
+              </template>
+              <Column field="type_code" header="Тип" sortable style="width: 130px" />
+              <Column field="specialty" header="Роль" sortable style="min-width: 200px" />
+              <Column field="items_count" header="Пунктов" sortable style="width: 110px" />
+              <Column field="next_version" header="Черновик" sortable style="width: 120px">
+                <template #body="{ data: r }">{{ r.next_version ? `v${r.next_version}` : '—' }}</template>
+              </Column>
+              <Column field="active_version" header="Активная" sortable style="width: 130px">
+                <template #body="{ data: r }">
+                  <router-link v-if="r.active_id" :to="`/admin/schemas/${r.active_id}`" class="ulink"
+                               data-testid="schema-active-link">v{{ r.active_version }}</router-link>
+                  <span v-else class="muted">нет</span>
+                </template>
+              </Column>
+              <Column header="Что изменится" style="min-width: 360px">
+                <template #body="{ data: r }">
+                  <span v-if="r.kind === 'create'">создастся черновик схемы — активная не меняется, публикация в
+                    «Матрицах компетенций»</span>
+                  <span v-else-if="r.kind === 'unchanged'">активная версия совпадает с файлом — версия не поднимется<span
+                    v-if="schemaForce">, с флагом поднимется</span></span>
+                  <details v-else>
+                    <summary class="muted small" data-testid="schema-diff-summary">
+                      {{ r.added }} добавится · {{ r.removed }} снимется · {{ r.changedCount }} изменится
+                    </summary>
+                    <ul class="diff-list">
+                      <li v-for="a in r.diff.added" :key="`a-${a.name}`">добавится: <b>{{ a.name }}</b></li>
+                      <li v-for="x in r.diff.removed" :key="`r-${x.name}`">снимется: <b>{{ x.name }}</b></li>
+                      <li v-for="c in r.diff.changed" :key="`c-${c.name}`">изменится: <b>{{ c.name }}</b> —
+                        {{ c.changes.join(', ') }}</li>
+                    </ul>
+                  </details>
+                </template>
+              </Column>
+            </AppTable>
+          </template>
+
+          <!-- справочник АМТ: части справочника — создаётся или обновится каждая -->
+          <template v-else-if="dictChanges">
+            <AppTable :value="dictGroups" :rows="20" row-key="title" table-testid="dict-changes-table"
+                      empty-text="Частей справочника с таким поиском нет">
+              <template #filters>
+                <span class="f-search">
+                  <i class="pi pi-search" />
+                  <InputText v-model="dictQ" placeholder="Поиск: часть справочника" size="small" class="w100"
+                             data-testid="dict-changes-q" />
+                </span>
+              </template>
+              <Column field="title" header="Часть справочника" sortable style="min-width: 260px" />
+              <Column field="total" header="В файле" sortable style="width: 120px" />
+              <Column field="create" header="Создастся" sortable style="width: 130px" />
+              <Column field="update" header="Обновится" sortable style="width: 130px" />
+              <Column field="rule" header="Правило" style="min-width: 300px">
+                <template #body="{ data: g }">
+                  {{ g.rule || 'новые записи создаются, существующие обновляются по ключу' }}</template>
+              </Column>
+            </AppTable>
+            <p v-if="dictChanges.new_positions.length" class="muted small step-note"
+               data-testid="dict-new-positions">
+              Новые внутренние должности ({{ dictChanges.new_positions.length }}) создадутся в справочнике:
+              {{ dictChanges.new_positions.slice(0, 10).join(', ')
+              }}<template v-if="dictChanges.new_positions.length > 10"> и ещё
+                {{ dictChanges.new_positions.length - 10 }}</template>.
+            </p>
+          </template>
+
+          <!-- светофор и эффективность: записи месяца — создаётся или обновится -->
+          <template v-else-if="snapshotChanges">
+            <AppTable :value="filteredSnapshotRows" :rows="20" row-key="employee_id"
+                      table-testid="snapshot-changes-table" empty-text="Сотрудников с таким поиском нет">
+              <template #filters>
+                <span class="f-search">
+                  <i class="pi pi-search" />
+                  <InputText v-model="snapshotQ" placeholder="Поиск: ФИО" size="small" class="w100"
+                             data-testid="snapshot-changes-q" />
+                </span>
+                <Select v-model="snapshotAction" :options="SNAPSHOT_ACTIONS" option-label="label"
+                        option-value="value" show-clear placeholder="Действие" size="small" class="f-field"
+                        data-testid="snapshot-changes-action" />
+              </template>
+              <Column field="fio" header="Сотрудник" sortable style="min-width: 220px">
+                <template #body="{ data: r }">
+                  <router-link :to="`/staff/${r.employee_id}`" class="ulink">{{ r.fio }}</router-link>
+                </template>
+              </Column>
+              <Column field="value" header="Значение" sortable style="width: 140px" />
+              <Column field="action" header="Действие" sortable style="width: 160px">
+                <template #body="{ data: r }">
+                  <Tag :value="r.action === 'create' ? 'создастся' : 'обновится'"
+                       :severity="r.action === 'create' ? 'success' : 'info'" />
+                </template>
+              </Column>
+            </AppTable>
+          </template>
+
+          <!-- история: по сотруднику — селф-ревью цикла и перенос грейда и оклада -->
+          <template v-else-if="historyChanges">
+            <AppTable :value="filteredHistoryRows" :rows="20" row-key="employee_id"
+                      table-testid="history-changes-table" empty-text="Сотрудников с таким поиском нет">
+              <template #filters>
+                <span class="f-search">
+                  <i class="pi pi-search" />
+                  <InputText v-model="historyQ" placeholder="Поиск: ФИО" size="small" class="w100"
+                             data-testid="history-changes-q" />
+                </span>
+              </template>
+              <Column field="fio" header="Сотрудник" sortable style="min-width: 220px">
+                <template #body="{ data: r }">
+                  <router-link :to="`/staff/${r.employee_id}`" class="ulink">{{ r.fio }}</router-link>
+                </template>
+              </Column>
+              <Column field="fields" header="Что загрузится" style="min-width: 420px">
+                <template #body="{ data: r }">
+                  <span v-if="r.fields.length">{{ r.fields.join(' · ') }}</span>
+                  <span v-else>селф-ревью цикла — без переноса грейда и оклада</span>
+                </template>
+              </Column>
+            </AppTable>
+          </template>
+
+          <Tabs v-else-if="reviewGroups.length" :value="reviewTab" class="review-tabs" lazy
                 @update:value="reviewTab = String($event ?? '')">
             <TabList v-if="reviewGroups.length > 1">
               <Tab v-for="g in reviewGroups" :key="g.key" :value="g.key">{{ g.label }}</Tab>
@@ -365,12 +498,9 @@
                       </template>
                     </Column>
                   </AppTable>
-                  <p v-if="isDraft && (canSeeDecisions || canSeeIncoming)" class="muted hr-note">
-                    <template v-if="canSeeDecisions">Места в режиме «На утверждении» применение не трогает —
-                      их решения в
-                      <router-link to="/admin/hr-decisions" class="ulink" data-testid="hr-decisions-link">«Решениях по событиям»</router-link>; </template>
-                    <template v-if="canSeeIncoming">что сделано применением — в
-                      <router-link to="/admin/incoming" class="ulink" data-testid="hr-incoming-link">«Пакетах импорта»</router-link>.</template>
+                  <p v-if="isDraft && canSeeDecisions" class="muted hr-note">
+                    Места в режиме «На утверждении» применение не трогает — их решения в
+                    <router-link to="/admin/hr-decisions" class="ulink" data-testid="hr-decisions-link">«Решениях по событиям»</router-link>.
                   </p>
                 </section>
               </TabPanel>
@@ -386,9 +516,11 @@
           </div>
         </StepPanel>
 
-        <!-- 4. Применение → Результат: применённый пакет — итог, что сделано, где посмотреть.
-             Главную работу продолжают «Карточка пакета» и «К пакетам направления»; кнопки
-             завершения («Готово») нет — применение само по себе конец работы -->
+        <!-- 4. Применение → Результат: применённый пакет — итог, что сделано, где посмотреть,
+             и тот же журнал переходов и аудит пакета, что собирал админский реестр (Н.1),
+             — вкладками ниже итога. Главную работу продолжают ссылки «Решения по событиям»
+             и «К пакетам направления»; кнопки завершения («Готово») нет — применение само
+             по себе конец работы -->
         <StepPanel v-if="has('result')" :value="num('result')">
           <template v-if="draft.status === 'applied'">
             <p class="step-lead" data-testid="import-result-summary">
@@ -397,22 +529,21 @@
             </p>
             <HrEventsBlock v-if="appliedEvents.length" :events="appliedEvents" :pending="hrAppliedPending"
                            applied testid="hr-applied" />
-            <div v-if="canSeeJournal || canSeeDecisions" class="result-links">
+            <div v-if="canSeeDecisions" class="result-links">
               <h3>Где посмотреть</h3>
               <ul>
-                <li v-if="canSeeJournal"><router-link to="/admin/transitions-journal" class="ulink">Журнал переходов</router-link></li>
-                <li v-if="canSeeDecisions"><router-link to="/admin/hr-decisions" class="ulink">Решения по событиям</router-link></li>
+                <li><router-link to="/admin/hr-decisions" class="ulink">Решения по событиям</router-link></li>
               </ul>
             </div>
+            <!-- журнал переходов и аудит пакета — читателю аудита (право ROLE_R_AUDIT) -->
+            <ImportBatchTracking v-if="canSeeJournal" :batch-id="draft.id" />
           </template>
           <p v-else-if="draft.status === 'expired'" class="step-lead">
             Срок черновика истёк. Чтобы продолжить, загрузите файл на странице направления —
-            настройки черновика перенесутся в новый.
+            настройки черновика перенесутся.
           </p>
           <p v-else class="muted">Применение ещё не запускалось.</p>
           <div class="step-actions">
-            <Button v-if="canSeeIncoming" icon="pi pi-external-link" label="Карточка пакета" size="small"
-                    as="router-link" :to="`/admin/incoming/${draft.id}`" data-testid="import-result-card" />
             <router-link :to="typeHome" class="ulink" data-testid="import-result-direction">К пакетам направления</router-link>
           </div>
         </StepPanel>
@@ -427,6 +558,7 @@ import AppTable from './AppTable.vue'
 import FileControls from './FileControls.vue'
 import FilterChips from './FilterChips.vue'
 import HrEventsBlock, { effectStatus } from './HrEventsBlock.vue'
+import ImportBatchTracking from './ImportBatchTracking.vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -446,8 +578,11 @@ import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import { importsApi, positionsApi, ORG_UNIT_HEAD_SOURCE, type HrEvent, type HrEvents,
   type UnitHeadsPreview } from '../api/endpoints'
-import { IMPORT_STEPS, IMPORT_STATUS_SEVERITY, draftVerdict, importWhen, rowCell, rowsTally, saveBlob,
-  type Deactivation, type ImportChanges, type ImportDraft, type ImportStep } from '../domain/importBatch'
+import { IMPORT_STEPS, IMPORT_STATUS_SEVERITY, asStaffChanges, draftVerdict, importWhen, rowCell,
+  rowsTally, saveBlob,
+  type Deactivation, type DictionaryChanges, type HistoryChanges, type ImportChanges,
+  type ImportChangesPayload, type ImportDraft, type ImportStep, type SchemaChanges,
+  type SnapshotChanges } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
 import { staffDetails, staffIdsLink } from '../domain/confirmDetails'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -463,8 +598,8 @@ const emit = defineEmits<{ (e: 'changed', draft?: ImportDraft): void; (e: 'remov
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 const auth = useAuth()
-const canSeeIncoming = auth.can('ROLE_R_AUDIT')
 const canSeeDecisions = auth.can('ROLE_U_SETTINGS')
+/** журнал переходов и аудит пакета — читателю аудита (та же роль, что у админского реестра) */
 const canSeeJournal = auth.can('ROLE_R_AUDIT')
 const canEditDictionaries = auth.can('ROLE_C_IMPORT')
 /** ссылка на сессию ведёт в карточку сотрудника — открывать её может не каждый читатель */
@@ -480,10 +615,11 @@ const adding = ref<number | null>(null)
 /** вкладка ступени «Проверка»: ошибки файла (по умолчанию) или распознанные строки */
 const checkTab = ref('errors')
 
-// --- ступени: «Настройки» есть только у направлений с настраиваемым; дальняя открытая
+// --- ступени: «Настройки» есть только у направлений с обязательным настраиваемым
+//     (схемы настраиваются флагом прямо на ступени обзора — Н.4); дальняя открытая
 //     ступень — та, где стоит пакет (сервер): применённый — результат, отказавший — обзор,
 //     истёкший — проверка
-const SETTINGS_TYPES = ['staff', 'history', 'competency-schema']
+const SETTINGS_TYPES = ['staff', 'history']
 const steps = computed(() => IMPORT_STEPS
   .filter((s) => s.key !== 'settings' || SETTINGS_TYPES.includes(props.draft.type))
   .map((s, i) => ({ ...s, num: String(i + 1),
@@ -577,12 +713,10 @@ function replace(file: File) { emit('replace', file) }
 // --- 2. Настройки: форма из настроек пакета; подтверждение сохраняет их на сервере
 const deactivate = ref(false)
 const cycleName = ref('')
-const force = ref(false)
 /** форма настроек — из настроек пакета (перечитанный пакет обновляет форму) */
 watch(() => props.draft.settings, (s) => {
   deactivate.value = Boolean(s?.deactivate_missing)
   cycleName.value = s?.cycle_name ?? ''
-  force.value = Boolean(s?.force)
 }, { immediate: true })
 /** деактивация включена в сохранённых настройках — их исполняет применение; обзор и
  *  модалка показывают последствия по ним, а не по ещё не подтверждённой форме */
@@ -590,8 +724,7 @@ const deactivateOn = computed(() => Boolean(props.draft.settings?.deactivate_mis
 async function confirmSettings() {
   const type = props.draft.type
   const values: Record<string, unknown> = type === 'staff' ? { deactivate_missing: deactivate.value }
-    : type === 'history' ? { cycle_name: cycleName.value.trim() }
-    : { force: force.value }
+    : { cycle_name: cycleName.value.trim() }
   saving.value = true
   try {
     const updated = await importsApi.saveSettings(props.draft.id, values, true)
@@ -609,7 +742,7 @@ const impactNote = computed<string>(() => {
   }
   if (d.status === 'applied') {
     return d.type === 'staff'
-      ? 'Пакет применён. Что сделано применением по каждому месту — на ступени «Результат»; записи переходов и аудита — в карточке пакета.'
+      ? 'Пакет применён. Что сделано применением по каждому месту — на ступени «Результат»; записи переходов и аудита — вкладками ниже.'
       : `Пакет применён — данные обновлены по этому файлу. Итог: ${d.summary}`
   }
   if (d.status === 'expired') {
@@ -632,6 +765,10 @@ const impactNote = computed<string>(() => {
     case 'history':
       return 'История прошлого ревью: создастся или дополнится цикл истории — селф-ревью, '
         + 'оценки руководителей, решения и история зарплат сотрудников.'
+    case 'competency-schema':
+      return 'Применение создаст черновые версии схем: новые пары (тип, роль) и пары, чья активная '
+        + 'версия отличается от файла. Неизменившиеся пары получат версию только с флагом. '
+        + 'Активные схемы не меняются — публикация в разделе «Матрицы компетенций».'
     case 'competency':
       return 'По файлу создадутся черновые версии схем матриц (soft и hard). Активные схемы не '
         + 'изменятся — публикация в разделе «Матрицы компетенций».'
@@ -640,11 +777,123 @@ const impactNote = computed<string>(() => {
   }
 })
 
+// --- 3а. Обзор схем компетенций (Н.2): пары файла — создать / изменить (с диффом) /
+//     не изменится; плитки-сводка как у кадровой матрицы; активная версия — ссылкой
+const schemaChanges = computed<SchemaChanges | null>(() => {
+  const c: ImportChangesPayload | null = props.draft.changes
+  return c && 'unchanged' in c ? c : null
+})
+/** строка таблицы обзора схем — пара одного из трёх действий (колонки общие) */
+type SchemaRow = {
+  key: string
+  kind: 'create' | 'update' | 'unchanged'
+  type_code: string
+  specialty: string
+  items_count: number
+  next_version?: number
+  active_id?: number
+  active_version?: number
+  diff?: SchemaChanges['update'][number]['diff']
+  added?: number
+  removed?: number
+  changedCount?: number
+}
+const schemaRows = computed<SchemaRow[]>(() => {
+  const c = schemaChanges.value
+  if (!c) return []
+  return [
+    ...c.create.map((r) => ({ ...r, key: `c-${r.type_code}-${r.specialty}`, kind: 'create' as const })),
+    ...c.update.map((r) => ({ ...r, key: `u-${r.type_code}-${r.specialty}`, kind: 'update' as const,
+      added: r.diff.added.length, removed: r.diff.removed.length, changedCount: r.diff.changed.length })),
+    ...c.unchanged.map((r) => ({ ...r, key: `n-${r.type_code}-${r.specialty}`, kind: 'unchanged' as const })),
+  ]
+})
+const schemaType = ref('create')
+const schemaTypeOptions = computed(() => {
+  const c = schemaChanges.value
+  if (!c) return []
+  return [
+    { value: 'create', label: 'Создать', count: c.create.length, disabled: !c.create.length },
+    { value: 'update', label: 'Изменить', count: c.update.length, disabled: !c.update.length },
+    { value: 'unchanged', label: 'Не изменится', count: c.unchanged.length, disabled: !c.unchanged.length },
+  ]
+})
+/** плитка — переключатель: одна нажата всегда; пропала (пакет перечитан) — сброс на живую */
+watch(schemaTypeOptions, (opts) => {
+  if (!opts.length) return
+  if (!opts.some((o) => o.value === schemaType.value && !o.disabled)) {
+    schemaType.value = opts.find((o) => !o.disabled)?.value ?? schemaType.value
+  }
+}, { immediate: true })
+const schemaTypeModel = computed({
+  get: () => [schemaType.value],
+  set: (v: string[]) => {
+    const next = v[0]
+    if (next && next !== schemaType.value) schemaType.value = next
+  },
+})
+const filteredSchemaRows = computed(() => schemaRows.value.filter((r) => r.kind === schemaType.value))
+
+/** force — настройка ступени обзора (сохранение на пакете — сразу при переключении) */
+const schemaForce = computed({
+  get: () => Boolean(props.draft.settings?.force),
+  set: (v: boolean) => {
+    void importsApi.saveSettings(props.draft.id, { force: v }, true)
+      .then((updated) => emit('changed', updated))
+      .catch(() => { /* отказ (пакет стал неготовым) показал глобальный канал */ })
+  },
+})
+
+// --- 3б. Обзор справочника АМТ: части справочника — создаётся или обновится ---
+const dictChanges = computed<DictionaryChanges | null>(() => {
+  const c: ImportChangesPayload | null = props.draft.changes
+  return c && 'groups' in c ? c : null
+})
+const dictQ = ref('')
+const dictGroups = computed(() => {
+  const q = dictQ.value.trim().toLowerCase()
+  return dictChanges.value
+    ? dictChanges.value.groups.filter((g) => !q || g.title.toLowerCase().includes(q))
+    : []
+})
+
+// --- 3в. Обзор светофора и эффективности: записи месяца по сотрудникам ---
+const snapshotChanges = computed<SnapshotChanges | null>(() => {
+  const c: ImportChangesPayload | null = props.draft.changes
+  return c && 'rows' in c && 'month' in c ? c : null
+})
+const snapshotQ = ref('')
+const snapshotAction = ref<string | null>(null)
+const SNAPSHOT_ACTIONS = [
+  { value: 'create', label: 'Создаётся' }, { value: 'update', label: 'Обновится' },
+]
+const filteredSnapshotRows = computed(() => {
+  const c = snapshotChanges.value
+  if (!c) return []
+  const q = snapshotQ.value.trim().toLowerCase()
+  return c.rows.filter((r) =>
+    (!snapshotAction.value || r.action === snapshotAction.value)
+    && (!q || r.fio.toLowerCase().includes(q)))
+})
+
+// --- 3г. Обзор истории: по сотруднику — селф-ревью цикла и перенос грейда и оклада ---
+const historyChanges = computed<HistoryChanges | null>(() => {
+  const c: ImportChangesPayload | null = props.draft.changes
+  return c && 'matched' in c ? c : null
+})
+const historyQ = ref('')
+const filteredHistoryRows = computed(() => {
+  const c = historyChanges.value
+  if (!c) return []
+  const q = historyQ.value.trim().toLowerCase()
+  return c.rows.filter((r) => !q || r.fio.toLowerCase().includes(q))
+})
+
 // --- 3. Что изменится: обзор последствий — плитки-сводки по типам действий с числами;
 //     выбор плитки открывает одну таблицу этого типа. changes приходит из API целиком —
 //     страницы на клиенте // shortcut: когда пакет станет больше нескольких тысяч строк —
 //     пагинация на сервере
-const changes = computed<ImportChanges | null>(() => props.draft.changes ?? null)
+const changes = computed<ImportChanges | null>(() => asStaffChanges(props.draft.changes))
 /** кого деактивирует настройка — называет черновик (тип «Кадровая матрица») */
 const toDeactivate = computed<Deactivation[]>(() => props.draft.report?.to_deactivate || [])
 /** деактивация показывается только при включённой настройке (её исполняет применение) */
@@ -897,10 +1146,16 @@ async function apply() {
     if (ok === null) return
   } else {
     const auto = hrEvents.value.flatMap((e) => e.effects).filter((x) => x.status === 'auto').length
+    const sc = schemaChanges.value
+    const forced = sc && schemaForce.value ? sc.unchanged.length : 0
     const ok = await confirmDialog.ask({
       header: `Применить пакет — ${importTypeLabel(d.type)}?`,
       message: `Строки пакета: ${rowsTally(d, 'будет применено')}.`
         + (d.type === 'staff' ? ` Создать сотрудников: ${created}, изменить: ${updated}.` : '')
+        + (sc
+          ? ` Пары схем: создать версии ${sc.create.length + forced}, изменить ${sc.update.length}`
+            + (forced ? ` (и у неизменившихся: ${forced})` : '') + '.'
+          : '')
         + (unitHeads.value?.set.length ? ` Руководителями подразделений станут: ${unitHeads.value.set.length}.` : '')
         + (unitHeads.value?.clears_manual.length
           ? ` Назначения у нас снимутся: ${unitHeads.value.clears_manual.length}.` : '')
@@ -926,9 +1181,11 @@ async function apply() {
 /* minmax(0, 1fr): трек не распирается до min-content таблицы — иначе широкая таблица
    выносила панель (и страницу) за край */
 .wizard { margin-top: var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
-/* шапка мастера — статус и действия черновика; название страницы («Черновик #N») — у
-   страницы пакета, крестика закрытия нет: страницу закрывают крошки и пакеты направления */
-.wizard-head { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); }
+/* шапка мастера — статус пакета; название страницы («Черновик #N») — у страницы пакета,
+   крестика закрытия нет: страницу закрывают крошки и пакеты направления */
+.wizard-head { display: flex; align-items: center; gap: var(--sp-2); }
+/* перечень диффа пары схем внутри ячейки таблицы обзора */
+.diff-list { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: 0.82rem; }
 /* текст ступени не прижат к границе панели (ui-rules-guard «Блоки с текстом —
    с внутренними отступами»): минимум 12 px до края */
 .wizard :deep(.p-steppanel-content) { padding: var(--sp-3) var(--sp-4); }

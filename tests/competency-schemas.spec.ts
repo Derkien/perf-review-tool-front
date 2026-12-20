@@ -589,7 +589,7 @@ describe('CompetencyMatrixCard: активация/удаление/выгруз
   })
 })
 
-describe('AppLayout: пункт меню «Админ» по массиву пермишенов (5.7)', () => {
+describe('AppLayout: группы «Админ:*» по пермишенам (5.7; единое меню — п. «Админ» больше нет)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })

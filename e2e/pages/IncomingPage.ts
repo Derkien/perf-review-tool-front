@@ -1,29 +1,41 @@
-import { expect, Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
- * Разделы «Контроль → Пакеты импорта» (change external-hr-events: список кадровых
- * пакетов — чем обернулся каждый; пакет — сущность: список → карточка /admin/incoming/:id
- * с вкладками «События и решения / Журнал переходов / Аудит») и «Контроль → Решения по
- * событиям» (очередь ручного привода). Один раздел — одна таблица (заказчик 20.12).
+ * Поток кадровых данных (change external-hr-events; единый импорт 20.12): «Импорт
+ * данных» (/imports — одна таблица пакетов всех направлений, черновики сверху;
+ * страница пакета /imports/<тип>/<id> — ступени мастера, «что сделано» применением,
+ * журнал переходов и аудит вкладками) и «Решения по событиям» (/admin/hr-decisions —
+ * очередь ручного привода). Один раздел — одна таблица (заказчик 20.12).
  */
 export class IncomingPage {
   readonly page: Page
+  /** единая таблица пакетов раздела «Импорт данных» */
   readonly batches: Locator
-  readonly card: Locator
-  /** раздел «Решения по событиям» */
+  /** страница пакета: заголовок «Пакет/Черновик #N» и мета «что это / где я» */
+  readonly cardTitle: Locator
+  readonly cardMeta: Locator
+  /** «что сделано» применённого пакета — по каждому месту (ступень «Результат») */
+  readonly cardEvents: Locator
+  /** журнал переходов и аудит пакета — вкладки под итогом ступени «Результат» */
+  readonly tracking: Locator
+  /** раздел «Решения по событиям» и его очередь ждущих */
   readonly decisions: Locator
   readonly pendingDecisions: Locator
 
   constructor(page: Page) {
     this.page = page
-    this.batches = page.getByTestId('incoming-batches')
-    this.card = page.getByTestId('incoming-card')
+    this.batches = page.getByTestId('imports-table')
+    this.cardTitle = page.getByTestId('import-draft-title')
+    this.cardMeta = page.getByTestId('import-draft-meta')
+    this.cardEvents = page.getByTestId('hr-applied')
+    this.tracking = page.getByTestId('import-tracking')
     this.decisions = page.getByTestId('hr-decisions')
     this.pendingDecisions = page.getByTestId('pending-decisions')
   }
 
+  /** единый раздел импорта — таблица пакетов */
   async open() {
-    await this.page.goto('/#/admin/incoming')
+    await this.page.goto('/#/imports')
     await this.batches.waitFor()
   }
 
@@ -33,44 +45,23 @@ export class IncomingPage {
     await this.decisions.waitFor()
   }
 
-  /** действие-значок строки: у пакета-итога — «Карточка пакета»; у черновика тому, кто
-   *  вправе импортировать, — «Продолжить черновик» (в мастер), без права — карточка */
-  rowAction(batchId: number): Locator {
-    return this.page.locator(`[data-testid="incoming-open-${batchId}"], `
-      + `[data-testid="incoming-continue-${batchId}"]`)
-  }
-
-  /** действие-значок «Карточка пакета» строки — ведёт на карточку (текст строки — в batchRow) */
-  batchLink(batchId: number): Locator {
-    return this.page.getByTestId(`incoming-open-${batchId}`)
-  }
-
-  /** действие-значок «Продолжить черновик» строки черновика (право импорта) */
-  draftLink(batchId: number): Locator {
-    return this.page.getByTestId(`incoming-continue-${batchId}`)
-  }
-
-  /** строка пакета: Время · Источник · Автор · Статус · Строки · События · Ждёт решений · Изменения */
+  /** строка пакета: # · Пакет — файл · Направление · Состояние · Строки · Изменён · Автор */
   batchRow(batchId: number): Locator {
-    return this.rowAction(batchId).locator('xpath=ancestor::tr')
+    return this.batches.locator(`tbody tr:has([data-testid="import-open-${batchId}"])`)
   }
 
-  /** карточка черновика (истёкшего): сказано, что применения не было; с правом импорта —
-   *  кнопка в мастер */
-  get draftNote(): Locator {
-    return this.card.getByTestId('incoming-card-draft')
-  }
-
-  get continueFromCard(): Locator {
-    return this.card.getByTestId('incoming-card-continue')
-  }
-
-  /** «Продолжить черновик» из списка — страница пакета черновика (мастер): адрес
-   *  «направление / номер» и панель мастера ждут именно этот черновик */
-  async continueDraft(batchId: number) {
-    await this.draftLink(batchId).click()
+  /** страница пакета из строки (действие-значок «Открыть» / «Продолжить черновик»):
+   *  адрес /imports/<тип>/<id> и заголовок ждут именно этот пакет */
+  async openCard(batchId: number) {
+    await this.batchRow(batchId).getByTestId(`import-open-${batchId}`).click()
     await expect(this.page).toHaveURL(new RegExp(`/imports/[^/?#]+/${batchId}$`))
-    await expect(this.page.getByTestId(`import-panel-${batchId}`)).toBeVisible()
+    await this.cardTitle.waitFor()
+  }
+
+  /** вкладка журналов карточки по началу подписи («Журнал переходов», «Аудит»);
+   *  вкладки ленивые: панель в DOM только у активной */
+  tab(title: string): Locator {
+    return this.tracking.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) })
   }
 
   /** очередь ждущих решений — заголовок с числом; пустая — таблица с пустым состоянием */
@@ -82,28 +73,11 @@ export class IncomingPage {
     await expect(this.decisions.locator('.journal-title')).toHaveText(`Ждут решения: ${n}`)
   }
 
-  async openCard(batchId: number) {
-    await this.batchLink(batchId).click()
-    await this.card.waitFor()
-  }
-
-  /** вкладка карточки — по началу подписи («Журнал переходов», «Аудит») */
-  tab(title: string): Locator {
-    return this.card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) })
-  }
-
-  /** «Кадровые события» карточки пакета — «что сделано» по каждому месту (вкладка «События и решения») */
-  get cardEvents(): Locator {
-    return this.page.getByTestId('batch-hr-events')
-  }
-
-  /** «Применить» решение — подтверждение модалкой; запрос уходит с id решения.
-   *  where — таблица решений: очередь раздела «Решения по событиям» (по умолчанию) или
-   *  вкладка «События и решения» карточки пакета. */
-  async applyDecision(decisionId: number, where: Locator | Page = this.page) {
+  /** «Применить» решение из очереди — подтверждение модалкой; запрос уходит с id решения */
+  async applyDecision(decisionId: number) {
     const sending = this.page.waitForRequest((r) => r.method() === 'POST'
       && r.url().includes(`/hr-events/decisions/${decisionId}/apply`))
-    await where.getByTestId(`hr-decision-apply-${decisionId}`).click()
+    await this.pendingDecisions.getByTestId(`hr-decision-apply-${decisionId}`).click()
     const confirm = this.page.getByRole('dialog').filter({ hasText: 'Применить решение?' })
     await confirm.getByRole('button', { name: 'Применить' }).click()
     return sending

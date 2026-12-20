@@ -70,10 +70,11 @@ export class ImportsPage {
     await this.hrPreview.waitFor()
   }
 
-  /** страница направления (по умолчанию «Кадровая матрица») */
+  /** страница направления (по умолчанию «Кадровая матрица») — тот же единый раздел
+   *  импорта с предвыбранным направлением (Н.1) */
   async open(type = 'staff') {
     await this.page.goto(`/#/imports/${type}`)
-    await expect(this.page.getByTestId('import-direction-title')).toBeVisible()
+    await expect(this.page.getByTestId('imports-title')).toBeVisible()
   }
 
   /** прямая ссылка на страницу пакета: «адрес направления / номер» */
@@ -189,7 +190,7 @@ export class ImportsPage {
 
   /** «Применить» с деактивацией — модалка называет объект действия, подтверждение
    *  «Деактивировать» шлёт применение; возвращает id пакета (карточка пакета —
-   *  /admin/incoming/:id, change external-hr-events). */
+   *  страница /imports/<тип>/<id>, журнал и аудит — вкладками на ней). */
   async applyDeactivation(): Promise<number> {
     await this.openApply()
     const sending = this.page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/apply'))

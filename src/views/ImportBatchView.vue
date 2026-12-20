@@ -1,34 +1,70 @@
 <template>
-  <!-- Страница пакета направления (change external-hr-events, доработка 20.12): черновик —
-       мастер с первой незавершённой ступени, применённый пакет — ступень «Результат».
-       Кнопки закрытия нет — возврат по хлебным крошкам и ссылке на пакеты направления -->
+  <!-- Страница пакета направления (change external-hr-events, Н.3 «что это, где я, что
+       делать дальше»): черновик — мастер с первой незавершённой ступени, применённый
+       пакет — ступень «Результат». Meta называет файл, направление и ступень; кнопки
+       закрытия нет — возврат по хлебным крошкам. Читателю аудита (без права импорта) —
+       карточка применённого пакета: мета, сводка, события и журнал с аудитом -->
   <div class="page">
     <div class="head">
       <h1 data-testid="import-draft-title">
         {{ draft && draft.status !== 'draft' ? 'Пакет' : 'Черновик' }} #{{ id }}
       </h1>
       <p v-if="draft" class="muted small" data-testid="import-draft-meta">
+        Файл «{{ draft.filename || 'без имени' }}» · направление «{{ directionTitle }}» ·
         {{ importWhen(draft.created_at) }} · загрузил {{ draft.author_email || '—' }}
         <template v-if="draft.month"> · месяц {{ draft.month }}</template>
         <template v-if="draft.replace_of"> · заменил черновик #{{ draft.replace_of }}</template>
         <template v-if="draft.applied_at"> · применён {{ importWhen(draft.applied_at) }}</template>
       </p>
+      <p v-if="draft && wizardStepLabel" class="muted small" data-testid="import-draft-step">
+        Ступень {{ wizardStepLabel }}.
+      </p>
+      <!-- подпись «где я» заканчивается здесь: ступени мастера видны ниже -->
     </div>
-    <ImportWizard v-if="draft" :key="draft.id" :draft="draft"
+    <ImportWizard v-if="draft && canWork" :key="draft.id" :draft="draft"
                   @changed="onChanged" @removed="onRemoved" @replace="replaceDraft" />
+    <!-- читатель аудита: применённый пакет без содержимого файла — итог и журнал с аудитом -->
+    <template v-else-if="draft">
+      <Message v-if="draft.status === 'failed'" severity="error" :closable="false" data-testid="import-failed-audit">
+        Применение не удалось: {{ draft.fail_reason }}.
+      </Message>
+      <Message v-else-if="draft.summary" severity="secondary" :closable="false" data-testid="import-summary-audit">
+        Итог: {{ draft.summary }}
+      </Message>
+      <HrEventsBlock v-if="draft.hr_events?.events?.length" :events="draft.hr_events.events"
+                     :pending="pendingCount" applied testid="hr-audit" />
+      <ImportBatchTracking v-if="canSeeJournal" :batch-id="draft.id" />
+      <Message v-else severity="info" :closable="false">
+        Журнал переходов и аудит пакета — с правом чтения аудита.
+      </Message>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import HrEventsBlock from '../components/HrEventsBlock.vue'
+import ImportBatchTracking from '../components/ImportBatchTracking.vue'
 import ImportWizard from '../components/ImportWizard.vue'
 import { importsApi } from '../api/endpoints'
-import { importWhen, type ImportDraft } from '../domain/importBatch'
+import { importWhen, IMPORT_STEPS, type ImportDraft } from '../domain/importBatch'
+import { importTypeLabel } from '../domain/importTypes'
 import { usePageLabel } from '../composables/usePageLabel'
+import { useAuth } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuth()
+/** работа с пакетом (мастер) — право импорта; схемы матриц — ещё и право матриц */
+const canWork = computed(() => {
+  const t = draft.value?.type
+  return auth.can('ROLE_C_IMPORT') || (!!t && ['competency-schema', 'competency'].includes(t)
+    && auth.can('ROLE_U_COMPETENCY_MATRIX'))
+})
+const canSeeJournal = computed(() => auth.can('ROLE_R_AUDIT'))
+const pendingCount = computed(() => draft.value?.hr_events?.pending ?? 0)
+
 /** подпись страницы для крошек каркаса («Perf Review › Импорт данных › <направление> ›
  *  Черновик #N»); отдельной кнопки закрытия у страницы нет */
 const pageLabel = usePageLabel()
@@ -38,8 +74,19 @@ const pageLabel = usePageLabel()
 const type = computed(() => String(route.params.type || ''))
 const id = computed(() => Number(route.params.id))
 const home = computed(() => `/imports/${type.value}`)
+const directionTitle = computed(() => importTypeLabel(type.value))
 
 const draft = ref<ImportDraft | null>(null)
+
+/** «где я»: ступень мастера — номер и название по актуальным ступеням направления
+ *  (у схем ступени «Настройки» нет); аудитор читает карточку без ступеней */
+const wizardStepLabel = computed(() => {
+  if (!draft.value || !canWork.value || draft.value.status !== 'draft') return ''
+  const withSettings = ['staff', 'history'].includes(draft.value.type)
+  const steps = IMPORT_STEPS.filter((s) => s.key !== 'settings' || withSettings)
+  const n = steps.findIndex((s) => s.key === draft.value?.step)
+  return n < 0 ? '' : `${n + 1} из ${steps.length}: «${steps[n]!.label}»`
+})
 
 /** панель снимается до чтения: мёртвая ссылка (пакет удалён) не показывает прежний пакет —
  *  причину называет единый канал ошибок; ответ показывается только если адрес не ушёл */

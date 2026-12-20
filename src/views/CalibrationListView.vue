@@ -1,44 +1,115 @@
 <template>
   <div class="page">
-    <!-- форма создания сессии — отдельно от блока фильтров таблицы -->
     <div class="head-row">
-      <h1 style="margin:0">Калибровочные сессии</h1>
+      <div>
+        <h1 style="margin:0">Калибровки</h1>
+        <p class="muted small" style="margin:4px 0 0">
+          Черновики и сессии одной таблицей. Черновик — мастер «Состав → Параметры →
+          Проверка → Запуск»; сессия открывается сама в назначенные дату и время.
+        </p>
+      </div>
       <div class="head-actions">
-        <Select v-model="group" :options="groups" placeholder="Функц. группа" size="small" />
-        <Select v-model="hostId" :options="users" option-label="full_name" option-value="id"
-                placeholder="Ведущий" size="small" filter />
-        <Button label="Создать сессию" :loading="busy" @click="create" />
-        <Button icon="pi pi-sparkles" text rounded severity="secondary" aria-label="AI-пакет"
-              v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId" @click="exportAi" />
-        <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов" @select="importAi" />
+        <!-- право раньше списка (Ф2): без права калибровок ни кнопки создания, ни запроса -->
+        <Button v-if="auth.can('ROLE_C_CALIBRATION')" icon="pi pi-plus" label="Создать сессию"
+                :loading="creating" data-testid="calibration-create" @click="createDraft" />
+        <!-- AI-пакет — как работал (П2), за своим правом -->
+        <template v-if="auth.can('ROLE_U_AI_PACK')">
+          <Button icon="pi pi-sparkles" text rounded severity="secondary" aria-label="AI-пакет"
+                  v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId"
+                  data-testid="calibration-ai-export" @click="exportAi" />
+          <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов"
+                      data-testid="calibration-ai-import" @select="importAi" />
+        </template>
       </div>
     </div>
-    <!-- строка — не кнопка: открытие сессии иконкой в «Действиях» (02-TABLES) -->
-    <AppTable :value="sessions" size="small" row-key="id" table-testid="calibration"
-              data-testid="calibration-table" striped-rows>
+
+    <!-- одна таблица черновиков и сессий (К.2): lazy — страницы и сортировку грузит
+         сервер; черновики сверху даёт порядок по умолчанию -->
+    <AppTable :value="rows" size="small" row-key="key" table-testid="calibration"
+              scrollable striped-rows :loading="loading"
+              empty-text="Калибровок нет — нажмите «Создать сессию», система предложит состав по зонам цикла"
+              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
+              :load-all="loadAllRows" :first="(page - 1) * pageSize"
+              @page="onPage($event.page + 1)"
+              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
+              @sort="sort.onSort">
       <template #filters>
+        <!-- перечислимое — Select с show-clear (Т2); «все» — пустое значение -->
+        <Select v-model="status" :options="statusOptions" option-label="label" option-value="value"
+                placeholder="Статус" size="small" show-clear class="f-field"
+                data-testid="calibration-status-filter" @change="reload" />
         <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id"
                 placeholder="Цикл" size="small" show-clear class="f-field"
-                data-testid="calibration-cycle-filter" @change="loadSessions" />
+                data-testid="calibration-cycle-filter" @change="reload" />
+        <!-- свободный текст — поиск по названию/номеру (Т2) -->
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="q" placeholder="Поиск: название, номер" size="small" class="w100"
+                     data-testid="calibration-q" @input="debounced" />
+        </span>
+        <!-- «Обновить» — в блоке фильтров рядом со счётчиком (Т3), прибит при прокрутке -->
+        <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                aria-label="Обновить" v-tooltip.top="'Обновить'" data-testid="calibration-refresh"
+                @click="reload" />
       </template>
-      <Column field="title" header="Сессия" sortable />
-      <Column field="group" header="Группа" sortable />
-      <Column field="status" header="Статус" sortable>
-        <template #body="{ data: s }">
-          <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[s.status] || s.status" />
+
+      <Column field="title" header="Калибровка" sortable style="min-width: 220px">
+        <template #body="{ data: r }">
+          <b>{{ r.title }}</b>
+          <div v-if="r.kind === 'draft'" class="muted small">черновик · {{ r.buckets }} бакет(ов)</div>
+          <div v-else-if="r.group" class="muted small">{{ r.group }}</div>
         </template>
       </Column>
-      <!-- «N / M» — по числу финализированных пунктов -->
-      <Column header="Прогресс" sortable sort-field="items_final">
-        <template #body="{ data: s }">{{ s.items_final }} / {{ s.items_total }}</template>
+      <Column field="status" header="Статус" sortable style="width: 150px">
+        <template #body="{ data: r }">
+          <Tag :value="CALIB_STATUS_LABELS[r.status] || r.status"
+               :severity="CALIB_STATUS_SEVERITY[r.status] || 'secondary'"
+               :data-testid="`calibration-status-${r.id}`" />
+        </template>
       </Column>
-      <Column field="host" header="Ведущий" sortable />
-      <Column header="Действия" style="width: 52px" frozen align-frozen="right">
-        <template #body="{ data: s }">
-          <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
-                  v-tooltip.top="'Открыть карточку сессии'"
-                  :data-testid="`calibration-open-${s.id}`"
-                  @click="router.push(`/calibration/${s.id}`)" />
+      <!-- число-состава — ссылка на список (Т5): черновик — шаг «Состав» мастера,
+           сессия — очередь карточки -->
+      <Column header="Сотрудников" style="width: 120px">
+        <template #body="{ data: r }">
+          <RouterLink :to="r.kind === 'draft'
+            ? `/calibration/drafts/${r.id}/composition` : `/calibration/${r.id}`"
+                      class="ulink" :data-testid="`calibration-employees-${r.id}`">
+            {{ r.employees }}
+          </RouterLink>
+        </template>
+      </Column>
+      <!-- составная «фиксации из фиксаций» — без сортировки/фильтра (матрица Т2) -->
+      <Column header="Фиксаций" style="width: 110px">
+        <template #body="{ data: r }">
+          <span v-if="r.kind === 'session' && r.items_total">{{ r.items_fixed }} из {{ r.items_total }}</span>
+          <span v-else class="muted">—</span>
+        </template>
+      </Column>
+      <Column field="host" header="Ведущий" style="width: 180px" />
+      <!-- сервер поддерживает сортировку только по id/title/scheduled_at/status -->
+      <Column field="scheduled_at" header="Дата и время" sortable style="width: 170px">
+        <template #body="{ data: r }">{{ scheduledAtLabel(r.scheduled_at) }}</template>
+      </Column>
+      <!-- строка — не кнопка (Т4): действия значками, закреплены справа; право
+           раньше списка (Ф2): черновичные действия — только с правом калибровок -->
+      <Column header="Действия" style="width: 110px" frozen align-frozen="right">
+        <template #body="{ data: r }">
+          <!-- черновик: продолжить с подтверждённого этапа (К.1) -->
+          <Button v-if="r.kind === 'draft' && auth.can('ROLE_C_CALIBRATION')"
+                  icon="pi pi-play" text rounded size="small"
+                  severity="secondary" aria-label="Продолжить"
+                  v-tooltip.top="'Продолжить черновик'"
+                  :data-testid="`calibration-resume-${r.id}`"
+                  @click="router.push(`/calibration/drafts/${r.id}/${confirmedStep(r.confirmed_step)}`)" />
+          <Button v-else icon="pi pi-eye" text rounded size="small" severity="secondary"
+                  aria-label="Открыть" v-tooltip.top="'Открыть карточку сессии'"
+                  :data-testid="`calibration-open-${r.id}`"
+                  @click="router.push(`/calibration/${r.id}`)" />
+          <Button v-if="r.kind === 'draft' && auth.can('ROLE_C_CALIBRATION')"
+                  icon="pi pi-trash" text rounded size="small"
+                  severity="danger" aria-label="Удалить"
+                  v-tooltip.top="'Удалить черновик'"
+                  :data-testid="`calibration-delete-${r.id}`" @click="removeDraft(r)" />
         </template>
       </Column>
     </AppTable>
@@ -47,58 +118,143 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, onUnmounted, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
-import Select from 'primevue/select'
 import FileUpload from 'primevue/fileupload'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { adminApi, calibrationApi, reviewsApi } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
+import { useAppConfirm } from '../composables/useAppConfirm'
+import { useServerSort } from '../composables/useServerSort'
+import { fetchAll } from '../domain/fetchAll'
+import { CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY, confirmedStep,
+         scheduledAtLabel } from '../domain/calibration'
+import type { CalibListRow } from '../domain/calibration'
+import type { Cycle } from '../api/endpoints'
 
 const auth = useAuth()
 const toast = useToast()
 const router = useRouter()
-const sessions = ref<any[]>([])
-const cycles = ref<any[]>([])
-const users = ref<any[]>([])
+const confirmDialog = useAppConfirm()
+
+const rows = ref<CalibListRow[]>([])
+const cycles = ref<Cycle[]>([])
+const status = ref<string | null>(null)
 const cycleId = ref<number | null>(null)
-const group = ref('backend')
-const groups = ['backend', 'frontend', 'qa', 'ios', 'android', 'devops', 'management', 'other']
-const hostId = ref<number | null>(null)
-const busy = ref(false)
+const q = ref('')
+const loading = ref(false)
+const creating = ref(false)
+const page = ref(1)
+const pageSize = 50
+const total = ref(0)
+
+const statusOptions = Object.entries(CALIB_STATUS_LABELS)
+  .map(([value, label]) => ({ value, label }))
+
+let debounce: ReturnType<typeof setTimeout> | undefined
+function debounced() {
+  clearTimeout(debounce)
+  debounce = setTimeout(reload, 300)
+}
+
+function reload() {
+  page.value = 1
+  void load()
+}
+
+/** сортировка — серверная (useServerSort); третий клик снимает */
+const sort = useServerSort(reload)
+
+let loadSeq = 0
+async function load() {
+  const seq = ++loadSeq
+  loading.value = true
+  try {
+    const res = await calibrationApi.sessions({
+      status: status.value || undefined,
+      cycle_id: cycleId.value || undefined,
+      q: q.value.trim() || undefined,
+      page: page.value, page_size: pageSize,
+      ...sort.query(),
+    })
+    if (seq !== loadSeq) return
+    rows.value = res.items
+    total.value = res.total
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
+}
+
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(p: number) {
+  return calibrationApi.sessions({
+    status: status.value || undefined,
+    cycle_id: cycleId.value || undefined,
+    q: q.value.trim() || undefined,
+    page: p, page_size: pageSize,
+    ...sort.query(),
+  })
+}
+const loadAllRows = () => fetchAll(listPage, pageSize)
+
+function onPage(p: number) {
+  page.value = p
+  void load()
+}
 
 onMounted(async () => {
   cycles.value = await reviewsApi.cycles()
-  cycleId.value = cycles.value.find((c: any) => !['closed', 'imported'].includes(c.stage))?.id || null
-  await loadSessions()
-  if (auth.can('ROLE_R_USERS')) {
-    users.value = await adminApi.users()
-  }
+  cycleId.value = cycles.value.find((c) => !['closed', 'imported'].includes(c.stage))?.id || null
+  await load()
 })
+onUnmounted(() => clearTimeout(debounce))
 
-async function loadSessions() {
-  sessions.value = await calibrationApi.sessions(cycleId.value || undefined)
+/** «Создать сессию»: цикл из фильтра либо выбор активного — черновик рождается
+ *  с предложением состава, мастер открывается на шаге «Состав» */
+async function createDraft() {
+  let cycle = cycleId.value
+  if (!cycle) {
+    const active = cycles.value.filter((c) => !['closed', 'imported'].includes(c.stage))
+    if (!active.length) {
+      toast.add({ severity: 'warn', summary: 'Нет активного цикла — создать сессию нельзя', life: 6000 })
+      return
+    }
+    const picked = await confirmDialog.ask({
+      header: 'Цикл для калибровки',
+      message: 'Черновик собирает состав из участников цикла — выберите цикл.',
+      choices: active.map((c) => ({ label: c.name, value: String(c.id) })),
+      okLabel: 'Создать черновик',
+    })
+    if (picked === null) return
+    cycle = Number(picked)
+  }
+  creating.value = true
+  try {
+    const draft = await calibrationApi.createDraft(cycle)
+    await router.push(`/calibration/drafts/${draft.id}/composition`)
+  } finally {
+    creating.value = false
+  }
 }
 
-async function create() {
-  if (!cycleId.value || !hostId.value) {
-    toast.add({  severity: 'warn', summary: 'Выберите цикл и ведущего', life: 6000 })
-    return
-  }
-  busy.value = true
-  try {
-    await calibrationApi.createSession({
-      cycle_id: cycleId.value, group: group.value, host_user_id: hostId.value, participant_ids: [],
-    })
-    await loadSessions()
-    toast.add({  severity: 'success', summary: 'Сессия создана', life: 4000 })
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
+/** удаление черновика — с подтверждением (Ф4); запущенный сервер не отдаёт (409) */
+async function removeDraft(r: CalibListRow) {
+  const ok = await confirmDialog.ask({
+    header: `Удалить черновик #${r.id}?`,
+    message: `«${r.title}» и его состав (${r.employees} сотрудн.) будут удалены. `
+      + 'Запись останется в журнале переходов.',
+    okLabel: 'Удалить',
+    danger: true,
+  })
+  if (ok === null) return
+  await calibrationApi.deleteDraft(r.id)
+  toast.add({ severity: 'success', summary: 'Черновик удалён', life: 4000 })
+  await load()
 }
 
 async function exportAi() {
@@ -106,16 +262,12 @@ async function exportAi() {
   downloadBlob(await calibrationApi.aiExport(cycleId.value), `ai-pack-cycle${cycleId.value}.xlsx`)
 }
 
-async function importAi(ev: any) {
+async function importAi(ev: { files: File[] }) {
   const file = ev.files[0]
-  try {
-    const r = await calibrationApi.aiImport(file)
-    const conflicts = (r.conflicts as unknown[])?.length || 0
-    toast.add({  severity: conflicts ? 'warn' : 'success',
-      summary: `AI-ответы: ${r.imported} импортировано, конфликтов ${conflicts}`, life: 4000 })
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Ошибка импорта', detail: errMsg(e), life: 8000 })
-  }
+  const r = await calibrationApi.aiImport(file)
+  const conflicts = (r.conflicts as unknown[])?.length || 0
+  toast.add({ severity: conflicts ? 'warn' : 'success',
+    summary: `AI-ответы: ${r.imported} импортировано, конфликтов ${conflicts}`, life: 4000 })
 }
 
 function downloadBlob(blob: Blob, name: string) {
@@ -127,6 +279,8 @@ function downloadBlob(blob: Blob, name: string) {
 </script>
 
 <style scoped>
-.head-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .head-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ulink { color: var(--t-primary); text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 </style>

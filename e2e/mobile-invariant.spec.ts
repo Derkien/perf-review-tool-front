@@ -19,7 +19,7 @@ const ADMIN_SECTIONS = [
   '/admin/schemas-coverage', '/admin/assessors', '/admin/reassessment',
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
   '/admin/state-machines', '/admin/state-machines/review_cycle',
-  '/admin/activity', '/admin/audit', '/admin/incoming', '/admin/hr-decisions',
+  '/admin/activity', '/admin/audit', '/admin/hr-decisions',
   '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
   '/admin/positions', '/admin/amt', '/admin/cycle-launch',
 ]

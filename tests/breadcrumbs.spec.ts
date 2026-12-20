@@ -6,6 +6,8 @@ import { homeForAuth, trailFor } from '../src/layouts/breadcrumbs'
  * странице»): «Perf Review» → раздел → страница; таблицы разделов — routeTitles и
  * adminMenu. Последняя крошка — название страницы без ссылки (нет подписи —
  * «Карточка»); стартовая страница пользователя тропы не имеет (это решает каркас).
+ * Раздел в крошке — всегда пункт меню (Н6): /imports, /notifications, /errors —
+ * пункты единого меню.
  */
 
 const can = (p: string) => p === 'ROLE_R_DASHBOARD'
@@ -45,13 +47,27 @@ describe('trailFor: разделы вне админки', () => {
     // подписи ещё нет (данные грузятся) — «Карточка»
     expect(trailFor('/staff/17', HOME, null)[2]!.label).toBe('Карточка')
   })
+
+  it('страница направления импорта: «Perf Review › Импорт данных › <направление>»', () => {
+    expect(trailFor('/imports/staff', HOME, 'Кадровая матрица')).toEqual([
+      { label: 'Perf Review', to: HOME }, { label: 'Импорт данных', to: '/imports' },
+      { label: 'Кадровая матрица' }])
+  })
+
+  it('страница пакета импорта: «Perf Review › Импорт данных › <пакет>» — раздел, пункт меню, затем подпись (Н4)', () => {
+    expect(trailFor('/imports/staff/12', HOME, 'Черновик #12')).toEqual([
+      { label: 'Perf Review', to: HOME }, { label: 'Импорт данных', to: '/imports' },
+      { label: 'Черновик #12' }])
+    // подписи нет — «Карточка»
+    expect(trailFor('/imports/traffic/7', HOME, null)[2]!.label).toBe('Карточка')
+  })
 })
 
 describe('trailFor: админка', () => {
   it('страница раздела — названием раздела (SECTION_LABELS): /admin/positions → «Должности»', () => {
     expect(trailFor('/admin/positions', HOME, null)).toEqual([
       { label: 'Perf Review', to: HOME }, { label: 'Должности', to: '/admin/positions' }])
-    expect(trailFor('/admin/incoming', HOME, null)[1]!.label).toBe('Пакеты импорта')
+    expect(trailFor('/admin/audit', HOME, null)[1]!.label).toBe('Аудит изменений')
   })
 
   it('карточка сущности и мастер — третьей крошкой с подписью страницы', () => {
@@ -68,5 +84,5 @@ describe('trailFor: админка', () => {
 it('неизвестный адрес — только корень; фильтры и хвосты пути в тропу не попадают', () => {
   expect(trailFor('/nowhere', HOME, null)).toEqual([{ label: 'Perf Review', to: HOME }])
   // страница внутри раздела остаётся страницей сущности, что бы ни было в хвосте
-  expect(trailFor('/admin/incoming/12/extra', HOME, null)).toHaveLength(3)
+  expect(trailFor('/admin/positions/12/extra', HOME, null)).toHaveLength(3)
 })

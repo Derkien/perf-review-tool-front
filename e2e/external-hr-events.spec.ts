@@ -13,11 +13,11 @@ import { ImportsPage } from './pages/ImportsPage'
 /**
  * Внешние кадровые события (change external-hr-events) — путь заказчика. Книга без
  * линейного руководителя: предпросмотр называет события и последствия по каждому
- * месту («что будет»), применение исполняет их — карточка пакета в «Входящих
- * изменениях» показывает «что сделано» переходами и аудитом со ссылкой на пакет.
- * Место в ручном приводе: последствие уходит в очередь «Ждут решения», администратор
- * применяет его оттуда. «Заменить во всех местах» — процедура по сотруднику с
- * карточки до прихода кадра.
+ * месту («что будет»), применение исполняет их — страница пакета в разделе «Импорт
+ * данных» показывает «что сделано» по каждому месту, журнал переходов и аудит —
+ * вкладками. Место в ручном приводе: последствие уходит в очередь «Ждут решения»
+ * («Решения по событиям»), администратор применяет его оттуда. «Заменить во всех
+ * местах» — процедура по сотруднику с карточки до прихода кадра.
  *
  * Мир спек готовит себе сам: отдельная тестовая ветка (направление → отдел →
  * команда) с тестовыми именами и тремя сессиями под двумя утверждающими. Сцены
@@ -37,7 +37,7 @@ const AUTO = { approver: 'auto', subject_sessions: 'auto' }
 
 type Preview = { batch_id: number; hr_events: { events: unknown[]; pending: number } | null }
 type Decision = { id: number; status: string; employee_id: number }
-type IncomingRow = { id: number; events: number; pending: number; transitions: number; audit: number }
+type ImportRow = { id: number; events: number; pending: number }
 type World = { boss: number; emp1: number; emp2: number; emp3: number; s1: number; s2: number; s3: number }
 
 /** штатный импорт кадровой матрицы через API (деактивация — по флагу); ответ предпросмотра */
@@ -73,11 +73,11 @@ async function launch(r: APIRequestContext, auth: Auth, employee: number, approv
   return ((await res.json()) as { id: number }).id
 }
 
-/** строка пакета из списка «Входящих изменений» — счётчики записей со ссылкой на пакет */
-async function incomingRow(r: APIRequestContext, auth: Auth, batchId: number) {
-  const res = await r.get('/api/v1/admin/incoming', { headers: auth })
-  expect(res.status(), 'список входящих пакетов').toBe(200)
-  return ((await res.json()) as IncomingRow[]).find((b) => b.id === batchId)!
+/** строка пакета из единой таблицы импорта — события пакета и ждущие решения счётчиком */
+async function importsRow(r: APIRequestContext, auth: Auth, batchId: number) {
+  const res = await r.get('/api/v1/imports', { headers: auth })
+  expect(res.status(), 'список пакетов импорта').toBe(200)
+  return ((await res.json()) as ImportRow[]).find((b) => b.id === batchId)!
 }
 
 /** режимы мест — общая настройка; окно ручного привода держим только на время сцены */
@@ -161,45 +161,44 @@ test.describe.serial('Внешние кадровые события (change ext
         `утверждающий сессии ${sid}`).toBe(BOSS_NAME)
     }
 
-    // список «Пакетов импорта»: строка пакета — счётчики событий и записей со ссылкой на пакет
-    const row = await incomingRow(request, auth, batch)
-    expect(row.events).toBe(2)
+    // единый раздел «Импорт данных»: строка пакета — файл и автор; события пакета —
+    // счётчиком по API; счётчики журналов видит карточка, таблица их не дублирует
+    const row = await importsRow(request, auth, batch)
+    expect(row.events, 'кадровые события пакета').toBe(2)
     expect(row.pending).toBe(0)
-    expect(row.audit, 'записи аудита со ссылкой на пакет').toBeGreaterThan(0)
     const incoming = new IncomingPage(page)
     await incoming.open()
     const line = incoming.batchRow(batch)
     await expect(line).toContainText('staff-hr-no-lead.xlsx')
     await expect(line).toContainText(USERS.admin.email)
-    await expect(line).toContainText(`переходы ${row.transitions} · аудит ${row.audit}`)
-    await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
-    await shot(page, '03-incoming-list')
+    await shot(page, '03-imports-list')
 
-    // карточка пакета: «что сделано» по каждому месту (вкладка «События и решения») + аудит
+    // страница пакета: «что сделано» по каждому месту (ступень «Результат») + аудит
     // переименования утверждающего (вкладка «Аудит» — грузится при открытии)
     await incoming.openCard(batch)
-    await expect(incoming.card).toContainText(`Пакет #${batch} — Кадровая матрица`)
+    await expect(incoming.cardTitle).toHaveText(`Пакет #${batch}`)
+    await expect(incoming.cardMeta).toContainText('staff-hr-no-lead.xlsx')
+    await expect(incoming.cardMeta).toContainText('Кадровая матрица')
     await expect(incoming.cardEvents.getByTestId('hr-event-deactivated')).toContainText('Хрлид Лид')
     await expect(incoming.cardEvents.getByTestId('hr-effect-approver-status').first()).toHaveText('выполнено')
     await expect(incoming.cardEvents.getByTestId('hr-events-pending')).toHaveCount(0)
-    await expect(incoming.card.getByTestId('batch-decisions')).toHaveCount(0)
     await expect(page.getByTestId('batch-audit')).toHaveCount(0)
     await shot(page, '04-batch-card')
     await incoming.tab('Аудит').click()
-    await expect(page).toHaveURL(/\/admin\/incoming\/\d+\?tab=audit/)
+    await expect(page).toHaveURL(new RegExp(`/imports/staff/${batch}$`))
     await expect(page.getByTestId('batch-audit').locator('tbody tr').filter({ hasText: 'reassign-approver' }))
       .toHaveCount(2)
-    // на вкладке одна таблица: событий и решений здесь нет
-    await expect(incoming.cardEvents).toHaveCount(0)
+    // вкладки ленивые: у активной «Аудит» журнала переходов в DOM нет
+    await expect(page.getByTestId('import-tracking-journal')).toHaveCount(0)
     await shot(page, '04b-batch-card-audit')
-    // карточка пакета не грузит чужое: панели разделов живут в DOM одновременно, и id
+    // страница пакета не грузит чужое: панели разделов живут в DOM одновременно, и id
     // из адреса когда-то заводил скрытой панели «Запуски» запрос чужого запуска (live 19.12)
-    await expect(page.getByTestId('incoming-card')).toContainText(`Пакет #${batch} — Кадровая матрица`)
+    await expect(incoming.cardTitle).toHaveText(`Пакет #${batch}`)
     await page.waitForLoadState('networkidle')
     await expect(toast(page).locator('.p-toast-message-error')).toHaveCount(0)
   })
 
-  test('ручной привод: последствие места уходит в «Решения по событиям», исполняется из карточки пакета; назад — список перечитан', async ({ page, request }) => {
+  test('ручной привод: последствие уходит в «Решения по событиям», применяется из очереди; страница пакета называет сделанное', async ({ page, request }) => {
     // деактивация сотрудника с открытой сессией: место «Сессии деактивированного» — ручной привод
     await setModes(request, auth, { approver: 'auto', subject_sessions: 'manual' })
     let batch: number
@@ -223,32 +222,28 @@ test.describe.serial('Внешние кадровые события (change ext
       await expect(incoming.pendingDecisions.locator(`[data-testid="hr-decision-apply-${decision.id}"]`)).toHaveText('')
       await shot(page, '05-pending-decision')
 
-      // из очереди — в карточку пакета (ссылка на пакет): «Решения по пакету» на вкладке
-      // «События и решения» — применить оттуда; последствие закрыто
+      // из очереди — на страницу пакета (ссылка на пакет единого раздела импорта):
+      // снимок «что сделано» — на момент применения, ждущее последствие названо так,
+      // как было при применении; текущее состояние решения — в очереди
       await incoming.pendingDecisions.getByTestId('hr-decision-batch').click()
-      await incoming.card.waitFor()
-      await expect(incoming.card.getByTestId('batch-decisions')).toContainText('Хрпетров Пётр')
-      await incoming.applyDecision(decision.id, incoming.card)
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${batch}$`))
+      await expect(incoming.cardTitle).toHaveText(`Пакет #${batch}`)
+      await expect(incoming.cardEvents.getByTestId('hr-event-deactivated')).toContainText('Хрпетров Пётр')
+      await expect(incoming.cardEvents.getByTestId('hr-effect-subject_sessions-status')).toHaveText('ждёт решения')
+      await shot(page, '06-batch-card-pending')
+      // назад — крошка-родитель «Импорт данных» (пришли из очереди — переход к списку)
+      await new LayoutPage(page).goBackToParent()
+      await expect(page).toHaveURL(/\/imports\/?$/)
+      await expect(incoming.batches).toBeVisible()
+
+      // решение — из очереди: подтверждение модалкой → запрос с id решения; очередь
+      // перечитана — закрытых решений в ней нет (только ждущие)
+      await incoming.openDecisions()
+      await incoming.applyDecision(decision.id)
       await expect(toast(page)).toContainText('Решение применено')
-      await expect(incoming.cardEvents.getByTestId('hr-event-deactivated').getByTestId('hr-effect-subject_sessions-status'))
-        .toHaveText('решение применено')
-      await expect(incoming.card.getByTestId(`hr-decision-status-${decision.id}`)).toHaveText('применено')
-      // «ждёт решений» — по текущим решениям, не по снимку пакета на момент применения
-      await expect(incoming.cardEvents.getByTestId('hr-events-pending')).toHaveCount(0)
-      await expect(page.getByTestId('incoming-card-pending')).toHaveCount(0)
-      await shot(page, '06-batch-card-decision-applied')
+      await incoming.expectPending(0)
       expect((await sessions(request, auth, world.emp2)).find((s) => s.id === world.s2)?.status,
         'сессия деактивированного').toBe('annulled')
-
-      // назад — крошка-родитель «Пакеты импорта» (пришли из очереди решений — переход
-      // к списку; вкладка живёт в KeepAlive): строка пакета перечитана — найдено на
-      // live 19.12: список стоял старый
-      await new LayoutPage(page).goBackToParent()
-      await expect(page).toHaveURL(/\/admin\/incoming$/)
-      await expect(incoming.batches).toBeVisible()
-      await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
-      await incoming.openDecisions()
-      await incoming.expectPending(0)
     } finally {
       await setModes(request, auth, AUTO)
     }

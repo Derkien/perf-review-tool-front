@@ -264,7 +264,8 @@ describe('RightsMatrix: глобальный поиск и валидаторы'
     await settle()
     const staff = w.find('[data-testid="right-where-ROLE_R_STAFF"]')
     expect(staff.attributes('href')).toBe('/staff')
-    expect(staff.text()).toBe('Сотрудники')
+    // путь называет группу меню — как до раздела дойти кликами (Н6)
+    expect(staff.text()).toBe('Организация → Сотрудники')
     const salary = w.find('[data-testid="right-where-ROLE_V_SALARY_ANY"]')
     expect(salary.exists()).toBe(false)
     expect(w.find('[data-testid="rights-matrix"]').text())
@@ -338,7 +339,7 @@ describe('RightsMatrix: черновик, сохранение и отмена',
     const text = modal.text()
     expect(text).toContain('сотрудник (12 пользователей):')
     expect(text).toContain('потеряют: Список сотрудников')
-    expect(text).toContain('пропадут: Сотрудники')
+    expect(text).toContain('пропадут: Организация → Сотрудники')
     expect(text).not.toContain('ROLE_')
 
     const ok = modal.findAll('button').find((b) => b.text() === 'Сохранить')!

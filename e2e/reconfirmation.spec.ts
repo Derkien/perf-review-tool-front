@@ -251,10 +251,13 @@ test('снятие → повторное подтверждение → воз�
     const attention = ((await (await request.get('/api/v1/notifications/unread-count',
       { headers: auth })).json()) as { registry_attention?: number }).registry_attention
     expect(attention, 'soft-версия без способного — на значке').toBeGreaterThanOrEqual(1)
-    const adminItem = page.locator('ul.menu a').filter({ hasText: 'Админ' })
-    await expect(adminItem.locator('.menu-badge')).toHaveText(String(attention))
+    // единое меню (change ui-rules-guard): значок — на пункте «Матрицы компетенций»
+    // группы «Админ: компетенции»; группа свёрнута — содержимое скрыто (v-show)
+    await page.getByRole('button', { name: 'Админ: компетенции' }).click()
+    const matrixItem = page.getByRole('treeitem', { name: 'Матрицы компетенций', exact: true })
+    await expect(matrixItem.locator('.menu-badge')).toHaveText(String(attention))
     await shot('11-badge')
-    await adminItem.click()
+    await matrixItem.click()
     await expect(page).toHaveURL(/#\/admin\/schemas\?attention=1$/)
     const problemRow = schemas.matrixRow(softGroup.specialty, 'soft')
     await expect(problemRow).toHaveClass(/row-attention/)

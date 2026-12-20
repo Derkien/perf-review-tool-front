@@ -119,10 +119,16 @@ const ANALYTICS = () => ({
 })
 
 const SESSION_ITEM = () => ({
-  id: 5, title: 'Сессия бэкенд', status: 'voting', host_user_id: 99,
-  participant_ids: [1, 2], closed_at: null, close_summary: '',
-  items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'A',
-            status: 'final', final_letter: 'B', borderline_flag: null, comment: 'ок' }],
+  id: 5, cycle_id: 3, group: 'backend', title: 'Сессия бэкенд', status: 'in_progress',
+  host_user_id: 99, host: 'Хостов Хост', scheduled_at: null, assessed_type_ids: [1, 2],
+  finalizing_since_at: null, draft_id: null,
+  participants: [{ user_id: 1, name: 'Админ', source: 'added' }],
+  items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'A', order_no: 0,
+            status: 'final', my_vote: 'B', votes_count: 1, final_letter: 'B',
+            borderline_flag: null, comment: 'ок', fixed_letter: null, fixed_flag: null,
+            fixed_comment: null, fixed_by_user_id: null, fixed_by: '', fixed_at: null,
+            viewed: false }],
+  closed_at: null, close_summary: null,
 })
 
 const SCHEMAS = () => ({
@@ -199,6 +205,8 @@ vi.mock('../src/api/endpoints', () => ({
   calibrationApi: {
     detail: vi.fn(async () => SESSION_ITEM()),
     pack: vi.fn(async () => ({})),
+    progress: vi.fn(async () => ({ viewed: 0, total: 1 })),
+    markViewed: vi.fn(async () => ({ ok: true })),
     analytics: vi.fn(async () => ANALYTICS()),
   },
 }))
@@ -479,13 +487,10 @@ describe('SessionReviewDialog — пункт поиском, тип выборо
 
 describe('CalibrationSessionView — голосующий поиском, направление выбором', () => {
   it('фильтры сужают аналитику, снятие возвращает', async () => {
-    signIn(['ROLE_R_CALIBRATION'])
+    signIn(['ROLE_R_CALIBRATION_ANALYTICS', 'ROLE_V_REVIEW_RESULT'])
+    // аналитика — вкладкой (?tab=analytics), открывается она загрузкой самой (Ф2)
+    route.query = { tab: 'analytics' }
     const w = mount(CalibrationSessionView, { global: { stubs: { teleport: true } } })
-    await settle()
-    // аналитика открывается действием «Аналитика голосований» — в тесте заполняем
-    // напрямую, как в calibration-session.spec
-    const vm = w.vm as unknown as { analytics: unknown }
-    vm.analytics = await calibrationApi.analytics('5')
     await settle()
     expect(rows(w, 'calibration-analytics')).toHaveLength(2)
     await pick(w, 'calibration-group-filter', 'frontend')
@@ -495,6 +500,7 @@ describe('CalibrationSessionView — голосующий поиском, нап
     expect(rows(w, 'calibration-analytics')).toHaveLength(1)
     await el(w, 'calibration-voter-q').setValue('')
     expect(rows(w, 'calibration-analytics')).toHaveLength(2)
+    route.query = {}
   })
 })
 

@@ -1,4 +1,4 @@
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteLocationGeneric } from 'vue-router'
 import { useAuth } from '../stores/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { ADMIN_ENTRY_PERMS } from '../layouts/adminMenu'
@@ -35,19 +35,43 @@ const routes = [
         meta: { perm: 'ROLE_V_REVIEW_RESULT' } },
       { path: 'calibration/:id', component: () => import('../views/CalibrationSessionView.vue'),
         meta: { perm: 'ROLE_V_REVIEW_RESULT' } },
+      // мастер черновика калибровочной сессии (change calibration-session-management):
+      // ступень — третий сегмент адреса; черновик открывается на подтверждённом этапе
+      // (его помнит сервер); создавать сессию можно только отсюда
+      { path: 'calibration/drafts/:id/:step(\\w+)?',
+        component: () => import('../components/CalibrationDraftWizard.vue'),
+        meta: { perm: 'ROLE_C_CALIBRATION' } },
       { path: 'decisions', component: () => import('../views/DecisionsView.vue'),
         meta: { perm: 'ROLE_R_DECISION_ANY' } },
       { path: 'nominations', component: () => import('../views/NominationsView.vue'),
         meta: { perm: 'ROLE_R_NOMINATION' } },
-      // импорт данных: /imports — перечень направлений, /imports/<тип> — страница
-      // направления (загрузка, черновики, пакеты), /imports/<тип>/<id> — страница
-      // пакета (мастер импорта; ui-rules-guard «Сущность — отдельная страница»)
+      // импорт данных: /imports — единая точка входа (загрузка + одна таблица пакетов
+      // всех направлений, change ui-rules-guard), /imports/<тип> — страница направления,
+      // /imports/<тип>/<id> — страница пакета (мастер импорта; «Сущность — отдельная
+      // страница»). Реестр пакетов читают и импортёры, и аудит (право раньше списка)
       { path: 'imports', component: () => import('../views/ImportsView.vue'),
-        meta: { perm: 'ROLE_C_IMPORT' } },
+        meta: { perm: ['ROLE_C_IMPORT', 'ROLE_R_AUDIT'] } },
       { path: 'imports/:type', component: () => import('../views/ImportDirectionView.vue'),
-        meta: { perm: 'ROLE_C_IMPORT' } },
+        meta: { perm: ['ROLE_C_IMPORT', 'ROLE_R_AUDIT'] } },
       { path: 'imports/:type/:id', component: () => import('../views/ImportBatchView.vue'),
-        meta: { perm: 'ROLE_C_IMPORT' } },
+        meta: { perm: ['ROLE_C_IMPORT', 'ROLE_R_AUDIT'] } },
+      // старые адреса реестра пакетов — единый раздел «Импорт данных» (change
+      // ui-rules-guard): список — в перечень; карточка — по типу пакета (тип резолвит
+      // один запрос до монтирования — vue-router async redirect не ждёт, guard ждёт);
+      // нечитаемый пакет — перечень своего раздела
+      { path: 'admin/incoming', redirect: { path: '/imports' } },
+      { path: 'admin/incoming/:id',
+        component: () => import('../views/ImportsView.vue'),
+        beforeEnter: async (to: RouteLocationGeneric) => {
+          const { incomingApi } = await import('../api/endpoints')
+          const id = Number(to.params.id)
+          try {
+            const batch = await incomingApi.card(id)
+            return `/imports/${batch.type}/${id}`
+          } catch {
+            return '/imports'
+          }
+        } },
       // третий сегмент — сущность внутри раздела: запуск (/admin/reassessment/12,
       // мастер запуска — /admin/reassessment/new)
       { path: 'admin/:section?/:id?',

@@ -36,13 +36,20 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
       author: { id: 2, name: 'Рукля Рукля Рукляевна' },
       created_at: '2026-12-19T09:00:00', updated_at: '2026-12-20T10:00:00',
       launched_at: '2026-12-20T10:00:00', cycle_id: 44, employees: 25,
-      summary: { employees: 25, out_of_scope: 6, excluded: 1 },
+      summary: {
+        employees: 25, out_of_scope: 6, excluded: 1,
+        // снимок проверки на момент запуска: поимённо с именами на тот момент
+        check: { blocking: [],
+                 warnings: [{ code: 'no_peers', text: 'Нет пиров — 1: Бэкендов Борис',
+                              count: 1, employees: [{ id: 102, name: 'Бэкендов Борис' }] }] },
+      },
       params: {
         selection: { org_unit_ids: [1], functional_groups: [], grades: [],
                      position_ids: [], employee_ids: [105] },
         excluded: [{ employee_id: 106, reason: 'новичок, меньше трёх месяцев' }],
         settings: { name: 'H1 2027', period_start: '2027-01-01', period_end: '2027-06-30',
-                    stage_deadlines: { 'self-review': '2027-02-01' }, prev_cycle_id: 7 },
+                    stage_deadlines: { 'self-review': '2027-02-01' } },
+        confirmed_step: 'settings',
       },
       cycle: { id: 44, name: 'H1 2027', stage: 'preparation',
                period_start: '2027-01-01', period_end: '2027-06-30',
@@ -78,6 +85,29 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
     })),
     launch: vi.fn(async () => ({ launch_id: 900, cycle_id: 44,
                                  employees: 2, out_of_scope: 5, excluded: 0 })),
+    // списки запуска (карточка): состав с фасетами, исключённые с причинами,
+    // вне состава; числа совпадают с summary карточки (25/6/1)
+    people: vi.fn(async (_id: number, params: { group?: string; q?: string | null }) => {
+      const person = (id: number, name: string, reason: string | null = null) =>
+        ({ employee_id: id, name, reason, org_unit: 'Платформа', org_unit_id: 1,
+           grade: 'Средний', functional_group: 'backend', position: 'Ведущий разработчик' })
+      const facets = { org_units: [{ id: 1, name: 'Платформа', count: 2 }],
+                       grades: [{ grade: 'Средний', count: 1 }, { grade: 'Младший', count: 1 }],
+                       functional_groups: [{ name: 'backend', count: 2 }], reasons: [] }
+      if (params.group === 'excluded') {
+        return { total: 1, facets: { ...facets,
+                     reasons: [{ reason: 'новичок, меньше трёх месяцев', count: 1 }] },
+                 rows: [person(106, 'Активов Акт Активович', 'новичок, меньше трёх месяцев')] }
+      }
+      if (params.group === 'out_of_scope') {
+        return { total: 6, facets, rows: [person(103, 'Доднов Дод Додонович',
+                                                 'вне состава запуска')] }
+      }
+      const rows = [person(101, 'Тестов Тест Тестович'), person(102, 'Бэкендов Борис')]
+      const q = (params.q || '').trim().toLowerCase()
+      return { total: q ? rows.filter((r) => r.name.toLowerCase().includes(q)).length : 25,
+               facets, rows: q ? rows.filter((r) => r.name.toLowerCase().includes(q)) : rows }
+    }),
   }
   return { launchMock, confirmAsk, toastAdd, push, replace }
 })
@@ -336,7 +366,7 @@ describe('CycleLaunchCard: карточка запуска', () => {
     pageLabel.value = null
   })
 
-  it('запущенный: GET с id, настройки цикла, числа состава, ссылка на дашборд', async () => {
+  it('запущенный: блоки состояния, состава-ссылок, настроек, снимка проверки; всё ссылается', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
@@ -346,20 +376,107 @@ describe('CycleLaunchCard: карточка запуска', () => {
     expect(w.find('[data-testid="cycle-launch-status"]').text()).toBe('Запущен')
     expect(w.find('[data-testid="cycle-launch-meta"]').text())
       .toContain('Запустил: Рукля Рукля Рукляевна')
-    // настройки: период, дедлайны стадий, предыдущий цикл
+
+    // цикл: стадия словом и что происходит сейчас (К5)
+    expect(w.find('[data-testid="cycle-launch-stage"]').text()).toBe('подготовка')
+    expect(w.find('[data-testid="cycle-launch-stage-hint"]').text()).toContain('Состав зафиксирован')
+
+    // состав: числа-ссылки на вкладки списков (Т5 — фильтр в адресе;
+    // стаб RouterLink печатает объект `to` JSON-ом — сверяем содержимое)
+    expect(w.find('[data-testid="cycle-launch-employees"]').text()).toBe('25')
+    expect(w.find('[data-testid="cycle-launch-employees"]').attributes('href'))
+      .toContain('"tab":"composition"')
+    expect(w.find('[data-testid="cycle-launch-out"]').text()).toBe('6')
+    expect(w.find('[data-testid="cycle-launch-out"]').attributes('href'))
+      .toContain('"tab":"out"')
+    expect(w.find('[data-testid="cycle-launch-excluded-count"]').text()).toBe('1')
+    expect(w.find('[data-testid="cycle-launch-excluded-count"]').attributes('href'))
+      .toContain('"tab":"excluded"')
+    // разбивка: «значение — число», клик — состав с фильтром в адресе
+    const facet = w.find('[data-testid="cycle-launch-composition"]').findAll('a')
+      .find((a) => a.text() === 'Платформа')!
+    const facetTo = JSON.parse(facet.attributes('href')!) as { query: Record<string, string> }
+    expect(facetTo.query.tab).toBe('composition')
+    expect(facetTo.query.org_unit).toBe('1')
+
+    // настройки: период, дедлайны; «Предыдущий цикл» из карточки убран (CL5)
     const settings = w.find('[data-testid="cycle-launch-settings"]').text()
     expect(settings).toContain('2027-01-01 — 2027-06-30')
     expect(settings).toContain('сбор ачивок: до 2027-02-01')
-    expect(settings).toContain('#7')
-    // состав — числами summary
-    expect(w.find('[data-testid="cycle-launch-employees"]').text()).toBe('25')
-    expect(w.find('[data-testid="cycle-launch-composition"]').text()).toContain('6')
-    // результат проверки на момент запуска: сервер не пускает блокирующие
-    expect(w.find('[data-testid="cycle-launch-check"]').text()).toContain('блокирующих проблем — 0')
+    expect(settings).not.toContain('#7')
+    expect(settings).not.toContain('Предыдущий')
+
+    // снимок проверки при запуске: предупреждение поимённо, ссылка в карточку
+    const check = w.find('[data-testid="cycle-launch-check"]')
+    expect(check.find('[data-testid="cycle-launch-check-warning"]').text()).toContain('Нет пиров')
+    const person = check.find('[data-testid="cycle-launch-check-warning"] a')
+    expect(person.attributes('href')).toBe('/staff/102')
+    expect(person.attributes('target')).toBe('_blank')
+    expect(person.text()).toBe('Бэкендов Борис')
+
     // ссылка на дашборд — RouterLink (стаб печатает адрес `to` в href)
     expect(w.find('[data-testid="cycle-launch-dashboard"]').attributes('href')).toBe('/dashboard')
     // крошка называет имя цикла
     expect(labelFor(routeMock.path)).toBe('H1 2027')
+    w.unmount()
+  })
+
+  it('вкладки списков: состав — люди со ссылками; исключённые — с причинами (адрес ?tab=)', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    // вкладка «Состав» по умолчанию — люди со ссылками в карточки (CL1)
+    const row = w.find('[data-testid="cl-composition-rows"] tbody tr')
+    const person = row.find('a')
+    expect(person.attributes('href')).toBe('/staff/101')
+    expect(person.attributes('target')).toBe('_blank')
+    expect(row.text()).toContain('Тестов Тест Тестович')
+    expect(row.text()).toContain('Платформа')
+    // переключение вкладки — в адресе (?tab=)
+    await w.find('[data-testid="cl-people-excluded"]').trigger('click')
+    await settle()
+    expect(replace).toHaveBeenCalledWith({ path: routeMock.path, query: { tab: 'excluded' } })
+    // исключённые — поимённо с причиной
+    const excludedRow = w.find('[data-testid="cl-excluded-rows"] tbody tr')
+    expect(excludedRow.text()).toContain('Активов Акт Активович')
+    expect(excludedRow.text()).toContain('новичок, меньше трёх месяцев')
+    // вкладка «вне состава» — с пометкой запуска
+    await w.find('[data-testid="cl-people-out"]').trigger('click')
+    await settle()
+    const outRow = w.find('[data-testid="cl-out-rows"] tbody tr')
+    expect(outRow.text()).toContain('вне состава запуска')
+    w.unmount()
+  })
+
+  it('фасет-ссылка открывает состав с фильтром из адреса; поиск сужает по серверу', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    routeMock.query = { tab: 'composition', org_unit: '1' }
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    expect(cycleLaunchApi.people).toHaveBeenCalledWith(301, expect.objectContaining({
+      group: 'composition', org_unit_id: 1, offset: 0, limit: 50 }))
+    // поиск по ФИО уходит на сервер
+    vi.mocked(cycleLaunchApi.people).mockClear()
+    await w.find('[data-testid="cl-people-q"]').setValue('борисов')
+    await settle(400)
+    expect(cycleLaunchApi.people).toHaveBeenLastCalledWith(301, expect.objectContaining({
+      q: 'борисов' }))
+    w.unmount()
+  })
+
+  it('запуск без снимка проверки (до 21.12) — честная строка вместо снимка', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    launchMock.card.mockResolvedValueOnce({
+      ...(await launchMock.card()),
+      summary: { employees: 25, out_of_scope: 6, excluded: 1, check: null },
+    } as CycleLaunchCardData)
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.find('[data-testid="cycle-launch-check-legacy"]').text())
+      .toContain('не сохранялся')
     w.unmount()
   })
 
@@ -419,7 +536,8 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     expect(cycleLaunchApi.createDraft).toHaveBeenCalledWith({
       selection: { org_unit_ids: [], functional_groups: [], grades: [], position_ids: [], employee_ids: [] },
       excluded: [],
-      settings: { name: '', period_start: null, period_end: null, stage_deadlines: {}, prev_cycle_id: null },
+      settings: { name: '', period_start: null, period_end: null, stage_deadlines: {} },
+      confirmed_step: null,
     })
     expect(replace).toHaveBeenCalledWith({ query: { draft: '900' } })
     // состав виден сразу: пустая выборка — «К проверке» закрыт с объяснением
@@ -506,7 +624,8 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
                      position_ids: [], employee_ids: [] },
         excluded: [],
         settings: { name: '', period_start: null, period_end: null,
-                    stage_deadlines: {}, prev_cycle_id: null },
+                    stage_deadlines: {} },
+        confirmed_step: null,
       },
     } as CycleLaunchCardData)
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
@@ -548,15 +667,15 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
         .find((c) => c.attributes('data-testid') === testid)!
         .vm.$emit('update:modelValue', d)
     }
-    pickDate('cl-period-start', new Date(2027, 5, 1))
-    pickDate('cl-period-end', new Date(2027, 0, 1))
+    pickDate('cl-period-start', new Date(2026, 11, 1))
+    pickDate('cl-period-end', new Date(2026, 0, 1))
     await settle()
     // заголовок ступени «Запуск» закрыт, отправка не переводит: ошибка у поля периода
     await w.find('[data-testid="cl-to-launch"]').trigger('click')
     await settle()
     await assertStep(w, 'cl-step-launch', false)
     expect(w.find('[data-testid="cl-period-error"]').text()).toContain('раньше начала')
-    // период исправлен — отправка открывает обзор запуска
+    // период исправлен (дефолтные дедлайны внутри) — отправка открывает обзор запуска
     pickDate('cl-period-end', new Date(2027, 11, 1))
     await settle()
     await w.find('[data-testid="cl-to-launch"]').trigger('click')
@@ -633,7 +752,7 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
                      position_ids: [], employee_ids: [] },
         excluded: [{ employee_id: 101, reason: 'новичок' }],
         settings: { name: '', period_start: null, period_end: null,
-                    stage_deadlines: {}, prev_cycle_id: null },
+                    stage_deadlines: {} },
       },
     } as CycleLaunchCardData)
     launchMock.preview.mockResolvedValue({
@@ -666,7 +785,7 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
         excluded: [{ employee_id: 101, reason: 'новичок' },
                    { employee_id: 102, reason: 'открытая сессия прежнего запуска' }],
         settings: { name: '', period_start: null, period_end: null,
-                    stage_deadlines: {}, prev_cycle_id: null },
+                    stage_deadlines: {} },
       },
     } as CycleLaunchCardData)
     launchMock.preview.mockResolvedValue({
@@ -731,7 +850,7 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await settle(700)
   })
 
-  it('проверка чистая: блокирующих нет — «К настройке» открыт; далее настройка и обзор запуска', async () => {
+  it('проверка чистая: «К настройке» открыт; дефолты выставлены, «Предыдущий цикл» в форме нет (CL4/CL5)', async () => {
     setAuth(['ROLE_C_CYCLE'])
     launchMock.check.mockResolvedValue({ blocking: [], warnings: [], employees: {} })
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
@@ -743,24 +862,71 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await w.find('[data-testid="cl-to-settings"]').trigger('click')
     await settle()
     await assertStep(w, 'cl-step-settings', true)
-    // форма без имени: отправка не переводит дальше, ошибка у поля
-    await w.find('[data-testid="cl-to-launch"]').trigger('click')
-    await settle()
-    await assertStep(w, 'cl-step-launch', false)
-    expect(w.find('[data-testid="cl-name-error"]').text()).toContain('название')
-    // имя задано и период: отправка открывает обзор запуска
-    await w.find('[data-testid="cl-name"]').setValue('H1 2027')
+    // дефолты (CL4): период и все дедлайны выставлены, имя — из периода
+    expect(w.find('[data-testid="cl-name"]').element as HTMLInputElement).toBeTruthy()
+    const nameInput = w.find('[data-testid="cl-name"]')
+    expect((nameInput.element as HTMLInputElement).value).toMatch(/Ревью H[12] \d{4}/)
+    for (const key of ['period-start', 'period-end', 'deadline-preparation', 'deadline-decision']) {
+      const picker = w.findAllComponents(DatePicker)
+        .find((c) => c.attributes('data-testid') === `cl-${key}`)
+      expect(picker, `cl-${key}`).toBeTruthy()
+      expect(picker!.props('modelValue'), `cl-${key} заполнен`).toBeTruthy()
+    }
+    // «Предыдущий цикл» из формы убран (CL5)
+    expect(w.find('[data-testid="cl-prev"]').exists()).toBe(false)
+    // форма с дефолтами валидна: отправка открывает обзор запуска
     await w.find('[data-testid="cl-to-launch"]').trigger('click')
     await settle()
     await assertStep(w, 'cl-step-launch', true)
     // обзор называет имя, числа состава и результат проверки
-    expect(w.find('[data-testid="cl-review-name"]').text()).toBe('H1 2027')
     expect(w.find('[data-testid="cl-review-composition"]').text()).toContain('2')
     expect(w.find('[data-testid="cl-review-check"]').text()).toContain('блокирующих — 0')
-    // дедлайн ступени — из календаря настройки
+    w.unmount()
+    await settle(700)
+  })
+
+  it('правила настроек (CL4/Ф1): пустое имя и дедлайн вне периода — «поле — причина» у поля, обзор закрыт', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    launchMock.check.mockResolvedValue({ blocking: [], warnings: [], employees: {} })
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pickUnit(w, 'cl-filter-unit', 1)
+    await w.find('[data-testid="cl-to-check"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="cl-to-settings"]').trigger('click')
+    await settle()
+    // имя стёрто: отправка остаётся на настройке, ошибка у поля имени
+    await w.find('[data-testid="cl-name"]').setValue('')
+    const far = new Date()
+    far.setDate(far.getDate() + 200) // за пределами дефолтного полугодия
+    w.findAllComponents(DatePicker)
+      .find((c) => c.attributes('data-testid') === 'cl-deadline-preparation')!
+      .vm.$emit('update:modelValue', far)
+    await settle()
+    await w.find('[data-testid="cl-to-launch"]').trigger('click')
+    await settle()
+    await assertStep(w, 'cl-step-launch', false)
+    expect(w.find('[data-testid="cl-name-error"]').text()).toContain('Название — задайте')
+    expect(w.find('[data-testid="cl-deadline-preparation-error"]').text())
+      .toContain('вне периода')
+    // ввод сохранён: дедлайн остался выставленным
     const picker = w.findAllComponents(DatePicker)
-      .find((c) => c.attributes('data-testid') === 'cl-deadline-self-review')
-    expect(picker).toBeTruthy()
+      .find((c) => c.attributes('data-testid') === 'cl-deadline-preparation')!
+    expect(picker.props('modelValue')).toEqual(far)
+    // исправили имя — остаётся ошибка дедлайна, обзор по-прежнему закрыт
+    await w.find('[data-testid="cl-name"]').setValue('H1 2027')
+    await w.find('[data-testid="cl-to-launch"]').trigger('click')
+    await settle()
+    await assertStep(w, 'cl-step-launch', false)
+    expect(w.find('[data-testid="cl-deadline-preparation-error"]').exists()).toBe(true)
+    // дедлайн в пределах периода — обзор открыт
+    const ok = new Date()
+    ok.setDate(ok.getDate() + 14)
+    picker.vm.$emit('update:modelValue', ok)
+    await settle()
+    await w.find('[data-testid="cl-to-launch"]').trigger('click')
+    await settle()
+    await assertStep(w, 'cl-step-launch', true)
     w.unmount()
     await settle(700)
   })
@@ -830,7 +996,8 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
                      position_ids: [], employee_ids: [103] },
         excluded: [{ employee_id: 102, reason: 'новичок' }],
         settings: { name: '', period_start: '2027-01-01', period_end: null,
-                    stage_deadlines: { 'preparation': '2027-01-15' }, prev_cycle_id: 7 },
+                    stage_deadlines: { 'preparation': '2027-01-15' } },
+        confirmed_step: null,
       },
     } as CycleLaunchCardData)
     // сервер перечитанного состава — с тем же исключённым
@@ -853,6 +1020,89 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await w.find('[data-testid="cl-tab-excluded"]').trigger('click')
     await settle()
     expect(w.find('[data-testid="cl-excluded-rows"]').text()).toContain('новичок')
+    w.unmount()
+    await settle(700)
+  })
+
+  it('«К проверке» подтверждает состав, «К настройке» — проверку: saveDraft несёт confirmed_step (CL2)', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    launchMock.check.mockResolvedValue({ blocking: [], warnings: [], employees: {} })
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pickUnit(w, 'cl-filter-unit', 1)
+    await settle(700)
+    vi.mocked(cycleLaunchApi.saveDraft).mockClear()
+    await w.find('[data-testid="cl-to-check"]').trigger('click')
+    await settle(700)
+    expect(cycleLaunchApi.saveDraft).toHaveBeenLastCalledWith(900,
+      expect.objectContaining({ confirmed_step: 'composition' }))
+    await w.find('[data-testid="cl-to-settings"]').trigger('click')
+    await settle(700)
+    expect(cycleLaunchApi.saveDraft).toHaveBeenLastCalledWith(900,
+      expect.objectContaining({ confirmed_step: 'check' }))
+    w.unmount()
+    await settle(700)
+  })
+
+  it('возобновление открывает ступень ПОСЛЕ подтверждённой (CL2); правка состава откатывает подтверждение', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    routeMock.query = { draft: '12' }
+    launchMock.card.mockResolvedValueOnce({
+      ...(await launchMock.card()),
+      id: 12, status: 'draft', name: 'Черновик №12', cycle: null, summary: null,
+      params: {
+        selection: { org_unit_ids: [1], functional_groups: [], grades: [],
+                     position_ids: [], employee_ids: [] },
+        excluded: [],
+        settings: { name: 'H1 2027', period_start: '2027-01-01', period_end: '2027-06-30',
+                    stage_deadlines: { preparation: '2027-01-15', 'self-review': '2027-02-01',
+                                       'peer-review': '2027-03-01', 'leader-assessment': '2027-04-01',
+                                       calibration: '2027-05-01', decision: '2027-06-15' } },
+        confirmed_step: 'check',
+      },
+    } as CycleLaunchCardData)
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    // проверка подтверждена — черновик открыт на «Настройке», а не на «Составе»
+    await assertStep(w, 'cl-step-settings', true)
+    await assertStep(w, 'cl-step-composition', false)
+    // правка состава откатывает подтверждение: confirmed_step сброшен в null
+    await pickUnit(w, 'cl-filter-unit', 2)
+    await settle(700)
+    expect(cycleLaunchApi.saveDraft).toHaveBeenLastCalledWith(12,
+      expect.objectContaining({ confirmed_step: null }))
+    w.unmount()
+    await settle(700)
+  })
+
+  it('«Исключить» прямо из находки проверки: модалка с причиной, проверка и состав перечитаны, ступень не сменилась (CL3)', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    confirmAsk.mockResolvedValueOnce('е2е: выкинуть нафиг из состава')
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pickUnit(w, 'cl-filter-unit', 1)
+    await w.find('[data-testid="cl-to-check"]').trigger('click')
+    await settle()
+    launchMock.preview.mockClear()
+    launchMock.check.mockClear()
+    // сервер после исключения: состав без Бэкендова (preview несёт excluded в теле)
+    launchMock.preview.mockResolvedValue({
+      ...(await launchMock.preview()),
+      total: 1, excluded_count: 1,
+      excluded_rows: [{ employee_id: 102, reason: 'е2е: выкинуть нафиг из состава' }] })
+    await w.find('[data-testid="cl-exclude-issue-102"]').trigger('click')
+    await settle()
+    // та же модалка с причиной, что и на «Составе»
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Исключить Бэкендов Борис из состава?',
+      inputLabel: 'Причина', okLabel: 'Исключить' }))
+    // состав и проверка перечитаны — находка уходит без смены ступени
+    expect(cycleLaunchApi.preview).toHaveBeenCalled()
+    expect(cycleLaunchApi.check).toHaveBeenCalledTimes(1)
+    await assertStep(w, 'cl-step-check', true)
+    await settle(700)
+    expect(cycleLaunchApi.saveDraft).toHaveBeenCalledWith(900, expect.objectContaining({
+      excluded: [{ employee_id: 102, reason: 'е2е: выкинуть нафиг из состава' }] }))
     w.unmount()
     await settle(700)
   })

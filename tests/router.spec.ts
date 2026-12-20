@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../src/api/endpoints', () => ({
   competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemasCoverage: vi.fn(async () => []) },
+  // редирект старого адреса карточки пакета резолвит тип одним запросом
+  incomingApi: { card: vi.fn(async () => ({ id: 12, type: 'staff' })) },
   postActivity: vi.fn(async () => undefined),
 }))
 
@@ -93,6 +95,41 @@ describe('router guards: массив пермишенов /admin (competency-ma
     }
     await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/dashboard')
+  })
+})
+
+describe('router: старые адреса реестра пакетов — единый раздел «Импорт данных»', () => {
+  function enterAsImportAuditor() {
+    setActivePinia(createPinia())
+    const auth = useAuth()
+    auth.me = {
+      id: 9, email: 'r@x.ru', full_name: 'R', role: 'admin', roles: ['admin'],
+      permissions: ['ROLE_R_AUDIT', 'ROLE_R_DASHBOARD'], has_subordinates: false,
+    }
+    return auth
+  }
+
+  it('список (/admin/incoming) — в перечень раздела', async () => {
+    enterAsImportAuditor()
+    await enter('/admin/incoming')
+    expect(router.currentRoute.value.path).toBe('/imports')
+  })
+
+  it('карточка пакета — по своему адресу с типом из одного запроса', async () => {
+    enterAsImportAuditor()
+    const { incomingApi } = await import('../src/api/endpoints')
+    vi.mocked(incomingApi.card).mockResolvedValueOnce({ id: 12, type: 'traffic' } as never)
+    await enter('/admin/incoming/12')
+    expect(incomingApi.card).toHaveBeenCalledWith(12)
+    expect(router.currentRoute.value.path).toBe('/imports/traffic/12')
+  })
+
+  it('нечитаемый пакет — перечень своего раздела', async () => {
+    enterAsImportAuditor()
+    const { incomingApi } = await import('../src/api/endpoints')
+    vi.mocked(incomingApi.card).mockRejectedValueOnce(new Error('не найден'))
+    await enter('/admin/incoming/99')
+    expect(router.currentRoute.value.path).toBe('/imports')
   })
 })
 

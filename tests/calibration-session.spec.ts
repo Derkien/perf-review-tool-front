@@ -1,36 +1,101 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { mount, config, RouterLinkStub } from '@vue/test-utils'
+import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
-// все пункты финализированы — карточка пака не грузится, страница лёгкая
-const session = {
-  id: 5, title: 'Сессия бэкенд', status: 'voting', host_user_id: 99,
-  participant_ids: [1, 2], closed_at: null, close_summary: '',
-  items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'Основной 1',
-            status: 'final', final_letter: 'B', borderline_flag: null, comment: 'ок' }],
+const { routerPush, routerReplace, confirmAsk } = await vi.hoisted(() => ({
+  routerPush: vi.fn(async () => undefined),
+  routerReplace: vi.fn(async () => undefined),
+  confirmAsk: vi.fn(async () => 'ok'),
+}))
+
+const routeMock = { params: { id: '5' }, query: {} as Record<string, unknown>,
+                    path: '/calibration/5' }
+
+const packBase = {
+  employee: { id: 6, full_name: 'Дзюба Владимир', grade: 'C1', team: 'Backend',
+              position: 'Разработчик', hire_date: null },
+  achievements: [{ text: 'Сделал фичу' }],
+  peer_stats: { num_of_answers: 3, num_of_peers: 4, avg_rating: 'B', avg_rating_num: '3.2' },
+  manager_reviews: [{ role: 'line-manager', ratings: [{ letter: 'B' }], submitted: true }],
+  competency_radar: { axis: [], self: [], manager: [], norm: [] },
+  assessed_type_ids: [1, 2], assessed_type_codes: ['hard', 'soft'],
+  efficiency: [], traffic: [],
+  rule_recommendation: { letter: 'B', borderline: '', components: [] },
+  ai_predictions: [],
+}
+
+function makeSession(overrides: Record<string, unknown> = {}, itemOverrides: Record<string, unknown> = {}) {
+  return {
+    id: 5, cycle_id: 3, group: 'backend', title: 'Сессия бэкенд', status: 'in_progress',
+    host_user_id: 99, host: 'Хостов Хост', scheduled_at: '2026-12-20T10:00',
+    assessed_type_ids: [1, 2], finalizing_since_at: null, draft_id: 7,
+    participants: [
+      { user_id: 1, name: 'Учасник Уча', source: 'proposed' },
+      { user_id: 99, name: 'Хостов Хост', source: 'added' },
+    ],
+    items: [
+      { item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'C1', order_no: 0,
+        status: 'pending', my_vote: null, votes_count: 2, final_letter: null,
+        borderline_flag: null, comment: null, fixed_letter: null, fixed_flag: null,
+        fixed_comment: null, fixed_by_user_id: null, fixed_by: '', fixed_at: null, viewed: false },
+      { item_id: 12, employee_id: 8, employee: 'Пиров Пир', grade: 'B2', order_no: 1,
+        status: 'final', my_vote: 'B', votes_count: 3, final_letter: 'B', borderline_flag: 'B-',
+        comment: 'ок', fixed_letter: null, fixed_flag: null, fixed_comment: null,
+        fixed_by_user_id: null, fixed_by: '', fixed_at: null, viewed: true },
+      ...[],
+    ].map((i) => ({ ...i, ...itemOverrides })),
+    closed_at: null, close_summary: null,
+    ...overrides,
+  }
 }
 
 vi.mock('../src/api/endpoints', () => ({
   calibrationApi: {
-    detail: vi.fn(async () => session),
-    pack: vi.fn(async () => ({})),
-    analytics: vi.fn(async () => ({
-      by_voter: [
-        { voter: 'Лидеров Лид', voter_group: 'backend', votes: 5, flips: 1,
-          own_avg: 3.2, others_avg: 3.0, bias: 0.2 },
-        { voter: 'Другов Друг', voter_group: 'frontend', votes: 4, flips: 0,
-          own_avg: null, others_avg: 2.5, bias: null },
-      ],
+    detail: vi.fn(async () => makeSession()),
+    pack: vi.fn(async () => JSON.parse(JSON.stringify(packBase))),
+    progress: vi.fn(async () => ({ viewed: 1, total: 2 })),
+    markViewed: vi.fn(async () => ({ ok: true })),
+    vote: vi.fn(async () => ({ ok: true })),
+    revote: vi.fn(async () => ({ ok: true, changed_from: 'B', letter: 'C' })),
+    reveal: vi.fn(async () => ({ item_id: 11, status: 'revealed',
+      votes: [{ letter: 'B', comment: 'ок', voter: 'Учасник Уча' }], counts: { B: 1 } })),
+    finalizeItem: vi.fn(async () => ({ ok: true })),
+    fixItem: vi.fn(async () => ({ ok: true, session_status: 'finalizing' })),
+    correctItem: vi.fn(async () => ({ ok: true })),
+    endDiscussion: vi.fn(async () => ({ ok: true, status: 'finalizing' })),
+    close: vi.fn(async () => ({ ok: true, created: 2, updated: 0, summary: 'перенесено: 2' })),
+    cancel: vi.fn(async () => ({ ok: true, status: 'cancelled' })),
+    transferHost: vi.fn(async () => ({ ok: true })),
+    results: vi.fn(async () => ({
+      session_id: 5,
+      items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'C1',
+        status: 'fixed',
+        votes: [{ voter_user_id: 1, voter: 'Учасник Уча', letter: 'B', comment: 'ок',
+          vote_log: [{ phase: 'revealed', from: 'C', letter: 'B', comment: 'увидел лучше',
+                      at: '2026-12-20T10:05:00' }] }],
+        proposal: { letter: 'B', flag: 'B-', comment: 'крепкий сеньор' },
+        fix: { letter: 'B', flag: 'B-', comment: 'согласен', at: '2026-12-21T09:00:00',
+               by_user_id: 99, by: 'Хостов Хост' },
+        history: [] }],
     })),
+    analytics: vi.fn(async () => ({ by_voter: [
+      { voter: 'Учасник Уча', voter_group: 'backend', votes: 5, flips: 1,
+        own_avg: 3.2, others_avg: 3.0, bias: 0.2 },
+    ] })),
   },
+  trackAction: vi.fn(),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useRoute: () => ({ params: { id: '5' } }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+  useRoute: () => routeMock,
+  RouterLink: { props: ['to'], template: '<a :data-to="String(to)"><slot /></a>' },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('../src/composables/useAppConfirm', () => ({
+  useAppConfirm: () => ({ state: { value: null }, ask: confirmAsk }),
+}))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -40,51 +105,176 @@ import { calibrationApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 import { useEntityTransitions } from '../src/composables/useEntityTransitions'
 
-async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
+async function settle(ms = 30) { await new Promise((r) => setTimeout(r, ms)) }
 
-function mountPage(perms?: string[]) {
+function mountPage(perms: string[] = []) {
   setActivePinia(createPinia())
-  if (perms) {
-    const auth = useAuth()
-    auth.me = {
-      id: 1, email: 'a@x.ru', full_name: 'A', role: 'admin', roles: ['admin'],
-      permissions: perms, has_subordinates: true,
-    } as never
-  }
-  return mount(CalibrationSessionView, {
-    global: { stubs: { teleport: true, RouterLink: RouterLinkStub } } })
+  useAuth().me = {
+    id: 1, email: 'a@x.ru', full_name: 'Учасник Уча', role: 'user', roles: ['user'],
+    permissions: perms, has_subordinates: true,
+  } as any
+  return mount(CalibrationSessionView, { global: { stubs: { teleport: true } } })
 }
 
-describe('CalibrationSessionView: «Аналитика голосований» (02-TABLES)', () => {
-  beforeEach(() => vi.clearAllMocks())
+/** я — участник (id 1 в составе), сессия идёт: очередь и пакет открываются */
+describe('CalibrationSessionView: очередь и пакет (4.1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+  })
 
-  it('таблица аналитики sortable по голосующему и числовым колонкам', async () => {
-    const w = mountPage()
+  it('строка — не кнопка; пакет открывается действием, просмотр отмечается (Т4)', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
-    const vm: any = w.vm
-    vm.analytics = await calibrationApi.analytics('5')
+    expect(w.findAll('[data-testid="calibration-queue"] tbody tr')).toHaveLength(2)
+    await w.find('[data-testid="calibration-queue"] tbody tr').trigger('click')
+    expect(routerPush).not.toHaveBeenCalled()
+    // первый незафиксированный открыт мастером автоматически (единый интерфейс:
+    // вошёл — видишь, где остановился), просмотр отмечен, прогресс виден
+    expect(calibrationApi.pack).toHaveBeenCalledWith('5', 6)
+    expect(calibrationApi.markViewed).toHaveBeenCalledWith('5', 11)
+    expect(w.find('[data-testid="calibration-progress"]').text()).toContain('просмотрено 1 из 2')
+    // к следующему — действием из очереди
+    await w.find('[data-testid="calibration-open-pack-12"]').trigger('click')
     await settle()
-    expect(vm.analytics.by_voter.length).toBe(2)
-    expect(w.findAll('[data-testid="calibration-analytics"] th[data-p-sortable-column="true"]')
-      .map((c) => c.text().trim()))
-      .toEqual(['Голосующий', 'Направление', 'Голосов', 'Смен после вскрытия',
-                'Средняя «своим»', 'Средняя «чужим»', 'Перекос'])
+    expect(calibrationApi.pack).toHaveBeenCalledWith('5', 8)
+  })
+
+  it('голосование в идущей сессии: клик → запрос с буквой и комментарием', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
+    await settle()
+    ;(w.vm as any).myVote = 'B'
+    await w.find('[data-testid="calibration-vote-comment"]').setValue('крепкий середняк')
+    await w.find('[data-testid="calibration-vote"]').trigger('click')
+    await settle()
+    expect(calibrationApi.vote).toHaveBeenCalledWith('5',
+      { item_id: 11, letter: 'B', comment: 'крепкий середняк' })
+  })
+
+  it('«Запланирована»: дата и состав без пакетов (решение заказчика)', async () => {
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      makeSession({ status: 'scheduled' }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    expect(w.find('[data-testid="calibration-scheduled-note"]').text())
+      .toContain('откроется сама')
+    // очереди с пакетами нет — только состав сотрудников
+    expect(w.find('[data-testid="calibration-queue"]').exists()).toBe(false)
+    expect(calibrationApi.pack).not.toHaveBeenCalled()
+    expect(calibrationApi.markViewed).not.toHaveBeenCalled()
   })
 })
 
-// «Переходы» — история сессии окном переходов поверх страницы (D20): за правом аудита
+// «Переходы» — история сессии окном переходов поверх страницы; за правом аудита
 describe('CalibrationSessionView: «Переходы» в шапке — за правом ROLE_R_AUDIT', () => {
-  beforeEach(() => { vi.clearAllMocks(); useEntityTransitions().state.value = null })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+    useEntityTransitions().state.value = null
+  })
 
-  it('с правом — клик открывает окно переходов этой сессии (не страницу), без права — ссылки нет', async () => {
-    const no = mountPage(['ROLE_U_CALIBRATION_HOST_ANY'])
+  it('с правом — клик открывает окно переходов этой сессии; без права — ссылки нет', async () => {
+    const no = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
     expect(no.find('[data-testid="calibration-session-transitions-link"]').exists()).toBe(false)
     no.unmount()
-    const yes = mountPage(['ROLE_U_CALIBRATION_HOST_ANY', 'ROLE_R_AUDIT'])
+    const yes = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_R_AUDIT'])
     await settle()
     await yes.find('[data-testid="calibration-session-transitions-link"]').trigger('click')
-    // синглтон окна получил именно эту сессию; адрес страницы не менялся
-    expect(useEntityTransitions().state.value).toEqual({ entityType: 'calibration_session', entityId: 5 })
+    expect(useEntityTransitions().state.value).toEqual(
+      { entityType: 'calibration_session', entityId: 5 })
+  })
+})
+
+describe('CalibrationSessionView: роли и действия (4.2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+  })
+
+  it('ведущий в идущей сессии: «Завершить обсуждение» → end-discussion', async () => {
+    // ведущий — user 99; тестовый я — user 1 с правом ведущего в любой сессии
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_HOST_ANY'])
+    await settle()
+    const btn = w.find('[data-testid="calibration-end-discussion"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    await settle()
+    expect(calibrationApi.endDiscussion).toHaveBeenCalledWith('5')
+  })
+
+  it('участник без прав не видит действий ведущего (Ф2)', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    expect(w.find('[data-testid="calibration-end-discussion"]').exists()).toBe(false)
+    expect(w.find('[data-testid="calibration-close"]').exists()).toBe(false)
+    expect(w.find('[data-testid="calibration-cancel"]').exists()).toBe(false)
+  })
+
+  it('«Итоги»: фиксация держателем права — модалкой, клик → fixItem с буквой', async () => {
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(
+      makeSession({ status: 'finalizing' }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_FINAL'])
+    await settle()
+    await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="calibration-fix-open"]').trigger('click')
+    await settle()
+    // буква по умолчанию — предложение ведущего (на пункте пусто — выбираем)
+    ;(w.vm as any).fixLetter = 'C'
+    await w.find('[data-testid="calibration-fix-flag"]').setValue('C+')
+    await w.find('[data-testid="calibration-fix-comment"]').setValue('переговорили')
+    await w.find('[data-testid="calibration-fix-apply"]').trigger('click')
+    await settle()
+    expect(calibrationApi.fixItem).toHaveBeenCalledWith('5', 11,
+      { letter: 'C', borderline_flag: 'C+', comment: 'переговорили' })
+  })
+
+  it('чужая сессия на просмотре (не участник, без права фиксации) — кнопки фиксации нет', async () => {
+    // зритель с ROLE_V_CALIBRATION_ANY видит сессию, но не участник и не фиксатор:
+    // ему действие не показывается (Ф2)
+    const viewer = makeSession()
+    viewer.participants = [{ user_id: 99, name: 'Хостов Хост', source: 'added' }]
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(
+      makeSession({ status: 'finalizing', participants: viewer.participants }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_V_CALIBRATION_ANY'])
+    await settle()
+    await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="calibration-fix-open"]').exists()).toBe(false)
+  })
+})
+
+describe('CalibrationSessionView: «Результаты» (4.3)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = { tab: 'results' }
+  })
+
+  it('голоса с именами и сменами, фиксации с именем и временем — таблицей', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_HOST_ANY'])
+    await settle()
+    expect(calibrationApi.results).toHaveBeenCalledWith('5')
+    const table = w.find('[data-testid="calibration-results"]')
+    expect(table.text()).toContain('Дзюба Владимир')
+    // смена голоса с историей: C → B с причиной и временем
+    expect(table.text()).toContain('C →')
+    expect(table.text()).toContain('увидел лучше')
+    // фиксация с именем фиксатора
+    expect(table.text()).toContain('Хостов Хост')
+    expect(table.text()).toContain('согласен')
+  })
+
+  it('без права и не ведущий — вкладки «Результаты» нет', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    expect(w.find('[data-testid="tab-results"]').exists()).toBe(false)
+    expect(calibrationApi.results).not.toHaveBeenCalled()
   })
 })

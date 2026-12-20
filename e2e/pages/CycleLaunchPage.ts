@@ -30,6 +30,65 @@ export class CycleLaunchPage extends AdminPage {
     this.addDialog = this.page.getByTestId('add-dialog')
   }
 
+  // --- карточка запуска: блоки и вкладки списков ---
+
+  /** активная ступень цикла на карточке («подготовка» и т.д.). */
+  get cardStage(): Locator {
+    return this.scope.getByTestId('cycle-launch-stage')
+  }
+
+  /** блок снимка проверки при запуске. */
+  get cardCheck(): Locator {
+    return this.scope.getByTestId('cycle-launch-check')
+  }
+
+  /** строка таблицы состава/исключённых/вне состава на карточке. */
+  cardRow(tableTestId: string, fullName: string): Locator {
+    return this.scope.getByTestId(tableTestId).getByRole('row')
+      .filter({ has: this.page.getByRole('cell', { name: new RegExp(`^${fullName}`) }) }).first()
+  }
+
+  /** вкладки списков карточки: Состав / Исключены / Вне состава. */
+  cardTab(key: 'composition' | 'excluded' | 'out'): Locator {
+    return this.scope.getByTestId(`cl-people-${key}`)
+  }
+
+  /** действующие ступени списка (адрес ?tab= меняется без перемонтирования). */
+  async openCardTab(key: 'composition' | 'excluded' | 'out') {
+    await this.cardTab(key).click()
+    await this.scope.getByTestId(`cl-${key}-rows`).waitFor()
+  }
+
+  /** кнопка «Исключить из состава» прямо в находке проверки (CL3). */
+  excludeIssue(employeeId: number): Locator {
+    return this.scope.getByTestId(`cl-exclude-issue-${employeeId}`)
+  }
+
+  /** Исключить сотрудника прямо из находки проверки — ступень не меняется. */
+  async excludeFromCheck(employeeId: number, reason: string) {
+    await this.excludeIssue(employeeId).click()
+    await this.dialog().waitFor()
+    await this.dialog().getByRole('textbox').fill(reason)
+    await this.dialog().getByRole('button', { name: 'Исключить', exact: true }).click()
+    await this.dialog().waitFor({ state: 'hidden' })
+  }
+
+  /** GET people (списки карточки) — ответ сервера. */
+  peopleResponded(): Promise<{ total: number; rows: { employee_id: number; name: string }[] }> {
+    return this.page.waitForResponse(
+      (r) => r.url().includes('/cycle-launch/drafts/') && r.url().includes('/people')
+             && r.request().method() === 'GET')
+      .then(async (r) => await r.json())
+  }
+
+  /** активная ступень мастера — по видимой панели (неактивные в DOM скрыты). */
+  async activeStep(): Promise<'composition' | 'check' | 'settings' | 'launch'> {
+    for (const key of ['launch', 'settings', 'check', 'composition'] as const) {
+      if (await this.scope.getByTestId(`cl-step-${key}`).isVisible()) return key
+    }
+    throw new Error('ни одна ступень мастера не видима')
+  }
+
   async open() {
     await this.gotoSection('/admin/cycle-launch')
     await this.launchesTable.waitFor()
@@ -101,6 +160,11 @@ export class CycleLaunchPage extends AdminPage {
     return this.scope.getByTestId(`cl-exclude-${employeeId}`)
   }
 
+  /** «Исключить» первой строки состава (id — из тестида кнопки). */
+  firstRowExcludeButton(): Locator {
+    return this.wizardRows.getByTestId(/^cl-exclude-\d+$/).first()
+  }
+
   /** Действие строки «Не включены»: «Вернуть». */
   rowReturn(employeeId: number): Locator {
     return this.scope.getByTestId(`cl-return-${employeeId}`)
@@ -159,6 +223,12 @@ export class CycleLaunchPage extends AdminPage {
   async backToComposition() {
     await this.scope.getByTestId('cl-to-composition').click()
     await this.scope.getByTestId('cl-step-composition').waitFor()
+  }
+
+  /** Назад со ступени «Настройка» — явное «← К проверке» (там своё «← К составу»). */
+  async backToCheck() {
+    await this.scope.getByTestId('cl-back-check').click()
+    await this.scope.getByTestId('cl-step-check').waitFor()
   }
 
   // --- ступень «Настройка» ---

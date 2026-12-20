@@ -4,6 +4,9 @@
  *  Этот слой самодостаточен: при переносе в общую админку копируется целиком. */
 import type { components } from './types'
 import type { ImportBatchRow, ImportDirection, ImportDraft } from '../domain/importBatch'
+import type { CalibBucket, CalibDraft, CalibDraftSessionRef, CalibExcluded,
+               CalibListRow, CalibPage, CalibResults, CalibSessionDetail } from '../domain/calibration'
+import type { SortQuery } from '../composables/useServerSort'
 import { client } from './client'
 import { ApiError, notifyApiError } from './errors'
 
@@ -172,18 +175,8 @@ export type PublicSettings = {
   peers_min: number; peers_max: number; grades: string[]
   letter_words: Record<string, string>; eff_param_labels: Record<string, string>
 }
-export type SessionDetail = {
-  id: number; cycle_id: number; group: string; title: string
-  status: 'voting' | 'finalizing' | 'closed' | 'cancelled'
-  host_user_id: number; participant_ids: number[]
-  items: {
-    item_id: number; employee_id: number; employee: string; grade: string
-    order_no: number; status: 'pending' | 'revealed' | 'final'
-    my_vote: string | null; votes_count: number
-    final_letter: string | null; borderline_flag: string | null; comment: string
-  }[]
-  closed_at: string | null; close_summary: string
-}
+// типы калибровок (черновик, сессия, список) — в domain/calibration.ts (change
+// calibration-session-management; BREAKING: participant_ids заменён таблицей участников)
 export type Nomination = {
   id: number; employee_id: number; employee: string; grade: string; salary: number
   proposed_pct: number | null; proposed_salary: number | null; target_grade: string | null
@@ -1285,26 +1278,78 @@ export const dictionariesApi = {
 }
 
 export const calibrationApi = {
-  async sessions(cycleId?: number): Promise<Record<string, unknown>[]> {
+  /** Одна таблица черновиков и сессий (К.2): фильтр по статусу, цикл, поиск,
+   *  серверная сортировка/пагинация; по умолчанию черновики сверху. */
+  async sessions(params: { status?: string; cycle_id?: number; q?: string;
+                           page?: number; page_size?: number } & SortQuery = {}):
+    Promise<CalibPage<CalibListRow>> {
     const { data, error } = await client.GET('/calibration/sessions', {
-      params: { query: { cycle_id: cycleId } as never },
+      params: { query: params as never },
     })
     if (error) raise(error, '/calibration/sessions')
-    return data as Record<string, unknown>[]
+    return data as CalibPage<CalibListRow>
   },
-  async detail(id: number | string): Promise<SessionDetail> {
+
+  // --- черновик-мастер -------------------------------------------------------------
+
+  /** Создать черновик с предложением состава по зонам цикла. */
+  async createDraft(cycleId: number): Promise<CalibDraft> {
+    const { data, error } = await client.POST('/calibration/drafts', {
+      body: { cycle_id: cycleId },
+    })
+    if (error) raise(error, 'POST /calibration/drafts')
+    return data as CalibDraft
+  },
+  async draft(id: number | string): Promise<CalibDraft> {
+    const { data, error } = await client.GET('/calibration/drafts/{draft_id}', {
+      params: { path: { draft_id: Number(id) } },
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}')
+    return data as CalibDraft
+  },
+  /** Автосохранение: бакеты, исключения, подтверждённый этап (К.1). Отказ
+   *  валидации — 422 списком «поле — причина» (Ф1), показывает глобальный канал. */
+  async patchDraft(id: number | string, body: { buckets?: CalibBucket[];
+                                                 excluded?: CalibExcluded[];
+                                                 confirmed_step?: string }): Promise<CalibDraft> {
+    const { data, error } = await client.PATCH('/calibration/drafts/{draft_id}', {
+      params: { path: { draft_id: Number(id) } }, body,
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}')
+    return data as CalibDraft
+  },
+  /** Пересобрать предложение: ручные правки сбрасываются (с подтверждением). */
+  async recomputeDraft(id: number | string): Promise<CalibDraft> {
+    const { data, error } = await client.POST('/calibration/drafts/{draft_id}/recompute', {
+      params: { path: { draft_id: Number(id) } },
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}/recompute')
+    return data as CalibDraft
+  },
+  async deleteDraft(id: number | string): Promise<{ ok: boolean }> {
+    const { data, error } = await client.DELETE('/calibration/drafts/{draft_id}', {
+      params: { path: { draft_id: Number(id) } },
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}')
+    return data as never
+  },
+  /** Запуск: гард проверки, блокеры — 409 (причины показывает глобальный канал). */
+  async launchDraft(id: number | string): Promise<{ sessions: CalibDraftSessionRef[] }> {
+    const { data, error } = await client.POST('/calibration/drafts/{draft_id}/launch', {
+      params: { path: { draft_id: Number(id) } },
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}/launch')
+    return data as never
+  },
+
+  // --- карточка сессии -------------------------------------------------------------
+
+  async detail(id: number | string): Promise<CalibSessionDetail> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}', {
       params: { path: { session_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}')
-    return data as SessionDetail
-  },
-  async createSession(body: { cycle_id: number; group: string; title?: string; host_user_id: number; participant_ids: number[] }): Promise<{ id: number; items: number }> {
-    const { data, error } = await client.POST('/calibration/sessions', {
-      body: { title: '', ...body },
-    })
-    if (error) raise(error, 'POST /calibration/sessions')
-    return data as never
+    return data as CalibSessionDetail
   },
   async pack(sessionId: number | string, employeeId: number): Promise<Record<string, unknown>> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}/pack/{employee_id}', {
@@ -1334,12 +1379,65 @@ export const calibrationApi = {
     if (error) raise(error, '/calibration/sessions/{session_id}/revote')
     return data as Record<string, unknown>
   },
+  /** Предложение финала ведущим (буква, флаг, комментарий). */
   async finalizeItem(sessionId: number | string, body: { item_id: number; final_letter: string; borderline_flag?: string | null; comment?: string }): Promise<Record<string, unknown>> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/finalize-item', {
       params: { path: { session_id: Number(sessionId) } }, body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/finalize-item')
     return data as Record<string, unknown>
+  },
+  /** Фиксация итоговой оценки: line-руководитель или ROLE_U_CALIBRATION_FINAL. */
+  async fixItem(sessionId: number | string, itemId: number,
+                body: { letter?: string | null; borderline_flag?: string | null; comment?: string })
+    : Promise<{ ok: boolean; session_status: string }> {
+    const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/fix', {
+      params: { path: { session_id: Number(sessionId), item_id: itemId } },
+      body: { comment: '', ...body },
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/fix')
+    return data as never
+  },
+  /** Правка зафиксированного: причина обязательна (сервер 422 без неё). */
+  async correctItem(sessionId: number | string, itemId: number,
+                    body: { letter?: string | null; borderline_flag?: string | null; comment: string })
+    : Promise<{ ok: boolean }> {
+    const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/correct', {
+      params: { path: { session_id: Number(sessionId), item_id: itemId } }, body,
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/correct')
+    return data as never
+  },
+  /** Отметить пункт просмотренным — прогресс «просмотрено N из M». */
+  async markViewed(sessionId: number | string, itemId: number): Promise<{ ok: boolean }> {
+    const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/viewed', {
+      params: { path: { session_id: Number(sessionId), item_id: itemId } },
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/viewed')
+    return data as never
+  },
+  async progress(sessionId: number | string): Promise<{ viewed: number; total: number }> {
+    const { data, error } = await client.GET('/calibration/sessions/{session_id}/progress', {
+      params: { path: { session_id: Number(sessionId) } },
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/progress')
+    return data as never
+  },
+  /** Результаты: все голоса с именами и историей, фиксации — ведущему/праву. */
+  async results(sessionId: number | string): Promise<CalibResults> {
+    const { data, error } = await client.GET('/calibration/sessions/{session_id}/results', {
+      params: { path: { session_id: Number(sessionId) } },
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/results')
+    return data as CalibResults
+  },
+  /** «Завершить обсуждение»: сессия переходит в «Итоги», лидеры фиксируют. */
+  async endDiscussion(sessionId: number | string): Promise<{ ok: boolean; status: string }> {
+    const { data, error } = await client.POST('/calibration/sessions/{session_id}/end-discussion', {
+      params: { path: { session_id: Number(sessionId) } },
+    })
+    if (error) raise(error, '/calibration/sessions/{session_id}/end-discussion')
+    return data as never
   },
   async transferHost(sessionId: number | string, newHostUserId: number): Promise<Record<string, unknown>> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/transfer-host', {
@@ -1348,6 +1446,8 @@ export const calibrationApi = {
     if (error) raise(error, '/calibration/sessions/{session_id}/transfer-host')
     return data as Record<string, unknown>
   },
+  /** «Завершить» — тот же переход complete, что и последней фиксацией (гард
+   *  «все финалы зафиксированы»; отказ — 409 с причинами). */
   async close(sessionId: number | string): Promise<Record<string, unknown>> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/close', {
       params: { path: { session_id: Number(sessionId) } },
@@ -2335,25 +2435,81 @@ export type CycleLaunchSelection = {
 /** Исключённый из состава — с причиной; повторное включение причину снимает. */
 export type CycleLaunchExcluded = { employee_id: number; reason: string }
 /** Настройки будущего цикла: имя (пустое — «Черновик №N»), период, дедлайны
- *  стадий и предыдущий цикл; сервер проверяет при запуске (дубль имени — 409). */
+ *  стадий; сервер проверяет при запуске (дубль имени — 409, правила — те же,
+ *  что валидатор формы: settingsIssues в domain/cycleLaunch.ts). prev_cycle_id —
+ *  только у старых черновиков: поле из формы убрано (приказ 20.12), форма его
+ *  больше не шлёт. */
 export type CycleLaunchSettings = {
   name: string
   period_start: string | null
   period_end: string | null
   stage_deadlines: Record<string, string>
-  prev_cycle_id: number | null
+  prev_cycle_id?: number | null
 }
-/** Тело черновика: сохраняется целиком при каждой правке (автосохранение). */
+/** Тело черновика: сохраняется целиком при каждой правке (автосохранение);
+ *  confirmed_step — последняя подтверждённая ступень мастера (хранит сервер). */
 export type CycleLaunchDraftBody = {
   selection: CycleLaunchSelection
   excluded: CycleLaunchExcluded[]
   settings: CycleLaunchSettings
+  confirmed_step: string | null
 }
 /** Ответ сохранения/создания черновика: id и время последней правки. */
 export type CycleLaunchSaved = { id: number; updated_at: string | null }
 
-/** Числа состава (summary запуска и предпросмотр черновика). */
-export type CycleLaunchSummary = { employees: number; out_of_scope: number; excluded: number }
+/** Числа состава (summary запуска и предпросмотр черновика); check — снимок
+ *  отчёта проверки на момент запуска, поимённо с именами на тот момент. */
+export type CycleLaunchSnapshotIssue = {
+  code: string; text: string; count: number
+  employees: { id: number; name: string }[]
+}
+export type CycleLaunchSummary = {
+  employees: number
+  out_of_scope: number
+  excluded: number
+  check?: { blocking: CycleLaunchSnapshotIssue[]; warnings: CycleLaunchSnapshotIssue[] } | null
+}
+
+/** Строка списка людей запуска (GET …/people): участники, исключённые (reason —
+ *  причина), вне состава (reason — пометка «вне состава запуска»). */
+export type CycleLaunchPerson = {
+  employee_id: number
+  name: string
+  reason: string | null
+  org_unit: string | null
+  org_unit_id: number | null
+  grade: string | null
+  functional_group: string | null
+  position: string | null
+}
+/** Фасеты — числа по каждому значению под остальными фильтрами (Т9): у состава
+ *  — подразделения, грейды, функц-группы; у исключённых — причины. */
+export type CycleLaunchFacets = {
+  org_units: { id: number; name: string; count: number }[]
+  grades: { grade: string; count: number }[]
+  functional_groups: { name: string; count: number }[]
+  reasons: { reason: string; count: number }[]
+}
+export type CycleLaunchPeopleParams = {
+  group?: 'composition' | 'excluded' | 'out_of_scope'
+  q?: string | null
+  org_unit_id?: number | null
+  grade?: string | null
+  functional_group?: string | null
+  position?: string | null
+  /** причина (вкладка исключённых; «—» — без причины) */
+  reason?: string | null
+  sort_by?: 'name' | 'org_unit' | 'grade' | 'position'
+  sort_order?: 'asc' | 'desc'
+  offset: number
+  limit: number
+}
+export type CycleLaunchPeople = {
+  total: number
+  rows: CycleLaunchPerson[]
+  /** всегда все четыре массива; заполнены только фасеты своей группы */
+  facets: CycleLaunchFacets
+}
 
 /** Строка списка раздела: черновик и запуск — одна сущность; статус производный. */
 export type CycleLaunchRow = {
@@ -2407,10 +2563,12 @@ export type CycleLaunchCheck = {
   employees: Record<string, string[]>
 }
 
-/** Карточка запуска: строка списка + params, summary, цикл запуска. */
+/** Карточка запуска: строка списка + params (с подтверждённой ступенью),
+ *  summary (со снимком проверки), цикл запуска. */
 export type CycleLaunchCard = CycleLaunchRow & {
   updated_at: string | null
-  params: { selection: CycleLaunchSelection; excluded: CycleLaunchExcluded[]; settings: CycleLaunchSettings }
+  params: { selection: CycleLaunchSelection; excluded: CycleLaunchExcluded[]
+            settings: CycleLaunchSettings; confirmed_step?: string | null }
   cycle: { id: number; name: string; stage: string
            period_start: string | null; period_end: string | null
            stage_deadlines: Record<string, unknown> } | null
@@ -2470,6 +2628,16 @@ export const cycleLaunchApi = {
     const { data, error } = await client.POST('/admin/cycle-launch/launch',
                                               { body: { draft_id: draftId } as never })
     if (error) raise(error, '/admin/cycle-launch/launch')
+    return data as never
+  },
+  /** списки запуска постранично: состав с фасетами / исключённые с причинами /
+   *  вне состава; черновик — 409 (состав виден в мастере) */
+  async people(launchId: number, params: CycleLaunchPeopleParams): Promise<CycleLaunchPeople> {
+    const { data, error } = await client.GET('/admin/cycle-launch/drafts/{draft_id}/people', {
+      params: { path: { draft_id: launchId },
+                query: { ...params } as never },
+    })
+    if (error) raise(error, '/admin/cycle-launch/drafts/{draft_id}/people')
     return data as never
   },
 }

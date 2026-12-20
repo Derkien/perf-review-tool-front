@@ -1,78 +1,119 @@
 <template>
-  <!-- Импорт данных (change external-hr-events, доработка 20.12): перечень направлений —
-       «одно направление — одна страница»: у каждого своя страница с шаблоном, загрузкой,
-       черновиками и историей пакетов (мастер импорта). Хаб отвечает на вопрос «где мой
-       черновик»: черновики и последний пакет видны отсюда -->
+  <!-- Импорт данных — единый раздел (change external-hr-events, четвёртая приёмка Н.1):
+       «Пакет и черновик — это одна и та же история… таблицей, с фильтрами по состояниям.
+       Вывести в топе черновики». Блок загрузки (право импорта) и одна таблица пакетов
+       всех направлений: черновики сверху, фильтры направления и состояния в блоке
+       фильтров. /imports/<тип> — та же страница с предвыбранным направлением (старые
+       ссылки живы); пакеты открываются страницей /imports/<тип>/<id> -->
   <div class="page">
-    <h1>Импорт данных</h1>
-    <p class="muted lead" data-testid="imports-lead">
-      Выберите направление. Файл проверяется и открывается мастером: проверка → настройки →
-      что изменится → применение. Загрузка ничего не меняет; пакет применяется только целиком
-      и не откатывается.
-    </p>
+    <div class="head">
+      <h1 data-testid="imports-title">Импорт данных</h1>
+      <p class="muted lead" data-testid="imports-lead">
+        Файл проверяется и открывается мастером: проверка → настройки → что изменится →
+        применение. Загрузка ничего не меняет; пакет применяется только целиком и не откатывается.
+      </p>
+    </div>
+
+    <!-- загрузка — тем, кто вправе импортировать; аудит видит только таблицу -->
+    <Card v-if="canImport">
+      <template #content>
+        <div class="upload-row">
+          <Select v-model="type" :options="typeOptions" option-label="label" option-value="value"
+                  placeholder="Направление" size="small" class="f-field wide"
+                  data-testid="imports-type-select" />
+          <!-- файл удерживается чипом, если проверка не удалась (нет месяца, файл не
+               разобран): тогда его повторяет кнопка «Проверить файл» -->
+          <FileControls :key="uploadKey" :template="templateLabel"
+                        template-tip="Листы «Как заполнять» и «Справочники»: инструкция и допустимые значения из системы"
+                        template-testid="import-staff-template"
+                        upload-label="Выбрать файл…" :accept="'.xlsx'" :hold="true"
+                        :disabled="!type" :loading="busy" upload-testid="import-upload"
+                        @template="downloadTemplate" @select="onSelect" @clear="file = null" />
+          <InputText v-if="monthNeeded" v-model="month" placeholder="YYYY-MM (если не в имени файла)"
+                     size="small" data-testid="import-month" />
+          <Button v-if="file && type" icon="pi pi-eye" label="Проверить файл" size="small"
+                  :loading="busy" data-testid="import-check" @click="checkSelected" />
+        </div>
+        <p class="muted small note">
+          Черновик хранится {{ ttl }} дней без изменений, потом истекает — работу продолжают
+          новой загрузкой файла, настройки переносятся.
+        </p>
+      </template>
+    </Card>
+
     <Message v-if="failed" severity="error" :closable="false" data-testid="imports-error">
-      Направления не загрузились —
+      Пакеты не загрузились —
       <button type="button" class="ulink" @click="load">обновить</button>.
     </Message>
-    <AppTable v-else :value="filtered" :loading="loading" row-key="type" table-testid="imports-directions"
-              empty-text="Направлений с таким поиском нет">
+    <AppTable v-else :value="sorted" :loading="loading" size="small" row-key="id" :rows="50"
+              table-testid="imports-table"
+              empty-text="Пакетов с такими фильтрами нет — загрузите файл выше">
       <template #filters>
+        <Select v-model="fType" :options="filterTypeOptions" option-label="label" option-value="value"
+                placeholder="Направление" size="small" show-clear class="f-field"
+                data-testid="imports-type-filter" />
+        <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
+                placeholder="Состояние" size="small" show-clear class="f-field"
+                data-testid="imports-status-filter" />
         <span class="f-search">
           <i class="pi pi-search" />
-          <InputText v-model="fQ" placeholder="Поиск: направление, что загружает" size="small" class="w100"
-                     data-testid="imports-directions-q" />
+          <InputText v-model="fQ" placeholder="Поиск: файл, автор" size="small" class="w100"
+                     data-testid="imports-q" />
         </span>
       </template>
-      <Column field="title" header="Направление" sortable style="min-width: 220px">
-        <template #body="{ data: d }">
-          <router-link :to="`/imports/${d.type}`" class="ulink" :data-testid="`import-direction-${d.type}`">{{ d.title }}</router-link>
+      <template #actions>
+        <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
+                aria-label="Обновить" v-tooltip.top="'Обновить'" data-testid="imports-refresh"
+                @click="load" />
+      </template>
+      <Column field="id" header="#" sortable style="width: 70px" />
+      <Column field="filename" header="Пакет — файл" sortable style="min-width: 220px" />
+      <Column field="type" header="Направление" sortable style="width: 190px">
+        <template #body="{ data: b }">{{ importTypeLabel(b.type) }}</template>
+      </Column>
+      <Column field="status" header="Состояние" sortable style="width: 170px">
+        <template #body="{ data: b }">
+          <Tag :value="b.status_label" :severity="IMPORT_STATUS_SEVERITY[(b as ImportBatchRow).status]" />
         </template>
       </Column>
-      <Column field="loads" header="Что загружает" sortable style="min-width: 320px" />
-      <Column field="changes" header="Что меняет" sortable style="min-width: 380px" />
-      <Column field="drafts" header="Черновики" sortable style="width: 110px">
-        <template #body="{ data: d }">
-          <!-- счётчик ведёт на страницу направления — черновики продолжаются оттуда -->
-          <router-link v-if="d.drafts" :to="`/imports/${d.type}`" class="ulink">
-            <Tag :value="String(d.drafts)" severity="info" :data-testid="`import-direction-drafts-${d.type}`" />
-          </router-link>
-          <span v-else class="muted">—</span>
-        </template>
+      <Column field="rows_total" header="Строки" sortable style="width: 170px">
+        <template #body="{ data: b }"><ImportRowsCell :batch="b" /></template>
       </Column>
-      <Column field="last" header="Последний пакет" style="min-width: 240px">
-        <template #body="{ data: d }">
-          <template v-if="d.last">
-            <span class="nowrap">{{ d.last.filename || 'без имени' }}</span>
-            <Tag :value="d.last.status_label" :severity="IMPORT_STATUS_SEVERITY[(d as ImportDirection).last!.status]"
-                 class="last-status" />
-            <span class="muted small nowrap">{{ importWhen(d.last.created_at) }}</span>
-          </template>
-          <span v-else class="muted">—</span>
-        </template>
+      <Column field="updated_at" header="Изменён" sortable style="width: 150px">
+        <template #body="{ data: b }">{{ importWhen(b.updated_at || b.created_at) }}</template>
       </Column>
+      <Column field="author_email" header="Автор" sortable style="min-width: 180px" />
       <Column header="Действия" frozen align-frozen="right" style="width: 90px">
-        <template #body="{ data: d }">
-          <Button :icon="d.drafts ? 'pi pi-pencil' : 'pi pi-arrow-right'" size="small"
-                  severity="secondary" text rounded :data-testid="`import-direction-open-${d.type}`"
-                  :aria-label="d.drafts ? 'Продолжить' : 'Открыть'"
-                  v-tooltip.top="d.drafts ? `Продолжить черновик (${d.drafts})` : `Открыть: ${d.title}`"
-                  @click="router.push(`/imports/${d.type}`)" />
+        <template #body="{ data: b }">
+          <!-- черновик — работа, а не итог: продолжается в мастере страницы пакета
+               (только с правом импорта); применённый открывает карточку -->
+          <Button v-if="b.status === 'draft' && canImport" icon="pi pi-pencil" size="small"
+                  severity="secondary" text rounded aria-label="Продолжить"
+                  v-tooltip.top="'Продолжить черновик'"
+                  :data-testid="`import-open-${b.id}`" @click="open(b.id, b.type)" />
+          <Button v-else-if="b.status !== 'draft'" icon="pi pi-eye" size="small"
+                  severity="secondary" text rounded aria-label="Открыть"
+                  v-tooltip.top="'Открыть пакет'"
+                  :data-testid="`import-open-${b.id}`" @click="open(b.id, b.type)" />
+          <Button v-if="b.status === 'expired' && canImport" icon="pi pi-refresh" size="small"
+                  severity="secondary" text rounded aria-label="Пересобрать"
+                  v-tooltip.top="'Пересобрать: загрузить файл заново, настройки истёкшего черновика перенесутся'"
+                  :data-testid="`import-rebuild-${b.id}`" @click="rebuild(b.id)" />
         </template>
       </Column>
     </AppTable>
-    <!-- «всё в одном месте»: смежные разделы, куда уходят результаты и где живут
-         справочники, — ссылками от перечня направлений (заказчик 20.12) -->
+    <!-- смежные разделы, куда уходят результаты и где живут справочники (Н5) -->
     <p class="muted small note" data-testid="imports-related">
       Шаблоны схем матриц загружаются в разделе
       <router-link to="/admin/schemas" class="ulink">«Матрицы компетенций»</router-link>;
       справочники должностей и ставок правятся в разделах
       <router-link to="/admin/positions" class="ulink">«Должности»</router-link> и
       <router-link to="/admin/amt" class="ulink">«Должности АМТ»</router-link>.
-      <template v-if="auth.can('ROLE_R_AUDIT')">Все пакеты с переходами и аудитом —
-        <router-link to="/admin/incoming" class="ulink">«Пакеты импорта»</router-link>.</template>
       <template v-if="auth.can('ROLE_U_SETTINGS')">Места в режиме «На утверждении» —
         <router-link to="/admin/hr-decisions" class="ulink">«Решения по событиям»</router-link>.</template>
     </p>
+    <input ref="rebuildInput" type="file" accept=".xlsx" class="hidden-input" data-testid="import-rebuild-input"
+           @change="onRebuildFile" />
   </div>
 </template>
 
@@ -80,40 +121,70 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
+import FileControls from '../components/FileControls.vue'
+import ImportRowsCell from '../components/ImportRowsCell.vue'
 import Button from 'primevue/button'
+import Card from 'primevue/card'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { importsApi } from '../api/endpoints'
+import { usePageLabel } from '../composables/usePageLabel'
+import { IMPORT_STATUS_SEVERITY, importWhen, saveBlob, type ImportBatchRow,
+  type ImportDirection, type ImportStatus } from '../domain/importBatch'
+import { importTypeLabel } from '../domain/importTypes'
 import { useAuth } from '../stores/auth'
-import { IMPORT_STATUS_SEVERITY, importWhen, type ImportDirection } from '../domain/importBatch'
 
 const route = useRoute()
 const router = useRouter()
-
 const auth = useAuth()
+/** право импорта: загрузка, «Продолжить» и «Пересобрать»; таблица — право импорта или аудита */
+const canImport = computed(() => auth.can('ROLE_C_IMPORT'))
 
+// --- предвыбранное направление: адрес /imports/<тип> (старые ссылки живы); переход между
+//     направлениями реиспользует компонент — читаем по адресу и следим
+const type = ref(String(route.params.type || ''))
+watch(() => route.params.type, (t) => { type.value = String(t || '') })
+
+const pageLabel = usePageLabel()
 const directions = ref<ImportDirection[]>([])
+const direction = computed(() => directions.value.find((d) => d.type === type.value) ?? null)
+const ttl = computed(() => direction.value?.draft_ttl_days ?? 30)
+watch([type, directions], () => pageLabel.set(direction.value?.title ?? 'Импорт данных'),
+      { immediate: true })
+
+const typeOptions = computed(() => directions.value.map((d) => ({ value: d.type, label: d.title })))
+
+// --- одна таблица всех пакетов: черновики сверху (работа в топе), ниже — по свежести
+const batches = ref<ImportBatchRow[]>([])
 const loading = ref(true)
 const failed = ref(false)
+const fType = ref<string | null>(null)
+const fStatus = ref<ImportStatus | null>(null)
 const fQ = ref('')
-const filtered = computed(() => {
-  const q = fQ.value.trim().toLowerCase()
-  return q ? directions.value.filter((d) => `${d.title} ${d.loads} ${d.changes}`.toLowerCase().includes(q))
-    : directions.value
-})
+/** направления фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден здесь) */
+const filterTypeOptions = computed(() =>
+  [...new Set(batches.value.map((b) => b.type))]
+    .map((t) => ({ value: t, label: importTypeLabel(t) })))
+const STATUS_OPTIONS: { value: ImportStatus; label: string }[] = [
+  { value: 'draft', label: 'Черновик' }, { value: 'applied', label: 'Применён' },
+  { value: 'failed', label: 'Ошибка применения' }, { value: 'expired', label: 'Истёк' }]
+const filtered = computed(() => batches.value.filter((b) =>
+  (!fType.value || b.type === fType.value)
+  && (!fStatus.value || b.status === fStatus.value)
+  && (!fQ.value.trim() || `${b.filename} ${b.author_email ?? ''}`.toLowerCase()
+    .includes(fQ.value.trim().toLowerCase()))))
+const sorted = computed(() => [...filtered.value].sort((a, b) => {
+  if ((a.status === 'draft') !== (b.status === 'draft')) return a.status === 'draft' ? -1 : 1
+  return (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || '')
+}))
 
-async function load() {
-  loading.value = true
-  failed.value = false
-  try { directions.value = await importsApi.directions() }
-  catch { failed.value = true } /* raise показал причину */
-  finally { loading.value = false }
-}
-onMounted(load)
-// возврат на хаб из страницы направления — черновики и последний пакет свежие
-watch(() => route.fullPath, (p, prev) => { if (prev && prev !== p && prev.startsWith('/imports/')) void load() })
+/** возврат из карточки пакета — черновики и последний пакет свежие; вкладки не перемонтируются */
+watch(() => route.fullPath, (p, prev) => {
+  if (prev && prev !== p && prev.startsWith('/imports/') && route.path === '/imports') void load()
+})
 
 // прежний адрес мастера (/imports?draft=N) — редирект на страницу этого пакета
 watch(() => route.query.draft, async (raw) => {
@@ -122,18 +193,102 @@ watch(() => route.query.draft, async (raw) => {
   try {
     const batch = await importsApi.get(id)
     await router.replace({ path: `/imports/${batch.type}/${id}` })
-  } catch { /* пакет удалён: причина — глобальным каналом; остаёмся на перечне */
+  } catch { /* пакет удалён: причина — глобальным каналом; остаёмся на таблице */
     await router.replace({ path: '/imports' })
   }
 }, { immediate: true })
+
+async function load() {
+  loading.value = true
+  failed.value = false
+  try {
+    batches.value = await importsApi.list()
+    if (canImport.value) directions.value = await importsApi.directions()
+  } catch { failed.value = true } /* raise показал причину */
+  finally { loading.value = false }
+}
+onMounted(load)
+
+// --- пакеты открываются страницами /imports/<тип>/<id> — и черновик (мастер), и пакет ---
+function open(id: number, batchType: string) {
+  void router.push(`/imports/${batchType}/${id}`)
+}
+
+// --- загрузка файла по выбранному направлению ---
+const file = ref<File | null>(null)
+const month = ref('')
+const busy = ref(false)
+/** перемонтировать FileControls после успешной проверки: чип проверенного файла снят */
+const uploadKey = ref(0)
+/** светофор и эффективность — месячные снимки: месяц нужен, если его нет в имени файла */
+const SNAPSHOT_TYPES = ['traffic', 'efficiency']
+const monthNeeded = computed(() => SNAPSHOT_TYPES.includes(type.value))
+const templateLabel = computed(() => {
+  if (type.value === 'staff') return 'Шаблон кадровой книги'
+  if (type.value === 'amt') return 'Шаблон справочника АМТ'
+  return null
+})
+
+/** выбранный файл проверяется сразу; замена черновика исправленным файлом — со страницы
+ *  самого черновика (загрузка здесь создаёт новый пакет) */
+function onSelect(f: File) {
+  file.value = f
+  checkSelected()
+}
+
+function checkSelected() {
+  if (!file.value || !type.value) return
+  void runCheck(type.value, file.value)
+}
+
+/** проверка файла: черновик создаётся на сервере и открывается; месячные типы берут
+ *  месяц параметром, когда его нет в имени файла */
+async function runCheck(importType: string, f: File, replaceOf?: number) {
+  busy.value = true
+  try {
+    const params: { month?: string; replace_of?: number } = {}
+    if (SNAPSHOT_TYPES.includes(importType) && month.value) params.month = month.value
+    if (replaceOf) params.replace_of = replaceOf
+    const { batch_id: id } = await importsApi.preview(importType, f, params)
+    file.value = null
+    uploadKey.value += 1
+    void router.push(`/imports/${importType}/${id}`)
+  } catch { /* raise показал причину; чип файла остаётся — проверку можно повторить */ }
+  finally { busy.value = false }
+}
+
+/** пересобрать истёкший пакет: файл выбирается скрытым полем, настройки переносятся */
+const rebuildInput = ref<HTMLInputElement | null>(null)
+const rebuildOf = ref<number | null>(null)
+function rebuild(id: number) {
+  rebuildOf.value = id
+  if (rebuildInput.value) rebuildInput.value.value = ''
+  rebuildInput.value?.click()
+}
+function onRebuildFile(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0]
+  const id = rebuildOf.value
+  rebuildOf.value = null
+  const batch = id ? batches.value.find((b) => b.id === id) : undefined
+  if (f && batch) void runCheck(batch.type, f, batch.id)
+}
+
+async function downloadTemplate() {
+  try {
+    if (type.value === 'amt') saveBlob(await importsApi.amtTemplate(), 'amt-template.xlsx')
+    else saveBlob(await importsApi.staffTemplate(), 'staff-template.xlsx')
+  } catch { /* raise уже показал причину */ }
+}
 </script>
 
 <style scoped>
-.lead { margin: 0 0 12px; max-width: 900px; }
+.head { margin-bottom: 6px; }
+.head h1 { margin: 6px 0 2px; }
+.lead { margin: 0; max-width: 900px; }
+.upload-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .note { margin: 10px 0 0; }
+.hidden-input { display: none; }
 .ulink { color: var(--t-primary); text-decoration: none; }
-.nowrap { white-space: nowrap; }
-.last-status { margin: 0 6px; }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

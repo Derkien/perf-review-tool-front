@@ -74,11 +74,12 @@ describe('меню на узком экране — выдвижная пане�
     expect(document.body.style.overflow).toBe('hidden')
   })
 
-  it('клик по пункту общего меню закрывает панель', async () => {
+  it('клик по пункту меню закрывает панель', async () => {
     stubMatchMedia(true)
     const w = mountLayout()
     await w.find('[data-testid="menu-toggle"]').trigger('click')
-    await w.find('.menu a').trigger('click')
+    // активная группа («Обзор») раскрыта — первый её пункт и кликаем
+    await w.find('.p-panelmenu-item-content').trigger('click')
     expect(w.find('.sidebar').classes()).not.toContain('open')
     expect(document.body.style.overflow).toBe('')
   })
@@ -105,6 +106,6 @@ describe('меню на узком экране — выдвижная пане�
     const w = mountLayout()
     expect(w.find('[data-testid="menu-toggle"]').exists()).toBe(false)
     expect(w.find('.sidebar').exists()).toBe(true)
-    expect(w.find('.menu').exists()).toBe(true)
+    expect(w.find('[data-testid="main-menu"]').exists()).toBe(true)
   })
 })

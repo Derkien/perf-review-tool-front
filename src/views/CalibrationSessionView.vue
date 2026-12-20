@@ -1,317 +1,631 @@
 <template>
-  <div class="page" v-if="session">
-    <div class="head">
-      <h1 style="margin:0">{{ session.title }}</h1>
-      <Tag :value="({ voting: 'голосование', finalizing: 'финализация', closed: 'закрыта' } as Record<string,string>)[session.status] || session.status" />
-      <!-- история сессии — окном переходов, страницу не уводит (D20) -->
-      <EntityTransitionsLink small testid="calibration-session-transitions-link"
-                             :to="{ entityType: 'calibration_session', entityId: session.id }" />
-      <div style="flex:1"></div>
-      <Select v-if="isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')" v-model="newHost" :options="participants" option-label="full_name"
-                option-value="id" placeholder="Передать ведущему" size="small" @change="transferHost" />
-      <Button v-if="(isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')) && session.status === 'voting'" label="Аналитика голосований"
-              severity="secondary" size="small" @click="loadAnalytics" />
-      <Button v-if="(isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')) && session.status === 'voting'" label="Завершить и перенести в решения"
-              severity="success" size="small" :loading="busy" @click="closeSession" />
-      <Button v-if="(isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')) && session.status !== 'closed'" label="Отменить сессию"
-              severity="danger" size="small" outlined :loading="busy"
-              :disabled="session.status === 'cancelled'" @click="cancelSession" />
-    </div>
-    <Message v-if="session.status === 'closed'" severity="success" :sticky="true">
-      Сессия завершена {{ session.closed_at ? new Date(session.closed_at).toLocaleString('ru') : '' }} —
-      {{ session.close_summary || 'результаты перенесены в раздел «Решения»' }}
-    </Message>
-    <Message v-if="session.status === 'cancelled'" severity="warn" :sticky="true">
-      Сессия отменена — результаты не переносятся в решения.
-    </Message>
-    <Card v-if="analytics" style="margin-bottom: 14px">
-      <template #title>Аналитика голосований</template>
-      <template #content>
-        <!-- фильтры в блоке таблицы (Т2): Голосующий — поиск, Направление — выбором;
-             остальные колонки — числа, только сортировка -->
-        <AppTable :value="filteredVoters" size="small" table-testid="calibration-analytics">
-          <template #filters>
-            <span class="f-search">
-              <i class="pi pi-search" />
-              <InputText v-model="fVoter" placeholder="Поиск по голосующему" size="small" class="w100"
-                         data-testid="calibration-voter-q" />
-            </span>
-            <Select v-if="groupOptions.length" v-model="fGroup" :options="groupOptions" show-clear
-                    placeholder="Направление" size="small" class="f-field" data-testid="calibration-group-filter" />
-          </template>
-          <Column field="voter" header="Голосующий" sortable />
-          <Column field="voter_group" header="Направление" sortable />
-          <Column field="votes" header="Голосов" sortable />
-          <Column field="flips" header="Смен после вскрытия" sortable>
-            <template #body="{ data: v }">
-              <Tag :value="String(v.flips)" :severity="v.flips > 0 ? 'warn' : 'success'" />
-            </template>
-          </Column>
-          <Column field="own_avg" header="Средняя «своим»" sortable>
-            <template #body="{ data: v }">{{ v.own_avg ?? '—' }}</template>
-          </Column>
-          <Column field="others_avg" header="Средняя «чужим»" sortable>
-            <template #body="{ data: v }">{{ v.others_avg ?? '—' }}</template>
-          </Column>
-          <Column field="bias" header="Перекос" sortable>
-            <template #body="{ data: v }">
-              <Tag v-if="v.bias != null" :value="(v.bias > 0 ? '+' : '') + v.bias"
-                   :severity="Math.abs(v.bias) >= 0.8 ? 'danger' : Math.abs(v.bias) >= 0.4 ? 'warn' : 'success'"
-                   v-tooltip.top="'Положительный перекос: своим ставит выше, чем чужим'" />
-              <span v-else class="muted">—</span>
-            </template>
-          </Column>
-        </AppTable>
-        <p class="muted">Перекос ≥ 0.8 — подозрение на занижение «чужим» относительно «своих». Смены после вскрытия видны в аудит-логе и журнале голосов.</p>
-      </template>
-    </Card>
-    <div class="grid">
-      <Card>
-        <template #title>Очередь (от младших к старшим)</template>
-        <template #content>
-          <div v-for="it in session.items" :key="it.item_id"
-               class="queue-row" :class="{ active: it.item_id === currentItem?.item_id }"
-               @click="openPack(it)">
-            <span>{{ it.employee }}</span>
-            <span class="muted">{{ it.grade }}</span>
-            <Tag v-if="it.status === 'final'" :value="it.final_letter + (it.borderline_flag || '')"
-                 severity="success" />
-            <Tag v-else-if="it.status === 'revealed'" value="вскрыто" severity="warn" />
-            <i v-if="it.my_vote" class="pi pi-check-circle" style="color:var(--t-success)" v-tooltip="'ваш голос'" />
-          </div>
+  <div class="page">
+    <div v-if="!session && loading" class="muted" data-testid="calibration-session-loading">
+      Загрузка сессии…</div>
+    <template v-if="session">
+      <!-- шапка: статус, дата, ведущий, состав; «Переходы» — окном за правом аудита -->
+      <div class="head">
+        <h1 style="margin:0">{{ session.title }}</h1>
+        <Tag :value="CALIB_STATUS_LABELS[session.status] || session.status"
+             :severity="CALIB_STATUS_SEVERITY[session.status] || 'secondary'"
+             data-testid="calibration-session-status" />
+        <EntityTransitionsLink small testid="calibration-session-transitions-link"
+                               :to="{ entityType: 'calibration_session', entityId: session.id }" />
+        <div style="flex:1"></div>
+        <!-- действия роли значками с подписью (4.1); право/роль раньше запроса (Ф2) -->
+        <template v-if="isHost">
+          <Button v-if="session.status === 'in_progress'" icon="pi pi-hourglass"
+                  label="Завершить обсуждение" severity="secondary" size="small"
+                  data-testid="calibration-end-discussion" @click="endDiscussion" />
+          <Button v-if="session.status === 'finalizing'" icon="pi pi-check"
+                  label="Завершить" severity="success" size="small"
+                  v-tooltip.top="'Завершить можно, когда все финалы зафиксированы'"
+                  data-testid="calibration-close" @click="closeSession" />
+          <Button v-if="session.status !== 'closed' && session.status !== 'cancelled'"
+                  icon="pi pi-ban" label="Отменить" severity="danger" size="small" outlined
+                  data-testid="calibration-cancel" @click="cancelSession" />
+          <Select v-model="newHost" :options="participantOptions" option-label="name"
+                  option-value="user_id" placeholder="Передать ведущему" size="small"
+                  data-testid="calibration-transfer-host" @change="transferHost" />
         </template>
-      </Card>
-      <div v-if="pack" class="pack">
-        <Card>
-          <template #title>{{ pack.employee.full_name }} · {{ pack.employee.grade }}</template>
-          <template #subtitle>{{ pack.employee.position }} · {{ pack.employee.team }}</template>
-          <template #content>
-            <div class="insights">
-              <div class="ins-card">
-                <h2>Рекомендация системы</h2>
-                <div class="big-letter" :style="{ color: letterColor(pack.rule_recommendation.letter) }">
-                  {{ pack.rule_recommendation.letter }}{{ pack.rule_recommendation.borderline || '' }}
-                </div>
-                <div v-for="c in pack.rule_recommendation.components" :key="c.name" class="comp">
-                  <span>{{ compNames[c.name] || c.name }}</span>
-                  <div class="comp-bar"><div v-if="c.value != null" :style="{ width: c.value * 100 + '%' }" /></div>
-                  <span class="muted">{{ c.value != null ? Math.round(c.value * 100) + '%' : 'нет' }}</span>
-                </div>
-              </div>
-              <div class="ins-card" v-if="pack.ai_predictions?.length">
-                <h2>AI-предсказания</h2>
-                <div v-for="(ai, i) in pack.ai_predictions" :key="i">
-                  <b :style="{ color: letterColor(ai.letter) }">{{ ai.letter }}</b>
-                  <span class="muted"> · {{ ai.provider }}/{{ ai.model }}</span>
-                  <p class="muted">{{ ai.rationale }}</p>
-                </div>
-              </div>
-              <div class="ins-card">
-                <h2>Пиры</h2>
-                <template v-if="pack.peer_stats">
-                  <div class="kv"><span>Ответов</span><b>{{ pack.peer_stats.num_of_answers }}/{{ pack.peer_stats.num_of_peers }}</b></div>
-                  <div class="kv"><span>Средняя</span>
-                    <b :style="{ color: letterColor(pack.peer_stats.avg_rating) }">
-                      {{ pack.peer_stats.avg_rating }} ({{ pack.peer_stats.avg_rating_num }})</b></div>
-                </template>
-                <p v-else class="muted">нет данных</p>
-              </div>
-              <div class="ins-card">
-                <h2>Оценки руклей</h2>
-                <div v-for="m in pack.manager_reviews" :key="m.role" class="kv">
-                  <span>{{ m.role === 'line-manager' ? 'Линейный' : 'Функциональный' }}</span>
-                  <b>{{ m.ratings ? letterOf(m.ratings) : '—' }} {{ m.submitted ? '' : '(черновик)' }}</b>
-                </div>
-                <p v-if="!pack.manager_reviews?.length" class="muted">нет</p>
-              </div>
-              <div class="ins-card">
-                <h2>Эффективность / светофор</h2>
-                <SparkLine v-if="pack.efficiency?.length" :points="pack.efficiency.map((e: any) => ({ label: e.month, value: e.value }))" :height="40" />
-                <SparkLine v-if="pack.traffic?.length" color="var(--t-warn-bright)" :points="pack.traffic.map((e: any) => ({ label: e.month, value: e.value }))" :height="40" />
-                <p v-if="!pack.efficiency?.length && !pack.traffic?.length" class="muted">нет данных</p>
-              </div>
-            </div>
-            <h2>Достижения</h2>
-            <div v-for="(a, i) in pack.achievements" :key="i" class="ach">
-              <b class="muted">#{{ Number(i) + 1 }}</b>
-              <p>{{ a.text }}</p>
-            </div>
-            <h2>Радар компетенций</h2>
-            <RadarChart v-if="pack.competency_radar?.axis?.length"
-                        :axis="pack.competency_radar.axis" :self="pack.competency_radar.self"
-                        :manager="pack.competency_radar.manager" :norm="pack.competency_radar.norm" />
-            <p v-else class="muted">нет разметок</p>
-          </template>
-        </Card>
-        <Card style="margin-top: 12px">
-          <template #title>Мой голос</template>
-          <template #content>
-            <div v-if="currentItem?.status === 'pending' && session.status === 'voting'" class="vote-row">
-              <SelectButton v-model="myVote" :options="['A','B','C','D','E']" />
-              <InputText v-model="myComment" placeholder="Комментарий (опционально)" size="small" />
-              <Button label="Проголосовать" :disabled="!myVote" :loading="busy" @click="vote" />
-            </div>
-            <Message v-else-if="currentItem?.status === 'revealed'">
-              <div v-for="v in revealed?.votes" :key="v.voter" class="kv">
-                <span>{{ v.voter }}</span><b>{{ v.letter }}</b> <span class="muted">{{ v.comment }}</span>
-              </div>
-              <div class="revote-row">
-                <span class="muted">Передумали после вскрытия?</span>
-                <SelectButton v-model="revoteLetter" :options="['A','B','C','D','E']" />
-                <InputText v-model="revoteComment" placeholder="Почему меняете решение (обязательно)" size="small" />
-                <Button label="Изменить голос" size="small" severity="warn"
-                        :disabled="!revoteLetter || !revoteComment.trim()" :loading="busy" @click="revote" />
-                <span class="muted">Смена фиксируется: старая оценка сохраняется в истории.</span>
-              </div>
-            </Message>
-            <Message v-else-if="currentItem?.status === 'final'" severity="success">
-              Итог: <b>{{ currentItem.final_letter }}{{ currentItem.borderline_flag || '' }}</b>
-              — {{ currentItem.comment }}
-            </Message>
-            <div v-if="(isHost || auth.can('ROLE_U_CALIBRATION_HOST_ANY')) && session.status === 'voting'" style="margin-top: 12px" class="host-actions">
-              <template v-if="currentItem?.status === 'pending'">
-                <Button label="Вскрыть голоса" severity="warn" :loading="busy" @click="reveal()" />
-              </template>
-              <template v-if="currentItem?.status !== 'final'">
-                <SelectButton v-model="finalLetter" :options="['A','B','C','D','E']" />
-                <InputText v-model="finalBorderline" placeholder="Погран. метка: B-, C+…" size="small" />
-                <InputText v-model="finalComment" placeholder="Комментарий калибровки" size="small" />
-                <Button label="Финализировать" :disabled="!finalLetter" :loading="busy" @click="finalize" />
-              </template>
-            </div>
-          </template>
-        </Card>
       </div>
-    </div>
+      <div class="meta muted small" data-testid="calibration-session-meta">
+        <span v-if="session.scheduled_at">Дата: <b>{{ scheduledAtLabel(session.scheduled_at) }}</b></span>
+        <span>Ведущий: <b>{{ session.host || '—' }}</b></span>
+        <span>Цикл: <b>#{{ session.cycle_id }}</b></span>
+        <span v-if="session.draft_id">Черновик: <b>#{{ session.draft_id }}</b></span>
+        <!-- состав со ссылками, К.5: сотрудники сессии ссылаются в очередь -->
+        <span>Участники ({{ session.participants.length }}):
+          <b>{{ participantNames }}</b></span>
+      </div>
+
+      <Message v-if="session.status === 'scheduled'" severity="info" :sticky="true"
+               data-testid="calibration-scheduled-note">
+        Сессия откроется сама в назначенные дату и время — пакеты сотрудников появятся тогда.
+        Сейчас видно дату и состав.
+      </Message>
+      <Message v-if="session.status === 'closed'" severity="success" :sticky="true"
+               data-testid="calibration-closed-note">
+        Сессия завершена {{ session.closed_at ? new Date(session.closed_at).toLocaleString('ru') : '' }} —
+        {{ session.close_summary || 'финалы перенесены в раздел «Решения»' }}
+      </Message>
+      <Message v-if="session.status === 'cancelled'" severity="warn" :sticky="true">
+        Сессия отменена — результаты не переносятся в решения.
+      </Message>
+      <Message v-if="session.status === 'finalizing' && isHost" severity="warn" :sticky="true"
+               data-testid="calibration-finalizing-note">
+        Идут «Итоги»: финалы фиксируют line-руководители сотрудников
+        (чужие — держатель права фиксации). Незафиксировано: <b>{{ unfixed.length }}</b>.
+      </Message>
+
+      <!-- вкладки в адресе (?tab=): сессия / результаты / аналитика — Т1:
+           одна таблица на вкладку -->
+      <Tabs :value="activeTab" lazy data-testid="calibration-session-tabs" @update:value="goTab">
+        <TabList>
+          <Tab value="session" data-testid="tab-session">Сессия</Tab>
+          <Tab v-if="canResults" value="results" data-testid="tab-results">Результаты</Tab>
+          <Tab v-if="canAnalytics" value="analytics" data-testid="tab-analytics">Аналитика</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel value="session">
+            <!-- «Запланирована»: только дата и состав (решение заказчика) — очереди
+                 и пакетов до открытия нет -->
+            <template v-if="session.status === 'scheduled'">
+              <AppTable :value="session.items" size="small" row-key="item_id"
+                        table-testid="calibration-scheduled-items" striped-rows
+                        filters-exempt="состав запланированной сессии: только сотрудник и грейд, фильтровать не о чем"
+                        empty-text="В сессии нет сотрудников">
+                <Column field="employee" header="Сотрудник" style="min-width: 220px">
+                  <template #body="{ data: it }">
+                    <RouterLink :to="`/staff/${it.employee_id}`" class="ulink">{{ it.employee }}</RouterLink>
+                  </template>
+                </Column>
+                <Column field="grade" header="Грейд" style="width: 140px" />
+              </AppTable>
+            </template>
+
+            <template v-else>
+              <div class="grid">
+                <div>
+                  <AppTable :value="queueRows" size="small" row-key="item_id"
+                            table-testid="calibration-queue" striped-rows
+                            empty-text="В сессии нет сотрудников">
+                    <template #filters>
+                      <span class="f-search">
+                        <i class="pi pi-search" />
+                        <InputText v-model="fEmployee" placeholder="Поиск: сотрудник" size="small"
+                                   class="w100" data-testid="calibration-queue-q" />
+                      </span>
+                    </template>
+                    <template #quick>
+                      <!-- «Итоги»: незафиксированные — плашкой с числом (Т9) -->
+                      <FilterChips v-model="queueChips" :options="queueChipOptions" multiple
+                                   aria-label="Быстрые фильтры очереди"
+                                   testid="calibration-queue-chip" />
+                    </template>
+                    <Column field="employee" header="Сотрудник" sortable style="min-width: 180px">
+                      <template #body="{ data: it }">
+                        <RouterLink :to="`/staff/${it.employee_id}`" class="ulink">{{ it.employee }}</RouterLink>
+                      </template>
+                    </Column>
+                    <Column field="grade" header="Грейд" sortable style="width: 110px" />
+                    <Column header="Мой голос" style="width: 90px">
+                      <template #body="{ data: it }">
+                        <b v-if="it.my_vote" :style="{ color: letterColor(it.my_vote) }">{{ it.my_vote }}</b>
+                        <span v-else class="muted">—</span>
+                      </template>
+                    </Column>
+                    <Column field="status" header="Статус" sortable style="width: 150px">
+                      <template #body="{ data: it }">
+                        <Tag :value="CALIB_ITEM_STATUS_LABELS[it.status] || it.status"
+                             :severity="ITEM_SEVERITY[it.status] || 'secondary'"
+                             :data-testid="`calibration-item-status-${it.item_id}`" />
+                      </template>
+                    </Column>
+                    <Column field="votes_count" header="Голосов" sortable style="width: 90px" />
+                    <Column header="Действия" style="width: 64px" frozen align-frozen="right">
+                      <template #body="{ data: it }">
+                        <!-- строка — не кнопка: пакет открывается действием (Т4) -->
+                        <Button icon="pi pi-folder-open" text rounded size="small"
+                                severity="secondary" aria-label="Открыть пакет"
+                                v-tooltip.top="'Открыть пакет сотрудника'"
+                                :data-testid="`calibration-open-pack-${it.item_id}`"
+                                @click="openPack(it)" />
+                      </template>
+                    </Column>
+                  </AppTable>
+                </div>
+
+                <div v-if="pack" class="pack">
+                  <!-- навигация по очереди: «← →» и прогресс просмотра -->
+                  <div class="queue-nav" data-testid="calibration-pack-nav">
+                    <Button icon="pi pi-arrow-left" text rounded size="small" severity="secondary"
+                            aria-label="Предыдущий" :disabled="packIndex <= 0"
+                            data-testid="calibration-pack-prev" @click="nav(-1)" />
+                    <span class="muted small">{{ packIndex + 1 }} из {{ queueRows.length }}</span>
+                    <Button icon="pi pi-arrow-right" text rounded size="small" severity="secondary"
+                            aria-label="Следующий" :disabled="packIndex >= queueRows.length - 1"
+                            data-testid="calibration-pack-next" @click="nav(1)" />
+                    <span v-if="progressInfo" class="muted small" data-testid="calibration-progress">
+                      просмотрено {{ progressInfo.viewed }} из {{ progressInfo.total }}</span>
+                  </div>
+                  <CalibrationSessionPack :pack="pack" />
+
+                  <!-- голос участника / вскрытие и предложение финала ведущему /
+                       фиксация лидера — по статусу сессии и пункта -->
+                  <Card data-testid="calibration-vote-card">
+                    <template #title>Мой голос</template>
+                    <template #content>
+                      <!-- голосование — только в идущей сессии (сервер 409 на остальное) -->
+                      <div v-if="canVoteNow" class="vote-row">
+                        <SelectButton v-model="myVote" :options="LETTERS" :allow-empty="false" />
+                        <InputText v-model="myComment" placeholder="Комментарий (опционально)" size="small"
+                                   data-testid="calibration-vote-comment" />
+                        <Button label="Проголосовать" :disabled="!myVote" :loading="busy"
+                                data-testid="calibration-vote" @click="vote" />
+                      </div>
+                      <Message v-else-if="currentItem?.status === 'revealed'">
+                        <!-- вскрытые голоса целиком видит ведущий (запрос вскрытия
+                             ведущийский, idempotent); участнику — «Голоса вскрыты» и
+                             право на смену голоса с причиной; списком с именами —
+                             в «Результатах» (нужно от API: голоса участникам — отчёт) -->
+                        <template v-if="revealed">
+                          <div v-for="v in revealed.votes" :key="v.voter" class="kv">
+                            <span>{{ v.voter }}</span><b>{{ v.letter }}</b>
+                            <span class="muted">{{ v.comment }}</span>
+                          </div>
+                        </template>
+                        <p v-else class="muted small" style="margin:0">Голоса вскрыты ведущим.</p>
+                        <div v-if="session.status === 'in_progress' && isParticipant" class="revote-row">
+                          <span class="muted">Передумали после вскрытия?</span>
+                          <SelectButton v-model="revoteLetter" :options="LETTERS" :allow-empty="false" />
+                          <InputText v-model="revoteComment" placeholder="Почему меняете решение (обязательно)"
+                                     size="small" data-testid="calibration-revote-comment" />
+                          <Button label="Изменить голос" size="small" severity="warn"
+                                  :disabled="!revoteLetter || !revoteComment.trim()" :loading="busy"
+                                  data-testid="calibration-revote" @click="revote" />
+                        </div>
+                      </Message>
+                      <Message v-else-if="currentItem?.status === 'final'" severity="success">
+                        Предложение ведущего:
+                        <b>{{ currentItem.final_letter }}{{ currentItem.borderline_flag || '' }}</b>
+                        — {{ currentItem.comment }}
+                      </Message>
+                      <Message v-else-if="currentItem?.status === 'fixed'" severity="success"
+                               data-testid="calibration-fixed-note">
+                        Финал зафиксирован: <b>{{ currentItem.fixed_letter }}{{ currentItem.fixed_flag || '' }}</b>
+                        <template v-if="currentItem.fixed_by"> — {{ currentItem.fixed_by }}</template>
+                        <template v-if="currentItem.fixed_comment"> — {{ currentItem.fixed_comment }}</template>
+                      </Message>
+                      <p v-else-if="session.status === 'scheduled'" class="muted small" style="margin:0">
+                        Голосование откроется вместе с сессией.</p>
+
+                      <!-- действия ведущего на пакете: вскрытие и предложение финала -->
+                      <div v-if="isHost && canDiscuss" class="host-actions">
+                        <Button v-if="currentItem?.status === 'pending'" icon="pi pi-eye"
+                                label="Вскрыть голоса" severity="warn" size="small" :loading="busy"
+                                data-testid="calibration-reveal" @click="reveal()" />
+                        <template v-if="currentItem && currentItem.status !== 'fixed'">
+                          <SelectButton v-model="finalLetter" :options="LETTERS" :allow-empty="false" />
+                          <InputText v-model="finalBorderline" placeholder="Погран. метка: B-, C+…" size="small"
+                                     data-testid="calibration-final-borderline" />
+                          <InputText v-model="finalComment" placeholder="Комментарий калибровки" size="small"
+                                     data-testid="calibration-final-comment" />
+                          <Button label="Предложить финал" :disabled="!finalLetter" :loading="busy"
+                                  data-testid="calibration-finalize" @click="finalize" />
+                        </template>
+                      </div>
+
+                      <!-- «Итоги»: фиксация лидером / держателем права — модалкой (4.2) -->
+                      <div v-if="canFixHere" class="host-actions">
+                        <Button icon="pi pi-lock" label="Зафиксировать финал" severity="success"
+                                size="small" data-testid="calibration-fix-open" @click="openFix" />
+                      </div>
+                    </template>
+                  </Card>
+                </div>
+                <div v-else class="pack muted">
+                  Выберите сотрудника в очереди — справа откроется пакет.
+                </div>
+              </div>
+            </template>
+          </TabPanel>
+
+          <!-- результаты: голоса с именами и историей, фиксации с именем/временем (4.3) -->
+          <TabPanel value="results">
+            <AppTable v-if="results" :value="resultRows" size="small" row-key="item_id"
+                      table-testid="calibration-results" striped-rows scrollable
+                      empty-text="Голосов ещё нет">
+              <template #filters>
+                <span class="f-search">
+                  <i class="pi pi-search" />
+                  <InputText v-model="fResultEmployee" placeholder="Поиск: сотрудник" size="small"
+                             class="w100" data-testid="calibration-results-q" />
+                </span>
+                <Select v-model="fResultStatus" :options="itemStatusOptions" option-label="label"
+                        option-value="value" placeholder="Статус пункта" size="small" show-clear
+                        class="f-field" data-testid="calibration-results-status" />
+              </template>
+              <Column field="employee" header="Сотрудник" sortable style="min-width: 170px">
+                <template #body="{ data: r }">
+                  <RouterLink :to="`/staff/${r.employee_id}`" class="ulink">{{ r.employee }}</RouterLink>
+                </template>
+              </Column>
+              <Column field="status" header="Статус" sortable style="width: 130px">
+                <template #body="{ data: r }">
+                  <Tag :value="CALIB_ITEM_STATUS_LABELS[r.status] || r.status"
+                       :severity="ITEM_SEVERITY[r.status] || 'secondary'" />
+                </template>
+              </Column>
+              <Column header="Предложение ведущего" style="width: 170px">
+                <template #body="{ data: r }">
+                  <template v-if="r.proposal.letter">
+                    <b :style="{ color: letterColor(r.proposal.letter) }">{{ r.proposal.letter }}{{ r.proposal.flag || '' }}</b>
+                    <div class="muted small wrap">{{ r.proposal.comment }}</div>
+                  </template>
+                  <span v-else class="muted">—</span>
+                </template>
+              </Column>
+              <!-- составные колонки — без фильтра и сортировки (матрица Т2) -->
+              <Column header="Голоса" style="min-width: 220px">
+                <template #body="{ data: r }">
+                  <div v-for="v in r.votes" :key="v.voter_user_id" class="votes-line">
+                    <b :style="{ color: letterColor(v.letter) }">{{ v.letter }}</b>
+                    {{ v.voter }} <span class="muted small">{{ v.comment }}</span>
+                  </div>
+                  <span v-if="!r.votes.length" class="muted">—</span>
+                </template>
+              </Column>
+              <Column header="Смены после вскрытия" style="min-width: 200px">
+                <template #body="{ data: r }">
+                  <div v-for="(f, i) in flipsOf(r)" :key="i" class="votes-line">
+                    {{ f.from }} → <b>{{ f.letter }}</b> {{ f.voter }}
+                    <span class="muted small">{{ f.comment }} · {{ when(f.at) }}</span>
+                  </div>
+                  <span v-if="!flipsOf(r).length" class="muted">—</span>
+                </template>
+              </Column>
+              <Column header="Фиксация" style="min-width: 200px">
+                <template #body="{ data: r }">
+                  <template v-if="r.fix.letter">
+                    <b :style="{ color: letterColor(r.fix.letter) }">{{ r.fix.letter }}{{ r.fix.flag || '' }}</b>
+                    <div class="muted small">{{ r.fix.by }} · {{ when(r.fix.at) }}</div>
+                    <div class="muted small wrap">{{ r.fix.comment }}</div>
+                  </template>
+                  <span v-else class="muted">—</span>
+                </template>
+              </Column>
+            </AppTable>
+          </TabPanel>
+
+          <!-- аналитика: как работала (П2), за правом, таблицей с фильтрами (Т2) -->
+          <TabPanel value="analytics">
+            <AppTable v-if="analytics" :value="filteredVoters" size="small"
+                      table-testid="calibration-analytics" scrollable>
+              <template #filters>
+                <span class="f-search">
+                  <i class="pi pi-search" />
+                  <InputText v-model="fVoter" placeholder="Поиск по голосующему" size="small" class="w100"
+                             data-testid="calibration-voter-q" />
+                </span>
+                <Select v-if="groupOptions.length" v-model="fGroup" :options="groupOptions" show-clear
+                        placeholder="Направление" size="small" class="f-field"
+                        data-testid="calibration-group-filter" />
+              </template>
+              <Column field="voter" header="Голосующий" sortable />
+              <Column field="voter_group" header="Направление" sortable />
+              <Column field="votes" header="Голосов" sortable />
+              <Column field="flips" header="Смен после вскрытия" sortable>
+                <template #body="{ data: v }">
+                  <Tag :value="String(v.flips)" :severity="v.flips > 0 ? 'warn' : 'success'" />
+                </template>
+              </Column>
+              <Column field="own_avg" header="Средняя «своим»" sortable>
+                <template #body="{ data: v }">{{ v.own_avg ?? '—' }}</template>
+              </Column>
+              <Column field="others_avg" header="Средняя «чужим»" sortable>
+                <template #body="{ data: v }">{{ v.others_avg ?? '—' }}</template>
+              </Column>
+              <Column field="bias" header="Перекос" sortable>
+                <template #body="{ data: v }">
+                  <Tag v-if="v.bias != null" :value="(v.bias > 0 ? '+' : '') + v.bias"
+                       :severity="Math.abs(v.bias) >= 0.8 ? 'danger' : Math.abs(v.bias) >= 0.4 ? 'warn' : 'success'"
+                       v-tooltip.top="'Положительный перекос: своим ставит выше, чем чужим'" />
+                  <span v-else class="muted">—</span>
+                </template>
+              </Column>
+            </AppTable>
+            <p class="muted small">Перекос ≥ 0.8 — подозрение на занижение «чужим» относительно «своих».</p>
+          </TabPanel>
+        </TabPanels>
+      </Tabs>
+    </template>
+
+    <!-- фиксация финала — модалка: буква, флаг, комментарий (4.2) -->
+    <Dialog v-model:visible="fixDialog" modal header="Зафиксировать финал"
+            :style="{ width: '460px', maxWidth: '94vw' }" data-testid="calibration-fix-dialog">
+      <p v-if="currentItem" class="muted small" style="margin-top:0">
+        {{ currentItem.employee }} · предложение ведущего:
+        {{ currentItem.final_letter || '—' }}{{ currentItem.borderline_flag || '' }}</p>
+      <div class="fix-form">
+        <label class="field">
+          <span class="field-label">Итоговая буква</span>
+          <SelectButton v-model="fixLetter" :options="LETTERS" :allow-empty="false"
+                        data-testid="calibration-fix-letter" />
+        </label>
+        <label class="field">
+          <span class="field-label">Пограничная метка</span>
+          <InputText v-model="fixFlag" placeholder="например, B-" size="small"
+                     data-testid="calibration-fix-flag" />
+        </label>
+        <label class="field">
+          <span class="field-label">Комментарий</span>
+          <InputText v-model="fixComment" placeholder="обоснование итоговой оценки" size="small"
+                     class="w100" data-testid="calibration-fix-comment" />
+        </label>
+      </div>
+      <template #footer>
+        <Button label="Отмена" text severity="secondary" data-testid="calibration-fix-cancel"
+                @click="fixDialog = false" />
+        <Button icon="pi pi-lock" label="Зафиксировать" :disabled="!fixLetter" :loading="busy"
+                data-testid="calibration-fix-apply" @click="applyFix" />
+      </template>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import AppTable from '../components/AppTable.vue'
+import CalibrationSessionPack, { type CalibPack } from '../components/CalibrationSessionPack.vue'
+import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
+import FilterChips from '../components/FilterChips.vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
-import Select from 'primevue/select'
+import Column from 'primevue/column'
+import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
+import Tab from 'primevue/tab'
+import Tabs from 'primevue/tabs'
+import TabList from 'primevue/tablist'
+import TabPanel from 'primevue/tabpanel'
+import TabPanels from 'primevue/tabpanels'
 import Tag from 'primevue/tag'
-import AppTable from '../components/AppTable.vue'
-import Column from 'primevue/column'
-import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
-import RadarChart from '../components/RadarChart.vue'
-import SparkLine from '../components/SparkLine.vue'
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { calibrationApi } from '../api/endpoints'
-import { errMsg } from '../api/errors'
-import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
+import { useAppConfirm } from '../composables/useAppConfirm'
+import { usePageLabel } from '../composables/usePageLabel'
 import { letterColor } from '../domain/gradeColors'
+import { CALIB_ITEM_STATUS_LABELS, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
+         scheduledAtLabel } from '../domain/calibration'
+import type { CalibItemRow, CalibResults, CalibResultRow, CalibSessionDetail } from '../domain/calibration'
+
+const LETTERS = ['A', 'B', 'C', 'D', 'E']
+const ITEM_SEVERITY: Record<string, string> = {
+  pending: 'info', revealed: 'warn', final: 'success', fixed: 'success',
+}
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuth()
 const toast = useToast()
-// подпись страницы для крошек каркаса («Perf Review › Калибровки › <сессия>»)
+const confirmDialog = useAppConfirm()
 const pageLabel = usePageLabel()
-const session = ref<any>(null)
-const pack = ref<any>(null)
-const currentItem = ref<any>(null)
-const revealed = ref<any>(null)
+
+const session = ref<CalibSessionDetail | null>(null)
+const loading = ref(true)
+const pack = ref<CalibPack | null>(null)
+const currentItem = ref<CalibItemRow | null>(null)
+const revealed = ref<{ votes: { voter: string; letter: string; comment: string }[] } | null>(null)
+const progressInfo = ref<{ viewed: number; total: number } | null>(null)
 const myVote = ref<string | null>(null)
 const myComment = ref('')
+const revoteLetter = ref<string | null>(null)
+const revoteComment = ref('')
 const finalLetter = ref<string | null>(null)
 const finalBorderline = ref('')
 const finalComment = ref('')
 const newHost = ref<number | null>(null)
 const busy = ref(false)
-const analytics = ref<any>(null)
-// --- фильтры таблицы аналитики (Т2, клиентские): поиск по голосующему,
-//     направление — выбором из имеющихся ---
-const fVoter = ref('')
-const fGroup = ref<string | null>(null)
-const groupOptions = computed(() => {
-  const rows: { voter_group: string }[] = analytics.value?.by_voter || []
-  return [...new Set<string>(rows.map((v) => v.voter_group))]
-    .sort((a, b) => a.localeCompare(b, 'ru'))
+const analytics = ref<Record<string, unknown> | null>(null)
+const results = ref<CalibResults | null>(null)
+
+// --- вкладка в адресе (?tab=) ---
+const activeTab = computed(() => {
+  const t = route.query.tab
+  return typeof t === 'string' ? t : 'session'
 })
-const filteredVoters = computed(() => {
-  const rows: { voter: string; voter_group: string }[] = analytics.value?.by_voter || []
-  const s = fVoter.value.trim().toLowerCase()
-  return rows.filter((v) =>
-    (!fGroup.value || v.voter_group === fGroup.value)
-    && (!s || v.voter.toLowerCase().includes(s)))
-})
-const revoteLetter = ref<string | null>(null)
-const revoteComment = ref('')
-const compNames: Record<string, string> = {
-  peers: 'Пиры', line: 'Лин. рукль', functional: 'Функц. рукль',
-  matrix: 'Матрица', efficiency: 'Эффективность',
+function goTab(tab: string | number) {
+  void router.replace({ query: { ...route.query, tab: tab === 'session' ? undefined : tab } })
 }
 
-const isHost = computed(() => auth.me?.id === session.value?.host_user_id)
-const participants = computed(() => {
-  const ids = session.value?.participant_ids || []
-  return ids.map((id: number) => ({ id, full_name: `Участник #${id}` }))
+const isHost = computed(() =>
+  auth.me?.id === session.value?.host_user_id || auth.can('ROLE_U_CALIBRATION_HOST_ANY'))
+const isParticipant = computed(() =>
+  !!session.value && session.value.participants.some((p) => p.user_id === auth.me?.id))
+const canResults = computed(() =>
+  isHost.value || auth.can('ROLE_V_CALIBRATION_ANY'))
+const canAnalytics = computed(() => auth.can('ROLE_R_CALIBRATION_ANALYTICS'))
+/** голос/вскрытие — пока идёт обсуждение */
+const canDiscuss = computed(() =>
+  session.value?.status === 'in_progress' || session.value?.status === 'finalizing')
+const canVoteNow = computed(() =>
+  session.value?.status === 'in_progress' && currentItem.value?.status === 'pending')
+/** фиксация: право на любые либо участник сессии в «Итогах» (своих подчинённых —
+ *  проверяет сервер; Ф2 на клиенте: чужую сессию не показываем) */
+const canFixHere = computed(() =>
+  session.value?.status === 'finalizing'
+  && currentItem.value?.status !== 'fixed'
+  && (auth.can('ROLE_U_CALIBRATION_FINAL') || isParticipant.value))
+
+const participantOptions = computed(() =>
+  (session.value?.participants || []).map((p) => ({ user_id: p.user_id, name: p.name || `#${p.user_id}` })))
+const participantNames = computed(() =>
+  participantOptions.value.map((p) => p.name).join(', ') || '—')
+
+// --- очередь ---
+const fEmployee = ref('')
+const queueChips = ref<string[]>([])
+const queueRows = computed(() => {
+  const q = fEmployee.value.trim().toLowerCase()
+  return (session.value?.items || [])
+    .filter((it) => (!q || it.employee.toLowerCase().includes(q))
+      && (!queueChips.value.includes('unfixed') || it.status !== 'fixed'))
 })
+const unfixed = computed(() =>
+  (session.value?.items || []).filter((it) => it.status !== 'fixed'))
+const queueChipOptions = computed(() => [
+  { value: 'unfixed', label: 'Без финала', count: unfixed.value.length },
+])
+const packIndex = computed(() =>
+  currentItem.value
+    ? queueRows.value.findIndex((it) => it.item_id === currentItem.value?.item_id)
+    : -1)
 
-function letterOf(ratings: any[]): string {
-  if (!ratings?.length) return '—'
-  const vals = ratings.map((r) => 'ABCDE'.indexOf(r.letter) + 1)
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length
-  return avg >= 4.5 ? 'A' : avg >= 3.5 ? 'B' : avg >= 2.5 ? 'C' : avg >= 1.5 ? 'D' : 'E'
-}
+const itemStatusOptions = Object.entries(CALIB_ITEM_STATUS_LABELS)
+  .map(([value, label]) => ({ value, label }))
 
-// переход между сессиями по ссылке (/calibration/5 → /calibration/6) реиспользует
-// компонент — перезагружаем данные и подпись страницы
+// переход между сессиями по ссылке реиспользует компонент — перезагружаем данные
 watch(() => route.params.id, (id) => { if (id) void load() }, { immediate: true })
+
 async function load() {
-  session.value = await calibrationApi.detail(String(route.params.id))
-  pageLabel.set(session.value.title)
-  const first = session.value.items.find((i: any) => i.status !== 'final')
-  if (first) await openPack(first)
+  loading.value = true
+  try {
+    session.value = await calibrationApi.detail(String(route.params.id))
+    pageLabel.set(session.value.title)
+    // прогресс «просмотрено N из M» — про себя; эндпоинт участницский (Ф2:
+    // без участия запроса нет)
+    progressInfo.value = isParticipant.value
+      ? await calibrationApi.progress(String(route.params.id)).catch(() => null)
+      : null
+    const first = session.value.items.find((i) => i.status !== 'fixed')
+    if (first && session.value.status !== 'scheduled') await openPack(first)
+  } finally {
+    loading.value = false
+  }
 }
 
-async function openPack(it: any) {
+const packLoadSeq = ref(0)
+async function openPack(it: CalibItemRow) {
+  const seq = ++packLoadSeq.value
   currentItem.value = it
   myVote.value = null; myComment.value = ''
   revoteLetter.value = null; revoteComment.value = ''
   finalLetter.value = null; finalBorderline.value = ''; finalComment.value = ''
   revealed.value = null
-  pack.value = await calibrationApi.pack(String(route.params.id), it.employee_id)
-  if (it.status === 'revealed') await reveal(true)
+  pack.value = await calibrationApi.pack(String(route.params.id), it.employee_id) as unknown as CalibPack
+  if (seq !== packLoadSeq.value) return
+  // прогресс просмотра (4.1): свой просмотр отмечается сразу после открытия
+  if (isParticipant.value) {
+    await calibrationApi.markViewed(String(route.params.id), it.item_id).catch(() => undefined)
+    it.viewed = true
+    progressInfo.value = await calibrationApi.progress(String(route.params.id)).catch(() => null)
+  }
+  // вскрытие — ведущийское (idempotent revealed→revealed): участнику 403 не нужен
+  if (it.status === 'revealed' && isHost.value) await reveal(true)
+}
+
+function nav(delta: number) {
+  const idx = packIndex.value + delta
+  const next = queueRows.value[idx]
+  if (next) void openPack(next)
 }
 
 async function vote() {
+  if (!currentItem.value || !myVote.value) return
   busy.value = true
   try {
     await calibrationApi.vote(String(route.params.id),
-      { item_id: currentItem.value.item_id, letter: myVote.value as string, comment: myComment.value })
-    await load()
-    if (currentItem.value) await openPack(currentItem.value)
-  } catch (e) { toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 }) }
-  finally { busy.value = false }
+      { item_id: currentItem.value.item_id, letter: myVote.value, comment: myComment.value })
+    await refreshItem(currentItem.value.item_id)
+    toast.add({ severity: 'success', summary: 'Голос принят', life: 4000 })
+  } finally { busy.value = false }
+}
+
+async function refreshItem(itemId: number) {
+  // деталь сессии перечитывается целиком: пунктов до сотен — один запрос (П1)
+  session.value = await calibrationApi.detail(String(route.params.id))
+  const fresh = session.value.items.find((i) => i.item_id === itemId)
+  if (fresh) await openPack(fresh)
 }
 
 async function reveal(silent = false) {
-  revealed.value = await calibrationApi.reveal(String(route.params.id), currentItem.value.item_id)
-  if (!silent) await load()
+  if (!currentItem.value) return
+  revealed.value = await calibrationApi.reveal(String(route.params.id),
+                                               currentItem.value.item_id) as typeof revealed.value
+  if (!silent) await refreshItem(currentItem.value.item_id)
+}
+
+async function revote() {
+  if (!currentItem.value) return
+  busy.value = true
+  try {
+    const r = await calibrationApi.revote(String(route.params.id), {
+      item_id: currentItem.value.item_id, letter: revoteLetter.value as string,
+      comment: revoteComment.value,
+    })
+    toast.add({
+      severity: 'warn', summary: `Голос изменён: ${(r as { changed_from?: string }).changed_from} → ${(r as { letter?: string }).letter}`,
+      detail: 'Смена зафиксирована в истории', life: 6000,
+    })
+    await refreshItem(currentItem.value.item_id)
+  } finally { busy.value = false }
 }
 
 async function finalize() {
+  if (!currentItem.value || !finalLetter.value) return
   busy.value = true
   try {
     await calibrationApi.finalizeItem(String(route.params.id), {
-      item_id: currentItem.value.item_id, final_letter: finalLetter.value as string,
+      item_id: currentItem.value.item_id, final_letter: finalLetter.value,
       borderline_flag: finalBorderline.value || null, comment: finalComment.value,
     })
-    toast.add({  severity: 'success', summary: 'Итог зафиксирован', life: 4000 })
-    await load()
-  } catch (e) { toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 }) }
-  finally { busy.value = false }
+    toast.add({ severity: 'success', summary: 'Финал предложен', life: 4000 })
+    await refreshItem(currentItem.value.item_id)
+  } finally { busy.value = false }
 }
 
-async function loadAnalytics() {
-  analytics.value = await calibrationApi.analytics(String(route.params.id))
+// --- фиксация финала модалкой (4.2): буква по умолчанию — предложение ведущего ---
+const fixDialog = ref(false)
+const fixLetter = ref<string | null>(null)
+const fixFlag = ref('')
+const fixComment = ref('')
+
+function openFix() {
+  fixLetter.value = currentItem.value?.final_letter || null
+  fixFlag.value = currentItem.value?.borderline_flag || ''
+  fixComment.value = currentItem.value?.fixed_comment || ''
+  fixDialog.value = true
+}
+
+async function applyFix() {
+  if (!currentItem.value || !fixLetter.value) return
+  busy.value = true
+  try {
+    const r = await calibrationApi.fixItem(String(route.params.id), currentItem.value.item_id,
+      { letter: fixLetter.value, borderline_flag: fixFlag.value || null, comment: fixComment.value })
+    fixDialog.value = false
+    toast.add({ severity: 'success', summary: 'Финал зафиксирован', life: 4000 })
+    if ((r as { session_status?: string }).session_status === 'closed') {
+      toast.add({ severity: 'success', summary: 'Сессия завершена — финалы в решениях', life: 6000 })
+    }
+    await load()
+  } finally { busy.value = false }
+}
+
+// --- управление сессией ---
+async function endDiscussion() {
+  busy.value = true
+  try {
+    await calibrationApi.endDiscussion(String(route.params.id))
+    toast.add({ severity: 'success', summary: 'Обсуждение завершено — «Итоги»', life: 4000 })
+    await load()
+  } finally { busy.value = false }
 }
 
 async function closeSession() {
@@ -320,74 +634,108 @@ async function closeSession() {
     const r = await calibrationApi.close(String(route.params.id))
     toast.add({
       severity: 'success', summary: 'Сессия завершена',
-      detail: String(r.summary || ''), life: 8000,
+      detail: String((r as { summary?: string }).summary || ''), life: 8000,
     })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось завершить', detail: errMsg(e), life: 10000 })
   } finally { busy.value = false }
 }
 
 async function cancelSession() {
+  const ok = await confirmDialog.ask({
+    header: 'Отменить сессию?',
+    message: 'Сессия закроется без переноса финалов в решения.',
+    okLabel: 'Отменить сессию',
+    danger: true,
+  })
+  if (ok === null) return
   busy.value = true
   try {
     await calibrationApi.cancel(String(route.params.id))
-    toast.add({  severity: 'warn', summary: 'Сессия отменена', life: 6000 })
+    toast.add({ severity: 'warn', summary: 'Сессия отменена', life: 6000 })
     await load()
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
-}
-
-async function revote() {
-  busy.value = true
-  try {
-    const r = await calibrationApi.revote(String(route.params.id), {
-      item_id: currentItem.value.item_id, letter: revoteLetter.value as string,
-      comment: revoteComment.value,
-    })
-    toast.add({
-      severity: 'warn', summary: `Голос изменён: ${r.changed_from} → ${r.letter}`,
-      detail: 'Смена зафиксирована в истории', life: 6000,
-    })
-    revoteLetter.value = null
-    revoteComment.value = ''
-    await load()
-    if (currentItem.value) await openPack(currentItem.value)
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
   } finally { busy.value = false }
 }
 
 async function transferHost() {
   if (!newHost.value) return
-  await calibrationApi.transferHost(String(route.params.id), newHost.value as number)
+  await calibrationApi.transferHost(String(route.params.id), newHost.value)
   await load()
-  toast.add({  severity: 'success', summary: 'Ведущий передан', life: 4000 })
+  toast.add({ severity: 'success', summary: 'Ведущий передан', life: 4000 })
+}
+
+// --- результаты (вкладка, лениво при открытии) ---
+const fResultEmployee = ref('')
+const fResultStatus = ref<string | null>(null)
+const resultRows = computed(() => {
+  const q = fResultEmployee.value.trim().toLowerCase()
+  return (results.value?.items || [])
+    .filter((r) => (!q || r.employee.toLowerCase().includes(q))
+      && (!fResultStatus.value || r.status === fResultStatus.value))
+})
+
+function flipsOf(r: CalibResultRow) {
+  return r.votes.flatMap((v) => v.vote_log
+    .filter((e) => e.phase === 'revealed')
+    .map((e) => ({ from: e.from || '', letter: e.letter || '', comment: e.comment || '',
+                   at: e.at, voter: v.voter })))
+}
+
+function when(iso: string | null): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ru')
+}
+
+// вкладки с правом: запрос уходит только при праве (Ф2 — раньше списка)
+watch(activeTab, (tab) => {
+  if (tab === 'results' && canResults.value && !results.value) void loadResults()
+  if (tab === 'analytics' && canAnalytics.value && !analytics.value) void loadAnalytics()
+}, { immediate: true })
+
+async function loadResults() {
+  results.value = await calibrationApi.results(String(route.params.id))
+}
+
+// --- аналитика голосований: как работала, фильтры в блоке таблицы (Т2) ---
+const fVoter = ref('')
+const fGroup = ref<string | null>(null)
+const groupOptions = computed(() => {
+  const rows = (analytics.value?.by_voter || []) as { voter_group: string }[]
+  return [...new Set<string>(rows.map((v) => v.voter_group))]
+    .sort((a, b) => a.localeCompare(b, 'ru'))
+})
+const filteredVoters = computed(() => {
+  const rows = (analytics.value?.by_voter || []) as
+    { voter: string; voter_group: string }[]
+  const s = fVoter.value.trim().toLowerCase()
+  return rows.filter((v) =>
+    (!fGroup.value || v.voter_group === fGroup.value)
+    && (!s || v.voter.toLowerCase().includes(s)))
+})
+
+async function loadAnalytics() {
+  analytics.value = await calibrationApi.analytics(String(route.params.id))
 }
 </script>
 
 <style scoped>
-.head { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-.ulink { color: var(--t-primary); text-decoration: none; }
-.ulink:hover { text-decoration: underline; }
-.small { font-size: .85rem; }
-.grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
-.queue-row { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 6px; cursor: pointer; justify-content: space-between; }
-.queue-row:hover, .queue-row.active { background: var(--t-surface-alt); }
-.queue-row > span:first-child { flex: 1; }
+.head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.meta { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
+.grid { display: grid; grid-template-columns: 380px 1fr; gap: 14px; align-items: start; }
+.queue-nav { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-.ins-card { border: 1px solid var(--t-border); border-radius: 8px; padding: 10px; }
-.big-letter { font-size: 2.2rem; font-weight: 800; }
-.comp { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.8rem; }
-.comp > span:first-child { width: 100px; }
-.comp-bar { flex: 1; height: 8px; background: var(--t-surface-alt); border-radius: 4px; }
-.comp-bar > div { height: 100%; background: var(--t-primary-soft); border-radius: 4px; }
 .kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.ach { border-left: 3px solid var(--t-border-strong); padding: 4px 10px; margin: 8px 0; }
-.ach p { margin: 4px 0; }
 .vote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .revote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--t-border); }
-.host-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px dashed var(--t-border); padding-top: 10px; }
+.host-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px dashed var(--t-border); padding-top: 10px; margin-top: 10px; }
+.votes-line { padding: 2px 0; }
+.wrap { white-space: normal; word-break: break-word; }
+.ulink { color: var(--t-primary); text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
+.fix-form { display: flex; flex-direction: column; gap: 12px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field-label { font-size: .82rem; color: var(--t-text-subtle); }
+.muted { color: var(--t-text-subtle); }
+.small { font-size: .82rem; }
 @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
 </style>

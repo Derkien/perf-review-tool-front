@@ -36,28 +36,28 @@ async function batch(r: APIRequestContext, auth: Auth, id: number): Promise<Batc
 
 /** ступени мастера (PrimeVue Stepper) */
 const steps = (page: Page) => page.locator('[data-pc-name="step"]')
-const NOT_READY = 'Не готов к применению: строк с ошибками — 1. Пакет применяется только '
+const NOT_READY = 'Не готов к применению: строк файла с ошибками — 1. Пакет применяется только '
   + 'целиком: исправьте ошибки ниже — в файле или в справочниках — и продолжите.'
 
 test.describe('Импорт данных — мастер и quality gate', () => {
   test.beforeAll(() => mkdirSync(SHOT_DIR, { recursive: true }))
 
-  test('хаб направлений: каждое — своя страница; возврат к перечню — крошкой-родителем',
+  test('единый раздел: блок загрузки и одна таблица пакетов; страница направления — предвыбор, возврат крошкой',
     async ({ page }) => {
       await login(page, USERS.admin)
       await page.goto('/#/imports')
       await expect(page.getByRole('heading', { name: 'Импорт данных' })).toBeVisible()
-      const table = page.getByTestId('imports-directions')
-      await expect(table).toContainText('Кадровая матрица')
-      await expect(table).toContainText('Что загружает')
-      await expect(page.getByTestId('import-direction-staff')).toHaveAttribute('href', '#/imports/staff')
-      await expect(page.getByTestId('imports-directions-q')).toBeVisible()
+      // вкладок «Черновики»/«Пакеты» нет: пакеты всех направлений — одной таблицей (Н.1)
+      await expect(page.getByTestId('imports-table')).toBeVisible()
+      await expect(page.getByTestId('imports-type-filter')).toBeVisible()
+      await expect(page.getByTestId('imports-status-filter')).toBeVisible()
+      await expect(page.getByTestId('imports-type-select')).toBeVisible()
       await shot(page, '00-hub')
-      await page.getByTestId('import-direction-staff').click()
+      await expect(page.getByTestId('imports-type-select')).toContainText('Направление')
+      // страница направления — тот же раздел с предвыбранным направлением
+      await page.goto('/#/imports/staff')
       await expect(page).toHaveURL(/\/imports\/staff$/)
-      await expect(page.getByTestId('import-direction-title')).toHaveText('Кадровая матрица')
-      await expect(page.getByTestId('import-direction-lead')).toContainText('Сотрудники')
-      await expect(page.getByRole('tab', { name: /Черновики/ })).toBeVisible()
+      await expect(page.getByTestId('imports-title')).toHaveText('Импорт данных')
       // стрелки «← к списку» нет: к перечню ведёт крошка-родитель «Импорт данных»
       const layout = new LayoutPage(page)
       await expect(layout.crumb(1)).toHaveText('Импорт данных')
@@ -66,7 +66,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await shot(page, '00b-direction')
       await layout.crumb(1).click()
       await expect(page).toHaveURL(/\/imports$/)
-      await expect(page.getByTestId('imports-directions')).toBeVisible()
+      await expect(page.getByTestId('imports-table')).toBeVisible()
     })
 
   test('книга с ошибкой: пакет не готов — ошибки названы строкой, значением и причиной, выгружаются; должность вне справочника добавляется из списка ошибок — пакет перепроверяется без файла; исправленный файл заменяет черновик; настройки → обзор → удаление',
@@ -221,7 +221,9 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(toast(page)).toContainText('Пакет применён')
       // результат: что сделано и где посмотреть
       await expect(page.getByTestId('import-result-summary')).toContainText('Применён')
-      await expect(page.getByTestId('import-result-card')).toHaveAttribute('href', `#/admin/incoming/${fixedId}`)
+      // журнал переходов и аудит пакета — вкладками здесь же (то, что давал админский реестр)
+      await expect(page.getByTestId('import-tracking')).toContainText('Журнал переходов')
+      await expect(page.getByTestId('import-tracking')).toContainText('Аудит')
       // применённый пакет — без действий: повторно применить или удалить нельзя,
       // кнопки завершения («Готово») тоже нет — работу продолжают ссылки
       await expect(page.getByTestId('import-apply')).toHaveCount(0)
@@ -235,9 +237,8 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await toDirection.click()
       await expect(page).toHaveURL(/\/imports\/traffic$/)
       await expect(imports.panel).toHaveCount(0)
-      await page.getByRole('tab', { name: 'Пакеты' }).click()
-      await expect(page).toHaveURL(/tab=packages/)
-      const line = page.locator('[data-testid="imports-history"] tr', { has: page.getByTestId(`import-open-${fixedId}`) })
+      // пакеты направления — в единой таблице (вкладок нет)
+      const line = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${fixedId}`) })
       await expect(line).toContainText('Применён')
       await expect(line).toContainText('1/1')
       await shot(page, '08-packages')
@@ -273,7 +274,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await new LayoutPage(page).goBackToParent()
       await expect(imports.panel).toHaveCount(0)
       await expect(page).toHaveURL(/\/imports\/staff$/)
-      const row = page.locator('[data-testid="imports-drafts"] tr', { has: page.getByTestId(`import-open-${last}`) })
+      const row = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${last}`) })
       await expect(page.getByTestId(`import-open-${last}`)).toHaveAttribute('aria-label', 'Продолжить')
       await shot(page, '10-drafts-continue')
       await page.getByTestId(`import-open-${last}`).click()

@@ -383,14 +383,10 @@
         <TabPanel v-if="open('outbox')" value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
         </TabPanel>
-        <!-- «Пакеты импорта» — сущность: список (/admin/incoming), карточка пакета
-             (…/:id). Список живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
-        <TabPanel v-if="open('incoming')" value="incoming" aria-label="Пакеты импорта">
-          <KeepAlive include="IncomingTab">
-            <IncomingBatchCard v-if="incomingId" :key="incomingId" :batch-id="incomingId" />
-            <IncomingTab v-else />
-          </KeepAlive>
-        </TabPanel>
+        <!-- «Пакеты импорта» переехали в единый раздел «Импорт данных» (/imports,
+             change ui-rules-guard): старые адреса /admin/incoming[/id] — редиректы
+             (роутер), панель в каркасе больше нет. Файл IncomingTab.vue удаляет
+             контроллер после R2-IM. -->
         <!-- «Должности» и «Должности АМТ» — справочники (change position-dictionaries):
              сущности, список → карточка (/admin/positions/12, /admin/amt/12) -->
         <TabPanel v-if="open('positions')" value="positions" aria-label="Должности">
@@ -473,10 +469,8 @@ import NotificationsTab from '../components/NotificationsTab.vue'
 import NotificationKindsTab from '../components/NotificationKindsTab.vue'
 import HrDecisionsTab from '../components/HrDecisionsTab.vue'
 import HrModesTable from '../components/HrModesTable.vue'
-import IncomingTab from '../components/IncomingTab.vue'
 import PositionsTab from '../components/PositionsTab.vue'
 import AmtTab from '../components/AmtTab.vue'
-import IncomingBatchCard from '../components/IncomingBatchCard.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AdminUserRow, AuditPage, AuditRow } from '../api/endpoints'
 import { fetchAll } from '../domain/fetchAll'
@@ -514,8 +508,6 @@ const launchId = computed(() => asId(launchEntity.value))
 /** «Запуски циклов»: '' — список, 'new' — мастер черновика, иначе id запуска */
 const cycleLaunchEntity = computed(() => entityId('cycle-launch'))
 const cycleLaunchId = computed(() => asId(cycleLaunchEntity.value))
-/** карточка пакета раздела «Входящие изменения»: /admin/incoming/12 */
-const incomingId = computed(() => asId(entityId('incoming')))
 /** карточки справочников должностей: /admin/positions/12, /admin/amt/12 */
 const positionsEntity = computed(() => entityId('positions'))
 const positionsId = computed(() => asId(positionsEntity.value))

@@ -574,7 +574,8 @@ export interface paths {
         };
         /**
          * Cycle Launch Card
-         * @description Карточка запуска: params (состав и настройки), summary, цикл запуска.
+         * @description Карточка запуска: params (состав и настройки), summary (со снимком
+         *     проверки на момент запуска), цикл запуска.
          */
         get: operations["cycle_launch_card_api_v1_admin_cycle_launch_drafts__draft_id__get"];
         /**
@@ -591,6 +592,30 @@ export interface paths {
          * @description Удалить черновик (запущенный — 409): журнал cancel и аудит.
          */
         delete: operations["delete_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycle-launch/drafts/{draft_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cycle Launch People
+         * @description Списки запуска постранично (карточка запуска): состав — участники цикла
+         *     с фасетами-числами (подразделения, грейды, функц-группы — под остальными
+         *     фильтрами); исключённые — с причинами (и фасетом причин); вне состава — с
+         *     пометкой запуска. Черновик — 409 (состав виден в мастере), масштаб —
+         *     страницы по ≤200.
+         */
+        get: operations["cycle_launch_people_api_v1_admin_cycle_launch_drafts__draft_id__people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1415,6 +1440,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calibration/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Draft
+         * @description Создать черновик с предложением состава по зонам цикла.
+         */
+        post: operations["create_draft_api_v1_calibration_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Draft
+         * @description Черновик: бакеты, подтверждённый этап, проблемы предварительной проверки.
+         */
+        get: operations["get_draft_api_v1_calibration_drafts__draft_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Draft */
+        delete: operations["delete_draft_api_v1_calibration_drafts__draft_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Draft
+         * @description Автосохранение: бакеты, исключения, подтверждённый этап (черновик
+         *     открывается на подтверждённом этапе; возврат назад — явным действием).
+         */
+        patch: operations["patch_draft_api_v1_calibration_drafts__draft_id__patch"];
+        trace?: never;
+    };
+    "/calibration/drafts/{draft_id}/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Draft
+         * @description Гард проверки → сессии из бакетов + уведомления.
+         */
+        post: operations["launch_draft_api_v1_calibration_drafts__draft_id__launch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/drafts/{draft_id}/recompute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recompute Draft */
+        post: operations["recompute_draft_api_v1_calibration_drafts__draft_id__recompute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calibration/sessions": {
         parameters: {
             query?: never;
@@ -1422,11 +1530,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Sessions */
+        /**
+         * List Sessions
+         * @description Одна таблица черновиков и сессий: фильтр по статусу, цикл, поиск,
+         *     сортировка, серверная пагинация; по умолчанию черновики сверху.
+         */
         get: operations["list_sessions_api_v1_calibration_sessions_get"];
         put?: never;
-        /** Create Session */
-        post: operations["create_session_api_v1_calibration_sessions_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1493,8 +1604,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close Session */
+        /**
+         * Close Session
+         * @description «Завершить» (тот же переход complete, что и последней фиксацией).
+         */
         post: operations["close_session_api_v1_calibration_sessions__session_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/end-discussion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Discussion
+         * @description «Завершить обсуждение»: сессия переходит в «Итоги», лидеры фиксируют.
+         */
+        post: operations["end_discussion_api_v1_calibration_sessions__session_id__end_discussion_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1510,8 +1644,72 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finalize Item */
+        /**
+         * Finalize Item
+         * @description Предложение финала ведущим.
+         */
         post: operations["finalize_item_api_v1_calibration_sessions__session_id__finalize_item_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/items/{item_id}/correct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct Item
+         * @description Правка зафиксированного: причина обязательна.
+         */
+        post: operations["correct_item_api_v1_calibration_sessions__session_id__items__item_id__correct_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/items/{item_id}/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix Item
+         * @description Фиксация итоговой оценки: line-руководитель сотрудника (участник сессии)
+         *     или держатель ROLE_U_CALIBRATION_FINAL.
+         */
+        post: operations["fix_item_api_v1_calibration_sessions__session_id__items__item_id__fix_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/items/{item_id}/viewed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Viewed
+         * @description Отметить сотрудника просмотренным (прогресс «просмотрено N из M»).
+         */
+        post: operations["mark_viewed_api_v1_calibration_sessions__session_id__items__item_id__viewed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1528,8 +1726,47 @@ export interface paths {
         /**
          * Session Pack
          * @description Карточка сотрудника на калибровке: максимум инсайтов + рекомендация системы.
+         *     Анкеты компетенций — по типам, выбранным в параметрах сессии.
          */
         get: operations["session_pack_api_v1_calibration_sessions__session_id__pack__employee_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session Progress */
+        get: operations["session_progress_api_v1_calibration_sessions__session_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calibration/sessions/{session_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Results
+         * @description Все голоса с именами и историей, фиксации — ведущему или праву просмотра
+         *     любых калибровок.
+         */
+        get: operations["session_results_api_v1_calibration_sessions__session_id__results_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2865,8 +3102,8 @@ export interface paths {
         };
         /**
          * List Imports
-         * @description Пакеты импорта — страница направления (вкладки «Черновики» и «Пакеты») и журнал
-         *     импортов: с фильтром по типу и статусу.
+         * @description Пакеты импорта — единая таблица раздела «Импорт данных» (все направления, фильтр
+         *     по типу и статусу): видна с правом импорта или правом аудита.
          */
         get: operations["list_imports_api_v1_imports_get"];
         put?: never;
@@ -2953,6 +3190,9 @@ export interface paths {
          * Get Import
          * @description Пакет по id — повторное чтение черновика: тот же черновик (проверка, предстоящие
          *     действия, настройки, ступень мастера), без пересчёта — снимок хранится на пакете.
+         *     Читателю аудита — карточка применённого пакета (мета, сводка, события; журнал и
+         *     аудит пакета — его правом); черновик и истёкший — 403: работать с ними — с правом
+         *     импорта, содержимого файла у него нет.
          */
         get: operations["get_import_api_v1_imports__batch_id__get"];
         put?: never;
@@ -4409,6 +4649,8 @@ export interface components {
         };
         /** CycleLaunchDraftIn */
         CycleLaunchDraftIn: {
+            /** Confirmed Step */
+            confirmed_step?: string | null;
             /**
              * Excluded
              * @default []
@@ -4614,25 +4856,6 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** DraftIn */
-        DraftIn: {
-            /**
-             * Excluded
-             * @default []
-             */
-            excluded: number[];
-            /**
-             * Responsibles
-             * @default []
-             */
-            responsibles: components["schemas"]["ResponsiblePick"][];
-            selection: components["schemas"]["DraftSelectionIn"];
-            /**
-             * Skipped Ids
-             * @default []
-             */
-            skipped_ids: number[];
-        };
         /**
          * DraftSelectionIn
          * @description Сохраняемая форма черновика — та же выборка, что у запуска. Состав
@@ -4815,6 +5038,18 @@ export interface components {
             /** Item Id */
             item_id: number;
         };
+        /** FixIn */
+        FixIn: {
+            /** Borderline Flag */
+            borderline_flag?: string | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Letter */
+            letter?: string | null;
+        };
         /** ForceCloseIn */
         ForceCloseIn: {
             /** Assessor Kind */
@@ -4831,6 +5066,8 @@ export interface components {
         };
         /** HrDecisionOut */
         HrDecisionOut: {
+            /** Batch Type */
+            batch_type?: string | null;
             /** Count */
             count: number;
             /**
@@ -5540,6 +5777,26 @@ export interface components {
             /** Status */
             status?: string | null;
         };
+        /** SessionIn */
+        SessionIn: {
+            /** Approver User Id */
+            approver_user_id?: number | null;
+            /** Conflict Resolution */
+            conflict_resolution?: string | null;
+            /** Cycle Id */
+            cycle_id?: number | null;
+            /** Deadline */
+            deadline?: string | null;
+            /** Employee Id */
+            employee_id: number;
+            /** Goal */
+            goal: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** SideRef */
         SideRef: {
             /** Role */
@@ -5726,6 +5983,25 @@ export interface components {
             /** Letter */
             letter: string;
         };
+        /** DraftIn */
+        app__admin__router__DraftIn: {
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: number[];
+            /**
+             * Responsibles
+             * @default []
+             */
+            responsibles: components["schemas"]["ResponsiblePick"][];
+            selection: components["schemas"]["DraftSelectionIn"];
+            /**
+             * Skipped Ids
+             * @default []
+             */
+            skipped_ids: number[];
+        };
         /** SettingsIn */
         app__admin__router__SettingsIn: {
             /** Values */
@@ -5733,44 +6009,10 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** SessionIn */
-        app__calibration__router__SessionIn: {
+        /** DraftIn */
+        app__calibration__router__DraftIn: {
             /** Cycle Id */
             cycle_id: number;
-            /** Group */
-            group: string;
-            /** Host User Id */
-            host_user_id: number;
-            /**
-             * Participant Ids
-             * @default []
-             */
-            participant_ids: number[];
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-        };
-        /** SessionIn */
-        app__competencies__router__SessionIn: {
-            /** Approver User Id */
-            approver_user_id?: number | null;
-            /** Conflict Resolution */
-            conflict_resolution?: string | null;
-            /** Cycle Id */
-            cycle_id?: number | null;
-            /** Deadline */
-            deadline?: string | null;
-            /** Employee Id */
-            employee_id: number;
-            /** Goal */
-            goal: string;
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
         };
         /** SettingsIn */
         app__imports__router__SettingsIn: {
@@ -6091,7 +6333,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DraftIn"];
+                "application/json": components["schemas"]["app__admin__router__DraftIn"];
             };
         };
         responses: {
@@ -6126,7 +6368,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DraftIn"];
+                "application/json": components["schemas"]["app__admin__router__DraftIn"];
             };
         };
         responses: {
@@ -6858,6 +7100,49 @@ export interface operations {
     delete_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__delete: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_people_api_v1_admin_cycle_launch_drafts__draft_id__people_get: {
+        parameters: {
+            query?: {
+                group?: string;
+                q?: string | null;
+                org_unit_id?: number | null;
+                grade?: string | null;
+                functional_group?: string | null;
+                position?: string | null;
+                reason?: string | null;
+                sort_by?: string;
+                sort_order?: string;
+                offset?: number;
+                limit?: number;
+            };
             header?: never;
             path: {
                 draft_id: number;
@@ -8072,13 +8357,46 @@ export interface operations {
             };
         };
     };
-    list_sessions_api_v1_calibration_sessions_get: {
+    create_draft_api_v1_calibration_drafts_post: {
         parameters: {
-            query?: {
-                cycle_id?: number | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__calibration__router__DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_draft_api_v1_calibration_drafts__draft_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -8103,18 +8421,152 @@ export interface operations {
             };
         };
     };
-    create_session_api_v1_calibration_sessions_post: {
+    delete_draft_api_v1_calibration_drafts__draft_id__delete: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_draft_api_v1_calibration_drafts__draft_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__calibration__router__SessionIn"];
+                "application/json": {
+                    [key: string]: unknown;
+                };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    launch_draft_api_v1_calibration_drafts__draft_id__launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recompute_draft_api_v1_calibration_drafts__draft_id__recompute_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sessions_api_v1_calibration_sessions_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                cycle_id?: number | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -8260,6 +8712,37 @@ export interface operations {
             };
         };
     };
+    end_discussion_api_v1_calibration_sessions__session_id__end_discussion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     finalize_item_api_v1_calibration_sessions__session_id__finalize_item_post: {
         parameters: {
             query?: never;
@@ -8295,6 +8778,110 @@ export interface operations {
             };
         };
     };
+    correct_item_api_v1_calibration_sessions__session_id__items__item_id__correct_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fix_item_api_v1_calibration_sessions__session_id__items__item_id__fix_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_viewed_api_v1_calibration_sessions__session_id__items__item_id__viewed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     session_pack_api_v1_calibration_sessions__session_id__pack__employee_id__get: {
         parameters: {
             query?: never;
@@ -8302,6 +8889,68 @@ export interface operations {
             path: {
                 session_id: number;
                 employee_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_progress_api_v1_calibration_sessions__session_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_results_api_v1_calibration_sessions__session_id__results_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
             };
             cookie?: never;
         };
@@ -8492,7 +9141,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["app__competencies__router__SessionIn"];
+                "application/json": components["schemas"]["SessionIn"];
             };
         };
         responses: {

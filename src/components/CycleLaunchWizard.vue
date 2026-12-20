@@ -164,7 +164,7 @@
             <div class="filters footer">
               <span class="grow" />
               <Button icon="pi pi-arrow-right" label="К проверке" :disabled="compositionCount === 0"
-                      data-testid="cl-to-check" @click="goToKey('check')" />
+                      data-testid="cl-to-check" @click="goToKey('check', 'composition')" />
             </div>
             <p v-if="compositionCount === 0" class="muted small" style="margin:4px 0 0">
               Состав пуст — к проверке перейти нельзя: добавьте сотрудника или измените фильтры.
@@ -173,7 +173,9 @@
         </StepPanel>
 
         <!-- 2. Проверка: блокирующие — красными блоками (число, поимённо, куда идти
-             чинить), предупреждения — отдельными блоками со свёрнутым списком -->
+             чинить), предупреждения — отдельными блоками со свёрнутым списком;
+             у каждого имени — «Исключить» на месте: находка уходит без смены
+             ступени (приказ 20.12: «быстрые экшены напротив этих проблем») -->
         <StepPanel :value="2">
           <section class="card" data-testid="cl-step-check">
             <p v-if="checkBusy && !checkReport" class="muted small">Проверяем состав…</p>
@@ -182,9 +184,13 @@
                    class="issue issue-blocking" data-testid="cl-blocking">
                 <div class="issue-text">{{ issue.text }}</div>
                 <div class="issue-people">
-                  <template v-for="id in issue.employee_ids" :key="id">
-                    <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>{{ ' ' }}
-                  </template>
+                  <span v-for="id in issue.employee_ids" :key="id" class="person-line">
+                    <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>
+                    <Button icon="pi pi-minus-circle" text rounded size="small" severity="warning"
+                            aria-label="Исключить из состава"
+                            v-tooltip.top="'Исключить из состава с причиной — находка уйдёт без смены ступени'"
+                            :data-testid="`cl-exclude-issue-${id}`" @click="excludeFromCheck(id)" />
+                  </span>
                 </div>
                 <div class="muted small">
                   <template v-if="issue.code === 'no_manager'">Чинить в карточке сотрудника: назначить руководителя.</template>
@@ -200,9 +206,13 @@
                 <details class="issue-details">
                   <summary class="muted small">Сотрудники ({{ issue.count }})</summary>
                   <div class="issue-people">
-                    <template v-for="id in issue.employee_ids" :key="id">
-                      <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>{{ ' ' }}
-                    </template>
+                    <span v-for="id in issue.employee_ids" :key="id" class="person-line">
+                      <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>
+                      <Button icon="pi pi-minus-circle" text rounded size="small" severity="warning"
+                              aria-label="Исключить из состава"
+                              v-tooltip.top="'Исключить из состава с причиной — находка уйдёт без смены ступени'"
+                              :data-testid="`cl-exclude-issue-${id}`" @click="excludeFromCheck(id)" />
+                    </span>
                   </div>
                 </details>
               </div>
@@ -217,22 +227,24 @@
               <span class="grow" />
               <Button icon="pi pi-arrow-right" label="К настройке"
                       :disabled="blockingCount > 0 || !checkReport" data-testid="cl-to-settings"
-                      @click="goToKey('settings')" />
+                      @click="goToKey('settings', 'check')" />
             </div>
             <p v-if="blockingCount > 0" class="muted small" style="margin:4px 0 0" data-testid="cl-blocking-note">
               К настройке нельзя перейти, пока есть блокирующие проблемы: {{ blockingCount }}.
-              Сотрудника либо чинят (данные), либо исключают с причиной на ступени «Состав».
+              Сотрудника чинят по ссылке или исключают кнопкой «Исключить» прямо здесь.
             </p>
           </section>
         </StepPanel>
 
         <!-- 3. Настройка: имя (уникальность проверяет сервер — 409 у поля), период,
-             дедлайны стадий, предыдущий цикл; проверка формы — на отправке -->
+             дедлайны стадий — все с дефолтами и валидатором (Ф1: ошибка «поле —
+             причина» у поля, ввод сохраняется); «Предыдущий цикл» из формы убран
+             (приказ 20.12) -->
         <StepPanel :value="3">
           <section class="card" data-testid="cl-step-settings">
             <div class="form">
               <label class="form-label" for="cl-name">Название цикла
-                <InputText id="cl-name" v-model="settings.name" placeholder="Например: H1 2027"
+                <InputText id="cl-name" v-model="settings.name" placeholder="Например: Ревью H1 2027"
                            class="w100" data-testid="cl-name" />
                 <span v-if="errors.name" class="field-error" data-testid="cl-name-error">{{ errors.name }}</span>
               </label>
@@ -253,16 +265,18 @@
                   <DatePicker :input-id="`cl-deadline-${s.key}`" v-model="deadlines[s.key]"
                               date-format="yy-mm-dd" placeholder="не задан"
                               :data-testid="`cl-deadline-${s.key}`" />
+                  <span v-if="errors.deadlines[s.key]" class="field-error"
+                        :data-testid="`cl-deadline-${s.key}-error`">{{ errors.deadlines[s.key] }}</span>
                 </label>
               </div>
-              <label class="form-label" for="cl-prev">Предыдущий цикл
-                <Select id="cl-prev" v-model="settings.prevCycleId" :options="cycleOptions"
-                        option-label="label" option-value="value" placeholder="нет" show-clear
-                        filter data-testid="cl-prev" />
-              </label>
+              <p class="muted small" style="margin:0">
+                Дедлайны идут по порядку стадий внутри периода; сервер перепроверяет
+                те же правила при запуске.
+              </p>
             </div>
             <!-- отказ запуска, кроме 409 (там своё место у полей): причина сервера —
-                 у блока настроек, тост причина уже показала глобальным каналом -->
+                 у блока настроек списком «поле — причина», тост причина уже показала
+                 глобальным каналом -->
             <p v-if="launchError" class="field-error" data-testid="cl-launch-error">{{ launchError }}</p>
             <div class="filters footer">
               <Button icon="pi pi-arrow-left" label="К проверке" text data-testid="cl-back-check"
@@ -335,11 +349,12 @@ import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ApiError, errMsg } from '../api/errors'
-import { cycleLaunchApi, positionsApi, reviewsApi, staffApi,
+import { cycleLaunchApi, positionsApi, staffApi,
          type CycleLaunchCheck, type CycleLaunchDraftBody, type CycleLaunchExcluded,
          type CycleLaunchPreview, type CycleLaunchPreviewRow, type CycleLaunchSettings, type Employee } from '../api/endpoints'
 import { localDate, localIsoDate } from '../domain/date'
-import { DEADLINE_STAGES, launchTitle } from '../domain/cycleLaunch'
+import { CONFIRMED_STEPS, DEADLINE_STAGES, launchTitle, resumeStep, settingsDefaults,
+         settingsIssues, STEP_ORDER, type StepKey } from '../domain/cycleLaunch'
 import { employeesWord } from '../domain/plural'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
@@ -351,23 +366,43 @@ const confirmDialog = useAppConfirm()
 const pageLabel = usePageLabel()
 
 // --- ступени: value Stepper — номер, ключ — состояние мастера ---
-type StepKey = 'composition' | 'check' | 'settings' | 'launch'
-const STEP_ORDER: StepKey[] = ['composition', 'check', 'settings', 'launch']
 const step = ref<StepKey>('composition')
 const stepNum = computed(() => STEP_ORDER.indexOf(step.value) + 1)
 const indexOf = (key: StepKey) => STEP_ORDER.indexOf(key)
 
+/** подтверждённая ступень (CL2): хранится на сервере params.confirmed_step,
+ *  возобновление черновика открывает ступень после неё; правка состава
+ *  откатывает подтверждение и проверку (demoteCheck) */
+const confirmedStep = ref<string | null>(null)
+/** сервер подтвердил проверку черновика (confirmed_step ≥ check) — действует
+ *  до правки состава: возобновление открывает ступень дальше «Проверки» сразу */
+const checkFloor = ref(false)
+
 /** условие ступени выполнено? вперёд — только по цепочке: состав непуст →
- *  проверка без блокирующих → настройки заданы */
+ *  проверка без блокирующих (свежая или серверно подтверждённая) → настройки заданы */
 const canOpen = (key: StepKey) => indexOf(key) <= maxIndex.value
 const maxIndex = computed(() => {
   if (compositionCount.value === 0) return indexOf('composition')
-  if (!checkReport.value || blockingCount.value > 0) return indexOf('check')
+  const checkOk = (checkReport.value !== null && blockingCount.value === 0) || checkFloor.value
+  if (!checkOk) return indexOf('check')
   if (!settingsValid.value) return indexOf('settings')
   return indexOf('launch')
 })
-function goToKey(key: StepKey) {
-  if (canOpen(key)) step.value = key
+/** переход: confirmed — ступень, которую админ прошёл кнопкой «К …» (CL2) */
+function goToKey(key: StepKey, confirmed?: (typeof CONFIRMED_STEPS)[number]) {
+  if (!canOpen(key)) return
+  step.value = key
+  if (confirmed) {
+    confirmedStep.value = confirmed
+    scheduleSave()
+  }
+}
+/** правка состава откатывает факт проверки и подтверждение (CL2, заказчик:
+ *  «после правки состава проверка сбрасывается, этап снова „Состав“») */
+function demoteCheck() {
+  checkReport.value = null
+  checkFloor.value = false
+  confirmedStep.value = null
 }
 /** клик по заголовку ступени: нумерация — value Stepper (память stepper-gotchas) */
 function goTo(value: string | number) {
@@ -423,27 +458,37 @@ const filteredExcluded = computed(() => {
     && (!s || r.name.toLowerCase().includes(s)))
 })
 
-// --- настройки будущего цикла ---
-const settings = ref<{ name: string; prevCycleId: number | null }>({ name: '', prevCycleId: null })
+// --- настройки будущего цикла («Предыдущий цикл» из формы убран — CL5) ---
+const settings = ref<{ name: string }>({ name: '' })
 const periodStart = ref<Date | null>(null)
 const periodEnd = ref<Date | null>(null)
 const deadlines = ref<Record<string, Date | null>>(
   Object.fromEntries(DEADLINE_STAGES.map((s) => [s.key, null])))
 const deadlineIso = computed(() => Object.fromEntries(Object.entries(deadlines.value)
   .filter(([, d]) => d).map(([k, d]) => [k, d ? localIsoDate(d) : ''])))
-const errors = ref<{ name: string; period: string }>({ name: '', period: '' })
+const errors = ref<{ name: string; period: string; deadlines: Record<string, string> }>(
+  { name: '', period: '', deadlines: {} })
 /** отказ запуска (кроме 409) — причина сервера у блока настроек */
 const launchError = ref('')
-/** период либо не задан, либо задан целиком и конец не раньше начала:
- *  полу-период и перевёрнутый — ступень «Запуск» закрыта */
-const periodInvalid = computed(() => {
-  const partial = (periodStart.value == null) !== (periodEnd.value == null)
-  const inverted = Boolean(periodStart.value && periodEnd.value && periodStart.value > periodEnd.value)
-  return partial || inverted
-})
-/** условие ступени «Запуск»: имя задано и период корректен (ошибки формы
+/** правила настроек (Ф1) — те же, что сервер перепроверяет при запуске */
+const issues = computed(() => settingsIssues({
+  name: settings.value.name, periodStart: periodStart.value, periodEnd: periodEnd.value,
+  deadlines: deadlines.value,
+}))
+/** условие ступени «Запуск»: все правила настроек выполнены (ошибки формы
  *  показывает отправка и запуск — на вводе их не печатаем) */
-const settingsValid = computed(() => Boolean(settings.value.name.trim()) && !periodInvalid.value)
+const settingsValid = computed(() => Object.keys(issues.value).length === 0)
+
+/** ошибки формы из правил: «поле — причина» у каждого поля, ввод сохранён */
+function showErrors() {
+  errors.value = {
+    name: issues.value.name ?? '',
+    period: issues.value.period ?? '',
+    deadlines: Object.fromEntries(DEADLINE_STAGES
+      .map((s) => [s.key, issues.value[`deadline-${s.key}`] ?? ''])
+      .filter(([, v]) => v !== '')),
+  }
+}
 
 const periodText = computed(() => {
   const s = periodStart.value ? localIsoDate(periodStart.value) : null
@@ -466,23 +511,22 @@ const employees = ref<Employee[]>([])
 const nameById = computed(() => new Map(employees.value.map((e) => [e.id, e.full_name])))
 const nameOf = (id: number) => nameById.value.get(id) || `#${id}`
 
-// --- справочники фильтров и «Предыдущий цикл» ---
+// --- справочники фильтров ---
 const groupOptions = ref<{ label: string; value: string }[]>([])
 const gradeOptions = ref<{ label: string; value: string }[]>([])
 const positionOptions = ref<{ label: string; value: number }[]>([])
-const cycleOptions = ref<{ label: string; value: number }[]>([])
 /** справочники не загрузились — подсказка строкой вместо тоста (канон: ошибку API
  *  тостит только глобальный канал) */
 const filtersFailed = ref(false)
 
-/** тело черновика — целиком при каждой правке; даты — локальные ISO */
+/** тело черновика — целиком при каждой правке; даты — локальные ISO;
+ *  confirmed_step едет вместе с черновиком (CL2) */
 function draftBody(): CycleLaunchDraftBody {
   const sd: CycleLaunchSettings = {
     name: settings.value.name,
     period_start: periodStart.value ? localIsoDate(periodStart.value) : null,
     period_end: periodEnd.value ? localIsoDate(periodEnd.value) : null,
     stage_deadlines: Object.fromEntries(Object.entries(deadlineIso.value)) as Record<string, string>,
-    prev_cycle_id: settings.value.prevCycleId,
   }
   return {
     selection: {
@@ -494,6 +538,7 @@ function draftBody(): CycleLaunchDraftBody {
     },
     excluded: excluded.value.map((x) => ({ employee_id: x.employee_id, reason: x.reason })),
     settings: sd,
+    confirmed_step: confirmedStep.value,
   }
 }
 
@@ -585,19 +630,21 @@ onUnmounted(() => {
 
 // правки состава/настроек — сохранение и свежий предпросмотр (поиск — без записи,
 // только таблица): условия пересекаются, счётчик состава обновляется сразу.
-// Состав изменился — прежний отчёт проверки устарел: ступень «Настройка»
-// закрывается, пока проверка не пройдена заново
+// Состав изменился — прежний отчёт проверки устарел: подтверждение и проверка
+// откатываются (demoteCheck), ступень «Настройка» закрывается до новой проверки
 watch([orgUnitId, functionalGroup, grade, positionId, employeeIds], () => {
   if (restoring) return
   page.value = 1
-  checkReport.value = null
+  demoteCheck()
   scheduleSave()
   void runPreview()
 })
 watch([settings, periodStart, periodEnd, deadlines], () => {
   scheduleSave()
 }, { deep: true })
-watch(settings, () => { errors.value = { name: '', period: '' } }, { deep: true })
+watch(settings, () => {
+  errors.value = { name: '', period: '', deadlines: {} }
+}, { deep: true })
 
 // поиск по ФИО — по таблице, состав не меняет: без сохранения
 let qDebounce: ReturnType<typeof setTimeout> | undefined
@@ -619,9 +666,21 @@ function switchTab(v: string | number) {
   }
 }
 
-// проверка состава — на входе в ступень и перед обзором запуска (свежие числа)
+// проверка состава — на входе в ступень и перед обзором запуска (свежие числа);
+// первый вход на «Настройку»: дефолты в пустые поля (CL4) — «что это за цикл
+// такой без дедлайнов»
 watch(step, (s) => {
   if (s === 'check' || s === 'launch') void runCheck()
+  if (s === 'settings' && !restoring && periodStart.value === null
+      && periodEnd.value === null
+      && DEADLINE_STAGES.every((st) => deadlines.value[st.key] === null)) {
+    const d = settingsDefaults()
+    if (!settings.value.name.trim()) settings.value.name = d.name
+    periodStart.value = d.periodStart
+    periodEnd.value = d.periodEnd
+    deadlines.value = { ...d.deadlines }
+    scheduleSave()
+  }
 })
 
 async function runCheck() {
@@ -646,13 +705,37 @@ async function exclude(r: CycleLaunchPreviewRow) {
   if (reason === null) return
   excluded.value = [...excluded.value, { employee_id: r.employee_id, reason }]
   page.value = 1
+  demoteCheck()
   scheduleSave()
   await runPreview()
+}
+
+/** Исключение прямо из находки проверки (CL3, заказчик: «если выкинуть,
+ *  отменить, значит можно сразу выкинуть, отменить эту проблему»): та же
+ *  модалка с причиной, что на «Составе»; после действия проверка
+ *  перезапускается свежим составом — ступень не меняется */
+async function excludeFromCheck(id: number) {
+  const reason = await confirmDialog.ask({
+    header: `Исключить ${nameOf(id)} из состава?`,
+    message: 'Кого: сотрудник не войдёт в состав цикла и не получит заданий'
+      + '\nПричина останется видимой на вкладке «Не включены».',
+    inputLabel: 'Причина', inputPlaceholder: 'например: новичок, меньше трёх месяцев',
+    okLabel: 'Исключить',
+  })
+  if (reason === null) return
+  excluded.value = [...excluded.value, { employee_id: id, reason }]
+  page.value = 1
+  checkFloor.value = false
+  confirmedStep.value = null
+  scheduleSave()
+  await runPreview()
+  await runCheck()
 }
 
 function includeBack(x: { employee_id: number }) {
   excluded.value = excluded.value.filter((e) => e.employee_id !== x.employee_id)
   page.value = 1
+  demoteCheck()
   scheduleSave()
   void runPreview()
 }
@@ -667,20 +750,14 @@ function addEmployee(id: number) {
   employeeIds.value = [...employeeIds.value, id]
 }
 
-// --- настройка: проверка формы на отправке; ошибки — у полей ---
+// --- настройка: правила формы — на отправке; ошибки «поле — причина» у полей ---
 function submitSettings() {
-  const name = settings.value.name.trim()
-  if (!name) {
-    errors.value = { name: 'Задайте название цикла', period: '' }
+  if (!settingsValid.value) {
+    showErrors()
     return
   }
-  if (periodInvalid.value) {
-    errors.value = { name: '', period: 'Период задан наполовину или окончание раньше начала — исправьте период' }
-    return
-  }
-  errors.value = { name: '', period: '' }
   launchError.value = ''
-  goToKey('launch')
+  goToKey('launch', 'settings')
 }
 
 // --- запуск ---
@@ -688,8 +765,7 @@ async function doLaunch() {
   if (draftId.value === null) return
   // страховка перед отправкой: гейт ступени мог уступить устаревшему состоянию
   if (!settingsValid.value) {
-    errors.value = { name: settings.value.name.trim() ? '' : 'Задайте название цикла',
-                     period: periodInvalid.value ? 'Период задан наполовину или окончание раньше начала — исправьте период' : '' }
+    showErrors()
     step.value = 'settings'
     return
   }
@@ -724,11 +800,11 @@ async function doLaunch() {
       await runCheck()
       if (blockingCount.value > 0) step.value = 'check'
       else {
-        errors.value = { name: errMsg(e), period: '' }
+        errors.value = { name: errMsg(e), period: '', deadlines: {} }
         step.value = 'settings'
       }
     } else if (e instanceof ApiError) {
-      // прочий отказ запуска (например, перепроверка периода на сервере):
+      // прочий отказ запуска (например, перепроверка настроек на сервере):
       // причина — у блока настроек, тост уже показал глобальный канал
       launchError.value = errMsg(e)
       step.value = 'settings'
@@ -739,7 +815,8 @@ async function doLaunch() {
 }
 
 // --- возобновление черновика (?draft=ID): поля из сохранённого, правки на месте
-//     не помечаются; состав пересчитывается по актуальным данным ---
+//     не помечаются; состав пересчитывается по актуальным данным; ступень —
+//     после последней подтверждённой (CL2: «мы продвинулись дальше по циклу») ---
 async function resumeDraft(id: number) {
   busy.value = true
   restoring = true
@@ -758,14 +835,19 @@ async function resumeDraft(id: number) {
     positionId.value = sel.position_ids[0] ?? null
     employeeIds.value = [...sel.employee_ids]
     excluded.value = [...card.params.excluded].sort((a, b) => a.employee_id - b.employee_id)
-    settings.value = { name: card.params.settings.name || '', prevCycleId: card.params.settings.prev_cycle_id }
+    settings.value = { name: card.params.settings.name || '' }
     periodStart.value = card.params.settings.period_start ? localDate(card.params.settings.period_start) : null
     periodEnd.value = card.params.settings.period_end ? localDate(card.params.settings.period_end) : null
     const savedDeadlines = card.params.settings.stage_deadlines || {}
     deadlines.value = Object.fromEntries(DEADLINE_STAGES.map((s) =>
       [s.key, savedDeadlines[s.key] ? localDate(String(savedDeadlines[s.key])) : null]))
+    const confirmed = card.params.confirmed_step ?? null
+    confirmedStep.value = confirmed
+    checkFloor.value = confirmed === 'check' || confirmed === 'settings'
     page.value = 1
     await runPreview()
+    const target = resumeStep(confirmed)
+    if (canOpen(target)) step.value = target
   } catch { /* raise уже показал ошибку; остаёмся на пустом составе */ } finally {
     restoring = false
     busy.value = false
@@ -806,8 +888,10 @@ watch(() => route.query.draft, async (next) => {
   saveState.value = 'idle'
   savedAt.value = null
   launchError.value = ''
-  errors.value = { name: '', period: '' }
+  errors.value = { name: '', period: '', deadlines: {} }
   step.value = 'composition'
+  confirmedStep.value = null
+  checkFloor.value = false
   checkReport.value = null
   preview.value = null
   page.value = 1
@@ -818,7 +902,7 @@ watch(() => route.query.draft, async (next) => {
   q.value = ''
   employeeIds.value = []
   excluded.value = []
-  settings.value = { name: '', prevCycleId: null }
+  settings.value = { name: '' }
   periodStart.value = null
   periodEnd.value = null
   deadlines.value = Object.fromEntries(DEADLINE_STAGES.map((s) => [s.key, null]))
@@ -828,10 +912,9 @@ watch(() => route.query.draft, async (next) => {
 
 onMounted(async () => {
   try {
-    const [emps, positions, cycles] = await Promise.all([
+    const [emps, positions] = await Promise.all([
       staffApi.listEmployees({ active: true }),
       positionsApi.list().catch(() => []),
-      reviewsApi.cycles().catch(() => []),
     ])
     employees.value = emps
     groupOptions.value = [...new Set(emps.map((e) => e.functional_group).filter(Boolean))]
@@ -843,7 +926,6 @@ onMounted(async () => {
     positionOptions.value = positions
       .map((p) => ({ label: p.name, value: p.id }))
       .sort((a, b) => a.label.localeCompare(b.label, 'ru'))
-    cycleOptions.value = cycles.map((c) => ({ label: c.name, value: c.id }))
   } catch {
     // тоста нет: отказ API уже тостит глобальный канал; состояние честное —
     // фильтры пусты, имена без справочника — номером
@@ -878,7 +960,8 @@ onMounted(async () => {
 .issue-warning { border: 1px solid var(--t-warn-band-2); background: var(--t-warn-tint); }
 .issue-text { font-weight: 600; margin-bottom: 4px; }
 .issue-warning .issue-text { font-weight: 500; }
-.issue-people { margin: 2px 0; }
+.issue-people { margin: 2px 0; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
+.person-line { display: inline-flex; gap: 2px; align-items: center; }
 .issue-details { margin-top: 4px; }
 .exec-line { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
 .type-name { min-width: 60px; font-size: 0.85rem; color: var(--t-text-subtle); }

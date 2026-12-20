@@ -252,16 +252,20 @@ describe('меню: шестая группа «Стейт-машины» — д
     routeState.query = {}
   })
 
-  it('в группе два пункта — «Журнал переходов» и «Схемы переходов»; клик ведёт на свой раздел; пунктов машин нет', async () => {
+  it('разделы стейт-машин в едином меню: журнал — в «Журналах и аудите», схемы — «Админ: процессы»; клик ведёт на свой раздел; пунктов машин нет', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
-    expect(titles).toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль',
-                            'Уведомления'])
+    // единое меню системы (change ui-rules-guard): рабочий поток + админ-блок
+    expect(titles).toEqual(['Обзор', 'Моя оценка', 'Данные и импорт', 'Уведомления',
+                            'Админ: цикл', 'Админ: компетенции', 'Админ: ассесменты',
+                            'Админ: процессы', 'Админ: организация', 'Админ: доступ',
+                            'Журналы и аудит'])
     const items = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
+    // журнал — отдельной страницей, схемы — отдельной (заказчик 17.12); машин в меню нет;
+    // журналы собраны в одной группе, пункт после «Аудита изменений»
     const from = items.indexOf('Журнал переходов')
-    // журнал — отдельной страницей, схемы — отдельной (заказчик 17.12); машин в меню нет
-    expect(items.slice(from, from + 2)).toEqual(['Журнал переходов', 'Схемы переходов'])
+    expect(items.slice(from - 1, from + 2)).toEqual(['Аудит изменений', 'Журнал переходов', 'Журнал ошибок'])
     expect(items.filter((t) => MACHINES.types.some((m) => m.title === t))).toHaveLength(0)
     const item = (label: string) =>
       w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
@@ -273,7 +277,8 @@ describe('меню: шестая группа «Стейт-машины» — д
     expect(pushMock).toHaveBeenLastCalledWith('/admin/state-machines')
   })
 
-  it('подсветка: страницы машин — «Схемы переходов», журнал — «Журнал переходов»', async () => {
+  it('подсветка: страницы машин — «Схемы переходов», журнал — «Журнал переходов» (группы разных разделов)', async () => {
+    routeState.path = '/admin/state-machines'
     routeState.params = { section: 'state-machines' }
     const w = mountLayout(ALL_PERMS)
     await settle()
@@ -281,11 +286,13 @@ describe('меню: шестая группа «Стейт-машины» — д
       x.findAll('.p-panelmenu-item.is-current').map((t) => t.text())
     expect(currentLabels(w)).toEqual(['Схемы переходов'])
     w.unmount()
+    routeState.path = '/admin/state-machines/review_cycle'
     routeState.params = { section: 'state-machines', id: 'review_cycle' }
     const w2 = mountLayout(ALL_PERMS)
     await settle()
     expect(currentLabels(w2)).toEqual(['Схемы переходов'])
     w2.unmount()
+    routeState.path = '/admin/transitions-journal'
     routeState.params = { section: 'transitions-journal' }
     const w3 = mountLayout(ALL_PERMS)
     await settle()

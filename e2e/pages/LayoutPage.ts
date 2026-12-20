@@ -3,8 +3,9 @@ import { Locator, Page } from '@playwright/test'
 /**
  * Каркас приложения (openspec: adaptive-layout, ui-rules-guard): хлебные крошки над
  * содержимым («Perf Review › … › страница», клик по родителю — возврат по цепочке
- * входа), «Назад» в колонке админки (выход одним кликом); на узком экране — кнопка
- * «Меню», выдвижная панель-колонка, затемнение; выбор пункта ведёт в раздел
+ * входа); единое меню системы в одной колонке (change ui-rules-guard: группами,
+ * админ-разделы — пунктами тех же групп, отдельной админ-зоны нет); на узком экране —
+ * кнопка «Меню», выдвижная панель-колонка, затемнение; выбор пункта ведёт в раздел
  * и закрывает панель.
  */
 export class LayoutPage {
@@ -14,8 +15,6 @@ export class LayoutPage {
   readonly sidebar: Locator
   /** тропа страницы целиком (nav[data-testid="breadcrumbs"]) */
   readonly crumbs: Locator
-  /** «Назад» в колонке админки */
-  readonly adminBack: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -23,7 +22,6 @@ export class LayoutPage {
     this.overlay = page.getByTestId('menu-overlay')
     this.sidebar = page.locator('aside.sidebar')
     this.crumbs = page.getByTestId('breadcrumbs')
-    this.adminBack = page.getByTestId('admin-back')
   }
 
   /** крошка по индексу тропы (0 — «Perf Review», последняя — текущая страница) */

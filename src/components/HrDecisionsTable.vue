@@ -28,8 +28,11 @@
     <Column field="summary" header="Что сделать" style="min-width: 340px" />
     <Column v-if="showBatch" field="import_batch_id" header="Пакет" style="width: 120px">
       <template #body="{ data: d }">
-        <router-link v-if="d.import_batch_id" :to="`/admin/incoming/${d.import_batch_id}`" class="ulink"
+        <!-- пакет — страницей своего направления (/imports/<тип>/<id>) -->
+        <router-link v-if="d.import_batch_id && d.batch_type" class="ulink"
+                     :to="`/imports/${d.batch_type}/${d.import_batch_id}`"
                      data-testid="hr-decision-batch">#{{ d.import_batch_id }}</router-link>
+        <span v-else-if="d.import_batch_id" class="muted">#{{ d.import_batch_id }}</span>
         <span v-else class="muted">вне пакета</span>
       </template>
     </Column>

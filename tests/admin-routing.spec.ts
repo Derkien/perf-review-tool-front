@@ -156,47 +156,21 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     expect(replaceMock).toHaveBeenCalledWith('/admin/rights')
   })
 
-  // сценарий change external-hr-events («Без права раздел не показывается и не монтируется»):
-  // «Пакеты импорта» — за правом чтения аудита (карточка пакета собирает журналы)
-  it('«Пакеты импорта» без права чтения аудита: панель не монтируется и не спрашивает запретное', async () => {
-    const { incomingApi, hrEventsApi } = await import('../src/api/endpoints')
-    setAuth(['ROLE_R_USERS'])
+  // «Пакеты импорта» переехали в единый раздел «Импорт данных» (/imports, change
+  // ui-rules-guard): панели в каркасе нет, адреса /admin/incoming[/id] — редиректы
+  it('реестра пакетов в каркасе нет: панель снята и ничего не спрашивает', async () => {
+    const { incomingApi } = await import('../src/api/endpoints')
+    setAuth(['ROLE_R_AUDIT'])
     routeState.params = { section: 'incoming' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(w.find('[aria-label="Пакеты импорта"]').exists()).toBe(false)
     expect(incomingApi.list).not.toHaveBeenCalled()
-    expect(hrEventsApi.decisions).not.toHaveBeenCalled()
-  })
-
-  it('/admin/incoming — список пакетов; /admin/incoming/12 — карточка пакета с запросом ее id', async () => {
-    const { incomingApi } = await import('../src/api/endpoints')
-    setAuth(['ROLE_R_AUDIT'])
-    routeState.params = { section: 'incoming' }
-    const list = mount(AdminView, { global: { stubs: { teleport: true } } })
-    await settle()
-    expect(list.find('h1').text()).toBe('Пакеты импорта')
-    expect(list.find('[data-testid="incoming-batches"]').exists()).toBe(true)
-    expect(incomingApi.list).toHaveBeenCalledTimes(1)
     expect(incomingApi.card).not.toHaveBeenCalled()
-    list.unmount()
-
-    routeState.params = { section: 'incoming', id: '12' }
-    const card = mount(AdminView, { global: { stubs: { teleport: true } } })
-    await settle()
-    expect(card.find('h1').text()).toBe('Пакеты импорта')
-    expect(incomingApi.card).toHaveBeenCalledWith(12)
-    // стрелки возврата нет (ui-rules-guard): роль возврата играет крошка-родитель каркаса
-    expect(card.find('[data-testid="incoming-back"]').exists()).toBe(false)
-    expect(card.find('[data-testid="incoming-batches"]').exists()).toBe(false)
-    // адрес карточки честный — раздел тот же, замены адреса нет
-    expect(replaceMock).not.toHaveBeenCalledWith('/admin/incoming')
   })
 
-  it('id из адреса — только своего раздела: карточка пакета и карточка матрицы не грузят чужой запуск', async () => {
-    // найдено на live 19.12: на /admin/incoming/11 скрытая панель «Запуски» грузила
-    // запуск №11 — тост «запуск не найден» поверх карточки пакета
-    const { reassessmentApi, incomingApi } = await import('../src/api/endpoints')
+  it('id из адреса — только своего раздела: карточка матрицы не грузит чужой запуск', async () => {
+    const { reassessmentApi } = await import('../src/api/endpoints')
     setAuth(['ROLE_R_AUDIT', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT'])
     const mountAt = async (params: Record<string, string>) => {
       routeState.params = params
@@ -204,11 +178,6 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
       await settle()
       return w
     }
-    const card = await mountAt({ section: 'incoming', id: '12' })
-    expect(incomingApi.card).toHaveBeenCalledWith(12)
-    expect(reassessmentApi.launchCard).not.toHaveBeenCalled()
-    card.unmount()
-
     const matrix = await mountAt({ section: 'schemas', id: '7' })
     expect(reassessmentApi.launchCard).not.toHaveBeenCalled()
     matrix.unmount()
@@ -218,30 +187,30 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     expect(reassessmentApi.launchCard).toHaveBeenCalledWith(3)
   })
 
-  // «Админ» и голый /admin — в последний открытый раздел визита (openspec ui-rules-guard
+  // голый /admin — в последний открытый раздел визита (openspec ui-rules-guard
   // «Возврат в админку»): вернулся — оказался там, где был
   it('открытый раздел визита запоминается в sessionStorage', async () => {
     setAuth(['ROLE_R_AUDIT'])
-    routeState.params = { section: 'incoming' }
+    routeState.params = { section: 'audit' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(sessionStorage.getItem('prtool.admin.lastSection')).toBe('incoming')
+    expect(sessionStorage.getItem('prtool.admin.lastSection')).toBe('audit')
     w.unmount()
   })
 
-  it('«Админ» (голый /admin) открывает запомненный раздел визита, если он доступен', async () => {
+  it('голый /admin открывает запомненный раздел визита, если он доступен', async () => {
     setAuth(['ROLE_R_AUDIT', 'ROLE_R_DELIVERY_LOG'])
-    sessionStorage.setItem('prtool.admin.lastSection', 'incoming')
+    sessionStorage.setItem('prtool.admin.lastSection', 'audit')
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
     // замена адреса на запомненный раздел (мок роутера не навигирует — h1 не трогаем)
-    expect(replaceMock).toHaveBeenCalledWith('/admin/incoming')
+    expect(replaceMock).toHaveBeenCalledWith('/admin/audit')
     w.unmount()
   })
 
   it('запомненный раздел, ставший недоступным по праву, — первый доступный', async () => {
     setAuth(['ROLE_U_SETTINGS'])
-    sessionStorage.setItem('prtool.admin.lastSection', 'incoming')
+    sessionStorage.setItem('prtool.admin.lastSection', 'audit')
     routeState.params = { section: 'dictionaries' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
@@ -251,15 +220,18 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
   })
 })
 
-describe('AppLayout: меню админки — группы в боковой колонке (приёмка 16.12)', () => {
-  // ROLE_R_AUDIT — пункт «Журнал переходов» (ред. 3: журнал за правом чтения аудита)
-  const ALL_PERMS = ['ROLE_R_USERS', 'ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX',
-                     'ROLE_U_COMPETENCY_REASSESSMENT', 'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG',
-                     'ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']
+describe('AppLayout: единое меню системы (change ui-rules-guard)', () => {
+  // полный админ: права рабочих разделов + права всех разделов админки
+  const ALL_PERMS = ['ROLE_R_DASHBOARD', 'ROLE_R_STAFF', 'ROLE_V_REVIEW_RESULT',
+                     'ROLE_R_DECISION_ANY', 'ROLE_R_NOMINATION', 'ROLE_C_IMPORT',
+                     'ROLE_C_CYCLE', 'ROLE_R_USERS', 'ROLE_U_SETTINGS',
+                     'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
+                     'ROLE_U_ASSIGNMENTS', 'ROLE_R_DELIVERY_LOG', 'ROLE_R_ACTIVITY',
+                     'ROLE_R_AUDIT']
 
   beforeEach(() => {
     vi.clearAllMocks()
-    routeState.path = '/admin'
+    routeState.path = '/dashboard'
     routeState.params = {}
   })
 
@@ -278,24 +250,43 @@ describe('AppLayout: меню админки — группы в боковой 
   const section = (w: ReturnType<typeof mountLayout>, label: string) =>
     w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
 
-  it('в админке вместо общего меню — семь групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
+  it('одна колонка на всю систему: рабочий поток и админ-блок в одном меню, без админ-зоны; клик по разделу ведёт на его адрес', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
-    expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
-      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль', 'Уведомления'])
-    // один раздел — одна информация (заказчик 20.12): журналы, пакеты, решения, реестр
-    // и каталог уведомлений — отдельные пункты
-    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
-      .toEqual(['Пользователи и роли', 'Права доступа', 'Схема оргструктуры', 'Подразделения', 'Настройки цикла', 'Правила повышений',
-                'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем',
-                'Оценивающие', 'Запуски',
-                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Действия пользователей',
-                'Аудит изменений', 'Пакеты импорта', 'Решения по событиям',
-                'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки'])
-    expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
+    expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text())).toEqual([
+      'Обзор', 'Моя оценка', 'Решения руководителя', 'Организация', 'Данные и импорт',
+      'Уведомления', 'Админ: цикл', 'Админ: компетенции', 'Админ: ассесменты',
+      'Админ: процессы', 'Админ: организация', 'Админ: доступ', 'Журналы и аудит'])
+    // один раздел — одна информация (заказчик 20.12): журналы, пакеты (единый
+    // «Импорт данных»), решения, реестр и каталог уведомлений — отдельные пункты
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).toEqual([
+      'Дашборд цикла', 'Моё ревью', 'Оценки', 'Анкеты ассесментов', 'Калибровки',
+      'Решения и бюджет', 'Номинации', 'Сотрудники', 'Импорт данных', 'Решения по событиям',
+      'Уведомления', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки',
+      'Запуски циклов', 'Настройки цикла', 'Правила повышений',
+      'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Оценивающие',
+      'Запуски', 'Ассесмент-сессии', 'Задания', 'Схемы переходов',
+      'Схема оргструктуры', 'Подразделения', 'Должности', 'Должности АМТ',
+      'Пользователи и роли', 'Права доступа',
+      'Действия пользователей', 'Аудит изменений', 'Журнал переходов', 'Журнал ошибок'])
+    // пункта «Админ» и кнопки «← На дашборд» нет (заказчик 20.12: «сделай просто выведи
+    // все слева разделы»)
+    expect(w.findAll('a').some((a) => a.text() === 'Админ')).toBe(false)
+    expect(w.find('[data-testid="admin-back"]').exists()).toBe(false)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
     expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
+  })
+
+  it('счётчики пунктов — значком на пункте (задания, нерешённые вопросы реестра)', async () => {
+    // значения приходят агрегатом unreadCount (layout выставляет menuCounters)
+    const { notificationsApi } = await import('../src/api/endpoints')
+    vi.mocked(notificationsApi.unreadCount).mockResolvedValueOnce(
+      { count: 0, open_assignments: 3, registry_attention: 2 } as never)
+    const w = mountLayout(ALL_PERMS)
+    await settle()
+    // порядок — по пунктам меню: «Оценки», затем «Матрицы компетенций»
+    expect(w.findAll('.menu-badge').map((b) => b.text())).toEqual(['3', '2'])
   })
 
   it('вход в админку ограниченными правами: панели без права не монтируются и не спрашивают запретное', async () => {
@@ -316,6 +307,17 @@ describe('AppLayout: меню админки — группы в боковой 
     }
   })
 
+  it('меню по правам: без права пункта нет, группа без доступных пунктов скрыта', async () => {
+    const w = mountLayout(['ROLE_R_STAFF'])
+    await settle()
+    expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
+      .toEqual(['Обзор', 'Моя оценка', 'Организация', 'Уведомления', 'Журналы и аудит'])
+    // «Анкеты ассесментов» — обзор руководителя: у пользователя теста есть подчинённые;
+    // «Уведомления» и «Журнал ошибок» — свои, всем вошедшим
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
+      .toEqual(['Моё ревью', 'Оценки', 'Анкеты ассесментов', 'Сотрудники', 'Уведомления', 'Журнал ошибок'])
+  })
+
   it('«Схема оргструктуры» и «Подразделения» — за правом настроек: без права пунктов в меню нет', async () => {
     // уровни правятся через общие настройки — раздел видит управляющий настройками
     const w = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_U_SETTINGS'))
@@ -326,20 +328,18 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(labels).toContain('Пользователи и роли')
   })
 
-  it('«Должности» и «Должности АМТ» — нужно оба права: импорт и чтение персонала', () => {
+  it('«Должности» и «Должности АМТ» — нужно оба права: импорт и чтение персонала', async () => {
     // пополняются правом импорта, читаются — за правом чтения персонала (список должностей,
     // коды и уровни АМТ): одним импортом вход в раздел сыпался отказами чтения — право
     // раньше списка
     const labels = (perms: string[]) =>
       mountLayout(perms).findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(labels(['ROLE_C_IMPORT'])).toEqual(['Схемы переходов'])
-    // одним чтением персонала в админку не входят
-    expect(labels(['ROLE_R_STAFF'])).toEqual([])
+    expect(labels(['ROLE_C_IMPORT'])).not.toContain('Должности')
     expect(labels(['ROLE_C_IMPORT', 'ROLE_R_STAFF']))
-      .toEqual(['Должности', 'Должности АМТ', 'Схемы переходов'])
+      .toEqual(expect.arrayContaining(['Должности', 'Должности АМТ']))
   })
 
-  it('разделы уведомлений и «Лог рассылки» — за правом журнала рассылки: без права пунктов нет, одним правом — все', async () => {
+  it('разделы уведомлений — за правом журнала рассылки; свой пункт «Уведомления» — всем', async () => {
     // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право
     const noRight = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_DELIVERY_LOG'))
     await settle()
@@ -347,11 +347,12 @@ describe('AppLayout: меню админки — группы в боковой 
     for (const label of ['Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']) {
       expect(labels).not.toContain(label)
     }
-    // группа без доступных разделов не показывается
-    expect(noRight.findAll('.p-panelmenu-header-label').map((t) => t.text())).not.toContain('Уведомления')
-    // раздел видит тот, кто вправе читать его данные: разделы без права в меню нет
+    // свой пункт — всем вошедшим, группа остаётся
+    expect(labels).toContain('Уведомления')
     const only = mountLayout(['ROLE_R_DELIVERY_LOG']).findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(only).toEqual(['Схемы переходов', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки'])
+    expect(only).toEqual(expect.arrayContaining(
+      ['Уведомления', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']))
+    expect(only).not.toContain('Сотрудники')
   })
 
   it('журналы и решения — каждый за своим правом', async () => {
@@ -367,7 +368,8 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(settingsOnly).toContain('Решения по событиям')
     const auditOnly = labels(['ROLE_R_AUDIT'])
     expect(auditOnly).toContain('Аудит изменений')
-    expect(auditOnly).toContain('Пакеты импорта')
+    // реестр пакетов — единый раздел «Импорт данных», чтение за правом аудита
+    expect(auditOnly).toContain('Импорт данных')
     // бывший общий раздел «Активность и аудит» разведён: аудит — не активность
     expect(auditOnly).not.toContain('Действия пользователей')
     expect(auditOnly).not.toContain('Решения по событиям')
@@ -375,82 +377,41 @@ describe('AppLayout: меню админки — группы в боковой 
     const activityOnly = labels(['ROLE_R_ACTIVITY'])
     expect(activityOnly).toContain('Действия пользователей')
     expect(activityOnly).not.toContain('Аудит изменений')
-    expect(activityOnly).not.toContain('Пакеты импорта')
     expect(labels(['ROLE_R_USERS'])).toContain('Пользователи и роли')
   })
 
-  it('пункт «Админ» — с любым правом раздела (список входа — из разделов меню)', () => {
-    routeState.path = '/dashboard'
-    for (const perm of ['ROLE_R_USERS', 'ROLE_R_AUDIT', 'ROLE_R_ACTIVITY', 'ROLE_R_DELIVERY_LOG']) {
-      const w = mountLayout([perm])
-      expect(w.findAll('a').some((a) => a.text() === 'Админ'), perm).toBe(true)
-    }
-    const nobody = mountLayout(['ROLE_R_STAFF'])
-    expect(nobody.findAll('a').some((a) => a.text() === 'Админ')).toBe(false)
-  })
-
-  it('заголовок группы сворачивает её разделы и разворачивает обратно; соседние группы не трогает', async () => {
+  it('заголовок группы сворачивает её разделы и разворачивает обратно; активная группа раскрыта', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
+    // активная группа («Обзор» — дашборд) раскрыта сразу, остальные свёрнуты
+    expect(section(w, 'Дашборд цикла').isVisible()).toBe(true)
+    expect(section(w, 'Запуски').isVisible()).toBe(false)
+    await header(w, 'Админ: ассесменты').trigger('click')
+    await settle()
     expect(section(w, 'Запуски').isVisible()).toBe(true)
-    await header(w, 'Оценки').trigger('click')
+    await header(w, 'Админ: ассесменты').trigger('click')
     await settle()
     expect(section(w, 'Запуски').isVisible()).toBe(false)
-    expect(section(w, 'Справочники').isVisible()).toBe(true)
-    await header(w, 'Оценки').trigger('click')
-    await settle()
-    expect(section(w, 'Запуски').isVisible()).toBe(true)
   })
 
-  it('группа без доступных разделов скрыта; активный раздел подсвечен', async () => {
+  it('активный пункт подсвечен и его группа раскрыта (крошки и меню — одно дерево)', async () => {
+    routeState.path = '/admin/rights'
     routeState.params = { section: 'rights' }
     const w = mountLayout(['ROLE_U_SETTINGS'])  // нет матриц, журналов и права лога доставки
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
-    expect(titles).not.toContain('Компетенции')
-    // журналы и уведомления — за своими правами: группы без доступного раздела не показываются
-    expect(titles).not.toContain('Оценки')
-    expect(titles).not.toContain('Уведомления')
+    expect(titles).not.toContain('Админ: компетенции')
     expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
+    expect(section(w, 'Права доступа').isVisible()).toBe(true)
   })
 
-  it('«Назад» — на последний маршрут вне админки (после рефреша — дашборд); подпись называет цель', async () => {
-    const w = mountLayout(['ROLE_U_SETTINGS'])
+  it('страница сущности подсвечивает свой раздел: /staff/17 → «Сотрудники», /imports/staff/12 → «Импорт данных»', async () => {
+    const w = mountLayout(['ROLE_R_STAFF', 'ROLE_C_IMPORT'])
     await settle()
-    // подпись — место, куда ведёт (ui-rules-guard): после рефреша — дашборд
-    expect(w.find('[data-testid="admin-back"]').text()).toContain('На дашборд')
-    await w.find('[data-testid="admin-back"]').trigger('click')
-    expect(pushMock).toHaveBeenCalledWith('/dashboard')
-  })
-
-  it('«Назад» — один клик из любого раздела и из карточки, сколько разделов ни открыто: история не перебирается', async () => {
-    // канон ui-rules-guard: перебор разделов по одному (история) заказчик отклонил —
-    // «задолбался тыкать… пока добрался до самого главного раздела»
-    routeState.path = '/staff'
-    const w = mountLayout(ALL_PERMS)
-    await settle()
-    routeState.path = '/admin/users'; await settle()
-    routeState.path = '/admin/incoming'; await settle()
-    routeState.path = '/admin/incoming/12'; await settle()
-    // подпись — последний маршрут вне админки визита (/staff), а не запись истории
-    expect(w.find('[data-testid="admin-back"]').text()).toContain('К сотрудникам')
-    await w.find('[data-testid="admin-back"]').trigger('click')
-    expect(pushMock).toHaveBeenCalledWith('/staff')
-    expect(backMock).not.toHaveBeenCalled()
-  })
-
-  it('«Назад» — тот же последний маршрут при повторном нажатии (вход извне — /notifications)', async () => {
-    routeState.path = '/notifications'
-    const w = mountLayout(ALL_PERMS)
-    await settle()
-    routeState.path = '/admin/incoming/12'; await settle()
-    expect(w.find('[data-testid="admin-back"]').text()).toContain('К уведомлениям')
-    await w.find('[data-testid="admin-back"]').trigger('click')
-    expect(pushMock).toHaveBeenLastCalledWith('/notifications')
-    // повторное нажатие не уводит глубже по истории — цель та же
-    await w.find('[data-testid="admin-back"]').trigger('click')
-    expect(pushMock).toHaveBeenLastCalledWith('/notifications')
-    expect(backMock).not.toHaveBeenCalled()
+    routeState.path = '/staff/17'; await settle()
+    expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Сотрудники'])
+    routeState.path = '/imports/staff/12'; await settle()
+    expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Импорт данных'])
   })
 
   it('тропа страницы — в каркасе: «Perf Review › раздел»; стартовой странице крошек нет', async () => {
@@ -470,22 +431,15 @@ describe('AppLayout: меню админки — группы в боковой 
   })
 
   it('тропа карточки сущности: раздел — ссылка, страницу называет сама страница (нет подписи — «Карточка»)', async () => {
-    routeState.path = '/admin/incoming/12'
+    routeState.path = '/admin/positions/12'
+    routeState.params = { section: 'positions', id: '12' }
     const w = mountLayout(ALL_PERMS)
     await settle()
-    expect(w.find('[data-testid="crumb-1"]').text()).toBe('Пакеты импорта')
+    expect(w.find('[data-testid="crumb-1"]').text()).toBe('Должности')
     expect(w.find('[data-testid="crumb-1"]').element.tagName).toBe('A')
     expect(w.find('[data-testid="crumb-2"]').text()).toBe('Карточка')
     expect(w.find('[data-testid="crumb-2"]').element.tagName).toBe('SPAN')
     w.unmount()
-  })
-
-  it('вне админки — общее меню с пунктом «Админ», меню разделов не показывается', async () => {
-    routeState.path = '/dashboard'
-    const w = mountLayout(['ROLE_U_SETTINGS'])
-    await settle()
-    expect(w.find('[data-testid="admin-menu"]').exists()).toBe(false)
-    expect(w.findAll('a').some((a) => a.text() === 'Админ')).toBe(true)
   })
 })
 
