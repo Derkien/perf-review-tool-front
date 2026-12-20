@@ -1,21 +1,16 @@
 <template>
   <!-- Страница направления импорта (change external-hr-events, доработка 20.12): «одно
        направление — одна страница» — что загружает и меняет, загрузка файла, черновики
-       (работа продолжается отсюда) и пакеты (история). Открытый пакет — мастер импорта
-       (?draft=N): проверка → настройки → что изменится → применение → результат -->
+       (работа продолжается отсюда) и пакеты (история). Пакет — отдельной страницей
+       /imports/<тип>/<id> (ui-rules-guard «Сущность — отдельная страница»): панель мастера
+       здесь не монтируется, прежний адрес с ?draft=N ведёт на страницу пакета.
+       Стрелки «← к списку» нет — к перечню ведёт крошка-родитель «Импорт данных» -->
   <div class="page">
     <div class="head">
-      <Button icon="pi pi-arrow-left" label="К импорту данных" size="small" severity="secondary" text
-              data-testid="import-direction-back" @click="back" />
       <h1 data-testid="import-direction-title">{{ title }}</h1>
       <p v-if="direction" class="muted lead" data-testid="import-direction-lead">
         {{ direction.loads }}. {{ direction.changes }}.
       </p>
-    </div>
-
-    <div ref="wizardHost">
-      <ImportWizard v-if="draft" :key="draft.id" :draft="draft"
-                    @changed="onChanged" @removed="closeDraft" @replace="replaceDraft" />
     </div>
 
     <Card>
@@ -125,12 +120,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
 import FileControls from '../components/FileControls.vue'
 import ImportRowsCell from '../components/ImportRowsCell.vue'
-import ImportWizard from '../components/ImportWizard.vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
@@ -143,16 +137,13 @@ import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import { importsApi } from '../api/endpoints'
-import { useBack } from '../composables/useBack'
+import { usePageLabel } from '../composables/usePageLabel'
 import { IMPORT_STATUS_SEVERITY, IMPORT_STEP_LABELS, importWhen, saveBlob, type ImportBatchRow,
-  type ImportDirection, type ImportDraft, type ImportStatus } from '../domain/importBatch'
+  type ImportDirection, type ImportStatus } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
 
 const route = useRoute()
 const router = useRouter()
-// «откуда ушёл — туда и пришёл»: из перечня направлений — назад по истории (поиск
-// перечня на месте), по прямой ссылке — к перечню
-const back = useBack('/imports')
 
 // --- вкладки страницы: активная — в адресе (?tab=), смена — заменой записи истории ---
 const tab = computed(() => (route.query.tab === 'packages' ? 'packages' : 'drafts'))
@@ -169,6 +160,23 @@ const directions = ref<ImportDirection[]>([])
 const direction = computed(() => directions.value.find((d) => d.type === type.value) ?? null)
 const title = computed(() => direction.value?.title ?? importTypeLabel(type.value))
 const ttl = computed(() => direction.value?.draft_ttl_days ?? 30)
+
+// страница называет себя крошке: «Perf Review › Импорт данных › <направление>»
+const pageLabel = usePageLabel()
+watch(title, (t) => pageLabel.set(t), { immediate: true })
+
+// --- прежний адрес мастера (?draft=N) — на страницу пакета; прочие параметры (вкладка)
+//     остаются
+const draftId = computed(() => {
+  const n = Number(route.query.draft)
+  return Number.isInteger(n) && n > 0 ? n : null
+})
+watch(draftId, (n) => {
+  if (!n) return
+  const query = { ...route.query }
+  delete query.draft
+  void router.replace({ path: `/imports/${type.value}/${n}`, query })
+}, { immediate: true })
 
 const batches = ref<ImportBatchRow[]>([])
 const drafts = computed(() => batches.value.filter((b) => b.status === 'draft'))
@@ -198,48 +206,12 @@ async function load() {
   directions.value = all
 }
 
-// --- открытый пакет: ?draft=N — черновик (мастер), применённый, отказавший или истёкший ---
-const wizardHost = ref<HTMLElement | null>(null)
-const draftId = computed(() => {
-  const n = Number(route.query.draft)
-  return Number.isInteger(n) && n > 0 ? n : null
-})
-const draft = ref<ImportDraft | null>(null)
-watch([draftId, type], () => { if (draftId.value) void loadDraft(); else draft.value = null },
-  { immediate: true })
-
-/** панель снимается до чтения: мёртвая ссылка (пакет удалён) не показывает прежний пакет —
- *  остаётся страница направления, причину называет единый канал ошибок */
-async function loadDraft() {
-  if (!draftId.value) return
-  draft.value = null
-  const id = draftId.value
-  const loaded = await importsApi.get(id)
-  if (draftId.value === id) {
-    draft.value = loaded
-    // мастер открывается на дальнейшей ступени — он и есть работа страницы
-    await nextTick()
-    wizardHost.value?.scrollIntoView({ block: 'start' })
-  }
-  void load() // статус пакета мог смениться — списки за ним
-}
-
-/** пакет изменён (перепроверен, подтверждены настройки, применён, отказ): перечитать —
- *  списки тоже; ответ действия уже несёт пакет — без лишнего чтения */
-function onChanged(updated?: ImportDraft) {
-  if (updated) draft.value = updated
-  else void loadDraft()
-  void load()
-}
-
-function closeDraft() {
-  void router.replace({ query: { ...route.query, draft: undefined } })
-}
-
+// --- пакеты открываются на своих страницах /imports/<тип>/<id>: «Продолжить» у черновика
+//     и «Открыть» у пакета ведут туда же
 /** открыть пакет; замена черновика — заменой записи истории: заменённый пакет удалён,
  *  «назад» из нового ведёт к странице направления, а не к мёртвой ссылке на него */
 function open(id: number, replace = false) {
-  const location = { query: { ...route.query, draft: String(id) } }
+  const location = { path: `/imports/${type.value}/${id}` }
   if (replace) void router.replace(location)
   else void router.push(location)
 }
@@ -254,21 +226,16 @@ const uploadKey = ref(0)
 const SNAPSHOT_TYPES = ['traffic', 'efficiency']
 const monthNeeded = computed(() => SNAPSHOT_TYPES.includes(type.value))
 
-/** выбранный файл проверяется сразу; открытый черновик (или истёкший пакет) этого
- *  направления — заменяется этим файлом: черновик поглощается, истёкший пересобирается */
+/** выбранный файл проверяется сразу; замена черновика исправленным файлом — со страницы
+ *  самого черновика (загрузка здесь создаёт новый пакет) */
 function onSelect(f: File) {
   file.value = f
   checkSelected()
 }
 
-function replaceTarget(): number | undefined {
-  const d = draft.value
-  return d && d.type === type.value && (d.status === 'draft' || d.status === 'expired') ? d.id : undefined
-}
-
 function checkSelected() {
   if (!file.value || !type.value) return
-  void runCheck(type.value, file.value, replaceTarget())
+  void runCheck(type.value, file.value)
 }
 
 /** проверка файла: черновик создаётся на сервере и открывается; месячные типы берут
@@ -285,12 +252,6 @@ async function runCheck(importType: string, f: File, replaceOf?: number) {
     open(id, replaceOf !== undefined)
   } catch { /* raise показал причину; чип файла остаётся — проверку можно повторить */ }
   finally { busy.value = false }
-}
-
-/** исправленный файл из мастера — замена (или пересборка) открытого пакета */
-function replaceDraft(f: File) {
-  if (!draft.value) return
-  void runCheck(draft.value.type, f, draft.value.id)
 }
 
 /** пересобрать истёкший пакет: файл выбирается скрытым полем, настройки переносятся */

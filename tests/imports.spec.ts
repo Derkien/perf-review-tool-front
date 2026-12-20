@@ -3,6 +3,7 @@ import { flushPromises, mount, config, enableAutoUnmount } from '@vue/test-utils
 import { defineComponent, h, reactive } from 'vue'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import Select from 'primevue/select'
 import { createPinia, setActivePinia } from 'pinia'
 import FileControls from '../src/components/FileControls.vue'
 import type { HrEvent, HrEvents, UnitHeadsPreview } from '../src/api/endpoints'
@@ -78,7 +79,9 @@ const MOUNT = { global: {
 
 import ImportsView from '../src/views/ImportsView.vue'
 import ImportDirectionView from '../src/views/ImportDirectionView.vue'
+import ImportBatchView from '../src/views/ImportBatchView.vue'
 import ImportWizard from '../src/components/ImportWizard.vue'
+import { pageLabel, labelFor } from '../src/composables/usePageLabel'
 import { useAuth } from '../src/stores/auth'
 
 const AT = '2026-12-20T10:00:00Z'
@@ -143,6 +146,7 @@ beforeEach(() => {
   route.query = {}
   route.params = { type: 'staff' }
   route.path = '/imports/staff'
+  pageLabel.value = null
   ask.mockResolvedValue('')
   signIn(ADMIN)
   api.get.mockResolvedValue(draftOf())
@@ -191,13 +195,13 @@ describe('Импорт данных — хаб направлений', () => {
     expect(pushMock).toHaveBeenCalledWith('/imports/staff')
   })
 
-  it('прошлый адрес мастера /imports?draft=N — редирект на страницу направления пакета', async () => {
+  it('прошлый адрес мастера /imports?draft=N — редирект на страницу этого пакета', async () => {
     route.path = '/imports'
     api.get.mockResolvedValue(draftOf({ type: 'traffic' }))
     route.query = { draft: '5' }
     mount(ImportsView, MOUNT)
     await settle()
-    expect(replaceMock).toHaveBeenCalledWith({ path: '/imports/traffic', query: { draft: '5' } })
+    expect(replaceMock).toHaveBeenCalledWith({ path: '/imports/traffic/5' })
   })
 })
 
@@ -225,7 +229,8 @@ describe('Импорт данных — страница направления'
     w.findComponent(FileControls).vm.$emit('select', FILE)
     await settle(40)
     expect(api.preview).toHaveBeenCalledWith('staff', FILE, {})
-    expect(pushMock).toHaveBeenCalledWith({ query: { draft: '5' } })
+    // проверенный файл открывается на странице пакета (адрес «направление / номер»)
+    expect(pushMock).toHaveBeenCalledWith({ path: '/imports/staff/5' })
   })
 
   it('шаблон — только у кадровой матрицы: клик — запрос шаблона; у светофора шаблона нет и месяц — параметром', async () => {
@@ -256,7 +261,7 @@ describe('Импорт данных — страница направления'
     await el(w, 'import-check').trigger('click')
     await settle(40)
     expect(api.preview).toHaveBeenCalledTimes(2)
-    expect(pushMock).toHaveBeenCalledWith({ query: { draft: '5' } })
+    expect(pushMock).toHaveBeenCalledWith({ path: '/imports/staff/5' })
   })
 
   it('черновики и пакеты — двумя вкладками: у черновика ступень и «Продолжить», у пакета итог', async () => {
@@ -268,12 +273,12 @@ describe('Импорт данных — страница направления'
     // действия — значками: имя действия вынесено в aria-label
     expect(el(w, 'import-open-7').attributes('aria-label')).toBe('Продолжить')
     await el(w, 'import-open-7').trigger('click')
-    expect(pushMock).toHaveBeenCalledWith({ query: { draft: '7' } })
+    expect(pushMock).toHaveBeenCalledWith({ path: '/imports/staff/7' })
     // пакеты — по адресу ?tab=packages: заменой записи истории
     const tabs = w.findAll('[role="tab"]')
     await tabs.find((t) => t.text().includes('Пакеты'))!.trigger('click')
     await settle()
-    expect(replaceMock).toHaveBeenCalledWith({ query: { draft: '7', tab: 'packages' } })
+    expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'packages' } })
     route.query = { tab: 'packages' }
     await settle()
     const rows = w.findAll('[data-testid="imports-history"] tbody tr')
@@ -294,16 +299,77 @@ describe('Импорт данных — страница направления'
     await input.trigger('change')
     await settle(40)
     expect(api.preview).toHaveBeenCalledWith('staff', FILE_2, { replace_of: 8 })
-    expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'packages', draft: '5' } })
+    expect(replaceMock).toHaveBeenCalledWith({ path: '/imports/staff/5' })
   })
 
-  it('?draft=N — мастер открывается с пакетом по id', async () => {
-    route.query = { draft: '5' }
-    const w = mount(ImportDirectionView, MOUNT)
+  it('прежний адрес ?draft=N — редирект на страницу пакета; панели мастера на странице направления нет',
+    async () => {
+      route.query = { draft: '5' }
+      const w = mount(ImportDirectionView, MOUNT)
+      await settle(40)
+      expect(replaceMock).toHaveBeenCalledWith({ path: '/imports/staff/5', query: {} })
+      expect(w.findComponent(ImportWizard).exists()).toBe(false)
+      expect(el(w, 'import-panel-5').exists()).toBe(false)
+    })
+})
+
+describe('Импорт данных — страница пакета', () => {
+  function batchRoute(id: number, type = 'staff') {
+    route.params = { type, id: String(id) }
+    route.path = `/imports/${type}/${id}`
+  }
+
+  it('черновик — страница «Черновик #N» с мастером: заголовок, meta, подпись крошки; крестика закрытия нет',
+    async () => {
+      batchRoute(5)
+      api.get.mockResolvedValue(draftOf({ step: 'review' }))
+      const w = mount(ImportBatchView, MOUNT)
+      await settle(40)
+      expect(api.get).toHaveBeenCalledWith(5)
+      expect(el(w, 'import-draft-title').text()).toBe('Черновик #5')
+      expect(el(w, 'import-draft-meta').text()).toContain('admin@itgri.ru')
+      expect(el(w, 'import-panel-5').exists()).toBe(true)
+      expect(labelFor('/imports/staff/5')).toBe('Черновик #5')
+      // закрытие — не кнопкой: страницу закрывают крошки и пакеты направления
+      expect(el(w, 'import-draft-close').exists()).toBe(false)
+    })
+
+  it('применённый — «Пакет #N», открывается на ступени «Результат»', async () => {
+    batchRoute(6)
+    api.get.mockResolvedValue(draftOf({ id: 6, status: 'applied', status_label: 'Применён',
+      applied_at: AT, rows_ok: 6, summary: 'загружено 6', step: 'result',
+      hr_events: { events: [], pending: 0 } as unknown as HrEvents }))
+    const w = mount(ImportBatchView, MOUNT)
     await settle(40)
-    expect(api.get).toHaveBeenCalledWith(5)
-    expect(w.findComponent(ImportWizard).exists()).toBe(true)
-    expect(el(w, 'import-panel-5').exists()).toBe(true)
+    expect(el(w, 'import-draft-title').text()).toBe('Пакет #6')
+    expect(labelFor('/imports/staff/6')).toBe('Пакет #6')
+    expect(el(w, 'import-panel-6').exists()).toBe(true)
+    expect(el(w, 'import-result-summary').text()).toContain('загружено 6')
+    expect(el(w, 'import-delete').exists()).toBe(false)
+  })
+
+  it('замена исправленным файлом — preview с replace_of и переход на страницу нового пакета',
+    async () => {
+      batchRoute(5)
+      api.get.mockResolvedValue(draftOf({ conflicts: [GRADE_ERROR] }))
+      api.preview.mockResolvedValue({ batch_id: 9 })
+      const w = mount(ImportBatchView, MOUNT)
+      await settle(40)
+      w.findComponent(FileControls).vm.$emit('select', FILE_2)
+      await settle(40)
+      expect(api.preview).toHaveBeenCalledWith('staff', FILE_2, { replace_of: 5 })
+      expect(replaceMock).toHaveBeenCalledWith('/imports/staff/9')
+    })
+
+  it('черновик удалён — возврат на страницу направления (заменой записи истории)', async () => {
+    batchRoute(5)
+    api.get.mockResolvedValue(draftOf())
+    const w = mount(ImportBatchView, MOUNT)
+    await settle(40)
+    await el(w, 'import-delete').trigger('click')
+    await settle()
+    expect(api.remove).toHaveBeenCalledWith(5)
+    expect(replaceMock).toHaveBeenCalledWith('/imports/staff')
   })
 })
 
@@ -420,13 +486,17 @@ describe('Мастер импорта — настройки', () => {
 })
 
 describe('Мастер импорта — что изменится и применение', () => {
+  // должность/грейд/подразделение у «изменить» и «деактивировать» — «какими станут»
+  // (книга либо текущие) — колонки таблиц обзора и фильтр по подразделению
   const CHANGES = {
     create: [{ row: 2, email: 'nina@example.com', fio: 'Новикова Нина', position: 'Тестировщик',
       grade: 'Основной 2', unit: 'Отдел Z / Команда New' }],
-    update: [{ row: 3, id: 4, email: 'emp1@itgri.ru', fio: 'Алёшин Алёша',
+    update: [{ row: 3, id: 4, email: 'emp1@itgri.ru', fio: 'Алёшин Алёша', position: 'Тестировщик',
+      grade: 'Основной 2', unit: 'Отдел Z / Команда New',
       fields: [{ field: 'Грейд', old: 'Основной 1', new: 'Основной 2' },
         { field: 'Должность', old: 'Разработчик', new: 'Тестировщик' }] }],
-    deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'emp2@itgri.ru' }],
+    deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'emp2@itgri.ru', position: 'Аналитик',
+      grade: 'Старший 1', unit: 'Отдел А' }],
     new_units: ['Отдел Z / Команда New'],
   }
 
@@ -435,25 +505,99 @@ describe('Мастер импорта — что изменится и прим�
       changes: CHANGES, ready: true, ...extra })
   }
 
-  it('обзор называет группы действий со списками: создать, изменить (что именно), подразделения', async () => {
+  it('обзор — плитки с числами по типам действий, выбор плитки открывает одну таблицу этого типа', async () => {
     const w = wizard(reviewed())
     await settle()
     expect(el(w, 'import-impact-note').text()).toContain('Применение создаст и обновит сотрудников')
-    const create = el(w, 'changes-create')
-    expect(create.text()).toContain('Создать сотрудников (1)')
-    expect(create.text()).toContain('Новикова Нина')
-    expect(create.text()).toContain('Отдел Z / Команда New')
-    const update = el(w, 'changes-update')
-    expect(update.text()).toContain('Изменить сотрудников (1)')
-    expect(update.text()).toContain('Грейд: Основной 1 → Основной 2')
-    expect(update.text()).toContain('Должность: Разработчик → Тестировщик')
+    // плитки-сводки с числами; пустой тип приглушён (нажать нельзя)
+    expect(el(w, 'changes-chip-create').text()).toContain('Создать · 1')
+    expect(el(w, 'changes-chip-update').text()).toContain('Изменить · 1')
+    expect(el(w, 'changes-chip-deactivate').text()).toContain('Деактивировать · 1')
+    expect(el(w, 'changes-chip-new_units').text()).toContain('Новые подразделения · 1')
+    // пустой тип приглушён: виден, но не нажимается
+    const noUnits = wizard(reviewed({ changes: { ...CHANGES, new_units: [] } }))
+    await settle()
+    expect(el(noUnits, 'changes-chip-new_units').attributes('disabled')).toBeDefined()
+    expect(el(noUnits, 'changes-chip-new_units').classes()).toContain('off')
+    const table = el(w, 'import-changes-table')
+    // по умолчанию открыта первая непустая — «Создать»: сотрудник, должность, грейд, подразделение
+    expect(table.text()).toContain('Новикова Нина')
+    expect(table.text()).toContain('Тестировщик')
+    expect(table.text()).toContain('Основной 2')
+    expect(table.text()).toContain('Отдел Z / Команда New')
+    // «Изменить»: сотрудник — ссылкой на карточку, кем станет (должность, грейд, подразделение)
+    // и перечень «поле: было → станет»
+    await el(w, 'changes-chip-update').trigger('click')
+    expect(table.text()).toContain('Грейд: Основной 1 → Основной 2')
+    expect(table.text()).toContain('Должность: Разработчик → Тестировщик')
+    expect(table.text()).toContain('Алёшин Алёша')
+    expect(table.text()).toContain('Тестировщик')
+    expect(table.text()).toContain('Основной 2')
+    expect(table.text()).toContain('Отдел Z / Команда New')
     expect(el(w, 'changes-update-link').attributes('data-to')).toBe('/staff/4')
-    expect(el(w, 'changes-new-units').text()).toContain('Отдел Z / Команда New')
-    // деактивация — только при включённой настройке
-    expect(el(w, 'changes-deactivate').text()).toContain('Деактивировать (1)')
-    expect(el(w, 'changes-deactivate').text()).toContain('Борисов Борис')
-    const off = wizard(reviewed({ settings: { deactivate_missing: false }, changes: { ...CHANGES, deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'e' }] } }))
-    expect(off.find('[data-testid="changes-deactivate"]').exists()).toBe(false)
+    // фильтр по подразделению — на «Изменить» тоже: варианты по строкам типа, сужает таблицу
+    w.findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
+    await settle()
+    expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
+    await el(w, 'changes-chip-deactivate').trigger('click')
+    // «Деактивировать»: сотрудник — ссылкой, кем значится, воздействие — словами
+    expect(w.find('[data-testid="import-changes-table"]').text()).toContain('Борисов Борис')
+    expect(w.find('[data-testid="import-changes-table"]').text()).toContain('Аналитик')
+    expect(w.find('[data-testid="import-changes-table"]').text()).toContain('Старший 1')
+    expect(w.find('[data-testid="import-changes-table"]').text()).toContain('Отдел А')
+    expect(w.find('.review-tabs [role="tabpanel"]').text()).toContain('Доступ приостанавливается')
+    // обратный клик по нажатой плитке таблицу не пустит — переключатель с одним выбором
+    await el(w, 'changes-chip-deactivate').trigger('click')
+    expect(w.find('[data-testid="import-changes-table"]').text()).toContain('Борисов Борис')
+    // фильтр по подразделению — и на «Деактивировать»: два человека в разных отделах
+    const two = wizard(reviewed({ changes: { ...CHANGES, deactivate: [
+      CHANGES.deactivate[0]!,
+      { id: 33, fio: 'Второв Виктор', email: 'v@example.com', position: 'Аналитик',
+        grade: 'Старший 1', unit: 'Отдел Б' }] } }))
+    await settle()
+    await el(two, 'changes-chip-deactivate').trigger('click')
+    expect(two.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(2)
+    two.findComponent(Select).vm.$emit('update:modelValue', 'Отдел А')
+    await settle()
+    expect(two.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
+    expect(two.find('[data-testid="import-changes-table"]').text()).toContain('Борисов Борис')
+    expect(two.find('[data-testid="import-changes-table"]').text()).not.toContain('Второв Виктор')
+  })
+
+  it('настройка деактивации выключена — плитки «Деактивировать» нет вовсе', async () => {
+    const off = wizard(reviewed({ settings: { deactivate_missing: false },
+      changes: { ...CHANGES, deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'e',
+        position: 'Аналитик', grade: 'Старший 1', unit: 'Отдел А' }] } }))
+    await settle()
+    expect(el(off, 'changes-chip-deactivate').exists()).toBe(false)
+  })
+
+  it('фильтр по подразделению сужает таблицу «Создать»; поиск по ФИО находит одного из восьмисот', async () => {
+    // 800 изменений целыми отделами — обзор в масштабе тысячи строк
+    const many = {
+      create: CHANGES.create, update: CHANGES.update, deactivate: CHANGES.deactivate,
+      new_units: CHANGES.new_units,
+    }
+    many.update = [...many.update, ...Array.from({ length: 800 }, (_, i) => ({
+      row: i + 10, id: i + 100, email: `emp${i}@example.com`, fio: `Сотрудников ${i}`,
+      position: 'Тестировщик', grade: 'Основной 2', unit: 'Отдел Z / Команда New',
+      fields: [{ field: 'Грейд', old: 'Основной 1', new: 'Основной 2' }] }))]
+    const w = wizard(reviewed({ changes: many }))
+    await settle()
+    await el(w, 'changes-chip-update').trigger('click')
+    expect(el(w, 'changes-chip-update').text()).toContain('Изменить · 801')
+    // постранично: 20 строк на странице, пагинатор есть
+    expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(20)
+    expect(w.find('[data-testid="import-changes-table"] .p-paginator').exists()).toBe(true)
+    await w.find('[data-testid="changes-q"]').setValue('Сотрудников 799')
+    expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
+    expect(w.findAll('[data-testid="import-changes-table"] tbody tr')[0].text()).toContain('Сотрудников 799')
+    // фильтр по подразделению — на «Создать» (там подразделение известно)
+    await w.find('[data-testid="changes-q"]').setValue('')
+    await el(w, 'changes-chip-create').trigger('click')
+    w.findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
+    await settle()
+    expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
   })
 
   it('«Применить» всегда спрашивает: модалка называет, что применится и что пакет не откатывается; подтверждение — запрос с id', async () => {
@@ -529,8 +673,11 @@ describe('Мастер импорта — закрытые пакеты', () => 
     expect(el(w, 'import-impact-note').text()).toContain('на ступени «Результат»')
     expect(w.find('[data-testid="import-apply"]').exists()).toBe(false)
     expect(w.find('[data-testid="import-delete"]').exists()).toBe(false)
-    await el(w, 'import-result-done').trigger('click')
-    expect(backMock).toHaveBeenCalledTimes(1)
+    // главная кнопка — «Карточка пакета», рядом — ссылка «К пакетам направления»; «Готово» нет
+    expect(el(w, 'import-result-done').exists()).toBe(false)
+    expect(el(w, 'import-result-card').attributes('data-to')).toBe('/admin/incoming/5')
+    expect(el(w, 'import-result-direction').attributes('data-to')).toBe('/imports/staff')
+    expect(el(w, 'import-result-direction').text()).toBe('К пакетам направления')
   })
 
   it('ошибка применения: причина названа; истёкший: срок назван, действий нет', async () => {
@@ -577,13 +724,18 @@ describe('Мастер импорта — руководители подраз�
     return draftOf({ settings: { deactivate_missing: false }, settings_confirmed: true, step: 'review', report })
   }
 
-  it('пакет меняет руководителей — блок называет поставленных, снятие назначений, невыведенные с причиной и достройки', async () => {
+  it('пакет меняет руководителей — таблица «Подразделение — Руководитель — Источник», снятие назначений, невыведенные с причиной и достройки', async () => {
     const w = wizard(reviewed({ pairs: null, to_deactivate: [], unit_heads: UNIT_HEADS, hr_events: null }))
     await settle()
     expect(el(w, 'unit-heads-set').text()).toBe('Станут руководителями (1):')
-    expect(el(w, 'unit-heads-preview').text()).toContain('Отдел Y — Отделов Олег (выведен)')
+    const setTable = el(w, 'unit-heads-set-table')
+    expect(setTable.text()).toContain('Отдел Y')
+    expect(setTable.text()).toContain('Отделов Олег')
+    expect(setTable.text()).toContain('выведен')
     expect(el(w, 'unit-heads-clears').text()).toBe('Назначения у нас снимутся (1):')
+    expect(el(w, 'unit-heads-preview').text()).toContain('Отдел Y: Отделов Олег → Тимлидов Тимур (выведен)')
     expect(el(w, 'unit-heads-unresolved').text()).toBe('Руководителя не будет (1):')
+    expect(el(w, 'unit-heads-preview').text()).toContain('Отдел Y / Группа Z — у сотрудников не указан линейный руководитель')
     expect(el(w, 'unit-heads-filled').text()).toContain('1 сотруднику')
   })
 
@@ -595,18 +747,47 @@ describe('Мастер импорта — руководители подраз�
     expect(w.find('[data-testid="hr-preview"]').exists()).toBe(false)
   })
 
-  it('смена руководителя — всегда; деактивация — только когда настройка деактивации включена', async () => {
+  it('кадровые события — таблицей «Сотрудник — Событие — Что произойдёт»; деактивация — только когда настройка включена', async () => {
     const deactivated = { ...EVENT, kind: 'deactivated' } as HrEvent
     const report = { pairs: null, to_deactivate: [], unit_heads: null,
       hr_events: { events: [EVENT, deactivated], pending: 0 } as unknown as HrEvents }
     const off = wizard(reviewed(report))
     await settle()
+    const table = el(off, 'hr-events-table')
+    expect(el(off, 'hr-events-heading').text()).toContain('Кадровые события: 1')
+    expect(table.text()).toContain('Сотрудник')
+    expect(table.text()).toContain('Событие')
+    expect(table.text()).toContain('Что произойдёт')
     expect(off.findAll('[data-testid="hr-event-manager_changed"]')).toHaveLength(1)
+    expect(table.text()).toContain('Борисов Борис')
+    expect(table.text()).toContain('Смена руководителя')
+    expect(el(off, 'hr-event-managers').text()).toContain('Лидеров Лид → Отделов Олег')
     expect(off.find('[data-testid="hr-event-deactivated"]').exists()).toBe(false)
     off.unmount()
     const on = wizard({ ...reviewed({ ...report, to_deactivate: [{ id: 3, full_name: 'Борисов Борис' }] }),
       settings: { deactivate_missing: true } })
     await settle()
     expect(on.findAll('[data-testid="hr-event-deactivated"]')).toHaveLength(1)
+  })
+
+  it('три группы обзора — вкладками: на экране одна таблица, вкладка переключает её', async () => {
+    const w = wizard(draftOf({ settings: { deactivate_missing: true }, settings_confirmed: true,
+      step: 'review', ready: true,
+      report: { pairs: null, to_deactivate: [{ id: 3, full_name: 'Борисов Борис' }],
+        unit_heads: UNIT_HEADS, hr_events: { events: [EVENT], pending: 0 } as unknown as HrEvents },
+      changes: { create: [{ row: 2, email: 'nina@example.com', fio: 'Новикова Нина', position: null,
+        grade: 'Основной 2', unit: 'Отдел Z / Команда New' }],
+        update: [], deactivate: [], new_units: [] } }))
+    await settle()
+    // вкладки обзора — рядом со ступенями мастера, обе ролью tab
+    const reviewTabs = w.find('.review-tabs').findAll('[role="tab"]').map((t) => t.text())
+    expect(reviewTabs).toEqual(['Действия', 'Руководители подразделений', 'Кадровые события'])
+    // активная вкладка — «Действия», остальные таблицы не собраны (lazy)
+    expect(el(w, 'import-changes-table').exists()).toBe(true)
+    expect(el(w, 'unit-heads-preview').exists()).toBe(false)
+    await w.find('.review-tabs').findAll('[role="tab"]')
+      .find((t) => t.text() === 'Руководители подразделений')!.trigger('click')
+    expect(el(w, 'unit-heads-preview').exists()).toBe(true)
+    expect(el(w, 'import-changes-table').exists()).toBe(false)
   })
 })

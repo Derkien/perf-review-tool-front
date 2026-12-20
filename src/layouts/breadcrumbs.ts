@@ -1,5 +1,6 @@
 import { SECTION_LABELS, adminSectionOf } from './adminMenu'
 import { sectionForPath } from './routeTitles'
+import { importTypeLabel } from '../domain/importTypes'
 
 export type Crumb = { label: string; to?: string }
 
@@ -31,6 +32,14 @@ export function trailFor(path: string, home: string, pageLabel: string | null): 
   }
   const section = sectionForPath(path)
   if (!section) return [root]
+  // страница пакета импорта (/imports/<тип>/<id>) — на крошку глубже страницы направления:
+  // «Perf Review › Импорт данных › <направление> › Черновик #N» (направление — по типу)
+  const batch = path.match(/^\/imports\/([^/]+)\/[^/]+$/)
+  if (batch) {
+    const direction = importTypeLabel(batch[1]!)
+    return [root, { label: section.title, to: section.base }, { label: direction, to: section.base + `/${batch[1]}` },
+      { label: pageLabel ?? 'Карточка' }]
+  }
   const trail: Crumb[] = [root, { label: section.title, to: section.base }]
   return path.length > section.base.length ? [...trail, { label: pageLabel ?? 'Карточка' }] : trail
 }

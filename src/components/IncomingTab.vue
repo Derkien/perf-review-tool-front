@@ -121,9 +121,9 @@ const rows = computed(() => batches.value.filter((b) =>
 
 function open(id: number) { void router.push(`/admin/incoming/${id}`) }
 
-/** черновик продолжается там, где живёт, — в мастере своего направления */
+/** черновик продолжается там, где живёт, — на странице пакета своего направления */
 function continueDraft(b: IncomingBatch) {
-  void router.push({ path: `/imports/${b.type}`, query: { draft: String(b.id) } })
+  void router.push(`/imports/${b.type}/${b.id}`)
 }
 
 async function load() {

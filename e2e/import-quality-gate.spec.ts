@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { adminAuth, login, USERS, type Auth } from './helpers'
+import { adminAuth, createDraft, login, USERS, type Auth } from './helpers'
 import { ImportsPage } from './pages/ImportsPage'
+import { LayoutPage } from './pages/LayoutPage'
 
 /**
  * Импорт данных — мастер и quality gate (change external-hr-events, доработка 20.12) — путь
@@ -25,7 +26,8 @@ const toast = (page: Page) => page.locator('.p-toast')
 const KNOWN = 'Гриценко Ольга'
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
-type Batch = { id: number; status: string; status_label: string; replace_of: number | null }
+type Batch = { id: number; status: string; status_label: string; replace_of: number | null
+  changes?: { new_units?: string[] } | null }
 
 async function batch(r: APIRequestContext, auth: Auth, id: number): Promise<Batch | null> {
   const resp = await r.get(`/api/v1/imports/${id}`, { headers: auth })
@@ -40,7 +42,7 @@ const NOT_READY = 'Не готов к применению: строк с оши
 test.describe('Импорт данных — мастер и quality gate', () => {
   test.beforeAll(() => mkdirSync(SHOT_DIR, { recursive: true }))
 
-  test('хаб направлений: каждое — своя страница; «назад» со страницы называет место, куда ведёт',
+  test('хаб направлений: каждое — своя страница; возврат к перечню — крошкой-родителем',
     async ({ page }) => {
       await login(page, USERS.admin)
       await page.goto('/#/imports')
@@ -55,9 +57,16 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(page).toHaveURL(/\/imports\/staff$/)
       await expect(page.getByTestId('import-direction-title')).toHaveText('Кадровая матрица')
       await expect(page.getByTestId('import-direction-lead')).toContainText('Сотрудники')
-      await expect(page.getByTestId('import-direction-back')).toContainText('К импорту данных')
       await expect(page.getByRole('tab', { name: /Черновики/ })).toBeVisible()
+      // стрелки «← к списку» нет: к перечню ведёт крошка-родитель «Импорт данных»
+      const layout = new LayoutPage(page)
+      await expect(layout.crumb(1)).toHaveText('Импорт данных')
+      await expect(layout.crumb(2)).toHaveText('Кадровая матрица')
+      await expect(await layout.crumb(2).getAttribute('href')).toBeNull()
       await shot(page, '00b-direction')
+      await layout.crumb(1).click()
+      await expect(page).toHaveURL(/\/imports$/)
+      await expect(page.getByTestId('imports-directions')).toBeVisible()
     })
 
   test('книга с ошибкой: пакет не готов — ошибки названы строкой, значением и причиной, выгружаются; должность вне справочника добавляется из списка ошибок — пакет перепроверяется без файла; исправленный файл заменяет черновик; настройки → обзор → удаление',
@@ -98,8 +107,9 @@ test.describe('Импорт данных — мастер и quality gate', () =
       expect(refused.status()).toBe(409)
 
       // ошибка маппинга «должность вне справочника»: справочник пополняется кнопкой в строке,
-      // пакет перепроверяется без файла — и становится готовым
-      const posDraft = await imports.preview('Кадровая матрица', 'staff-qg-unknown-position.xlsx')
+      // пакет перепроверяется без файла — и становится готовым. Следующий файл при открытом
+      // черновике — замена через мастера (прежний поглощён), не новая проверка
+      const posDraft = await imports.replace('staff-qg-unknown-position.xlsx')
       await expect(imports.verdict).toHaveText(NOT_READY)
       await expect(page.getByTestId('import-conflicts')).toContainText('E2E-Дизайнер интерфейсов')
       await expect(page.getByTestId('import-conflicts')).toContainText('отсутствует в справочнике должностей')
@@ -128,7 +138,8 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await page.locator('[data-testid="import-replace"] input[type="file"]')
         .setInputFiles('e2e/fixtures/staff-qg-ok.xlsx')
       await expect(page.locator(`[data-testid="import-panel-${again}"]`)).toHaveCount(0)
-      const fixedId = Number(new URL(page.url()).hash.split('draft=')[1])
+      // адрес страницы пакета — «адрес направления / номер»
+      const fixedId = Number(new URL(page.url()).hash.split('/').pop())
       expect(fixedId).not.toBe(again)
       await expect(page.getByTestId('import-draft-meta')).toContainText(`заменил черновик #${again}`)
       await expect(imports.verdict).toHaveText('Проверка пройдена: строк — 1, ошибок нет.')
@@ -139,8 +150,9 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(page.getByTestId('import-apply')).toBeHidden()
       await page.getByTestId('import-settings-confirm').click()
       await expect(page.getByTestId('import-impact-note')).toContainText('Применение создаст и обновит сотрудников')
-      await expect(page.getByTestId('changes-create')).toContainText('Создать сотрудников (1)')
-      await expect(page.getByTestId('changes-create')).toContainText('import-qg@example.com')
+      // обзор — плитки-сводки с числами; выбор плитки открывает одну таблицу этого типа
+      await expect(page.getByTestId('changes-chip-create')).toContainText('Создать · 1')
+      await expect(imports.changesTable).toContainText('import-qg@example.com')
       await expect(page.getByTestId('import-apply')).toBeEnabled()
       await shot(page, '04-review')
 
@@ -185,9 +197,9 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(marked).toHaveText('ошибка')
       expect((await request.post(`/api/v1/imports/${id}/apply`, { headers: auth })).status()).toBe(409)
 
-      // исправленный файл взамен: только знакомая строка — пакет готов; у направления без
-      // настроек сразу обзор последствий
-      const fixedId = await imports.preview('Светофор', 'traffic-qg-ok-2020-01.xlsx')
+      // исправленный файл взамен — замена черновика через мастера: только знакомая строка —
+      // пакет готов; у направления без настроек мастер сразу на обзоре последствий
+      const fixedId = await imports.replace('traffic-qg-ok-2020-01.xlsx')
       expect((await batch(request, auth, fixedId))!.replace_of).toBe(id)
       await expect(page.getByTestId('import-status')).toHaveText('Черновик')
       await expect(page.getByTestId('import-impact-note')).toBeVisible()
@@ -210,13 +222,18 @@ test.describe('Импорт данных — мастер и quality gate', () =
       // результат: что сделано и где посмотреть
       await expect(page.getByTestId('import-result-summary')).toContainText('Применён')
       await expect(page.getByTestId('import-result-card')).toHaveAttribute('href', `#/admin/incoming/${fixedId}`)
-      // применённый пакет — без действий: повторно применить или удалить нельзя
+      // применённый пакет — без действий: повторно применить или удалить нельзя,
+      // кнопки завершения («Готово») тоже нет — работу продолжают ссылки
       await expect(page.getByTestId('import-apply')).toHaveCount(0)
       await expect(page.getByTestId('import-delete')).toHaveCount(0)
+      await expect(page.getByTestId('import-result-done')).toHaveCount(0)
       await shot(page, '07-applied')
 
-      // пакеты — вкладка страницы направления: статус словами, применено из скольких
-      await page.getByTestId('import-result-done').click()
+      // «К пакетам направления» — страница направления: вкладка «Пакеты» со статусом
+      const toDirection = page.getByTestId('import-result-direction')
+      await expect(toDirection).toHaveAttribute('href', '#/imports/traffic')
+      await toDirection.click()
+      await expect(page).toHaveURL(/\/imports\/traffic$/)
       await expect(imports.panel).toHaveCount(0)
       await page.getByRole('tab', { name: 'Пакеты' }).click()
       await expect(page).toHaveURL(/tab=packages/)
@@ -247,10 +264,13 @@ test.describe('Импорт данных — мастер и quality gate', () =
                              buffer: readFileSync('e2e/fixtures/staff-qg-ok.xlsx') } } })
       expect(made.status(), await made.text()).toBe(200)
       const last = ((await made.json()) as { batch_id: number }).batch_id
+      // прежний адрес мастера (?draft=) — редирект на страницу пакета
       await page.goto(`/#/imports/staff?draft=${last}`)
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${last}$`))
       await expect(page.locator(`[data-testid="import-panel-${last}"]`)).toBeVisible()
-      // закрыть — к странице направления: черновик остаётся в списке, работа продолжается
-      await page.getByTestId('import-draft-close').click()
+      // закрыть — крошкой-родителем «Кадровая матрица»: черновик остаётся в списке,
+      // работа продолжается оттуда
+      await new LayoutPage(page).goBackToParent()
       await expect(imports.panel).toHaveCount(0)
       await expect(page).toHaveURL(/\/imports\/staff$/)
       const row = page.locator('[data-testid="imports-drafts"] tr', { has: page.getByTestId(`import-open-${last}`) })
@@ -259,11 +279,85 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await page.getByTestId(`import-open-${last}`).click()
       await expect(page.locator(`[data-testid="import-panel-${last}"]`)).toBeVisible()
 
-      // прежний адрес мастера — редирект на страницу направления пакета
+      // прежний адрес мастера — редирект на страницу пакета
       await page.goto(`/#/imports?draft=${last}`)
-      await expect(page).toHaveURL(new RegExp(`/imports/staff\\?draft=${last}`))
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${last}$`))
       await expect(page.locator(`[data-testid="import-panel-${last}"]`)).toBeVisible()
       // мир стенда как был: черновик спека удаляется
       expect((await request.delete(`/api/v1/imports/${last}`, { headers: auth })).status()).toBe(200)
+    })
+
+  /** гон отступов (ui-rules-guard «Блоки с текстом — с внутренними отступами»): в блоках
+   *  мастера с рамкой или подложкой (сообщения, блок фильтров таблиц) и в панелях ступеней
+   *  текст отстоит от границ не меньше чем на 12 px */
+  async function paddingOffences(page: Page): Promise<string[]> {
+    return page.evaluate(() => {
+      const panel = document.querySelector('[data-testid^="import-panel-"]')
+      if (!panel) return ['страница пакета не открыта']
+      const out: string[] = []
+      // подложку и отступ сообщения несёт .p-message-content (обёртка .p-message без паддинга)
+      for (const el of Array.from(panel.querySelectorAll('.p-message-content, .p-steppanel-content, .app-table-filters'))) {
+        if (!(el instanceof HTMLElement) || el.offsetParent === null) continue
+        const cs = getComputedStyle(el)
+        const pad: [string, number][] = [['top', parseFloat(cs.paddingTop)],
+          ['right', parseFloat(cs.paddingRight)], ['bottom', parseFloat(cs.paddingBottom)],
+          ['left', parseFloat(cs.paddingLeft)]]
+        for (const [side, v] of pad) {
+          if (v < 12) out.push(`${el.className.split(' ')[0]}: padding-${side}=${v}px`)
+        }
+      }
+      return out
+    })
+  }
+
+  test('масштаб: книга на 620 сотрудников — крошки страницы пакета, обзор в плитках с числами, таблица постранично 20/50/100, поиск находит одного; отступы блоков — не теснее 12 px',
+    async ({ page, request }) => {
+      await login(page, USERS.admin)
+      const imports = new ImportsPage(page)
+      const layout = new LayoutPage(page)
+      const auth = await adminAuth(request)
+      // черновик из большой книги: загрузка ничего не меняет (в системе ничего не создаётся)
+      const id = await createDraft(request, auth, 'staff', 'staff-scale-620.xlsx')
+      await imports.openBatch(id)
+      // крошки страницы пакета: «Perf Review › Импорт данных › Кадровая матрица › Черновик #N»
+      await expect(layout.crumbs).toBeVisible()
+      expect(await layout.crumbCount()).toBe(4)
+      await expect(layout.crumb(1)).toHaveText('Импорт данных')
+      await expect(layout.crumb(2)).toHaveText('Кадровая матрица')
+      await expect(layout.crumb(3)).toHaveText(`Черновик #${id}`)
+      expect(await layout.crumb(3).getAttribute('href')).toBeNull()
+      // ступень «Проверка»: строки без ошибок; блоки с подложкой — с отступом от 12 px
+      await expect(imports.verdict).toContainText('Проверка пройдена: строк — 620')
+      expect(await paddingOffences(page), 'отступы на ступени «Проверка»').toEqual([])
+      // настройки пустые — подтверждение открывает обзор последствий
+      await page.getByTestId('import-settings-confirm').click()
+      await expect(page.getByTestId('import-apply')).toBeVisible()
+      expect(await paddingOffences(page), 'отступы на обзоре последствий').toEqual([])
+      // плитки-сводки с числами: все 620 — новые сотрудники; новые подразделения — столько,
+      // сколько насчитал сервер для этого мира (плитка показывает его же расчёт): в сиде
+      // может уже быть подразделение с таким именем (20.12: 31 вместо ожидавшихся 32)
+      await expect(imports.chip('create')).toContainText('Создать · 620')
+      const newUnits = (await batch(request, auth, id))!.changes?.new_units?.length ?? 0
+      expect(newUnits).toBeGreaterThan(0)
+      await expect(imports.chip('new_units')).toContainText(`Новые подразделения · ${newUnits}`)
+      // пустые типы приглушены: видны, но не нажимаются
+      await expect(imports.chip('update')).toBeDisabled()
+      // одна таблица типа «Создать», постранично: 20 → 50 → 100 строк на странице
+      await expect(imports.changesTable.locator('tbody tr')).toHaveCount(20)
+      const pager = imports.changesTable.locator('.p-paginator')
+      await pager.locator('.p-select').click()
+      await page.getByRole('option', { name: '50', exact: true }).click()
+      await expect(imports.changesTable.locator('tbody tr')).toHaveCount(50)
+      await expect(imports.changesTable).toContainText('1–50 из 620')
+      await pager.locator('.p-select').click()
+      await page.getByRole('option', { name: '100', exact: true }).click()
+      await expect(imports.changesTable.locator('tbody tr')).toHaveCount(100)
+      // поиск по ФИО находит одного из 620
+      await page.getByTestId('changes-q').fill('Масштабов Сотрудник 619')
+      await expect(imports.changesTable.locator('tbody tr')).toHaveCount(1)
+      await expect(imports.changesTable).toContainText('scale-620-619@example.com')
+      await shot(page, '11-scale-changes')
+      // мир стенда как был: черновик удаляется
+      expect((await request.delete(`/api/v1/imports/${id}`, { headers: auth })).status()).toBe(200)
     })
 })

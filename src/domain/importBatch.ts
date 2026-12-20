@@ -67,13 +67,17 @@ export type Deactivation = {
 
 /** перечень предстоящих действий кадровой книги (ступень «Что изменится»): по
  *  сотруднику — создать / изменить (какие поля, старое → новое; id — ссылка на карточку)
- *  / деактивировать, и новые подразделения */
+ *  / деактивировать, и новые подразделения. У «изменить» и «деактивировать» должность,
+ *  грейд и подразделение — «какими станут» (книга либо текущие) — колонки таблицы обзора
+ *  и фильтр по подразделению */
 export type ImportChanges = {
   create: { row: number | null; email: string; fio: string | null; position: string | null
     grade: string; unit: string }[]
   update: { row: number | null; id: number; email: string; fio: string | null
+    position: string | null; grade: string | null; unit: string | null
     fields: { field: string; old: string; new: string }[] }[]
-  deactivate: { id: number; fio: string | null; email: string | null }[]
+  deactivate: { id: number; fio: string | null; email: string | null
+    position: string | null; grade: string | null; unit: string | null }[]
   new_units: string[]
 }
 

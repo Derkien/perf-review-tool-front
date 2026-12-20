@@ -42,10 +42,33 @@
   </section>
 </template>
 
+<script lang="ts">
+import type { HrDecision, HrEffect } from '../api/endpoints'
+
+/**
+ * Статус последствия словами («автоматически», «уйдёт на решение», …) — общий для
+ * блока и таблицы кадровых событий в обзоре мастера импорта (change external-hr-events).
+ */
+export function effectStatus(x: HrEffect,
+  opts: { applied?: boolean; decisions?: HrDecision[] } = {}):
+  { label: string; severity: 'success' | 'info' | 'warn' | 'secondary' } {
+  if (x.status === 'none') return { label: 'без изменений', severity: 'secondary' }
+  if (x.status === 'decision') {
+    const d = opts.decisions?.find((v) => v.id === x.decision_id)
+    if (!opts.applied) return { label: 'уйдёт на решение', severity: 'warn' }
+    if (d?.status === 'applied') return { label: 'решение применено', severity: 'success' }
+    if (d?.status === 'skipped') return { label: 'решение пропущено', severity: 'secondary' }
+    return { label: 'ждёт решения', severity: 'warn' }
+  }
+  return opts.applied ? { label: 'выполнено', severity: 'success' }
+    : { label: 'автоматически', severity: 'info' }
+}
+</script>
+
 <script setup lang="ts">
 import Tag from 'primevue/tag'
 import { useAuth } from '../stores/auth'
-import type { HrDecision, HrEffect, HrEvent } from '../api/endpoints'
+import type { HrEvent } from '../api/endpoints'
 
 const props = withDefaults(defineProps<{
   events: HrEvent[]
@@ -66,16 +89,7 @@ const auth = useAuth()
 const canOpenCard = auth.can('ROLE_V_EMPLOYEE_ANY')
 
 function status(x: HrEffect): { label: string; severity: 'success' | 'info' | 'warn' | 'secondary' } {
-  if (x.status === 'none') return { label: 'без изменений', severity: 'secondary' }
-  if (x.status === 'decision') {
-    const d = props.decisions.find((v) => v.id === x.decision_id)
-    if (!props.applied) return { label: 'уйдёт на решение', severity: 'warn' }
-    if (d?.status === 'applied') return { label: 'решение применено', severity: 'success' }
-    if (d?.status === 'skipped') return { label: 'решение пропущено', severity: 'secondary' }
-    return { label: 'ждёт решения', severity: 'warn' }
-  }
-  return props.applied ? { label: 'выполнено', severity: 'success' }
-    : { label: 'автоматически', severity: 'info' }
+  return effectStatus(x, { applied: props.applied, decisions: props.decisions })
 }
 </script>
 

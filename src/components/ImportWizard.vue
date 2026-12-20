@@ -1,33 +1,17 @@
 <template>
-  <!-- Мастер импорта (change external-hr-events, доработка 20.12): пакет проходит ступени
-       Проверка → Настройки → Что изменится → Применение → Результат. Дальняя открытая
-       ступень — та, на которой стоит пакет (считает сервер): дальше не пройти, пока не
-       устранены ошибки и не подтверждены настройки; назад можно всегда. Применение —
-       только с обзора последствий и через подтверждение; применённый, отказавший и
-       истёкший пакет — тот же вид без действий -->
+  <!-- Мастер импорта (change external-hr-events, доработка 20.12): тело страницы пакета
+       (/imports/<тип>/<id>): ступени Проверка → Настройки → Что изменится → Применение →
+       Результат. Дальняя открытая ступень — та, на которой стоит пакет (считает сервер):
+       дальше не пройти, пока не устранены ошибки и не подтверждены настройки; назад можно
+       всегда. Применение — только с обзора последствий и через подтверждение. Заголовок
+       страницы, подпись и статус-строка — у страницы пакета; крестика закрытия нет —
+       страницу закрывают хлебные крошки и ссылка на пакеты направления -->
   <section class="wizard" :data-testid="`import-panel-${draft.id}`">
     <div class="wizard-head">
-      <div>
-        <h2 class="wizard-title" data-testid="import-draft-title">
-          {{ draft.status === 'draft' ? 'Черновик' : 'Пакет' }} #{{ draft.id }}
-          <span class="muted">· {{ importTypeLabel(draft.type) }} — {{ draft.filename || 'без имени' }}</span>
-        </h2>
-        <p class="muted small wizard-meta" data-testid="import-draft-meta">
-          {{ importWhen(draft.created_at) }} · загрузил {{ draft.author_email || '—' }}
-          <template v-if="draft.month"> · месяц {{ draft.month }}</template>
-          <template v-if="draft.replace_of"> · заменил черновик #{{ draft.replace_of }}</template>
-          <template v-if="draft.applied_at"> · применён {{ importWhen(draft.applied_at) }}</template>
-        </p>
-      </div>
-      <div class="wizard-head-actions">
-        <Tag :value="draft.status_label" :severity="IMPORT_STATUS_SEVERITY[draft.status]"
-             data-testid="import-status" />
-        <Button v-if="isDraft" icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
-                data-testid="import-delete" @click="remove" />
-        <Button icon="pi pi-times" text rounded size="small" severity="secondary"
-                :aria-label="closeLabel" v-tooltip.top="closeLabel" data-testid="import-draft-close"
-                @click="close" />
-      </div>
+      <Tag :value="draft.status_label" :severity="IMPORT_STATUS_SEVERITY[draft.status]"
+           data-testid="import-status" />
+      <Button v-if="isDraft" icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
+              data-testid="import-delete" @click="remove" />
     </div>
 
     <Message v-if="draft.status === 'failed'" severity="error" :closable="false" data-testid="import-verdict">
@@ -165,38 +149,67 @@
           </div>
         </StepPanel>
 
-        <!-- 3. Что изменится: перечень предстоящих действий — по группам, со списками и
-             ссылками на карточки; применение — отсюда, после подтверждения -->
+        <!-- 3. Что изменится: обзор последствий в масштабе тысячи строк — плитки-сводки по
+             типам действий с числами, выбор плитки открывает одну таблицу этого типа
+             (пагинация 20/50/100, поиск по ФИО, фильтр по подразделению); руководители
+             подразделений и кадровые события — своими таблицами на вкладках: на экране
+             одна таблица. Применение — отсюда, после подтверждения -->
         <StepPanel v-if="has('review')" :value="num('review')">
           <Message severity="secondary" :closable="false" data-testid="import-impact-note">
             {{ impactNote }}
           </Message>
-          <template v-if="draft.type === 'staff'">
-            <div v-if="changes" class="changes">
-              <section v-if="changes.create.length" class="group" data-testid="changes-create">
-                <h3>{{ isDraft ? 'Создать сотрудников' : 'Создано сотрудников' }} ({{ changes.create.length }})</h3>
-                <AppTable :value="changes.create" :rows="10" table-testid="changes-create-table">
-                  <Column field="fio" header="Сотрудник" style="min-width: 220px">
+          <Tabs v-if="reviewGroups.length" :value="reviewTab" class="review-tabs" lazy
+                @update:value="reviewTab = String($event ?? '')">
+            <TabList v-if="reviewGroups.length > 1">
+              <Tab v-for="g in reviewGroups" :key="g.key" :value="g.key">{{ g.label }}</Tab>
+            </TabList>
+            <TabPanels>
+              <TabPanel v-if="hasPeople" value="people">
+                <p v-if="changesType === 'deactivate'" class="muted small">
+                  Доступ приостанавливается, открытые задания отменяются.
+                </p>
+                <AppTable :value="peopleRows" :rows="20" row-key="key" table-testid="import-changes-table"
+                          empty-text="Строк с таким поиском нет">
+                  <template #filters>
+                    <span v-if="changesType !== 'new_units'" class="f-search">
+                      <i class="pi pi-search" />
+                      <InputText v-model="fioQ" placeholder="Поиск: ФИО" size="small" class="w100"
+                                 data-testid="changes-q" />
+                    </span>
+                    <Select v-if="unitOptions.length" v-model="fUnit" :options="unitOptions"
+                            placeholder="Подразделение" size="small" show-clear class="f-field"
+                            data-testid="changes-unit" />
+                  </template>
+                  <template #quick>
+                    <FilterChips v-model="typeModel" :options="changeTypeOptions" :multiple="false"
+                                 testid="changes-chip" aria-label="Тип действий" />
+                  </template>
+                  <!-- создать: сотрудник, должность, грейд, подразделение -->
+                  <Column v-if="changesType === 'create'" field="fio" header="Сотрудник" sortable style="min-width: 220px">
                     <template #body="{ data: c }">{{ c.fio || '—' }} <span class="muted">· {{ c.email }}</span></template>
                   </Column>
-                  <Column field="position" header="Должность" style="min-width: 180px">
+                  <Column v-if="changesType === 'create'" field="position" header="Должность" sortable style="min-width: 180px">
                     <template #body="{ data: c }">{{ c.position || '—' }}</template>
                   </Column>
-                  <Column field="grade" header="Грейд" style="width: 120px" />
-                  <Column field="unit" header="Подразделение" style="min-width: 220px">
+                  <Column v-if="changesType === 'create'" field="grade" header="Грейд" sortable style="width: 140px" />
+                  <Column v-if="changesType === 'create'" field="unit" header="Подразделение" sortable style="min-width: 220px">
                     <template #body="{ data: c }">{{ c.unit || '—' }}</template>
                   </Column>
-                </AppTable>
-              </section>
-              <section v-if="changes.update.length" class="group" data-testid="changes-update">
-                <h3>{{ isDraft ? 'Изменить сотрудников' : 'Изменено сотрудников' }} ({{ changes.update.length }})</h3>
-                <AppTable :value="changes.update" :rows="10" table-testid="changes-update-table">
-                  <Column field="fio" header="Сотрудник" style="min-width: 220px">
+                  <!-- изменить: сотрудник (карточка), какими станут должность/грейд/подразделение,
+                       что изменится -->
+                  <Column v-if="changesType === 'update'" field="fio" header="Сотрудник" sortable style="min-width: 220px">
                     <template #body="{ data: c }">
                       <router-link :to="`/staff/${c.id}`" class="ulink" data-testid="changes-update-link">{{ c.fio || c.email }}</router-link>
                     </template>
                   </Column>
-                  <Column header="Что изменится" style="min-width: 420px">
+                  <Column v-if="changesType === 'update'" field="position" header="Должность" sortable style="min-width: 180px">
+                    <template #body="{ data: c }">{{ c.position || '—' }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'update'" field="grade" header="Грейд" sortable style="width: 140px" />
+                  <Column v-if="changesType === 'update'" field="unit" header="Подразделение" sortable style="min-width: 220px">
+                    <template #body="{ data: c }">{{ c.unit || '—' }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'update'" field="fields" header="Что изменится" style="min-width: 420px">
                     <template #body="{ data: c }">
                       <ul class="fields">
                         <li v-for="f in c.fields" :key="f.field">
@@ -205,72 +218,131 @@
                       </ul>
                     </template>
                   </Column>
+                  <!-- деактивировать: сотрудник (карточка), кем он сейчас значится,
+                       воздействие на сессии и задания -->
+                  <Column v-if="changesType === 'deactivate'" field="fio" header="Сотрудник" sortable style="min-width: 220px">
+                    <template #body="{ data: c }">
+                      <router-link v-if="c.id" :to="`/staff/${c.id}`" class="ulink">{{ c.fio || c.email }}</router-link>
+                    </template>
+                  </Column>
+                  <Column v-if="changesType === 'deactivate'" field="position" header="Должность" sortable style="min-width: 180px">
+                    <template #body="{ data: c }">{{ c.position || '—' }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'deactivate'" field="grade" header="Грейд" sortable style="width: 140px" />
+                  <Column v-if="changesType === 'deactivate'" field="unit" header="Подразделение" sortable style="min-width: 220px">
+                    <template #body="{ data: c }">{{ c.unit || '—' }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'deactivate'" field="impact" header="Сессии и задания" style="min-width: 360px">
+                    <template #body="{ data: c }">{{ c.impact || '—' }}</template>
+                  </Column>
+                  <!-- новые подразделения: подразделение, родитель, руководитель -->
+                  <Column v-if="changesType === 'new_units'" field="path" header="Подразделение" sortable style="min-width: 220px">
+                    <template #body="{ data: c }">{{ unitName(c.path) }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'new_units'" field="parent" header="Родитель" sortable style="min-width: 220px">
+                    <template #body="{ data: c }">{{ c.parent || '—' }}</template>
+                  </Column>
+                  <Column v-if="changesType === 'new_units'" field="head" header="Руководитель" sortable style="min-width: 200px">
+                    <template #body="{ data: c }">{{ c.head || '—' }}</template>
+                  </Column>
                 </AppTable>
-              </section>
-              <section v-if="deactivateOn && changes.deactivate.length" class="group" data-testid="changes-deactivate">
-                <h3>{{ isDraft ? 'Деактивировать' : 'Деактивировано' }} ({{ changes.deactivate.length }})</h3>
-                <p class="muted small">Доступ к системе приостанавливается, открытые задания отменяются.</p>
-                <ul class="people">
-                  <li v-for="d in changes.deactivate" :key="d.id">
-                    <router-link :to="`/staff/${d.id}`" class="ulink">{{ d.fio || d.email }}</router-link>
-                  </li>
-                </ul>
-              </section>
-              <section v-if="changes.new_units.length" class="group" data-testid="changes-new-units">
-                <h3>{{ isDraft ? 'Создать подразделения' : 'Создано подразделений' }} ({{ changes.new_units.length }})</h3>
-                <ul class="people">
-                  <li v-for="u in changes.new_units" :key="u">{{ u }}</li>
-                </ul>
-              </section>
-            </div>
-            <!-- руководители подразделений (change org-unit-heads): последствия пакета —
-                 до применения; нечего менять — блока нет -->
-            <div v-if="unitHeads" class="unit-heads" data-testid="unit-heads-preview">
-              <b>Руководители подразделений</b>
-              <template v-if="unitHeads.set.length">
-                <p data-testid="unit-heads-set">Станут руководителями ({{ unitHeads.set.length }}):</p>
-                <ul>
-                  <li v-for="s in unitHeads.set" :key="s.path">
-                    {{ s.path }} — {{ s.employee_name }} ({{ ORG_UNIT_HEAD_SOURCE[s.source] }})
-                  </li>
-                </ul>
-              </template>
-              <template v-if="unitHeads.clears_manual.length">
-                <p class="warn" data-testid="unit-heads-clears">
-                  Назначения у нас снимутся ({{ unitHeads.clears_manual.length }}):</p>
-                <ul>
-                  <li v-for="c in unitHeads.clears_manual" :key="c.path">
-                    {{ c.path }}: {{ c.former_employee_name }} → {{ c.new_employee_name }}
-                    ({{ ORG_UNIT_HEAD_SOURCE[c.new_source] }})
-                  </li>
-                </ul>
-              </template>
-              <template v-if="unitHeads.unresolved.length">
-                <p data-testid="unit-heads-unresolved">
-                  Руководителя не будет ({{ unitHeads.unresolved.length }}):</p>
-                <ul>
-                  <li v-for="u in unitHeads.unresolved" :key="u.path">{{ u.path }} — {{ u.reason }}</li>
-                </ul>
-                <p class="muted">Назначить руководителя у нас можно в
-                  <router-link to="/admin/org-structure">«Подразделениях»</router-link>.</p>
-              </template>
-              <p v-if="unitHeads.managers_filled.length" data-testid="unit-heads-filled">
-                Линейный руководитель достроится по подразделению: {{ unitHeads.managers_filled.length }}
-                {{ unitHeads.managers_filled.length === 1 ? 'сотруднику' : 'сотрудникам' }}.
-              </p>
-            </div>
-            <!-- кадровые события: что процедура сделает по каждому месту, до применения;
-                 события деактивации — только когда настройка включена -->
-            <HrEventsBlock v-if="hrEvents.length" :events="hrEvents" :pending="hrPending"
-                           :applied="!isDraft" testid="hr-preview" />
-            <p v-if="hrEvents.length && isDraft && (canSeeDecisions || canSeeIncoming)" class="muted hr-note">
-              <template v-if="canSeeDecisions">Места в режиме «На утверждении» применение не трогает —
-                их решения в
-                <router-link to="/admin/hr-decisions" class="ulink" data-testid="hr-decisions-link">«Решениях по событиям»</router-link>; </template>
-              <template v-if="canSeeIncoming">что сделано применением — в
-                <router-link to="/admin/incoming" class="ulink" data-testid="hr-incoming-link">«Пакетах импорта»</router-link>.</template>
-            </p>
-          </template>
+              </TabPanel>
+              <!-- руководители подразделений (change org-unit-heads): поставленные — таблицей
+                   «Подразделение — Руководитель — Источник»; снятия назначений и невыведенное —
+                   рядом строками (исключения из общего правила) -->
+              <TabPanel v-if="unitHeads" value="heads">
+                <div class="unit-heads" data-testid="unit-heads-preview">
+                  <template v-if="unitHeads.set.length">
+                    <p data-testid="unit-heads-set">Станут руководителями ({{ unitHeads.set.length }}):</p>
+                    <AppTable :value="headRows" :rows="20" row-key="path" table-testid="unit-heads-set-table"
+                              empty-text="Руководителей нет">
+                      <Column field="path" header="Подразделение" sortable style="min-width: 220px" />
+                      <Column field="employee_name" header="Руководитель" sortable style="min-width: 200px" />
+                      <Column field="source" header="Источник" sortable style="width: 160px" />
+                    </AppTable>
+                  </template>
+                  <template v-if="unitHeads.clears_manual.length">
+                    <p class="warn" data-testid="unit-heads-clears">
+                      Назначения у нас снимутся ({{ unitHeads.clears_manual.length }}):</p>
+                    <ul>
+                      <li v-for="c in unitHeads.clears_manual" :key="c.path">
+                        {{ c.path }}: {{ c.former_employee_name }} → {{ c.new_employee_name }}
+                        ({{ ORG_UNIT_HEAD_SOURCE[c.new_source] }})
+                      </li>
+                    </ul>
+                  </template>
+                  <template v-if="unitHeads.unresolved.length">
+                    <p data-testid="unit-heads-unresolved">
+                      Руководителя не будет ({{ unitHeads.unresolved.length }}):</p>
+                    <ul>
+                      <li v-for="u in unitHeads.unresolved" :key="u.path">{{ u.path }} — {{ u.reason }}</li>
+                    </ul>
+                    <p class="muted">Назначить руководителя у нас можно в
+                      <router-link to="/admin/org-structure">«Подразделениях»</router-link>.</p>
+                  </template>
+                  <p v-if="unitHeads.managers_filled.length" data-testid="unit-heads-filled">
+                    Линейный руководитель достроится по подразделению: {{ unitHeads.managers_filled.length }}
+                    {{ unitHeads.managers_filled.length === 1 ? 'сотруднику' : 'сотрудникам' }}.
+                  </p>
+                </div>
+              </TabPanel>
+              <!-- кадровые события: таблица «Сотрудник — Событие — Что произойдёт»;
+                   события деактивации — только когда настройка включена -->
+              <TabPanel v-if="hrEvents.length" value="events">
+                <section class="hr-events" data-testid="hr-preview">
+                  <p class="hr-heading" data-testid="hr-events-heading">
+                    Кадровые события: <b>{{ hrEvents.length }}</b>
+                    <Tag v-if="hrPending" :value="`ждёт решений: ${hrPending}`" severity="warn"
+                         data-testid="hr-events-pending" />
+                  </p>
+                  <AppTable :value="eventRows" :rows="20" row-key="key" table-testid="hr-events-table"
+                            empty-text="Кадровых событий нет">
+                    <Column field="employee_name" header="Сотрудник" sortable style="min-width: 200px">
+                      <template #body="{ data: e }"><b>{{ e.employee_name }}</b></template>
+                    </Column>
+                    <Column header="Событие" style="min-width: 240px">
+                      <template #body="{ data: e }">
+                        <span class="event-kind">
+                          <Tag :value="e.kind === 'deactivated' ? 'Деактивация' : 'Смена руководителя'"
+                               :severity="e.kind === 'deactivated' ? 'warn' : 'info'"
+                               :data-testid="`hr-event-${e.kind}`" />
+                          <span v-if="e.kind === 'manager_changed'" class="muted" data-testid="hr-event-managers">
+                            : {{ e.old_manager_name || 'без руководителя' }} → {{ e.new_manager_name || 'без руководителя' }}
+                          </span>
+                        </span>
+                      </template>
+                    </Column>
+                    <Column header="Что произойдёт" style="min-width: 420px">
+                      <template #body="{ data: e }">
+                        <ul class="hr-effects">
+                          <li v-for="x in e.effects" :key="x.place" :class="{ none: x.status === 'none' }"
+                              :data-testid="`hr-effect-${x.place}`">
+                            <Tag :value="effectStatus(x).label" :severity="effectStatus(x).severity"
+                                 :data-testid="`hr-effect-${x.place}-status`" />
+                            <b>{{ x.place_title }}</b> — {{ x.summary }}
+                            <span v-if="x.refs.length" class="hr-refs">
+                              <template v-for="r in x.refs" :key="r.entity_id">
+                                <router-link v-if="r.employee_id && canOpenCard" class="ulink"
+                                             :to="{ path: `/staff/${r.employee_id}`, query: { session: r.entity_id } }">{{ r.title }}</router-link>
+                                <span v-else>{{ r.title }}</span>
+                              </template>
+                            </span>
+                          </li>
+                        </ul>
+                      </template>
+                    </Column>
+                  </AppTable>
+                  <p v-if="isDraft && (canSeeDecisions || canSeeIncoming)" class="muted hr-note">
+                    <template v-if="canSeeDecisions">Места в режиме «На утверждении» применение не трогает —
+                      их решения в
+                      <router-link to="/admin/hr-decisions" class="ulink" data-testid="hr-decisions-link">«Решениях по событиям»</router-link>; </template>
+                    <template v-if="canSeeIncoming">что сделано применением — в
+                      <router-link to="/admin/incoming" class="ulink" data-testid="hr-incoming-link">«Пакетах импорта»</router-link>.</template>
+                  </p>
+                </section>
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
           <div v-if="isDraft" class="step-actions">
             <Button icon="pi pi-arrow-left" :label="has('settings') ? 'К настройкам' : 'К проверке'" size="small"
                     severity="secondary" text data-testid="import-review-back"
@@ -281,7 +353,9 @@
           </div>
         </StepPanel>
 
-        <!-- 4. Применение → Результат: применённый пакет — итог, что сделано, где посмотреть -->
+        <!-- 4. Применение → Результат: применённый пакет — итог, что сделано, где посмотреть.
+             Главную работу продолжают «Карточка пакета» и «К пакетам направления»; кнопки
+             завершения («Готово») нет — применение само по себе конец работы -->
         <StepPanel v-if="has('result')" :value="num('result')">
           <template v-if="draft.status === 'applied'">
             <p class="step-lead" data-testid="import-result-summary">
@@ -290,16 +364,11 @@
             </p>
             <HrEventsBlock v-if="appliedEvents.length" :events="appliedEvents" :pending="hrAppliedPending"
                            applied testid="hr-applied" />
-            <div class="result-links">
+            <div v-if="canSeeJournal || canSeeDecisions" class="result-links">
               <h3>Где посмотреть</h3>
               <ul>
-                <li v-if="canSeeIncoming">
-                  <router-link :to="`/admin/incoming/${draft.id}`" class="ulink" data-testid="import-result-card">
-                    Карточка пакета — переходы и аудит по этому файлу</router-link>
-                </li>
                 <li v-if="canSeeJournal"><router-link to="/admin/transitions-journal" class="ulink">Журнал переходов</router-link></li>
                 <li v-if="canSeeDecisions"><router-link to="/admin/hr-decisions" class="ulink">Решения по событиям</router-link></li>
-                <li><router-link :to="typeHome" class="ulink">{{ closeLabel }}</router-link></li>
               </ul>
             </div>
           </template>
@@ -309,7 +378,9 @@
           </p>
           <p v-else class="muted">Применение ещё не запускалось.</p>
           <div class="step-actions">
-            <Button icon="pi pi-arrow-right" label="Готово" size="small" data-testid="import-result-done" @click="close" />
+            <Button v-if="canSeeIncoming" icon="pi pi-external-link" label="Карточка пакета" size="small"
+                    as="router-link" :to="`/admin/incoming/${draft.id}`" data-testid="import-result-card" />
+            <router-link :to="typeHome" class="ulink" data-testid="import-result-direction">К пакетам направления</router-link>
           </div>
         </StepPanel>
       </StepPanels>
@@ -321,12 +392,14 @@
 import { computed, ref, watch } from 'vue'
 import AppTable from './AppTable.vue'
 import FileControls from './FileControls.vue'
-import HrEventsBlock from './HrEventsBlock.vue'
+import FilterChips from './FilterChips.vue'
+import HrEventsBlock, { effectStatus } from './HrEventsBlock.vue'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Step from 'primevue/step'
 import StepList from 'primevue/steplist'
 import StepPanel from 'primevue/steppanel'
@@ -345,7 +418,6 @@ import { IMPORT_STEPS, IMPORT_STATUS_SEVERITY, draftVerdict, importWhen, rowCell
 import { importTypeLabel } from '../domain/importTypes'
 import { staffDetails, staffIdsLink } from '../domain/confirmDetails'
 import { useAppConfirm } from '../composables/useAppConfirm'
-import { useBack } from '../composables/useBack'
 import { useToast } from 'primevue/usetoast'
 import { useAuth } from '../stores/auth'
 
@@ -362,10 +434,10 @@ const canSeeIncoming = auth.can('ROLE_R_AUDIT')
 const canSeeDecisions = auth.can('ROLE_U_SETTINGS')
 const canSeeJournal = auth.can('ROLE_R_AUDIT')
 const canEditDictionaries = auth.can('ROLE_C_IMPORT')
-/** закрыть мастер — к странице направления импорта */
+/** ссылка на сессию ведёт в карточку сотрудника — открывать её может не каждый читатель */
+const canOpenCard = auth.can('ROLE_V_EMPLOYEE_ANY')
+/** пакеты направления — где живёт работа по этому файлу (страница направления) */
 const typeHome = computed(() => `/imports/${props.draft.type}`)
-const close = useBack(typeHome.value)
-const closeLabel = `К импорту: ${importTypeLabel(props.draft.type)}`
 
 const isDraft = computed(() => props.draft.status === 'draft')
 const busy = ref(false)
@@ -526,10 +598,24 @@ const impactNote = computed<string>(() => {
   }
 })
 
-// --- 3. Что изменится: перечень действий — группы со списками и ссылками
+// --- 3. Что изменится: обзор последствий — плитки-сводки по типам действий с числами;
+//     выбор плитки открывает одну таблицу этого типа. changes приходит из API целиком —
+//     страницы на клиенте // shortcut: когда пакет станет больше нескольких тысяч строк —
+//     пагинация на сервере
 const changes = computed<ImportChanges | null>(() => props.draft.changes ?? null)
 /** кого деактивирует настройка — называет черновик (тип «Кадровая матрица») */
 const toDeactivate = computed<Deactivation[]>(() => props.draft.report?.to_deactivate || [])
+/** деактивация показывается только при включённой настройке (её исполняет применение) */
+const visibleChanges = computed(() => {
+  const c = changes.value
+  if (!c) return null
+  return { ...c, deactivate: deactivateOn.value ? c.deactivate : [] }
+})
+const hasPeople = computed(() => {
+  const c = visibleChanges.value
+  return !!c && (c.create.length > 0 || c.update.length > 0 || c.deactivate.length > 0
+    || c.new_units.length > 0)
+})
 const absentNames = computed(() => {
   const names = toDeactivate.value.map((x) => x.full_name)
   return `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` и ещё ${names.length - 5}` : ''}`
@@ -540,6 +626,9 @@ const unitHeads = computed<UnitHeadsPreview | null>(() => {
   return h.set.length || h.clears_manual.length || h.unresolved.length || h.managers_filled.length
     ? h : null
 })
+/** поставленные руководители — строками таблицы «Подразделение — Руководитель — Источник» */
+const headRows = computed(() => (unitHeads.value?.set ?? []).map((s) => ({
+  path: s.path, employee_name: s.employee_name, source: ORG_UNIT_HEAD_SOURCE[s.source] ?? s.source })))
 /** применённый пакет показывает события, которые прошли; черновик — расчёт предпросмотра */
 const hrEvents = computed<HrEvent[]>(() => {
   const h: HrEvents | null = isDraft.value ? props.draft.report?.hr_events ?? null : props.draft.hr_events
@@ -551,6 +640,128 @@ const hrPending = computed(() => hrEvents.value
 const appliedEvents = computed<HrEvent[]>(() => props.draft.hr_events?.events ?? [])
 const hrAppliedPending = computed(() => appliedEvents.value
   .flatMap((e) => e.effects).filter((x) => x.status === 'decision').length)
+
+/** вкладки обзора (одна таблица на вкладке) — по данным пакета; одна группа живёт без списка
+ *  вкладок, потому список вкладок показывается только когда их две и больше */
+const reviewTab = ref('people')
+const reviewGroups = computed(() => {
+  if (props.draft.type !== 'staff') return []
+  const groups: { key: string; label: string }[] = []
+  if (hasPeople.value) groups.push({ key: 'people', label: 'Действия' })
+  if (unitHeads.value) groups.push({ key: 'heads', label: 'Руководители подразделений' })
+  if (hrEvents.value.length) groups.push({ key: 'events', label: 'Кадровые события' })
+  return groups
+})
+watch(reviewGroups, (gs) => {
+  if (gs.length && !gs.some((g) => g.key === reviewTab.value)) reviewTab.value = gs[0]!.key
+}, { immediate: true })
+
+/** строка таблицы обзора — своя форма у каждого типа действий (колонки меняются с плиткой) */
+type PeopleRow = {
+  key: string
+  id?: number
+  fio?: string | null
+  email?: string | null
+  position?: string | null
+  grade?: string | null
+  /** подразделение — «каким станет»: из книги либо текущее (с API у всех типов) */
+  unit?: string | null
+  fields?: { field: string; old: string; new: string }[]
+  /** воздействие деактивации на оценку (ответственный за оценку) */
+  impact?: string
+  /** новое подразделение: полный путь, родитель, руководитель из книги */
+  path?: string
+  parent?: string | null
+  head?: string | null
+}
+const changesType = ref('create')
+const fioQ = ref('')
+const fUnit = ref<string | null>(null)
+/** тип «Деактивировать» — только когда настройка включена (иначе деактивации не будет) */
+const changeTypeOptions = computed(() => {
+  const c = visibleChanges.value
+  if (!c) return []
+  return [
+    { value: 'create', label: 'Создать', count: c.create.length, disabled: !c.create.length },
+    { value: 'update', label: 'Изменить', count: c.update.length, disabled: !c.update.length },
+    ...(deactivateOn.value
+      ? [{ value: 'deactivate', label: 'Деактивировать', count: c.deactivate.length,
+           disabled: !c.deactivate.length }]
+      : []),
+    { value: 'new_units', label: 'Новые подразделения', count: c.new_units.length,
+      disabled: !c.new_units.length },
+  ]
+})
+/** плитки — переключатель: одна нажата всегда; отжим активной не оставляет таблицу пустой */
+const typeModel = computed({
+  get: () => [changesType.value],
+  set: (v: string[]) => {
+    const next = v[0]
+    if (next && next !== changesType.value) {
+      changesType.value = next
+      fioQ.value = ''
+      fUnit.value = null
+    }
+  },
+})
+/** выбранная плитка всегда нажимаемая: пропала (пакет перечитан) — сброс на первую живую */
+watch(changeTypeOptions, (opts) => {
+  if (!opts.length) return
+  if (!opts.some((o) => o.value === changesType.value && !o.disabled)) {
+    changesType.value = opts.find((o) => !o.disabled)?.value ?? changesType.value
+  }
+})
+/** руководитель нового подразделения — если книга назначает (последствия руководителей) */
+const headOfUnit = (path: string): string | null =>
+  unitHeads.value?.set.find((s) => s.path === path)?.employee_name ?? null
+const unitName = (path: string): string => path.includes(' / ') ? path.slice(path.lastIndexOf(' / ') + 3) : path
+const parentOf = (path: string): string | null =>
+  path.includes(' / ') ? path.slice(0, path.lastIndexOf(' / ')) : null
+/** воздействие деактивации: стороны оценки и задания — у ответственных за оценку */
+const deactivationImpact = (id: number): string => {
+  const a = toDeactivate.value.find((x) => x.id === id)?.assessor
+  if (!a) return ''
+  const parts: string[] = []
+  if (a.confirmed_sides) parts.push(`подтверждённых сторон на повторное подтверждение: ${a.confirmed_sides}`)
+  if (a.open_assignments) parts.push(`открытых заданий оценки отменится: ${a.open_assignments}`)
+  return parts.join(' · ')
+}
+/** подразделение-фильтр: варианты — по полю unit активного типа (у сотрудников —
+ *  «каким станет») */
+const unitOptions = computed<string[]>(() => {
+  const c = changes.value
+  if (!c) return []
+  const units = changesType.value === 'create' ? c.create.map((r) => r.unit)
+    : changesType.value === 'update' ? c.update.map((r) => r.unit)
+    : changesType.value === 'deactivate' ? c.deactivate.map((r) => r.unit)
+    : []
+  return [...new Set(units.filter((u): u is string => !!u))].sort()
+})
+const peopleRows = computed<PeopleRow[]>(() => {
+  const c = visibleChanges.value
+  if (!c) return []
+  const q = fioQ.value.trim().toLowerCase()
+  const unit = fUnit.value
+  const ok = (fio: string | null, u: string | null | undefined) =>
+    (!q || (fio ?? '').toLowerCase().includes(q)) && (!unit || u === unit)
+  if (changesType.value === 'create') {
+    return c.create.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+      key: `c-${r.email}`, fio: r.fio, email: r.email, position: r.position, grade: r.grade, unit: r.unit }))
+  }
+  if (changesType.value === 'update') {
+    return c.update.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+      key: `u-${r.id}`, id: r.id, fio: r.fio, email: r.email, position: r.position, grade: r.grade,
+      unit: r.unit, fields: r.fields }))
+  }
+  if (changesType.value === 'deactivate') {
+    return c.deactivate.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+      key: `d-${r.id}`, id: r.id, fio: r.fio, email: r.email, position: r.position, grade: r.grade,
+      unit: r.unit, impact: deactivationImpact(r.id) }))
+  }
+  return c.new_units.map((p) => ({ key: `n-${p}`, path: p, parent: parentOf(p), head: headOfUnit(p) }))
+})
+/** строки таблицы кадровых событий: ключ — событие одного сотрудника */
+const eventRows = computed(() => hrEvents.value.map((e) => ({ ...e, key: `${e.kind}-${e.employee_id}` })))
 
 async function remove() {
   const d = props.draft
@@ -647,29 +858,34 @@ async function apply() {
 <style scoped>
 /* minmax(0, 1fr): трек не распирается до min-content таблицы — иначе широкая таблица
    выносила панель (и страницу) за край */
-.wizard { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.wizard-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.wizard-title { margin: 0; font-size: 1.1rem; }
-.wizard-meta { margin: 2px 0 0; }
-.wizard-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.step-lead { margin: 0 0 10px; }
-.step-note { margin: 8px 0 0; }
-.step-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.wizard { margin-top: var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+/* шапка мастера — статус и действия черновика; название страницы («Черновик #N») — у
+   страницы пакета, крестика закрытия нет: страницу закрывают крошки и пакеты направления */
+.wizard-head { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); }
+/* текст ступени не прижат к границе панели (ui-rules-guard «Блоки с текстом —
+   с внутренними отступами»): минимум 12 px до края */
+.wizard :deep(.p-steppanel-content) { padding: var(--sp-3) var(--sp-4); }
+.step-lead { margin: 0 0 var(--sp-2); }
+.step-note { margin: var(--sp-2) 0 0; }
+.step-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-3); }
 .spacer { flex: 1; }
-.setting { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.absent { margin-bottom: 8px; }
-.changes { display: grid; gap: 12px; }
-.group h3 { margin: 0 0 6px; font-size: 0.95rem; }
-.group p { margin: 0 0 4px; }
-.fields, .people, .group ul { margin: 0; padding-left: 22px; }
-.unit-heads { margin: 12px 0; font-size: 0.9rem; }
-.unit-heads p { margin: 6px 0 2px; }
-.unit-heads ul { margin: 0; padding-left: 22px; }
+.setting { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
+.absent { margin-bottom: var(--sp-2); }
+.fields { margin: 0; padding-left: 18px; }
+.unit-heads p { margin: var(--sp-2) 0 var(--sp-1); }
+.unit-heads ul { margin: 0; padding-left: 18px; }
 .unit-heads .warn { color: var(--t-warn); }
-.hr-note { margin: 0; font-size: 0.82rem; }
+.hr-heading { margin: 0 0 var(--sp-1); display: flex; gap: var(--sp-2); align-items: center; }
+.hr-effects { margin: 0; padding-left: var(--sp-1); list-style: none; }
+.hr-effects li { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; padding: var(--sp-1) 0; }
+.hr-effects li.none { color: var(--t-text-subtle); }
+.hr-effects li.none b { color: var(--t-text-subtle); font-weight: 500; }
+.hr-refs { display: inline-flex; gap: var(--sp-2); flex-wrap: wrap; }
+.hr-note { margin: var(--sp-2) 0 0; font-size: 0.82rem; }
 .hr-note .ulink { color: var(--t-primary); text-decoration: none; }
-.result-links ul { margin: 0; padding-left: 22px; }
-.result-links h3 { margin: 12px 0 6px; font-size: 0.95rem; }
+.event-kind { display: inline-flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.result-links ul { margin: 0; padding-left: 18px; }
+.result-links h3 { margin: var(--sp-3) 0 var(--sp-2); font-size: 0.95rem; }
 .warn { color: var(--t-warn); }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }

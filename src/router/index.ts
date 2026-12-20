@@ -37,10 +37,13 @@ const routes = [
       { path: 'nominations', component: () => import('../views/NominationsView.vue'),
         meta: { perm: 'ROLE_R_NOMINATION' } },
       // импорт данных: /imports — перечень направлений, /imports/<тип> — страница
-      // направления (мастер импорта: черновики, пакеты, ?draft=N)
+      // направления (загрузка, черновики, пакеты), /imports/<тип>/<id> — страница
+      // пакета (мастер импорта; ui-rules-guard «Сущность — отдельная страница»)
       { path: 'imports', component: () => import('../views/ImportsView.vue'),
         meta: { perm: 'ROLE_C_IMPORT' } },
       { path: 'imports/:type', component: () => import('../views/ImportDirectionView.vue'),
+        meta: { perm: 'ROLE_C_IMPORT' } },
+      { path: 'imports/:type/:id', component: () => import('../views/ImportBatchView.vue'),
         meta: { perm: 'ROLE_C_IMPORT' } },
       // третий сегмент — сущность внутри раздела: запуск (/admin/reassessment/12,
       // мастер запуска — /admin/reassessment/new)

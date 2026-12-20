@@ -125,10 +125,12 @@ test.describe.serial('Внешние кадровые события (change ext
     const imports = new ImportsPage(page)
     await imports.open()
     await imports.previewStaff('staff-hr-no-lead.xlsx')
+    // обзор последствий — вкладками: кадровые события — своей вкладкой
+    await imports.openEvents()
     // без флага деактивации — только смена руководителя: сессию сотрудника утверждает новый руководитель
     await expect(imports.hrPreview).toContainText('Кадровые события: 1')
-    const moved = imports.hrPreview.getByTestId('hr-event-manager_changed')
-    await expect(moved).toContainText('Хрванов Иван')
+    const moved = imports.eventRow('Хрванов Иван')
+    await expect(moved).toContainText('Смена руководителя')
     await expect(moved.getByTestId('hr-event-managers')).toHaveText(': Хрлид Лид → Хробосс Босс')
     await expect(moved.getByTestId('hr-effect-approver'))
       .toContainText('Новый руководитель сотрудника: 1 сессия → Хробосс Босс')
@@ -140,7 +142,8 @@ test.describe.serial('Внешние кадровые события (change ext
     // места, где менять нечего, названы тоже
     await imports.enableDeactivation()
     await expect(imports.hrPreview).toContainText('Кадровые события: 2')
-    const gone = imports.hrPreview.getByTestId('hr-event-deactivated')
+    const gone = imports.hrEventsTable.locator('tbody tr')
+      .filter({ has: page.getByTestId('hr-event-deactivated') })
     await expect(gone).toContainText('Хрлид Лид')
     await expect(gone.getByTestId('hr-effect-approver'))
       .toContainText('Утверждающий переназначен: 2 сессии → Хробосс Босс')

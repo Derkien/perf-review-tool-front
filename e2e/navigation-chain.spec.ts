@@ -154,7 +154,7 @@ test.describe('возврат по цепочке входа', () => {
     await expect(page).not.toHaveURL(/\/admin\/incoming\/\d+/)
   })
 
-  test('хаб → направление → черновик → закрыть: возврат по цепочке, «К импорту данных» ведёт к перечню, а не снова в мастер',
+  test('хаб → направление → черновик → закрыть: возврат по цепочке крошками, к перечню — не снова на страницу пакета',
     async ({ page, request }) => {
       // петля (20.12, вечер): страница мастера считалась страницей перечня — «К импорту
       // данных» возвращала в закрытый мастер
@@ -166,16 +166,21 @@ test.describe('возврат по цепочке входа', () => {
       await direction.click()
       await expect(page).toHaveURL(/\/imports\/staff$/)
       await page.getByTestId(`import-open-${draftId}`).click()
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${draftId}$`))
       await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
-      await page.getByTestId('import-draft-close').click()
+      // закрыть — крошкой-родителем «Кадровая матрица» (кнопки закрытия и стрелок нет)
+      const layout = new LayoutPage(page)
+      await layout.goBackToParent()
       await expect(page).toHaveURL(/\/imports\/staff$/)
       await expect(page.getByTestId(`import-panel-${draftId}`)).toHaveCount(0)
-      await page.getByTestId('import-direction-back').click()
+      // к перечню — крошкой-родителем «Импорт данных»
+      await expect(layout.crumb(1)).toHaveText('Импорт данных')
+      await layout.crumb(1).click()
       await expect(page).toHaveURL(/\/imports$/)
       await expect(page.getByTestId('imports-lead')).toBeVisible()
-      // записи закрытого мастера под перечнем нет: браузерный «назад» уходит из перечня
+      // записи закрытой страницы под перечнем нет: браузерный «назад» уходит из перечня
       await page.goBack()
-      await expect(page).not.toHaveURL(/draft=/)
+      await expect(page).not.toHaveURL(new RegExp(`/imports/staff/${draftId}`))
     })
 
   test('черновик из реестра «Пакеты импорта» — в мастер, а не в пустую карточку; карточка черновика говорит, что применения не было',
@@ -188,10 +193,13 @@ test.describe('возврат по цепочке входа', () => {
       await incoming.open()
       await expect(incoming.batchLink(draftId)).toHaveCount(0)
       await incoming.continueDraft(draftId)
-      // закрыли мастер — на странице направления; «К импорту данных» — к перечню
-      await page.getByTestId('import-draft-close').click()
+      // закрыли страницу пакета крошкой-родителем — на странице направления;
+      // к перечню — крошкой-родителем «Импорт данных» (стрелок «← к списку» нет)
+      const layout = new LayoutPage(page)
+      await layout.goBackToParent()
       await expect(page).toHaveURL(/\/imports\/staff$/)
-      await page.getByTestId('import-direction-back').click()
+      await expect(layout.crumb(1)).toHaveText('Импорт данных')
+      await layout.crumb(1).click()
       await expect(page).toHaveURL(/\/imports$/)
 
       // по прямой ссылке — карточка черновика: сказано, что применения не было, и ведёт в мастер

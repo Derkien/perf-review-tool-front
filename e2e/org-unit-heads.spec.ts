@@ -216,10 +216,14 @@ test.describe('Руководители подразделений (change org-u
     const imports = new ImportsPage(page)
     await imports.open()
     await imports.previewStaff(COLUMN)
+    // обзор последствий — вкладками: руководители подразделений — своей вкладкой
+    await imports.openHeads()
     // последствия до применения: руководитель группы из книги, чьё назначение
     // снимается и кем заменяется; новичку без руководителя в книге — руководитель команды
     await expect(page.getByTestId('unit-heads-set')).toHaveText('Станут руководителями (1):')
-    await expect(imports.unitHeads).toContainText(`${GROUP} — Отделовский Тест (из книги)`)
+    const setRow = imports.unitHeadsSetTable.locator('tbody tr').filter({ hasText: GROUP })
+    await expect(setRow).toContainText('Отделовский Тест')
+    await expect(setRow).toContainText('из книги')
     await expect(page.getByTestId('unit-heads-clears')).toHaveText('Назначения у нас снимутся (1):')
     await expect(imports.unitHeads).toContainText(
       `${GROUP}: Тестенгинеров Первый → Отделовский Тест (из книги)`)

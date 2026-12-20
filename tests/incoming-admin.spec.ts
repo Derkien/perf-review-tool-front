@@ -222,7 +222,7 @@ describe('«Пакеты импорта» — список пакетов', () =
       await settle()
       expect(w.find('[data-testid="incoming-open-11"]').exists()).toBe(false)
       await w.find('[data-testid="incoming-continue-11"]').trigger('click')
-      expect(pushMock).toHaveBeenCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+      expect(pushMock).toHaveBeenCalledWith('/imports/amt/11')
       await w.find('[data-testid="incoming-open-12"]').trigger('click')
       expect(pushMock).toHaveBeenLastCalledWith('/admin/incoming/12')
     })
@@ -481,7 +481,7 @@ describe('карточка пакета', () => {
       const w = mount(IncomingBatchCard, { props: { batchId: 11 }, ...MOUNT })
       await settle()
       await w.find('[data-testid="incoming-card-continue"]').trigger('click')
-      expect(pushMock).toHaveBeenCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+      expect(pushMock).toHaveBeenCalledWith('/imports/amt/11')
 
       // истёкший: применение закрыто сроком — сказано прямо, ведёт туда же (мастер объяснит,
       // что загрузить файл заново)
@@ -493,7 +493,7 @@ describe('карточка пакета', () => {
       // ошибок нет — вкладок нет вовсе: не о чем
       expect(expired.findAll('[role="tab"]')).toHaveLength(0)
       await expired.find('[data-testid="incoming-card-continue"]').trigger('click')
-      expect(pushMock).toHaveBeenLastCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+      expect(pushMock).toHaveBeenLastCalledWith('/imports/amt/11')
     })
 
   it('стрелки возврата нет: к списку ведёт крошка-родитель каркаса, страница зовёт себя «Пакет #12»',

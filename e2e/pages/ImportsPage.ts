@@ -26,6 +26,12 @@ export class ImportsPage {
   /** блок «Кадровые события» обзора: что пакет сделает по каждому месту, где стоит
    *  сотрудник; события деактивации — только при включённой настройке деактивации */
   readonly hrPreview: Locator
+  /** таблица «Сотрудник — Событие — Что произойдёт» (вкладка «Кадровые события» обзора) */
+  readonly hrEventsTable: Locator
+  /** таблица «Подразделение — Руководитель — Источник» (вкладка «Руководители подразделений») */
+  readonly unitHeadsSetTable: Locator
+  /** плитки-сводки обзора: выбор плитки открывает одну таблицу этого типа */
+  readonly changesTable: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -34,6 +40,34 @@ export class ImportsPage {
     this.toDeactivate = page.getByTestId('to-deactivate')
     this.unitHeads = page.getByTestId('unit-heads-preview')
     this.hrPreview = page.getByTestId('hr-preview')
+    this.hrEventsTable = page.getByTestId('hr-events-table')
+    this.unitHeadsSetTable = page.getByTestId('unit-heads-set-table')
+    this.changesTable = page.getByTestId('import-changes-table')
+  }
+
+  /** строка таблицы событий по сотруднику (ФИО уникально в мире спека) */
+  eventRow(name: string): Locator {
+    return this.hrEventsTable.locator('tbody tr').filter({ hasText: name })
+  }
+
+  /** плитка-сводка обзора по типу действий (create | update | deactivate | new_units) */
+  chip(type: string): Locator {
+    return this.page.getByTestId(`changes-chip-${type}`)
+  }
+
+  /** вкладка обзора «Руководители подразделений»: при двух и больше группах — клик по
+   *  вкладке, при единственной группе вкладок нет и содержание уже на экране */
+  async openHeads() {
+    const tab = this.page.getByRole('tab', { name: 'Руководители подразделений' })
+    if (await tab.count()) await tab.click()
+    await this.unitHeads.waitFor()
+  }
+
+  /** вкладка обзора «Кадровые события» — как openHeads */
+  async openEvents() {
+    const tab = this.page.getByRole('tab', { name: 'Кадровые события' })
+    if (await tab.count()) await tab.click()
+    await this.hrPreview.waitFor()
   }
 
   /** страница направления (по умолчанию «Кадровая матрица») */
@@ -42,13 +76,22 @@ export class ImportsPage {
     await expect(this.page.getByTestId('import-direction-title')).toBeVisible()
   }
 
-  /** файл → проверка: черновик открывается мастером. id — из ответа предпросмотра:
-   *  адрес и панель ждут именно этот черновик (прежде чем вернуть управление) —
-   *  прежняя панель ещё на экране и не считается успехом */
+  /** прямая ссылка на страницу пакета: «адрес направления / номер» */
+  async openBatch(batchId: number, type = 'staff') {
+    await this.page.goto(`/#/imports/${type}/${batchId}`)
+    await expect(this.page.getByTestId(`import-panel-${batchId}`)).toBeVisible()
+  }
+
+  /** новая проверка файла на странице направления: черновик открывается мастером.
+   *  id — из ответа предпросмотра: адрес и панель ждут именно этот черновик (прежде чем
+   *  вернуть управление) — прежняя панель ещё на экране и не считается успехом.
+   *  Страница направления — ровно этот адрес: адрес страницы пакета
+   *  (`/#/imports/<тип>/<id>`) адрес направления «содержит», но загрузка на ней —
+   *  замена черновика, а не новая проверка (она — replace()) */
   async preview(typeLabel: string, file: string): Promise<number> {
     const path = TYPE_PATH[typeLabel]
     if (!path) throw new Error(`неизвестное направление импорта: ${typeLabel}`)
-    if (!this.page.url().includes(`/#/imports/${path}`)) await this.open(path)
+    if (!this.page.url().endsWith(`/#/imports/${path}`)) await this.open(path)
     const [response] = await Promise.all([
       this.page.waitForResponse((r) => r.request().method() === 'POST'
         && r.url().includes(`/imports/${path}/preview`)),
@@ -56,7 +99,8 @@ export class ImportsPage {
     ])
     expect(response.status(), `preview ${file}: ${await response.text()}`).toBe(200)
     const { batch_id } = (await response.json()) as { batch_id: number }
-    await expect(this.page).toHaveURL(new RegExp(`draft=${batch_id}\\b`))
+    // проверенный файл открывается на своей странице «адрес направления / номер пакета»
+    await expect(this.page).toHaveURL(new RegExp(`/imports/${path}/${batch_id}$`))
     await expect(this.page.getByTestId(`import-panel-${batch_id}`)).toBeVisible()
     await expect(this.verdict).toBeVisible()
     return batch_id
@@ -65,6 +109,33 @@ export class ImportsPage {
   async upload(file: string) {
     await this.page.locator('[data-testid="import-upload"] input[type="file"]')
       .setInputFiles(file.startsWith('/') ? file : `e2e/fixtures/${file}`)
+  }
+
+  /** «Загрузить исправленный файл» — замена открытого черновика через мастера (ступень
+   *  «Проверка»): прежний пакет поглощён, открывается страница нового с `replace_of`.
+   *  Если мастер стоит дальше «Проверки» (например, на обзоре после неудачного
+   *  применения), сперва «К настройкам»/«К проверке» */
+  async replace(file: string): Promise<number> {
+    // ступню узнаём по видимой кнопке загрузки: сам input[type=file] скрыт всегда
+    // (isVisible по нему — ложь и на «Проверке», e2e 20.12: кликали несуществующий «назад»)
+    const replaceControl = this.page.getByTestId('import-replace')
+    const replaceInput = replaceControl.locator('input[type="file"]')
+    if (!(await replaceControl.isVisible())) {
+      await this.page.getByTestId('import-review-back').click()
+      const settingsBack = this.page.getByTestId('import-settings-back')
+      if (await settingsBack.isVisible()) await settingsBack.click()
+      await expect(replaceControl).toBeVisible()
+    }
+    const [response] = await Promise.all([
+      this.page.waitForResponse((r) => r.request().method() === 'POST'
+        && r.url().includes('/preview') && r.url().includes('replace_of=')),
+      replaceInput.setInputFiles(file.startsWith('/') ? file : `e2e/fixtures/${file}`),
+    ])
+    expect(response.status(), `replace ${file}: ${await response.text()}`).toBe(200)
+    const { batch_id } = (await response.json()) as { batch_id: number }
+    await expect(this.page).toHaveURL(new RegExp(`/imports/[^/?#]+/${batch_id}$`))
+    await expect(this.page.getByTestId(`import-panel-${batch_id}`)).toBeVisible()
+    return batch_id
   }
 
   /** ступень «Настройки» подтверждена — мастер на обзоре последствий («Применить» на экране);

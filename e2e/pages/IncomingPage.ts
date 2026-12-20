@@ -65,11 +65,11 @@ export class IncomingPage {
     return this.card.getByTestId('incoming-card-continue')
   }
 
-  /** «Продолжить черновик» из списка — мастер черновика на странице направления:
-   *  адрес с id и панель мастера ждут именно этот черновик */
+  /** «Продолжить черновик» из списка — страница пакета черновика (мастер): адрес
+   *  «направление / номер» и панель мастера ждут именно этот черновик */
   async continueDraft(batchId: number) {
     await this.draftLink(batchId).click()
-    await expect(this.page).toHaveURL(new RegExp(`/imports/[^/?#]+\\?draft=${batchId}(?:&|$)`))
+    await expect(this.page).toHaveURL(new RegExp(`/imports/[^/?#]+/${batchId}$`))
     await expect(this.page.getByTestId(`import-panel-${batchId}`)).toBeVisible()
   }
 

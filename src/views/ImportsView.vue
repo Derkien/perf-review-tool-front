@@ -32,7 +32,10 @@
       <Column field="changes" header="Что меняет" sortable style="min-width: 380px" />
       <Column field="drafts" header="Черновики" sortable style="width: 110px">
         <template #body="{ data: d }">
-          <Tag v-if="d.drafts" :value="String(d.drafts)" severity="info" :data-testid="`import-direction-drafts-${d.type}`" />
+          <!-- счётчик ведёт на страницу направления — черновики продолжаются оттуда -->
+          <router-link v-if="d.drafts" :to="`/imports/${d.type}`" class="ulink">
+            <Tag :value="String(d.drafts)" severity="info" :data-testid="`import-direction-drafts-${d.type}`" />
+          </router-link>
           <span v-else class="muted">—</span>
         </template>
       </Column>
@@ -112,13 +115,13 @@ onMounted(load)
 // возврат на хаб из страницы направления — черновики и последний пакет свежие
 watch(() => route.fullPath, (p, prev) => { if (prev && prev !== p && prev.startsWith('/imports/')) void load() })
 
-// прежний адрес мастера (/imports?draft=N) — редирект на страницу направления пакета
+// прежний адрес мастера (/imports?draft=N) — редирект на страницу этого пакета
 watch(() => route.query.draft, async (raw) => {
   const id = Number(raw)
   if (!Number.isInteger(id) || id <= 0) return
   try {
     const batch = await importsApi.get(id)
-    await router.replace({ path: `/imports/${batch.type}`, query: { draft: String(id) } })
+    await router.replace({ path: `/imports/${batch.type}/${id}` })
   } catch { /* пакет удалён: причина — глобальным каналом; остаёмся на перечне */
     await router.replace({ path: '/imports' })
   }

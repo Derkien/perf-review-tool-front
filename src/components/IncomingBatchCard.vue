@@ -206,10 +206,10 @@ const auth = useAuth()
 /** применения не было — черновик или истёкший: карточка не показывает пустые журналы */
 const unapplied = computed(() => card.value?.status === 'draft' || card.value?.status === 'expired')
 
-/** черновик продолжается в мастере своего направления — там, где он живёт */
+/** черновик продолжается на странице пакета своего направления — там, где он живёт */
 function continueDraft() {
   const c = card.value
-  if (c) void router.push({ path: `/imports/${c.type}`, query: { draft: String(c.id) } })
+  if (c) void router.push(`/imports/${c.type}/${c.id}`)
 }
 
 /** «дд.ММ.гггг ЧЧ:мм» — локальное время */

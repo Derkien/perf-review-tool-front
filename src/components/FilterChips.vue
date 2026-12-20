@@ -4,7 +4,9 @@
        фильтру под остальными условиями (считает сервер) -->
   <div class="filter-chips" role="group" :aria-label="ariaLabel">
     <button v-for="o in options" :key="o.value" type="button" class="fchip"
-            :class="{ on: model.includes(o.value) }" :aria-pressed="model.includes(o.value)"
+            :class="{ on: model.includes(o.value), off: o.disabled }"
+            :disabled="o.disabled" :aria-disabled="o.disabled || undefined"
+            :aria-pressed="o.disabled ? undefined : model.includes(o.value)"
             :data-testid="`${testid}-${o.value}`" @click="toggle(o.value)">
       {{ o.label }}<b v-if="o.count != null"> · {{ o.count }}</b>
     </button>
@@ -15,10 +17,11 @@
 /**
  * Быстрые фильтры таблицы: значения колонки, на которые таблицу сужают в один клик.
  * multiple=false — одна нажатая плашка или ни одной; true — любые сочетания.
+ * disabled — значение пусто: плашка видна, но приглушена и не нажимается.
  * Слот #quick у AppTable — их место (второй ряд строки фильтров).
  */
 const props = withDefaults(defineProps<{
-  options: { value: string; label: string; count?: number | null }[]
+  options: { value: string; label: string; count?: number | null; disabled?: boolean }[]
   multiple?: boolean
   ariaLabel?: string
   /** префикс data-testid плашек: `${testid}-${value}` */
@@ -43,5 +46,7 @@ function toggle(value: string) {
   padding: 4px 12px; font-size: .85rem; font-family: inherit; }
 .fchip:hover { border-color: var(--t-border-strong); }
 .fchip.on { background: var(--t-primary-tint); border-color: var(--t-violet); color: var(--t-primary-deep); }
+.fchip.off, .fchip:disabled { color: var(--t-text-faint); cursor: default; }
+.fchip.off:hover, .fchip:disabled:hover { border-color: var(--t-border); }
 .fchip b { font-weight: 600; }
 </style>
