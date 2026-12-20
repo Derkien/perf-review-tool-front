@@ -27,7 +27,18 @@
     <Card v-if="analytics" style="margin-bottom: 14px">
       <template #title>Аналитика голосований</template>
       <template #content>
-        <AppTable :value="analytics.by_voter" size="small" table-testid="calibration-analytics">
+        <!-- фильтры в блоке таблицы (Т2): Голосующий — поиск, Направление — выбором;
+             остальные колонки — числа, только сортировка -->
+        <AppTable :value="filteredVoters" size="small" table-testid="calibration-analytics">
+          <template #filters>
+            <span class="f-search">
+              <i class="pi pi-search" />
+              <InputText v-model="fVoter" placeholder="Поиск по голосующему" size="small" class="w100"
+                         data-testid="calibration-voter-q" />
+            </span>
+            <Select v-if="groupOptions.length" v-model="fGroup" :options="groupOptions" show-clear
+                    placeholder="Направление" size="small" class="f-field" data-testid="calibration-group-filter" />
+          </template>
           <Column field="voter" header="Голосующий" sortable />
           <Column field="voter_group" header="Направление" sortable />
           <Column field="votes" header="Голосов" sortable />
@@ -214,6 +225,22 @@ const finalComment = ref('')
 const newHost = ref<number | null>(null)
 const busy = ref(false)
 const analytics = ref<any>(null)
+// --- фильтры таблицы аналитики (Т2, клиентские): поиск по голосующему,
+//     направление — выбором из имеющихся ---
+const fVoter = ref('')
+const fGroup = ref<string | null>(null)
+const groupOptions = computed(() => {
+  const rows: { voter_group: string }[] = analytics.value?.by_voter || []
+  return [...new Set<string>(rows.map((v) => v.voter_group))]
+    .sort((a, b) => a.localeCompare(b, 'ru'))
+})
+const filteredVoters = computed(() => {
+  const rows: { voter: string; voter_group: string }[] = analytics.value?.by_voter || []
+  const s = fVoter.value.trim().toLowerCase()
+  return rows.filter((v) =>
+    (!fGroup.value || v.voter_group === fGroup.value)
+    && (!s || v.voter.toLowerCase().includes(s)))
+})
 const revoteLetter = ref<string | null>(null)
 const revoteComment = ref('')
 const compNames: Record<string, string> = {

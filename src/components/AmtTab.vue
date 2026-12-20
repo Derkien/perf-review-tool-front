@@ -6,9 +6,9 @@
        Панель — единый вид журналов; список — целиком в памяти -->
   <AmtCodeCard v-if="codeId" :code-id="codeId" />
   <section v-else class="journal" data-testid="amt">
+    <!-- название раздела — h1 страницы (AdminView): дубля в панели нет (02-TABLES §«Журналы») -->
     <div class="journal-head">
       <div>
-        <h2 class="journal-title">Должности АМТ</h2>
         <p class="muted small journal-note">
           Внешняя рамка должностей (АМТ) — на неё опираются ставки внутренних должностей.
           Заполняется файлом-справочником на странице
@@ -26,8 +26,8 @@
       <template #filters>
         <span class="f-search">
           <i class="pi pi-search" />
-          <InputText v-model="q" placeholder="Поиск: код, направление" size="small" class="w100"
-                     data-testid="filter-amt-q" />
+          <InputText v-model="q" placeholder="Поиск: код, направление, описание" size="small"
+                     class="w100" data-testid="filter-amt-q" />
         </span>
       </template>
       <template #actions>
@@ -45,6 +45,14 @@
       <Column field="activity" header="Направление" sortable style="min-width: 260px" />
       <Column field="description_short" header="Краткое описание" style="min-width: 280px">
         <template #body="{ data: c }">{{ c.description_short || '—' }}</template>
+      </Column>
+      <!-- число-ссылка на отфильтрованный список (Т5, Н5): «Должности» с фильтром АМТ
+           в адресе — селект «Должность АМТ» там предвыбран, снимается крестиком -->
+      <Column field="positions" header="Должностей" sortable style="width: 130px">
+        <template #body="{ data: c }">
+          <router-link class="ulink" :to="`/admin/positions?amt=${c.id}`"
+                       :data-testid="`amt-positions-${c.id}`">{{ c.positions ?? 0 }}</router-link>
+        </template>
       </Column>
       <Column header="Уровней" sortable sort-field="levels.length" style="width: 110px">
         <template #body="{ data: c }">{{ c.levels.length }}</template>
@@ -92,6 +100,7 @@ const rows = computed(() => codes.value.filter((c) => {
   const needle = q.value.trim().toLowerCase()
   return !needle || c.code.toLowerCase().includes(needle)
     || c.activity.toLowerCase().includes(needle)
+    || (c.description_short || '').toLowerCase().includes(needle)
 }))
 
 function open(id: number) { void router.push(`/admin/amt/${id}`) }

@@ -87,8 +87,17 @@
                 </p>
               </TabPanel>
               <TabPanel value="data">
-                <AppTable :value="draft.preview" :rows="20" table-testid="import-rows"
+                <!-- фильтр в блоке таблицы (Т2): колонки произвольного файла — текст,
+                     один поиск по всем колонкам строки -->
+                <AppTable :value="filteredPreview" :rows="20" table-testid="import-rows"
                           empty-text="Строк не распознано">
+                  <template #filters>
+                    <span class="f-search">
+                      <i class="pi pi-search" />
+                      <InputText v-model="previewQ" placeholder="Поиск по строкам файла" size="small" class="w100"
+                                 data-testid="import-rows-q" />
+                    </span>
+                  </template>
                   <Column v-for="(f, i) of draft.preview_fields" :key="f.key" :field="f.key" :header="f.label"
                           :style="i === 0 ? 'width: 150px' : undefined" sortable>
                     <template #body="{ data }">
@@ -254,8 +263,20 @@
                 <div class="unit-heads" data-testid="unit-heads-preview">
                   <template v-if="unitHeads.set.length">
                     <p data-testid="unit-heads-set">Станут руководителями ({{ unitHeads.set.length }}):</p>
-                    <AppTable :value="headRows" :rows="20" row-key="path" table-testid="unit-heads-set-table"
+                    <!-- фильтры в блоке таблицы (Т2): поиск по подразделению/руководителю,
+                         Источник — выбором -->
+                    <AppTable :value="filteredHeadRows" :rows="20" row-key="path" table-testid="unit-heads-set-table"
                               empty-text="Руководителей нет">
+                      <template #filters>
+                        <span class="f-search">
+                          <i class="pi pi-search" />
+                          <InputText v-model="headQ" placeholder="Поиск: подразделение, руководитель" size="small"
+                                     class="w100" data-testid="unit-heads-q" />
+                        </span>
+                        <Select v-if="headSourceOptions.length" v-model="headSource" :options="headSourceOptions"
+                                show-clear placeholder="Источник" size="small" class="f-field"
+                                data-testid="unit-heads-source-filter" />
+                      </template>
                       <Column field="path" header="Подразделение" sortable style="min-width: 220px" />
                       <Column field="employee_name" header="Руководитель" sortable style="min-width: 200px" />
                       <Column field="source" header="Источник" sortable style="width: 160px" />
@@ -295,8 +316,20 @@
                     <Tag v-if="hrPending" :value="`ждёт решений: ${hrPending}`" severity="warn"
                          data-testid="hr-events-pending" />
                   </p>
-                  <AppTable :value="eventRows" :rows="20" row-key="key" table-testid="hr-events-table"
+                  <!-- фильтры в блоке таблицы (Т2): Сотрудник — поиск, Событие — выбором;
+                       «Что произойдёт» — составная, без фильтра -->
+                  <AppTable :value="filteredEvents" :rows="20" row-key="key" table-testid="hr-events-table"
                             empty-text="Кадровых событий нет">
+                    <template #filters>
+                      <span class="f-search">
+                        <i class="pi pi-search" />
+                        <InputText v-model="eventQ" placeholder="Поиск по ФИО" size="small" class="w100"
+                                   data-testid="hr-events-q" />
+                      </span>
+                      <Select v-model="eventKind" :options="EVENT_KIND_OPTIONS" option-label="label"
+                              option-value="value" show-clear placeholder="Событие" size="small" class="f-field"
+                              data-testid="hr-events-kind-filter" />
+                    </template>
                     <Column field="employee_name" header="Сотрудник" sortable style="min-width: 200px">
                       <template #body="{ data: e }"><b>{{ e.employee_name }}</b></template>
                     </Column>
@@ -506,6 +539,15 @@ const filteredConflicts = computed(() => {
   return q ? conflictRows.value.filter((r) => `${r.subject} ${r.value} ${r.reason}`.toLowerCase().includes(q))
     : conflictRows.value
 })
+// --- фильтр распознанных строк (Т2): колонки произвольного файла — текст,
+//     один поиск по всем колонкам строки; клиентский по загруженному превью ---
+const previewQ = ref('')
+const filteredPreview = computed(() => {
+  const q = previewQ.value.trim().toLowerCase()
+  if (!q) return props.draft.preview
+  return props.draft.preview.filter((row) =>
+    props.draft.preview_fields.some((f) => String(rowCell(row[f.key])).toLowerCase().includes(q)))
+})
 /** строки файла с ошибками — помечены в распознанных строках */
 const errorRowNos = computed(() => new Set(
   props.draft.conflicts.filter((c) => typeof c.row === 'number').map((c) => c.row as number)))
@@ -629,6 +671,18 @@ const unitHeads = computed<UnitHeadsPreview | null>(() => {
 /** поставленные руководители — строками таблицы «Подразделение — Руководитель — Источник» */
 const headRows = computed(() => (unitHeads.value?.set ?? []).map((s) => ({
   path: s.path, employee_name: s.employee_name, source: ORG_UNIT_HEAD_SOURCE[s.source] ?? s.source })))
+// --- фильтры таблицы руководителей (Т2, клиентские): поиск по подразделению
+//     и руководителю, источник — выбором из имеющихся ---
+const headQ = ref('')
+const headSource = ref<string | null>(null)
+const headSourceOptions = computed(() =>
+  [...new Set(headRows.value.map((r) => r.source))].sort((a, b) => a.localeCompare(b, 'ru')))
+const filteredHeadRows = computed(() => {
+  const q = headQ.value.trim().toLowerCase()
+  return headRows.value.filter((r) =>
+    (!headSource.value || r.source === headSource.value)
+    && (!q || `${r.path} ${r.employee_name}`.toLowerCase().includes(q)))
+})
 /** применённый пакет показывает события, которые прошли; черновик — расчёт предпросмотра */
 const hrEvents = computed<HrEvent[]>(() => {
   const h: HrEvents | null = isDraft.value ? props.draft.report?.hr_events ?? null : props.draft.hr_events
@@ -762,6 +816,19 @@ const peopleRows = computed<PeopleRow[]>(() => {
 })
 /** строки таблицы кадровых событий: ключ — событие одного сотрудника */
 const eventRows = computed(() => hrEvents.value.map((e) => ({ ...e, key: `${e.kind}-${e.employee_id}` })))
+// --- фильтры кадровых событий (Т2, клиентские): поиск по ФИО, событие — выбором ---
+const eventQ = ref('')
+const eventKind = ref<string | null>(null)
+const EVENT_KIND_OPTIONS = [
+  { value: 'deactivated', label: 'Деактивация' },
+  { value: 'manager_changed', label: 'Смена руководителя' },
+]
+const filteredEvents = computed(() => {
+  const q = eventQ.value.trim().toLowerCase()
+  return eventRows.value.filter((e) =>
+    (!eventKind.value || e.kind === eventKind.value)
+    && (!q || e.employee_name.toLowerCase().includes(q)))
+})
 
 async function remove() {
   const d = props.draft

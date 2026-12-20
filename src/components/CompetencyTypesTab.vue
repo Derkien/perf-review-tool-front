@@ -14,7 +14,19 @@
               @click="openTypeCreate" />
     </div>
 
-    <AppTable :value="registryTypes" size="small" data-testid="types-table" style="max-width: 720px">
+    <!-- фильтры в блоке таблицы (Т2): Код/Название — поиск, Статус — выбором;
+         Порядок — число, только сортировка -->
+    <AppTable :value="filteredTypes" size="small" data-testid="types-table" style="max-width: 720px">
+      <template #filters>
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="fQ" placeholder="Поиск: код, название" size="small" class="w100"
+                     data-testid="types-q" />
+        </span>
+        <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
+                placeholder="Статус" size="small" show-clear class="f-field"
+                data-testid="types-status-filter" />
+      </template>
       <Column field="code" header="Код" sortable />
       <Column field="title" header="Название" sortable />
       <Column field="order_no" header="Порядок" sortable />
@@ -79,6 +91,7 @@ import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { competencyTypesApi, trackAction, type CompetencyTypeAllRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
@@ -90,6 +103,21 @@ const confirmDialog = useAppConfirm()
 
 const registryTypes = ref<CompetencyTypeAllRow[]>([])
 const busy = ref(false)
+
+// --- фильтры таблицы (Т2, клиентские): поиск по коду и названию, статус — выбором ---
+const fQ = ref('')
+const fStatus = ref<boolean | null>(null)
+const STATUS_OPTIONS = [
+  { value: true, label: 'активен' },
+  { value: false, label: 'деактивирован' },
+]
+const filteredTypes = computed(() => {
+  const s = fQ.value.trim().toLowerCase()
+  // == null (не truthiness): значение статуса бывает false («деактивирован»)
+  return registryTypes.value.filter((t) =>
+    (fStatus.value == null || t.is_active === fStatus.value)
+    && (!s || t.code.toLowerCase().includes(s) || t.title.toLowerCase().includes(s)))
+})
 
 onMounted(load)
 

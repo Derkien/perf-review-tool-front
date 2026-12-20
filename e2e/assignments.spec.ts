@@ -297,10 +297,9 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/04-manager-table.png' })
     // состояние — отдельная колонка: задание Дзюбы требует действия
     await expect(row.getByTestId('state-active')).toBeVisible()
-    // анкеты подчинённых живут в разделе «Сотрудники» (не в хабе)
+    // анкеты ассесментов — отдельный раздел (приёмка 23.12), пункт меню у «Оценок»
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
-    await page.goto('/#/staff')
-    await page.getByTestId('staff-view').getByRole('button', { name: 'Анкеты ассесментов' }).click()
+    await page.goto('/#/questionnaires')
     const anketas = page.getByTestId('questionnaires')
     await expect(anketas.getByText('Дзюба', { exact: false }).first()).toBeVisible()
     await expect(anketas.getByText('Оценка · soft', { exact: false }).first()).toBeVisible()

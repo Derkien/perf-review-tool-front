@@ -34,6 +34,7 @@
       </div>
     </div>
 
+    <!-- ui-exempt L2: расшифровка «ключ — значение» внутри виджета вилки, не выборка строк -->
     <div class="explain">
       <table class="et">
         <tr><td>Оклад</td><td>{{ fmt(salary) }} ₽</td></tr>

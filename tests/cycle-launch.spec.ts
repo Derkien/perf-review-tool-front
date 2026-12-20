@@ -144,6 +144,14 @@ vi.mock('../src/composables/useAppConfirm', () => ({
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
+// RouterLink без роутера не живёт (в приложении его регистрирует плагин роутера): стаб печатает
+// адрес `to` в href — его строит RouterLink, а не строка (заказчик 20.12: «ссылки биты»)
+config.global.stubs = {
+  RouterLink: {
+    props: ['to'],
+    template: '<a :href="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>',
+  },
+}
 
 import CycleLaunchTab from '../src/components/CycleLaunchTab.vue'
 import CycleLaunchCard from '../src/components/CycleLaunchCard.vue'
@@ -348,8 +356,8 @@ describe('CycleLaunchCard: карточка запуска', () => {
     expect(w.find('[data-testid="cycle-launch-composition"]').text()).toContain('6')
     // результат проверки на момент запуска: сервер не пускает блокирующие
     expect(w.find('[data-testid="cycle-launch-check"]').text()).toContain('блокирующих проблем — 0')
-    // ссылка на дашборд
-    expect(w.find('[data-testid="cycle-launch-dashboard"]').attributes('to')).toBe('/dashboard')
+    // ссылка на дашборд — RouterLink (стаб печатает адрес `to` в href)
+    expect(w.find('[data-testid="cycle-launch-dashboard"]').attributes('href')).toBe('/dashboard')
     // крошка называет имя цикла
     expect(labelFor(routeMock.path)).toBe('H1 2027')
     w.unmount()
@@ -646,6 +654,51 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await settle(700)
   })
 
+  it('фильтры «Не включены» (Т2): поиск по ФИО и причина выбором; снятие возвращает', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    routeMock.query = { draft: '900' }
+    launchMock.card.mockResolvedValueOnce({
+      ...(await launchMock.card()),
+      id: 900, status: 'draft', name: 'Черновик №900', cycle: null, summary: null,
+      params: {
+        selection: { org_unit_ids: [], functional_groups: [], grades: [],
+                     position_ids: [], employee_ids: [] },
+        excluded: [{ employee_id: 101, reason: 'новичок' },
+                   { employee_id: 102, reason: 'открытая сессия прежнего запуска' }],
+        settings: { name: '', period_start: null, period_end: null,
+                    stage_deadlines: {}, prev_cycle_id: null },
+      },
+    } as CycleLaunchCardData)
+    launchMock.preview.mockResolvedValue({
+      ...(await launchMock.preview()),
+      excluded_count: 2,
+      excluded_rows: [{ employee_id: 101, reason: 'новичок' },
+                      { employee_id: 102, reason: 'открытая сессия прежнего запуска' }] })
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-tab-excluded"]').trigger('click')
+    await settle()
+    const table = w.find('[data-testid="cl-excluded-rows"]')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    // поиск по ФИО сузил, снятие вернуло
+    await w.find('[data-testid="cl-excluded-q"]').setValue('Тестов')
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    await w.find('[data-testid="cl-excluded-q"]').setValue('')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    // причина — выбором, сброс возвращает
+    await w.find('[data-testid="cl-excluded-reason-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', 'новичок')
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.text()).toContain('новичок')
+    await w.find('[data-testid="cl-excluded-reason-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', null)
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    w.unmount()
+    await settle(700)
+  })
+
   it('проверка с блокирующей: красный блок с поимённым списком и путём, «К настройке» закрыт с объяснением; предупреждение — свёрнуто', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
@@ -658,7 +711,10 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
       selection: expect.objectContaining({ org_unit_ids: [1] }) }))
     const blocking = w.find('[data-testid="cl-blocking"]')
     expect(blocking.text()).toContain('Нет руководителя — 1')
-    // сотрудники поимённо — ссылками в карточку, в соседней вкладке (из черновика не уводят)
+    // сотрудники поимённо — ссылками в карточку, в соседней вкладке (из черновика не уводят);
+    // адрес строит RouterLink (to): строка «/staff/102» в href делала полную перезагрузку
+    // без hash и уводила на дашборд (заказчик 20.12: «ни одна из ссылок не открывает карточку
+    // сотрудника, ссылки биты»)
     const link = blocking.find('a')
     expect(link.attributes('href')).toBe('/staff/102')
     expect(link.attributes('target')).toBe('_blank')

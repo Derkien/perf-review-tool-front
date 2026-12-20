@@ -74,9 +74,11 @@
                     </template>
                     <Column header="Сотрудник" style="min-width: 220px">
                       <template #body="{ data: r }">
-                        <!-- ссылки из черновика — в соседней вкладке: контекст не теряется -->
-                        <a :href="`/staff/${r.employee_id}`" target="_blank" rel="noopener" class="ulink">
-                          <b>{{ r.name }}</b></a>
+                        <!-- ссылки из черновика — в соседней вкладке: контекст не теряется;
+                             адрес строит роутер (hash-режим): строка «/staff/<id>» делала полную
+                             перезагрузку без hash и уводила на дашборд (линт L6) -->
+                        <RouterLink :to="`/staff/${r.employee_id}`" target="_blank" rel="noopener" class="ulink">
+                          <b>{{ r.name }}</b></RouterLink>
                       </template>
                     </Column>
                     <Column header="Подразделение" style="min-width: 160px">
@@ -128,9 +130,20 @@
                     Исключённые из состава с причиной. «Вернуть» возвращает сотрудника
                     в состав — фильтры при этом не меняются.
                   </p>
-                  <AppTable :value="excludedRows" row-key="employee_id" size="small"
+                  <!-- фильтры в блоке таблицы (Т2): Сотрудник — поиск, Причина — выбором -->
+                  <AppTable :value="filteredExcluded" row-key="employee_id" size="small"
                             table-testid="cl-excluded-rows"
                             empty-text="Исключённых нет — вся выборка в составе">
+                    <template #filters>
+                      <span class="f-search">
+                        <i class="pi pi-search" />
+                        <InputText v-model="exQ" placeholder="Поиск по ФИО" size="small" class="w100"
+                                   data-testid="cl-excluded-q" />
+                      </span>
+                      <Select v-if="exReasonOptions.length" v-model="exReason" :options="exReasonOptions" show-clear
+                              placeholder="Причина" size="small" class="f-field"
+                              data-testid="cl-excluded-reason-filter" />
+                    </template>
                     <Column header="Сотрудник" style="min-width: 220px">
                       <template #body="{ data: r }"><b>{{ r.name }}</b></template>
                     </Column>
@@ -170,14 +183,14 @@
                 <div class="issue-text">{{ issue.text }}</div>
                 <div class="issue-people">
                   <template v-for="id in issue.employee_ids" :key="id">
-                    <a :href="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</a>{{ ' ' }}
+                    <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>{{ ' ' }}
                   </template>
                 </div>
                 <div class="muted small">
                   <template v-if="issue.code === 'no_manager'">Чинить в карточке сотрудника: назначить руководителя.</template>
                   <template v-else-if="issue.code === 'no_executors'">
                     Чинить в реестре ответственных:
-                    <a href="/admin/assessors" target="_blank" rel="noopener" class="ulink">Оценивающие →</a>
+                    <RouterLink to="/admin/assessors" target="_blank" rel="noopener" class="ulink">Оценивающие →</RouterLink>
                   </template>
                 </div>
               </div>
@@ -188,7 +201,7 @@
                   <summary class="muted small">Сотрудники ({{ issue.count }})</summary>
                   <div class="issue-people">
                     <template v-for="id in issue.employee_ids" :key="id">
-                      <a :href="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</a>{{ ' ' }}
+                      <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>{{ ' ' }}
                     </template>
                   </div>
                 </details>
@@ -396,6 +409,19 @@ const PAGE = 50
 const compositionCount = computed(() => preview.value?.total ?? 0)
 const excludedRows = computed(() => (preview.value?.excluded_rows || [])
   .map((r) => ({ ...r, name: nameOf(r.employee_id) })))
+
+// --- фильтры «Не включены» (Т2, клиентские): поиск по ФИО, причина — выбором ---
+const exQ = ref('')
+const exReason = ref<string | null>(null)
+const exReasonOptions = computed(() =>
+  [...new Set(excludedRows.value.map((r) => r.reason).filter((v): v is string => !!v))]
+    .sort((a, b) => a.localeCompare(b, 'ru')))
+const filteredExcluded = computed(() => {
+  const s = exQ.value.trim().toLowerCase()
+  return excludedRows.value.filter((r) =>
+    (!exReason.value || r.reason === exReason.value)
+    && (!s || r.name.toLowerCase().includes(s)))
+})
 
 // --- настройки будущего цикла ---
 const settings = ref<{ name: string; prevCycleId: number | null }>({ name: '', prevCycleId: null })

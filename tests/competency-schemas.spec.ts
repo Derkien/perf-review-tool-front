@@ -172,6 +172,7 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import CompetencySchemasTab from '../src/components/CompetencySchemasTab.vue'
 import CompetencyMatrixCard from '../src/components/CompetencyMatrixCard.vue'
 import CompetencyTypesTab from '../src/components/CompetencyTypesTab.vue'
+import Select from 'primevue/select'
 import SchemaUpload from '../src/components/SchemaUpload.vue'
 import CompetenciesTab from '../src/components/CompetenciesTab.vue'
 import AdminView from '../src/views/AdminView.vue'
@@ -345,6 +346,42 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     expect(competenciesApi.applySchemaImport).toHaveBeenCalledWith(77, true) // batch_id + force
     expect(competenciesApi.schemas).toHaveBeenCalledTimes(2)           // реестр перечитан
     expect(w.text()).toContain('черновик v3')
+  })
+
+  it('фильтры предпросмотра (Т2): тип и статус — выбором, роль — поиск; снятие возвращает', async () => {
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const upload = w.findComponent(SchemaUpload)
+    await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
+    await settle()
+    const pairsTable = w.find('[data-testid="upload-pairs"]')
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(3)
+    // роль — поиск по тексту
+    await w.find('[data-testid="upload-pairs-q"]').setValue('nosql')
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(1)
+    expect(pairsTable.text()).toContain('nosql-ops')
+    await w.find('[data-testid="upload-pairs-q"]').setValue('')
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(3)
+    // тип — выбором
+    await w.find('[data-testid="upload-pairs-type-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', 'soft')
+    await settle()
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(1)
+    expect(pairsTable.text()).toContain('Разработчик бэкенд')
+    // статус поверх типа — только «без изменений»
+    await w.find('[data-testid="upload-pairs-status-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', 'unchanged')
+    await settle()
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(1)
+    // снятия возвращают
+    await w.find('[data-testid="upload-pairs-type-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', null)
+    await settle()
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(1)
+    await w.find('[data-testid="upload-pairs-status-filter"]').findComponent(Select)
+      .vm.$emit('update:modelValue', null)
+    await settle()
+    expect(pairsTable.findAll('tbody tr')).toHaveLength(3)
   })
 
   it('скачивание шаблона — blob-запрос и клик по ссылке', async () => {

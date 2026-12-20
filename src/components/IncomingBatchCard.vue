@@ -110,8 +110,19 @@
               <Message v-if="auditFailed" severity="error" :closable="false" data-testid="batch-audit-error">
                 Аудит пакета не загрузился.
               </Message>
-              <AppTable v-else :value="audit" size="small" row-key="id" :loading="auditLoading"
+              <!-- фильтры в блоке таблицы (Т2): Действие — выбором, Кто/Сущность — поиск;
+                   Время — запись журнала (без осмысленной плашки), Изменение — составная -->
+              <AppTable v-else :value="filteredAudit" size="small" row-key="id" :loading="auditLoading"
                         table-testid="batch-audit" empty-text="Записей аудита по пакету нет">
+                <template #filters>
+                  <Select v-if="actionOptions.length" v-model="fAction" :options="actionOptions" show-clear
+                          placeholder="Действие" size="small" class="f-field" data-testid="batch-audit-action-filter" />
+                  <span class="f-search">
+                    <i class="pi pi-search" />
+                    <InputText v-model="fQ" placeholder="Поиск: кто, сущность" size="small" class="w100"
+                               data-testid="batch-audit-q" />
+                  </span>
+                </template>
                 <Column field="at" header="Время" style="width: 150px">
                   <template #body="{ data: a }">{{ when(a.at) }}</template>
                 </Column>
@@ -153,7 +164,9 @@ import HrDecisionsTable from './HrDecisionsTable.vue'
 import HrEventsBlock from './HrEventsBlock.vue'
 import TransitionsJournal from './TransitionsJournal.vue'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
@@ -182,6 +195,19 @@ const card = ref<IncomingCard | null>(null)
 const failed = ref(false)
 const audit = ref<AuditRow[]>([])
 const auditLoading = ref(false)
+// --- фильтры аудита (Т2, клиентские): действие — выбором из имеющихся,
+//     кто и сущность — поиск ---
+const fAction = ref<string | null>(null)
+const fQ = ref('')
+const actionOptions = computed(() =>
+  [...new Set(audit.value.map((a) => a.action))].sort((a, b) => a.localeCompare(b, 'ru')))
+const filteredAudit = computed(() => {
+  const s = fQ.value.trim().toLowerCase()
+  return audit.value.filter((a) =>
+    (!fAction.value || a.action === fAction.value)
+    && (!s || a.user.toLowerCase().includes(s)
+      || `${a.entity}#${a.entity_id}`.toLowerCase().includes(s)))
+})
 const auditFailed = ref(false)
 
 // --- вкладки карточки: активная — в адресе (?tab=), смена — заменой записи истории

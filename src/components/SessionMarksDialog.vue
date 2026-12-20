@@ -9,8 +9,19 @@
     </div>
     <template v-else>
       <p class="muted small" style="margin: 0 0 6px">Только просмотр</p>
-      <AppTable :value="marks?.items || []" size="small" table-testid="session-marks"
+      <!-- фильтры в блоке таблицы (Т2): Пункт — текст, поиск; Тип — выбором;
+           Самооценка/Руководитель — составные, без фильтра -->
+      <AppTable :value="filteredMarks" size="small" table-testid="session-marks"
                 empty-text="Отметок нет">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="fItem" placeholder="Поиск по пункту" size="small" class="w100"
+                       data-testid="session-marks-q" />
+          </span>
+          <Select v-if="typeOptions.length" v-model="fType" :options="typeOptions" show-clear
+                  placeholder="Тип" size="small" class="f-field" data-testid="session-marks-type-filter" />
+        </template>
         <Column header="Пункт">
           <template #body="{ data: r }">{{ r.item }}</template>
         </Column>
@@ -45,9 +56,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import AppTable from './AppTable.vue'
 import { adminSessionsApi, type AdminSessionMarks } from '../api/endpoints'
@@ -59,6 +72,19 @@ const visible = defineModel<boolean>('visible', { default: false })
 const loading = ref(false)
 const failed = ref(false)
 const marks = ref<AdminSessionMarks | null>(null)
+
+// --- фильтры (Т2, клиентские): поиск по пункту, тип — выбором из имеющихся ---
+const fItem = ref('')
+const fType = ref<string | null>(null)
+const typeOptions = computed(() =>
+  [...new Set((marks.value?.items || []).map((r) => r.type_code))].sort())
+const filteredMarks = computed(() => {
+  const rows = marks.value?.items || []
+  const s = fItem.value.trim().toLowerCase()
+  return rows.filter((r) =>
+    (!fType.value || r.type_code === fType.value)
+    && (!s || r.item.toLowerCase().includes(s)))
+})
 
 watch(visible, (open) => {
   if (!open) return

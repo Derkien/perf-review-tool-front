@@ -32,6 +32,7 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
     remove: vi.fn(async () => undefined),
     errorsFile: vi.fn(async () => new Blob(['x'])),
     staffTemplate: vi.fn(async () => new Blob(['t'])),
+    amtTemplate: vi.fn(async () => new Blob(['a'])),
     saveSettings: vi.fn(),
     recheck: vi.fn(),
   },
@@ -239,6 +240,15 @@ describe('Импорт данных — страница направления'
     await el(w, 'import-staff-template').trigger('click')
     expect(api.staffTemplate).toHaveBeenCalledTimes(1)
     w.unmount()
+    // справочник АМТ — свой шаблон: листы файла-справочника + инструкция (приёмка 23.12)
+    route.params = { type: 'amt' }
+    route.path = '/imports/amt'
+    const a = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(a, 'import-staff-template').exists()).toBe(true)
+    await el(a, 'import-staff-template').trigger('click')
+    expect(api.amtTemplate).toHaveBeenCalledTimes(1)
+    a.unmount()
     route.params = { type: 'traffic' }
     route.path = '/imports/traffic'
     const t = mount(ImportDirectionView, MOUNT)
@@ -768,6 +778,72 @@ describe('Мастер импорта — руководители подраз�
       settings: { deactivate_missing: true } })
     await settle()
     expect(on.findAll('[data-testid="hr-event-deactivated"]')).toHaveLength(1)
+  })
+
+  // --- фильтры таблиц импорта (Т2: текст — поиск, перечислимое — выбор значений) ---
+
+  it('фильтры (Т2): распознанные строки — один поиск по всем колонкам сужает, снятие возвращает', async () => {
+    const w = wizard(draftOf({ ready: false, step: 'check', settings_confirmed: false,
+      preview: [
+        { row: 2, full_name: 'Лидеров Лид', email: 'lead@itgri.ru' },
+        { row: 3, full_name: 'Второв Виктор', email: 'vtor@itgri.ru' },
+      ] }))
+    await settle()
+    const rowsTable = el(w, 'import-rows')
+    expect(rowsTable.findAll('tbody tr')).toHaveLength(2)
+    await el(w, 'import-rows-q').setValue('vtor')
+    expect(rowsTable.findAll('tbody tr')).toHaveLength(1)
+    expect(rowsTable.text()).toContain('Второв Виктор')
+    expect(rowsTable.text()).not.toContain('Лидеров Лид')
+    await el(w, 'import-rows-q').setValue('')
+    expect(rowsTable.findAll('tbody tr')).toHaveLength(2)
+  })
+
+  it('фильтры (Т2): руководители подразделений — поиск по подразделению/руководителю, источник — выбором', async () => {
+    const heads: UnitHeadsPreview = {
+      set: [
+        { path: 'Отдел Y', source: 'derived', employee_id: 1, employee_name: 'Отделов Олег' },
+        { path: 'Отдел Z', source: 'manual', employee_id: 2, employee_name: 'Тимлидов Тимур' },
+      ],
+      clears_manual: [], unresolved: [], managers_filled: [],
+    }
+    const w = wizard(reviewed({ pairs: null, to_deactivate: [], unit_heads: heads, hr_events: null }))
+    await settle()
+    const setTable = el(w, 'unit-heads-set-table')
+    expect(setTable.findAll('tbody tr')).toHaveLength(2)
+    await el(w, 'unit-heads-q').setValue('Отдел Z')
+    expect(setTable.findAll('tbody tr')).toHaveLength(1)
+    expect(setTable.text()).toContain('Тимлидов Тимур')
+    await el(w, 'unit-heads-q').setValue('')
+    el(w, 'unit-heads-source-filter').findComponent(Select).vm.$emit('update:modelValue', 'выведен')
+    await settle()
+    expect(setTable.findAll('tbody tr')).toHaveLength(1)
+    expect(setTable.text()).toContain('Отделов Олег')
+    el(w, 'unit-heads-source-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    await settle()
+    expect(setTable.findAll('tbody tr')).toHaveLength(2)
+  })
+
+  it('фильтры (Т2): кадровые события — поиск по ФИО и событие выбором', async () => {
+    const second: HrEvent = { kind: 'manager_changed', employee_id: 4, employee_name: 'Аксаков Аркадий',
+      old_manager_name: 'Отделов Олег', new_manager_name: 'Тимлидов Тимур', effects: [] } as unknown as HrEvent
+    const report = { pairs: null, to_deactivate: [], unit_heads: null,
+      hr_events: { events: [EVENT, second], pending: 0 } as unknown as HrEvents }
+    const w = wizard(reviewed(report))
+    await settle()
+    const table = el(w, 'hr-events-table')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    await el(w, 'hr-events-q').setValue('аксаков')
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.text()).toContain('Аксаков')
+    await el(w, 'hr-events-q').setValue('')
+    el(w, 'hr-events-kind-filter').findComponent(Select).vm.$emit('update:modelValue', 'deactivated')
+    await settle()
+    expect(table.findAll('tbody tr')
+      .filter((r) => !r.classes().includes('p-datatable-empty-message'))).toHaveLength(0)
+    el(w, 'hr-events-kind-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(2)
   })
 
   it('три группы обзора — вкладками: на экране одна таблица, вкладка переключает её', async () => {

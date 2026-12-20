@@ -49,6 +49,30 @@ export class JobDictionariesPage {
     return this.page.getByTestId(`position-employees-${positionId}`)
   }
 
+  /** коды АМТ должности в таблице «Должности» — ссылки в карточки АМТ (Н5, Q1) */
+  positionAmtLinks(positionId: number): Locator {
+    return this.positions.locator(`[data-testid^="position-amt-${positionId}-"]`)
+  }
+
+  /** число «Должностей» в таблице АМТ — ссылка на список должностей с фильтром (Q2) */
+  amtPositionsLink(codeId: number): Locator {
+    return this.page.getByTestId(`amt-positions-${codeId}`)
+  }
+
+  /** фильтр «Должность АМТ» списка должностей (Т2): селект в блоке фильтров */
+  positionsAmtFilter(): Locator {
+    return this.page.getByTestId('filter-position-amt')
+  }
+
+  /** фильтры ставок карточки должности — селекты в блоке фильтров (Т2) */
+  bandGradeFilter(): Locator {
+    return this.page.getByTestId('filter-band-grade')
+  }
+
+  bandKindFilter(): Locator {
+    return this.page.getByTestId('filter-band-kind')
+  }
+
   /** код АМТ в строке ставки — ссылка в карточку должности АМТ */
   bandAmtCodeLink(bandId: number): Locator {
     return this.page.getByTestId(`band-amt-code-${bandId}`)

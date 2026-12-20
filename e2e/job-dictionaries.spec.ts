@@ -18,7 +18,8 @@ import { StaffListPage } from './pages/StaffListPage'
  */
 const SHOT_DIR = 'e2e/screenshots/job-dictionaries'
 
-type Position = { id: number; name: string; employees: number; rates: number }
+type Position = { id: number; name: string; employees: number; rates: number
+  amt_codes?: { code: string; id: number }[] }
 type Band = { id: number; grade: string; amt_code: string; position_name: string; min_rub: number; in_use: boolean }
 type Level = { id: number; level_code: string; level_title: string }
 type Code = { id: number; code: string; activity: string; levels: Level[] }
@@ -76,13 +77,21 @@ test.describe('Справочники должностей', () => {
       await expect(links).toHaveCount(hits.length)
       await expect(page.getByTestId(`position-open-${dev.id}`)).toBeVisible()
 
+      // «Должности АМТ» — каждый код ссылки в карточку АМТ (Q1, Н5): все видны, без «+N»;
+      // коды должности — из API того же мира
+      const devAmtCodes = dev.amt_codes ?? []
+      expect(devAmtCodes.length).toBeGreaterThan(0)
+      for (const ref of devAmtCodes) {
+        await expect(page.getByTestId(`position-amt-${dev.id}-${ref.id}`)).toHaveText(ref.code)
+      }
+
       // «Скачать таблицу» — у каждой таблицы по умолчанию (заказчик 20.12): CSV строк под фильтром
       const downloading = page.waitForEvent('download')
       await dicts.positions.getByTestId('table-export').click()
       const download = await downloading
       expect(download.suggestedFilename()).toMatch(/^positions-table-\d{4}-\d{2}-\d{2}\.csv$/)
       const lines = (await downloadText(download)).replace(/^\uFEFF/, '').split('\r\n')
-      expect(lines[0]).toContain('Должность;Сотрудников;Ставок')
+      expect(lines[0]).toContain('Должность;Должности АМТ;Сотрудников;Ставок')
       const data = lines.slice(1).filter(Boolean)
       expect(data).toHaveLength(hits.length)
       for (const hit of hits) expect(data.some((line) => line.startsWith(`${hit.name};`))).toBe(true)
@@ -103,6 +112,18 @@ test.describe('Справочники должностей', () => {
       await expect(bandTable.locator('[data-testid^="band-in-use-"]'))
         .toHaveCount(new Set(bands.map((b) => b.grade)).size)
       expect(bands.filter((b) => b.in_use).length).toBe(new Set(bands.map((b) => b.grade)).size)
+      // «АМТ» — код и грейд одной колонкой («79.315 · с3»); «Код АМТ»/«Грейд АМТ» отдельными нет
+      for (const head of ['АМТ']) await expect(bandTable).toContainText(head)
+      await expect(bandTable).not.toContainText('Грейд АМТ')
+      // фильтры ставок — селекты в блоке фильтров (Т2): выбрал → строк меньше, снял → вернулись
+      const grade = bands[0]!.grade
+      await dicts.bandGradeFilter().click()
+      await page.getByRole('option', { name: grade }).click()
+      await expect(bandTable.locator('[data-testid^="band-range-"]'))
+        .toHaveCount(bands.filter((b) => b.grade === grade).length)
+      await dicts.bandGradeFilter().hover()
+      await dicts.bandGradeFilter().locator('.p-select-clear-icon').click()
+      await expect(bandTable.locator('[data-testid^="band-range-"]')).toHaveCount(bands.length)
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/position-card.png` })
 
       // код АМТ ставки — ссылка в карточку должности АМТ (приёмка 20.12, П.6)
@@ -119,16 +140,14 @@ test.describe('Справочники должностей', () => {
       await expect(dicts.positions).toBeVisible()
       await expect(links).toHaveCount(hits.length)
 
-      // «Сотрудников» — число-ссылка на список сотрудников с фильтром должности (П.7)
+      // «Сотрудников» — число-ссылка на список сотрудников с фильтром должности (П.7):
+      // фильтр — селект в блоке фильтров, предвыбран из адреса; снимается крестиком
       await dicts.employeesLink(dev.id).click()
       await expect(page).toHaveURL(new RegExp(`/staff\\?position=${dev.id}$`))
       const staff = new StaffListPage(page)
-      await expect(staff.positionNote).toContainText('Должность:')
-      await expect(staff.positionNote).toContainText(dev.name)
-      // фильтр должности виден в списке и снимается «Показать всех»
+      await expect(staff.positionFilter).toContainText(dev.name)
       await staff.clearPositionFilter()
       await expect(page).toHaveURL(/\/staff$/)
-      await expect(staff.positionNote).toBeHidden()
 
       // окно новой ставки — из справочников (грейд — Select, не текст); отмена ничего не создаёт
       await dicts.openPositions()
@@ -178,6 +197,19 @@ test.describe('Справочники должностей', () => {
       await expect(page.getByTestId(`amt-open-${code.id}`)).toBeVisible()
       // справочник заполняется файлом — ссылка ведёт на страницу направления импорта
       await expect(page.getByTestId('amt-import-link')).toHaveAttribute('href', /#\/imports\/amt$/)
+      // у направления есть шаблон (К5): страница «Справочник должностей АМТ» даёт файл
+      await page.goto('/#/imports/amt')
+      await expect(page.getByTestId('import-staff-template')).toBeVisible()
+      // «Должностей» — число-ссылка на список должностей с фильтром АМТ (Q2, Т5):
+      // селект там предвыбран из адреса, снимается крестиком
+      await dicts.openAmt()
+      await dicts.amtPositionsLink(code.id).click()
+      await expect(page).toHaveURL(new RegExp(`/admin/positions\\?amt=${code.id}$`))
+      await expect(dicts.positionsAmtFilter()).toContainText(code.code)
+      await dicts.positionsAmtFilter().hover()
+      await dicts.positionsAmtFilter().locator('.p-select-clear-icon').click()
+      await expect(page).toHaveURL(/\/admin\/positions$/)
+      await dicts.openAmt()
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt.png` })
 
       // карточка кода: адрес называет код, уровни — по этой должности

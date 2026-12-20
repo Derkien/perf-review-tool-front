@@ -78,4 +78,21 @@ describe('ReviewTab: «Переходы» селф-ревью — за прав�
     await settle()
     expect(w.find('[data-testid="self-review-transitions-link"]').exists()).toBe(false)
   })
+
+  it('фильтр достижений (Т2): поиск по тексту сужает таблицу, снятие возвращает', async () => {
+    result.achievements_table = [
+      { text: 'Выкатил релиз в срок', self_rating: 5, peer_avg: 4.5, peer_letter: 'B', manager_avg: 4, manager_letter: 'B' },
+      { text: 'Наставничество над джуном', self_rating: 4, peer_avg: null, peer_letter: null, manager_avg: null, manager_letter: null },
+    ] as never[]
+    const w = mountTab(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    const table = w.find('.app-table')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    await w.find('[data-testid="achievements-q"]').setValue('наставничество')
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.text()).toContain('Наставничество')
+    expect(table.text()).not.toContain('Выкатил релиз')
+    await w.find('[data-testid="achievements-q"]').setValue('')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+  })
 })

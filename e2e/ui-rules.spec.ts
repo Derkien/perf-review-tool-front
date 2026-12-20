@@ -67,10 +67,15 @@ const LISTS: { list: string; action: string; deeper: RegExp; section: string; cr
   { list: '/calibration', action: '[data-testid^="calibration-open-"]', deeper: /\/calibration\/\d+/, section: 'Калибровки' },
 ]
 
-/** реестр «число-сводка — ссылка на отфильтрованный список»: селектор числа первой
- *  строки и адрес списка, который обязан открыться с фильтром в query */
-const NUMBER_LINKS: { list: string; number: string; deeper: RegExp }[] = [
-  { list: '/admin/positions', number: '[data-testid^="position-employees-"]', deeper: /^.*\/staff\?position=\d+$/ },
+/** реестр «число-сводка — ссылка на отфильтрованный список» (Т5): селектор числа-ссылки,
+ *  адрес списка с фильтром в query, поле фильтра в блоке фильтров таблицы-приёмника
+ *  (значение пришло ссылкой — стоит полем, обновление сохраняет, крестик селекта снимает)
+ *  и имя параметра адреса */
+const NUMBER_LINKS: { list: string; number: string; deeper: RegExp; filter: string; param: string }[] = [
+  { list: '/admin/positions', number: '[data-testid^="position-employees-"][href]',
+    deeper: /^.*\/staff\?position=\d+$/, filter: 'staff-position-filter', param: 'position' },
+  { list: '/admin/amt', number: '[data-testid^="amt-positions-"][href]',
+    deeper: /^.*\/admin\/positions\?amt=\d+$/, filter: 'filter-position-amt', param: 'amt' },
 ]
 
 async function open(page: Page, route: string) {
@@ -361,7 +366,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
   test.setTimeout(600_000)
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
-  test('раздел — одна таблица на каждом маршруте', async ({ page, request }) => {
+  test('[G01] раздел — одна таблица на каждом маршруте', async ({ page, request }) => {
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     try {
@@ -386,7 +391,41 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('в колонке «Действия» на каждом маршруте — значки, не текст', async ({ page, request }) => {
+  test('[G13] таблица без блока фильтров — только с объявленной причиной', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      const bare: string[] = []
+      const exempt = new Map<string, Set<string>>()
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        for (const table of await tables(page).all()) {
+          const state = await table.getAttribute('data-filters')
+          if (state === 'none') bare.push(`${route}: ${await table.getAttribute('data-testid')}`)
+          else if (state === 'exempt') {
+            const reason = (await table.getAttribute('data-filters-exempt')) ?? ''
+            exempt.set(reason, (exempt.get(reason) ?? new Set()).add(route))
+          }
+        }
+      }
+      expect(bare, 'таблица без фильтров — только с filters-exempt и причиной (02-TABLES: «Колонка = фильтр + сортировка»)')
+        .toEqual([])
+      // исключения — в отчёт теста: заказчик согласует список причин
+      test.info().annotations.push({
+        type: 'таблицы без фильтров (объявленные исключения)',
+        description: [...exempt].map(([reason, routes]) => `${reason} — ${routes.size} маршр.`).join('; '),
+      })
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
+      }
+    }
+  })
+
+  test('[G02] в колонке «Действия» на каждом маршруте — значки, не текст', async ({ page, request }) => {
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     try {
@@ -409,7 +448,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('у каждой таблицы на каждом маршруте — «Скачать таблицу»', async ({ page, request }) => {
+  test('[G03] у каждой таблицы на каждом маршруте — «Скачать таблицу»', async ({ page, request }) => {
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     try {
@@ -433,7 +472,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('карточка пакета: на каждой вкладке одна таблица', async ({ page }) => {
+  test('[G04] карточка пакета: на каждой вкладке одна таблица', async ({ page }) => {
     // маршруты с вкладками: открытая вкладка — одна таблица, остальные не собраны (lazy)
     await login(page, USERS.admin)
     await open(page, '/admin/incoming')
@@ -457,7 +496,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('кнопка «наверх»: прокрученная страница возвращается к началу', async ({ page }) => {
+  test('[G05] кнопка «наверх»: прокрученная страница возвращается к началу', async ({ page }) => {
     await login(page, USERS.admin)
     // страница заведомо длиннее порога (400 px): реестр заданий с несколькими десятками строк
     await open(page, '/admin/assignments')
@@ -471,7 +510,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await expect(top).toHaveCount(0)
   })
 
-  test('хлебные крошки на всех маршрутах: первая и последняя — «Perf Review» и страница, последняя — не ссылка с aria-current', async ({ page, request }) => {
+  test('[G06] хлебные крошки на всех маршрутах: первая и последняя — «Perf Review» и страница, последняя — не ссылка с aria-current', async ({ page, request }) => {
     await login(page, USERS.admin)
     const layout = new LayoutPage(page)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
@@ -520,7 +559,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('гон «список → сущность»: действие первой строки ведёт на адрес глубже списка; на странице списка нет панели сущности', async ({ page, request }) => {
+  test('[G07] гон «список → сущность»: действие первой строки ведёт на адрес глубже списка; на странице списка нет панели сущности', async ({ page, request }) => {
     await login(page, USERS.admin)
     const layout = new LayoutPage(page)
     let openedDraft = 0
@@ -562,28 +601,32 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('число-сводка — ссылка на отфильтрованный список: пометка в адресе, переживает обновление, снимается', async ({ page, request }) => {
+  test('[G08] число-сводка — ссылка на отфильтрованный список: фильтр стоит полем в блоке таблицы, переживает обновление, снимается', async ({ page, request }) => {
     await login(page, USERS.admin)
-    for (const { list, number, deeper } of NUMBER_LINKS) {
+    for (const { list, number, deeper, filter, param } of NUMBER_LINKS) {
       await open(page, list)
       const link = page.locator(number).first()
       await link.waitFor({ timeout: 15000 })
-      const href = await link.getAttribute('href')
-      expect(href, `${list}: число — ссылка`).toBeTruthy()
+      // адрес строит роутер (hash-режим): строка «/staff/<id>» уводила на дашборд (Н5, L6)
+      expect(await link.getAttribute('href'), `${list}: число — ссылка через роутер`).toMatch(/^#/)
       await link.click({ timeout: 8000 })
       await expect(page, `${list}: список с фильтром`).toHaveURL(deeper)
-      // пометка фильтра видена, живёт в адресе (обновление сохраняет) и снимается
-      const note = page.getByTestId('staff-position-note')
-      await expect(note, 'пометка фильтра видна').toBeVisible()
+      // значение пришло ссылкой — стоит полем в блоке фильтров таблицы (заказчик 20.12:
+      // «Выведи эти фильтры именно туда, в таблицу к фильтрам»); пометок над таблицей нет
+      const field = page.getByTestId(filter)
+      await expect(field, 'фильтр — поле в блоке фильтров таблицы').toBeVisible()
+      const value = (await field.innerText()).trim()
+      expect(value, `${list}: в поле — значение из адреса`).not.toBe('')
       await page.reload()
-      await expect(note, 'обновление сохраняет фильтр').toBeVisible()
-      await page.getByTestId('staff-position-clear').click({ timeout: 8000 })
-      await expect(note, '«Показать всех» снимает пометку').toHaveCount(0)
-      expect(page.url(), 'снятие убирает параметр из адреса').not.toContain('position=')
+      await expect(page.getByTestId(filter), 'обновление сохраняет фильтр').toContainText(value)
+      const control = page.getByTestId(filter)
+      await control.hover()
+      await control.locator('.p-select-clear-icon').click({ timeout: 8000 })
+      await expect(page, 'снятие убирает параметр из адреса').not.toHaveURL(new RegExp(`[?&]${param}=`))
     }
   })
 
-  test('текст в блоках с рамкой/подложкой — отступ ≥ 12 px на всех маршрутах и ступенях мастеров', async ({ page, request }) => {
+  test('[G09] текст в блоках с рамкой/подложкой — отступ ≥ 12 px на всех маршрутах и ступенях мастеров', async ({ page, request }) => {
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     const offences: PaddingOffence[] = []
@@ -598,37 +641,39 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       const batchRoute = `/imports/staff/${importDraft}`
       await open(page, batchRoute)
       offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Проверка»)`))
-      // shortcut: клик может не пройти stability — на странице мастера есть вечно
-      // анимирующиеся элементы; шаг тогда пропускается, но громко — строкой в лог и
-      // аннотацией теста (тихий пропуск = непроверенное правило); правило ≥ 12 px на
-      // этих ступенях строго проверяет import-quality-gate (paddingOffences) |
-      // когда анимации уберут — снять мягкие клики
-      const softClick = async (target: Locator, what: string): Promise<boolean> => {
-        const done = await target.click({ timeout: 8000 }).then(() => true).catch(() => false)
-        if (!done) {
-          console.log(`ui-rules: ступень пропущена — клик не прошёл: ${what}`)
-          test.info().annotations.push({ type: 'ступень пропущена', description: what })
+      // ступень мастера открывается, если кнопка перехода есть и доступна. «Ступени нет»
+      // (направление без настроек) и «переход закрыт правилом» (у пакета блокирующие
+      // ошибки — кнопка disabled) — объявленные исходы: записываются в отчёт теста.
+      // Клик по доступной кнопке, который не прошёл, — падение: тихих пропусков нет.
+      const step = async (target: Locator, what: string): Promise<boolean> => {
+        const attached = await target.waitFor({ state: 'attached', timeout: 10000 }).then(() => true).catch(() => false)
+        if (!attached) {
+          test.info().annotations.push({ type: 'ступени нет', description: what })
+          return false
         }
-        return done
+        if (await target.isDisabled()) {
+          test.info().annotations.push({ type: 'переход закрыт правилом', description: what })
+          return false
+        }
+        await target.click({ timeout: 15000 })
+        return true
       }
       const next = page.getByTestId('import-check-next')
-      if (await softClick(next, `${batchRoute} (ступень «Настройки»)`)) {
+      if (await step(next, `${batchRoute} (ступень «Настройки»)`)) {
         const confirm = page.getByTestId('import-settings-confirm')
         await confirm.waitFor({ timeout: 5000 }).catch(() => {})
         offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Настройки»)`))
-        if (await softClick(confirm, `${batchRoute} (ступень «Что изменится»)`)) {
+        if (await step(confirm, `${batchRoute} (ступень «Что изменится»)`)) {
           await page.getByTestId('import-apply').waitFor({ timeout: 10000 }).catch(() => {})
           offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Что изменится»)`))
         }
       }
-      // ступени мастера запуска цикла: состав → проверка (настройка откроется, если проверка чистая)
+      // ступени мастера запуска цикла: состав → проверка
       const masterRoute = deep.routes.find((r) => r.startsWith('/admin/cycle-launch/new'))
       if (masterRoute) {
         await open(page, masterRoute)
         offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Состав»)`))
-        const toCheck = page.getByTestId('cl-to-check')
-        await toCheck.waitFor({ timeout: 10000 }).catch(() => {})
-        if (await softClick(toCheck, `${masterRoute} (ступень «Проверка»)`)) {
+        if (await step(page.getByTestId('cl-to-check'), `${masterRoute} (ступень «Проверка»)`)) {
           await page.getByTestId('cl-step-check').waitFor({ timeout: 10000 }).catch(() => {})
           offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Проверка»)`))
         }
@@ -643,7 +688,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('окна реестра — целиком в границах экрана при 390×844 и 1280×720', async ({ page, request }) => {
+  test('[G10] окна реестра — целиком в границах экрана при 390×844 и 1280×720', async ({ page, request }) => {
     await login(page, USERS.admin)
     const auth = await adminAuth(request)
     let launch: { id: number; cycleId: number } | null = null
@@ -765,7 +810,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('окна мастеров (черновик цикла, пакет импорта) — целиком в границах экрана', async ({ page, request }) => {
+  test('[G11] окна мастеров (черновик цикла, пакет импорта) — целиком в границах экрана', async ({ page, request }) => {
     await login(page, USERS.admin)
     const auth = await adminAuth(request)
     const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')
@@ -817,7 +862,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('узкий экран: в крошках видны только первая и последняя', async ({ page, request }) => {
+  test('[G12] узкий экран: в крошках видны только первая и последняя', async ({ page, request }) => {
     await login(page, USERS.admin)
     const layout = new LayoutPage(page)
     const auth = await adminAuth(request)

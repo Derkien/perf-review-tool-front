@@ -2877,6 +2877,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/amt/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Amt Template
+         * @description Шаблон справочника должностей АМТ (К5): листы данных той же структуры, что у
+         *     файла-справочника (parse_amt читает их позиционно), «Как заполнять» и
+         *     «Справочники» — инструкция и допустимые значения из системы на момент скачивания.
+         */
+        get: operations["amt_template_api_v1_imports_amt_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/directions": {
         parameters: {
             query?: never;
@@ -3643,7 +3665,8 @@ export interface paths {
         };
         /**
          * Amt Codes
-         * @description Должности АМТ с описаниями и уровнями — по каждой должности свои.
+         * @description Должности АМТ с описаниями и уровнями — по каждой должности свои; positions —
+         *     сколько внутренних должностей опирается на код ставками (перекрёстная ссылка).
          */
         get: operations["amt_codes_api_v1_staff_amt_codes_get"];
         put?: never;
@@ -3943,7 +3966,10 @@ export interface paths {
         };
         /**
          * Positions
-         * @description Внутренние должности: сколько сотрудников и ставок на каждую опирается.
+         * @description Внутренние должности: сколько сотрудников и ставок на каждую опирается и какие
+         *     коды АМТ у её ставок (перекрёстные ссылки, приёмка 20.12). amt_code_id — должности,
+         *     чьи ставки опираются на этот код АМТ; код соответствия — не сумма, зарплатного
+         *     права для него не нужно.
          */
         get: operations["positions_api_v1_staff_positions_get"];
         put?: never;
@@ -4102,6 +4128,11 @@ export interface components {
              * @default []
              */
             levels: components["schemas"]["AmtCodeLevelOut"][];
+            /**
+             * Positions
+             * @default 0
+             */
+            positions: number;
         };
         /** AmtCodePatch */
         AmtCodePatch: {
@@ -5299,6 +5330,17 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * PositionAmtCodeRef
+         * @description Код АМТ, на который опираются ставки должности: id — для ссылки в карточку АМТ.
+         *     Код соответствия — не сумма: зарплатное право для него не нужно.
+         */
+        PositionAmtCodeRef: {
+            /** Code */
+            code: string;
+            /** Id */
+            id: number;
+        };
         /** PositionIn */
         PositionIn: {
             /** Name */
@@ -5306,9 +5348,15 @@ export interface components {
         };
         /**
          * PositionOut
-         * @description Внутренняя должность — справочник; employees/rates — кто и сколько ставок на неё опирается.
+         * @description Внутренняя должность — справочник; employees/rates — кто и сколько ставок на неё
+         *     опирается; amt_codes — уникальные коды АМТ её ставок (по порядку кода).
          */
         PositionOut: {
+            /**
+             * Amt Codes
+             * @default []
+             */
+            amt_codes: components["schemas"]["PositionAmtCodeRef"][];
             /**
              * Employees
              * @default 0
@@ -10561,6 +10609,26 @@ export interface operations {
             };
         };
     };
+    amt_template_api_v1_imports_amt_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     import_directions_api_v1_imports_directions_get: {
         parameters: {
             query?: never;
@@ -12097,6 +12165,12 @@ export interface operations {
                 functional_group?: string | null;
                 /** @description Фильтр по должности справочника (change position-dictionaries): из колонки «Сотрудников» таблицы должностей */
                 position_id?: number | null;
+                /** @description Фильтр по должности АМТ (change position-dictionaries): сотрудники должностей, чьи ставки опираются на этот код */
+                amt_code_id?: number | null;
+                /** @description Фильтр по руководителю (приёмка 20.12: фильтры по всем кадровым параметрам списка сотрудников) */
+                manager_id?: number | null;
+                /** @description Только сотрудники с запущенным ассесментом (сессия в работе или на утверждении); False — только без него */
+                has_open_assessment?: boolean | null;
                 active?: boolean;
                 q?: string | null;
                 scope?: string | null;
@@ -12472,7 +12546,9 @@ export interface operations {
     };
     positions_api_v1_staff_positions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                amt_code_id?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12486,6 +12562,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PositionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

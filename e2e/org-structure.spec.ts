@@ -293,7 +293,7 @@ test.describe('Оргструктура любой глубины (change org-st
       .map((u) => u.name)
     const expected = anketas.filter((r) => !!r.employee.org_unit && inAndroid.includes(r.employee.org_unit))
       .length
-    await page.getByTestId('staff-view').getByRole('button', { name: 'Анкеты ассесментов' }).click()
+    await page.goto('/#/questionnaires')
     const table = page.getByTestId('questionnaires')
     await pickOrgUnit(page, page.getByTestId('staff-unit-filter'), android.name)
     // число строк — по счётчику таблицы: пустое состояние тоже рисует строку «Нет данных»

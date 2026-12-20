@@ -54,9 +54,19 @@
       </p>
 
       <!-- правка отметок: смена значения в селекте открывает окно причины,
-           сохранение — только после «Исправить»; системная помечена «по норме грейда» -->
-      <AppTable :value="marks?.items || []" size="small" table-testid="session-review-marks"
+           сохранение — только после «Исправить»; системная помечена «по норме грейда».
+           Фильтры (Т2): Пункт — поиск, Тип — выбором; оценки — составные ячейки селектов -->
+      <AppTable :value="filteredMarks" size="small" table-testid="session-review-marks"
                 paginator :rows="pageSize" :page-sizes="null" empty-text="Отметок нет">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="fItem" placeholder="Поиск по пункту" size="small" class="w100"
+                       data-testid="session-review-q" />
+          </span>
+          <Select v-if="typeOptions.length" v-model="fType" :options="typeOptions" show-clear
+                  placeholder="Тип" size="small" class="f-field" data-testid="session-review-type-filter" />
+        </template>
         <Column header="Пункт" style="min-width: 280px">
           <template #body="{ data: r }"><span class="item-name">{{ r.item }}</span></template>
         </Column>
@@ -168,6 +178,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import RadioButton from 'primevue/radiobutton'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
@@ -238,6 +249,19 @@ function fitPage() {
   pageSize.value = Math.max(3, Math.min(12, Math.floor((window.innerHeight * 0.9 - 440) / 50)))
 }
 onBeforeUnmount(() => window.removeEventListener('resize', fitPage))
+
+// --- фильтры отметок (Т2, клиентские): поиск по пункту, тип — выбором из имеющихся ---
+const fItem = ref('')
+const fType = ref<string | null>(null)
+const typeOptions = computed(() =>
+  [...new Set((marks.value?.items || []).map((r) => r.type_code))].sort())
+const filteredMarks = computed(() => {
+  const rows = marks.value?.items || []
+  const s = fItem.value.trim().toLowerCase()
+  return rows.filter((r) =>
+    (!fType.value || r.type_code === fType.value)
+    && (!s || r.item.toLowerCase().includes(s)))
+})
 
 // окно причины правки
 const editOpen = ref(false)

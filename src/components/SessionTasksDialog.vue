@@ -15,8 +15,20 @@
                    data-testid="session-tasks-all-link"
                    @click="visible = false">Все задания сессии →</router-link>
     </p>
-    <AppTable :value="tasks" size="small" :rows="50" table-testid="session-tasks"
+    <!-- фильтры в блоке таблицы (Т2/Т3): Этап и Состояние — выбором, Кому — поиск по ФИО -->
+    <AppTable :value="filteredTasks" size="small" :rows="50" table-testid="session-tasks"
               empty-text="Заданий нет">
+      <template #filters>
+        <Select v-if="stageOptions.length" v-model="fStage" :options="stageOptions" show-clear
+                placeholder="Этап" size="small" class="f-field" data-testid="session-tasks-stage-filter" />
+        <Select v-if="statusOptions.length" v-model="fStatus" :options="statusOptions" show-clear
+                placeholder="Состояние" size="small" class="f-field" data-testid="session-tasks-status-filter" />
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="fWho" placeholder="Поиск: кому" size="small" class="w100"
+                     data-testid="session-tasks-who-filter" />
+        </span>
+      </template>
       <Column header="Этап" style="width: 190px">
         <template #body="{ data: t }">
           <router-link :to="`/admin/assignments?assignment_id=${t.id}`" class="ulink"
@@ -43,10 +55,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import type { SessionTaskRow } from '../api/endpoints'
 import { taskStageLabel, taskStatusLabel, taskStatusSeverity } from '../domain/assessment'
@@ -61,6 +75,23 @@ const visible = defineModel<boolean>('visible', { default: false })
 
 const header = computed(() =>
   `Задания сессии${props.employeeName ? ` · ${props.employeeName}` : ''}`)
+
+// --- фильтры таблицы (Т2): Этап и Состояние — выбором из имеющихся значений,
+//     исполнитель — поиск по ФИО; клиентские, по загруженным строкам ---
+const fStage = ref<string | null>(null)
+const fStatus = ref<string | null>(null)
+const fWho = ref('')
+const uniq = (values: (string | null)[]): string[] =>
+  [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'ru'))
+const stageOptions = computed(() => uniq(props.tasks.map((t) => taskStageLabel(t))))
+const statusOptions = computed(() => uniq(props.tasks.map((t) => taskStatusLabel(t.status))))
+const filteredTasks = computed(() => {
+  const s = fWho.value.trim().toLowerCase()
+  return props.tasks.filter((t) =>
+    (!fStage.value || taskStageLabel(t) === fStage.value)
+    && (!fStatus.value || taskStatusLabel(t.status) === fStatus.value)
+    && (!s || (t.assignee_name || '').toLowerCase().includes(s)))
+})
 </script>
 
 <style scoped>

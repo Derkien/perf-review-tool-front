@@ -73,9 +73,11 @@ async function openDialog(props: Record<string, unknown> = {}) {
 }
 
 const closeBtn = (w: ReturnType<typeof mount>) => w.find('[data-testid="review-close"]')
-/** Select оценки в ячейке: первый — самооценка, второй — руководитель */
+/** Select оценки в ячейке: первый — самооценка, второй — руководитель;
+ *  фильтровый Select таблицы (session-review-type-filter) не считается */
 const markSelect = (w: ReturnType<typeof mount>, i: number) =>
-  w.findAllComponents(Select)[i]!
+  w.findAllComponents(Select)
+    .filter((c) => c.attributes('data-testid') !== 'session-review-type-filter')[i]!
 /** радиокнопка результата по значению */
 const radio = (w: ReturnType<typeof mount>, value: string) =>
   w.findAllComponents(RadioButton).find((c) => c.props('value') === value)!

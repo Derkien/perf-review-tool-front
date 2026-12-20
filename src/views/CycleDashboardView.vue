@@ -116,8 +116,13 @@
       <Card>
         <template #title>Прогресс по отделам</template>
         <template #content>
-          <AppTable :value="deptRows" size="small" scrollable scroll-height="260px"
+          <!-- фильтры в блоке таблицы (Т2): Отдел — выбором; остальные — числа -->
+          <AppTable :value="filteredDeptRows" size="small" scrollable scroll-height="260px"
                     table-testid="cycle-depts">
+            <template #filters>
+              <Select v-if="deptOptions.length" v-model="fDept" :options="deptOptions" show-clear
+                      placeholder="Отдел" size="small" class="f-field" data-testid="cycle-depts-filter" />
+            </template>
             <Column field="dept" header="Отдел" sortable />
             <Column field="total" header="Чел." sortable />
             <Column field="self_done" header="Селф" sortable />
@@ -139,8 +144,17 @@
         до-джойном возвращается решением «Зачесть» или «Запустить»);
         «Оповестить» — уведомление о хвосте.
       </p>
-      <AppTable :value="preflightRows" size="small" data-testid="preflight-table"
+      <!-- фильтры в блоке таблицы (Т2): Участник — поиск по ФИО; «Находки» — составная,
+           «Решение» — управление строкой, без фильтра -->
+      <AppTable :value="filteredPreflightRows" size="small" data-testid="preflight-table"
                 table-testid="preflight">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="fPreflight" placeholder="Поиск по участнику" size="small" class="w100"
+                       data-testid="preflight-q" />
+          </span>
+        </template>
         <!-- «Находки» и «Решение» — составная/действия, без сортировки -->
         <Column header="Участник" sortable sort-field="name">
           <template #body="{ data: r }">
@@ -228,6 +242,7 @@ import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
@@ -394,6 +409,22 @@ const colors: Record<string, string> = GRADE_COLOR
 
 const deptRows = computed(() =>
   Object.entries(data.value?.by_department || {}).map(([dept, v]: [string, any]) => ({ dept, ...v })))
+
+// --- фильтры (Т2, клиентские): Отдел — выбором из имеющихся; числа — только сортировка ---
+const fDept = ref<string | null>(null)
+const deptOptions = computed(() =>
+  deptRows.value.map((r) => r.dept).sort((a, b) => a.localeCompare(b, 'ru')))
+const filteredDeptRows = computed(() =>
+  fDept.value ? deptRows.value.filter((r) => r.dept === fDept.value) : deptRows.value)
+
+// поиск по участнику preflight (Т2): Участник — текст
+const fPreflight = ref('')
+const filteredPreflightRows = computed(() => {
+  const s = fPreflight.value.trim().toLowerCase()
+  return s
+    ? preflightRows.value.filter((r) => r.name.toLowerCase().includes(s))
+    : preflightRows.value
+})
 
 function cycleLabel(c: Cycle): string {
   const stage = CYCLE_STAGE_NAMES[c.stage] || c.stage

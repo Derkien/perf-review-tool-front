@@ -18,7 +18,7 @@
         <div class="upload-row">
           <!-- файл удерживается чипом, если проверка не удалась (нет месяца, файл не
                разобран): тогда его повторяет кнопка «Проверить файл» -->
-          <FileControls :key="uploadKey" :template="type === 'staff' ? 'Шаблон кадровой книги' : null"
+          <FileControls :key="uploadKey" :template="templateLabel"
                         template-tip="Листы «Как заполнять» и «Справочники»: инструкция и допустимые значения из системы"
                         template-testid="import-staff-template"
                         upload-label="Выбрать файл…" :accept="'.xlsx'" :hold="true"
@@ -46,8 +46,16 @@
       <TabPanels>
         <!-- черновики — работа, которую продолжают: ступень, где стоит каждый -->
         <TabPanel value="drafts">
-          <AppTable :value="drafts" size="small" row-key="id" table-testid="imports-drafts"
-                    empty-text="Черновиков нет — загрузите файл выше">
+          <AppTable :value="filteredDrafts" size="small" row-key="id" table-testid="imports-drafts"
+                    empty-text="Черновиков с такими фильтрами нет — загрузите файл выше">
+            <!-- колонки-тексты (файл, автор) — поиском, как у пакетов ниже (Т2) -->
+            <template #filters>
+              <span class="f-search">
+                <i class="pi pi-search" />
+                <InputText v-model="fDraftQ" placeholder="Поиск: файл, автор" size="small" class="w100"
+                           data-testid="imports-drafts-q" />
+              </span>
+            </template>
             <Column field="updated_at" header="Изменён" sortable style="width: 150px">
               <template #body="{ data: b }">{{ importWhen(b.updated_at || b.created_at) }}</template>
             </Column>
@@ -180,6 +188,10 @@ watch(draftId, (n) => {
 
 const batches = ref<ImportBatchRow[]>([])
 const drafts = computed(() => batches.value.filter((b) => b.status === 'draft'))
+const fDraftQ = ref('')
+const filteredDrafts = computed(() => drafts.value.filter((b) =>
+  !fDraftQ.value.trim()
+  || `${b.filename} ${b.author_email ?? ''}`.toLowerCase().includes(fDraftQ.value.trim().toLowerCase())))
 const packages = computed(() => batches.value.filter((b) => b.status !== 'draft'))
 const STATUS_OPTIONS: { value: ImportStatus; label: string }[] = [
   { value: 'applied', label: 'Применён' }, { value: 'failed', label: 'Ошибка применения' },
@@ -269,9 +281,19 @@ function onRebuildFile(ev: Event) {
   if (f && id) void runCheck(type.value, f, id)
 }
 
+/** у кадровой книги и справочника АМТ есть шаблон с инструкцией (К5): кнопка
+ *  «Скачать шаблон» на странице направления */
+const templateLabel = computed(() => {
+  if (type.value === 'staff') return 'Шаблон кадровой книги'
+  if (type.value === 'amt') return 'Шаблон справочника АМТ'
+  return null
+})
+
 async function downloadTemplate() {
-  try { saveBlob(await importsApi.staffTemplate(), 'staff-template.xlsx') }
-  catch { /* raise уже показал причину */ }
+  try {
+    if (type.value === 'amt') saveBlob(await importsApi.amtTemplate(), 'amt-template.xlsx')
+    else saveBlob(await importsApi.staffTemplate(), 'staff-template.xlsx')
+  } catch { /* raise уже показал причину */ }
 }
 </script>
 

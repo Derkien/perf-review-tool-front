@@ -10,6 +10,7 @@ const SECTIONS: { base: string; title: string; back: string | null }[] = [
   { base: '/staff', title: 'Сотрудники', back: 'К сотрудникам' },
   { base: '/my-review', title: 'Моё ревью', back: 'К моему ревью' },
   { base: '/assessments', title: 'Оценки', back: 'К оценкам' },
+  { base: '/questionnaires', title: 'Анкеты ассесментов', back: 'К анкетам ассесментов' },
   { base: '/calibration', title: 'Калибровки', back: 'К калибровкам' },
   { base: '/decisions', title: 'Решения и бюджет', back: 'К решениям и бюджету' },
   { base: '/nominations', title: 'Номинации', back: 'К номинациям' },

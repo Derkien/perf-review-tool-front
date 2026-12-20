@@ -3,8 +3,22 @@
        очередь раздела «Решения по событиям» и решения карточки пакета. «Применить» /
        «Пропустить» — значками, только у ждущих и только с подтверждением модалкой;
        результат — тем же запросом с id решения, состав перечитывает вызвавший -->
-  <AppTable :value="decisions" size="small" row-key="id" :table-testid="testid"
+  <!-- фильтры в блоке таблицы (Т2): Место и Статус — выбором, Сотрудник — поиск;
+       «Что сделать» и «Пакет» — составные, без фильтра -->
+  <AppTable :value="filteredDecisions" size="small" row-key="id" :table-testid="testid"
             :empty-text="emptyText">
+    <template #filters>
+      <Select v-if="placeOptions.length" v-model="fPlace" :options="placeOptions" show-clear
+              placeholder="Место" size="small" class="f-field" data-testid="hr-decisions-place-filter" />
+      <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
+              placeholder="Статус" size="small" show-clear class="f-field"
+              data-testid="hr-decisions-status-filter" />
+      <span class="f-search">
+        <i class="pi pi-search" />
+        <InputText v-model="fWho" placeholder="Поиск по сотруднику" size="small" class="w100"
+                   data-testid="hr-decisions-q" />
+      </span>
+    </template>
     <Column field="place_title" header="Место" sortable style="min-width: 190px" />
     <Column field="employee_name" header="Сотрудник" sortable style="min-width: 170px">
       <template #body="{ data: d }">
@@ -44,16 +58,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import AppTable from './AppTable.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { hrEventsApi, type HrDecision } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   decisions: HrDecision[]
   /** колонка пакета — в общей очереди; в карточке пакета все решения его */
   showBatch?: boolean
@@ -68,7 +84,21 @@ const toast = useToast()
 /** действие в полёте: повторный клик по той же строке не уходит вторым запросом */
 const busy = ref(false)
 
+// --- фильтры (Т2, клиентские): место и статус — выбором, сотрудник — поиск по ФИО ---
+const fPlace = ref<string | null>(null)
+const fStatus = ref<string | null>(null)
+const fWho = ref('')
 const STATUS_LABELS: Record<string, string> = { pending: 'ждёт', applied: 'применено', skipped: 'пропущено' }
+const STATUS_OPTIONS = Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))
+const placeOptions = computed(() =>
+  [...new Set(props.decisions.map((d) => d.place_title))].sort((a, b) => a.localeCompare(b, 'ru')))
+const filteredDecisions = computed(() => {
+  const s = fWho.value.trim().toLowerCase()
+  return props.decisions.filter((d) =>
+    (!fPlace.value || d.place_title === fPlace.value)
+    && (!fStatus.value || d.status === fStatus.value)
+    && (!s || d.employee_name.toLowerCase().includes(s)))
+})
 
 /** «дд.ММ.гггг ЧЧ:мм» — локальное время */
 function when(iso: string | null): string {

@@ -340,7 +340,7 @@ export const ORG_UNIT_HEAD_SOURCE: Record<OrgUnitHeadSource, string> = {
 }
 
 export const staffApi = {
-  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; position_id?: number; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
+  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; position_id?: number; amt_code_id?: number; manager_id?: number; has_open_assessment?: boolean; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
     const { data, error } = await client.GET('/staff/employees', { params: { query: params as never } })
     if (error) raise(error, '/staff/employees')
     return data as never
@@ -1673,6 +1673,12 @@ export const importsApi = {
   async staffTemplate(): Promise<Blob> {
     const { data, error } = await client.GET('/imports/staff/template', { parseAs: 'blob' })
     if (error) raise(error, '/imports/staff/template')
+    return data as Blob
+  },
+  /** шаблон справочника АМТ: листы данных файла-справочника + инструкция и значения */
+  async amtTemplate(): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/amt/template', { parseAs: 'blob' })
+    if (error) raise(error, '/imports/amt/template')
     return data as Blob
   },
   /** направления импорта (мастер, доработка 20.12): что загружает и меняет каждое,

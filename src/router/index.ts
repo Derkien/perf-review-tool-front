@@ -27,6 +27,9 @@ const routes = [
       { path: 'my-review', component: () => import('../views/MyReviewView.vue') },
       // хаб заданий (переоценка, селф-ревью, оценка коллег); старый адрес — редирект
       { path: 'assessments', component: () => import('../views/AssessmentsView.vue') },
+      // анкеты ассесментов — отдельный раздел (приёмка 23.12): обзор руководителя;
+      // данные ограничивает сервер (подчинённые, админу — все)
+      { path: 'questionnaires', component: () => import('../views/QuestionnairesView.vue') },
       { path: 'peer-review', redirect: '/assessments' },
       { path: 'calibration', component: () => import('../views/CalibrationListView.vue'),
         meta: { perm: 'ROLE_V_REVIEW_RESULT' } },

@@ -28,9 +28,16 @@
       </p>
 
       <!-- версии этой матрицы: активная — первой независимо от номера, остальные —
-           по возрастанию номера (заказчик 16.12). Пункты и ответственные — действиями -->
-      <AppTable :value="versions" row-key="id" size="small" :rows="100" table-testid="matrix-versions"
+           по возрастанию номера (заказчик 16.12). Пункты и ответственные — действиями.
+           Фильтры (Т2): Статус — выбором; Версия/Пунктов — числа, «Видна сотрудникам»
+           и «Ответственные» — составные, «Создана» — запись без осмысленной плашки -->
+      <AppTable :value="filteredVersions" row-key="id" size="small" :rows="100" table-testid="matrix-versions"
                 :row-class="versionRowClass">
+        <template #filters>
+          <Select v-model="fStatus" :options="versionStatusOptions" option-label="label" option-value="value"
+                  placeholder="Статус" size="small" show-clear class="f-field"
+                  data-testid="matrix-versions-status-filter" />
+        </template>
         <Column header="Версия" style="width: 90px" sortable sort-field="version">
           <template #body="{ data: v }"><b>v{{ v.version }}</b></template>
         </Column>
@@ -309,8 +316,20 @@
           Под фильтр никто не подходит — сбросьте фильтры.
         </p>
         <!-- список назначенных — порядок назначения (приоритет, design реш. D8):
-             первый способный станет действующим в новых сессиях, остальные — запасные -->
-        <AppTable :value="assessorRows" size="small" :row-class="assessorRowClass">
+             первый способный станет действующим в новых сессиях, остальные — запасные.
+             Фильтры (Т2): поиск по ФИО/email, Статус — выбором; № и «Оценщик»
+             (составная с памяткой и ждущими сессиями) — без фильтра -->
+        <AppTable :value="filteredAssessorRows" size="small" :row-class="assessorRowClass">
+          <template #filters>
+            <span class="f-search">
+              <i class="pi pi-search" />
+              <InputText v-model="fAssessor" placeholder="Поиск: ФИО, email" size="small" class="w100"
+                         data-testid="assessors-rows-q" />
+            </span>
+            <Select v-model="fAssessorStatus" :options="ASSESSOR_STATUS_OPTIONS" option-label="label"
+                    option-value="value" placeholder="Статус" size="small" show-clear class="f-field"
+                    data-testid="assessors-rows-status-filter" />
+          </template>
           <Column header="№" style="width: 2.5rem">
             <template #body="{ data: a }">
               <span class="ord">{{ orderOf(a) }}.</span>
@@ -416,6 +435,7 @@ import Dialog from 'primevue/dialog'
 import Drawer from 'primevue/drawer'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
+import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
@@ -476,6 +496,14 @@ const versions = computed(() =>
   [...group.value?.versions || []].sort((a, b) =>
     Number(b.status === 'active') - Number(a.status === 'active') || a.version - b.version))
 const active = computed(() => versions.value.find((v) => v.status === 'active'))
+
+// --- фильтр версий (Т2, клиентский): статус — выбором из имеющихся ---
+const fStatus = ref<string | null>(null)
+const versionStatusOptions = computed(() =>
+  [...new Set(versions.value.map((v) => v.status))]
+    .map((s) => ({ value: s, label: statusLabel(s) })))
+const filteredVersions = computed(() =>
+  fStatus.value ? versions.value.filter((v) => v.status === fStatus.value) : versions.value)
 
 function typeSeverity(code: string): 'warn' | 'info' | 'secondary' {
   return code === 'hard' ? 'warn' : code === 'soft' ? 'info' : 'secondary'
@@ -803,6 +831,23 @@ function toggleReplaceMode() {
 
 /** строки списка типа — в порядке назначения (сортировка реестра — бэк, D8) */
 const assessorRows = computed(() => readiness.value?.assessors[assessorsType.value] || [])
+// --- фильтры реестра (Т2, клиентские): поиск по ФИО/email, статус строки — выбором;
+//     значения статуса — те же, что в колонке ---
+const fAssessor = ref('')
+const fAssessorStatus = ref<string | null>(null)
+const ASSESSOR_STATUS_OPTIONS = [
+  { value: 'active', label: 'активен' },
+  { value: 'needs_replacement', label: 'требует замены' },
+  { value: 'no_right', label: 'нет права разметки' },
+]
+const assessorStatus = (a: AssessorRow): string =>
+  a.needs_replacement ? 'needs_replacement' : a.no_right ? 'no_right' : 'active'
+const filteredAssessorRows = computed(() => {
+  const s = fAssessor.value.trim().toLowerCase()
+  return assessorRows.value.filter((a) =>
+    (!fAssessorStatus.value || assessorStatus(a) === fAssessorStatus.value)
+    && (!s || a.name.toLowerCase().includes(s) || (a.email || '').toLowerCase().includes(s)))
+})
 function orderOf(a: { employee_id: number }): number {
   return assessorRows.value.findIndex((x) => x.employee_id === a.employee_id) + 1
 }

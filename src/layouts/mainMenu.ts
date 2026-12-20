@@ -11,6 +11,8 @@ export type MainMenuItem = {
   label: string
   icon: string
   perm?: string | string[]
+  /** пункт виден ещё и руководителям с подчинёнными (права на обзор может не быть) */
+  managerOnly?: boolean
   /** счётчик пункта — ключ menuCounters; значения выставляет layout */
   counter?: keyof typeof menuCounters
 }
@@ -23,6 +25,10 @@ export const MAIN_MENU: MainMenuItem[] = [
   { to: '/staff', label: 'Сотрудники', icon: 'pi pi-users', perm: 'ROLE_R_STAFF' },
   { to: '/my-review', label: 'Моё ревью', icon: 'pi pi-pencil' },
   { to: '/assessments', label: 'Оценки', icon: 'pi pi-star', counter: 'assignmentsOpen' },
+  // анкеты — отдельный раздел (приёмка 23.12): руководителям с подчинёнными
+  // (данных-права нет — признак has_subordinates), администраторам — по праву
+  { to: '/questionnaires', label: 'Анкеты ассесментов', icon: 'pi pi-clipboard',
+    managerOnly: true, perm: 'ROLE_U_COMPETENCY_REASSESSMENT' },
   { to: '/calibration', label: 'Калибровки', icon: 'pi pi-sliders-h', perm: 'ROLE_V_REVIEW_RESULT' },
   { to: '/decisions', label: 'Решения и бюджет', icon: 'pi pi-wallet', perm: 'ROLE_R_DECISION_ANY' },
   { to: '/nominations', label: 'Номинации', icon: 'pi pi-arrow-circle-up', perm: 'ROLE_R_NOMINATION' },
@@ -34,8 +40,13 @@ export const MAIN_MENU: MainMenuItem[] = [
     counter: 'registryAttention' },
 ]
 
-/** пункты, доступные по правам (`can` — проверка одного права) */
-export function visibleMenu(can: (perm: string) => boolean): MainMenuItem[] {
-  return MAIN_MENU.filter((i) =>
-    !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => can(p)) : can(i.perm)))
+/** пункты, доступные по правам (`can` — проверка одного права); managerOnly пункт
+ *  виден ещё и тем, у кого есть подчинённые (анкеты — обзор руководителя) */
+export function visibleMenu(can: (perm: string) => boolean,
+                            hasSubordinates = false): MainMenuItem[] {
+  return MAIN_MENU.filter((i) => {
+    const byPerm = !i.perm || (Array.isArray(i.perm) ? i.perm.some((p) => can(p)) : can(i.perm))
+    if (byPerm) return true
+    return i.managerOnly === true && hasSubordinates
+  })
 }

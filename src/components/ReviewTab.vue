@@ -61,8 +61,17 @@
       <Card style="margin-top: 12px">
         <template #title>Достижения</template>
         <template #content>
+          <!-- фильтры в блоке таблицы (Т2): Достижение — текст, поиск;
+               Своя/Пиры/Рукль — числа, только сортировка -->
           <AppTable v-if="result.achievements_table?.length"
-                     :value="result.achievements_table" size="small">
+                     :value="filteredAchievements" size="small">
+            <template #filters>
+              <span class="f-search">
+                <i class="pi pi-search" />
+                <InputText v-model="fAch" placeholder="Поиск по достижению" size="small" class="w100"
+                           data-testid="achievements-q" />
+              </span>
+            </template>
             <Column header="Достижение" sortable sort-field="text">
               <template #body="{ data: a }"><span class="ach-text">{{ a.text }}</span></template>
             </Column>
@@ -159,6 +168,14 @@ const result = ref<CycleResult | null>(null)
 const busy = ref(false)
 const selfEditing = ref(false)
 const editRequestComment = ref('')
+
+// --- фильтр таблицы достижений (Т2): поиск по тексту, клиентский ---
+const fAch = ref('')
+const filteredAchievements = computed(() => {
+  const rows = result.value?.achievements_table || []
+  const s = fAch.value.trim().toLowerCase()
+  return s ? rows.filter((a) => (a.text || '').toLowerCase().includes(s)) : rows
+})
 
 const decisionLabels: Record<string, string> = {
   keep: 'оставить', 'next-cycle': 'следующий цикл', 'grade-nomination': 'номинация на грейд',

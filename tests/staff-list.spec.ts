@@ -31,19 +31,25 @@ vi.mock('../src/api/endpoints', () => ({
         org_unit: 'Группа X', manager: 'Лидеров Лид', can_view_profile: true },
     ]),
   },
-  // фильтр ?position= называет должность из справочника (change position-dictionaries)
+  // фильтр должности приходит ссылкой (?position=, change position-dictionaries),
+  // варианты «Должность АМТ» — справочник АМТ (?amt= из таблицы «Должностей АМТ»)
   positionsApi: {
-    list: vi.fn(async () => [{ id: 3, name: 'Разработчик бэкенд', employees: 2, rates: 3 }]),
+    list: vi.fn(async () => [{ id: 3, name: 'Разработчик бэкенд', employees: 2, rates: 3,
+                              amt_codes: [{ code: '79.315', id: 5 }] }]),
   },
+  amtApi: { codes: vi.fn(async () => [
+    { id: 5, code: '79.315', activity: 'Управление разработкой', description: '',
+      description_short: '', levels: [], positions: 1 },
+  ]) },
 }))
 // запрос роутера — состояние адреса (реактивный, как настоящий route): тесты
-// списка по ссылке (?ids=…) меняют его перед монтированием
+// ссылки (?ids=…) и фильтров-адресов меняют его перед монтированием
 const { route, routerReplace, routerPush } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     route: reactive({ path: '/staff', query: {} as Record<string, string> }),
     // replace применяется как у настоящего роутера: query страницы меняется
-    routerReplace: vi.fn(async (location?: { query?: Record<string, string> }) => {
+    routerReplace: vi.fn(async (location?: { path?: string; query?: Record<string, string> }) => {
       if (location && 'query' in location) route.query = location.query ?? {}
       return undefined
     }),
@@ -79,7 +85,7 @@ import StaffRowActions from '../src/components/StaffRowActions.vue'
 import MassActionBar from '../src/components/MassActionBar.vue'
 import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import StaffListView from '../src/views/StaffListView.vue'
-import { competenciesApi, reviewsApi, staffApi, trackAction } from '../src/api/endpoints'
+import { reviewsApi, staffApi, trackAction } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 function mountPage() {
@@ -114,6 +120,12 @@ function setAdmin() {
     has_subordinates: true,
   } as any
   return auth
+}
+
+/** PrimeVue-компонент по data-testid его корня: подаваемое значение и чтение модели */
+function comp(w: ReturnType<typeof mount>, testid: string) {
+  return w.findComponent(`[data-testid="${testid}"]`) as unknown as
+    { vm: { $emit: (event: string, ...args: unknown[]) => void }; props: (key: string) => unknown }
 }
 
 describe('StaffListView: список по ссылке (?ids=…)', () => {
@@ -164,55 +176,67 @@ describe('StaffListView: список по ссылке (?ids=…)', () => {
   })
 })
 
-describe('StaffListView: фильтр должности (?position=…, change position-dictionaries)', () => {
+describe('StaffListView: фильтры должности и АМТ — селекты в блоке фильтров (приёмка 23.12)', () => {
   const wait = () => new Promise((r) => setTimeout(r, 20))
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('адрес с ?position= — запрос с position_id и пометка «Должность: <название>»', async () => {
+  it('адрес с ?position= — запрос с position_id, значение в селекте; пометки над таблицей нет', async () => {
     setAdmin()
     route.query = { position: '3' }
     const w = mountPage()
     await wait()
     expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ position_id: 3 }))
-    const note = w.find('[data-testid="staff-position-note"]')
-    expect(note.exists()).toBe(true)
-    expect(note.text()).toContain('Должность:')
-    expect(note.text()).toContain('Разработчик бэкенд')
-    w.unmount() // autounmount нет: живой сосед слушал бы общий адрес следующего теста
+    // фильтр — селект в блоке фильтров таблицы, не пометка с кнопкой
+    expect(comp(w, 'staff-position-filter').props('modelValue')).toBe(3)
+    expect(w.find('[data-testid="staff-position-note"]').exists()).toBe(false)
+    expect(w.find('[data-testid="staff-position-clear"]').exists()).toBe(false)
+    w.unmount()
   })
 
-  it('«Показать всех» снимает фильтр должности из адреса и перечитывает список', async () => {
+  it('выбор должности в селекте — адрес ?position=3 и перечитанный список; снятие — адрес чист', async () => {
     setAdmin()
-    route.query = { position: '3' }
     const w = mountPage()
     await wait()
     ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
-    await w.find('[data-testid="staff-position-clear"]').trigger('click')
+    comp(w, 'staff-position-filter').vm.$emit('update:modelValue', 3)
+    await wait()
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/staff', query: { position: '3' } })
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ position_id: 3 }))
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    comp(w, 'staff-position-filter').vm.$emit('update:modelValue', null)
     await wait()
     expect(routerReplace).toHaveBeenCalledWith({ path: '/staff', query: {} })
-    expect(staffApi.listEmployees).toHaveBeenCalledTimes(1)
     expect(staffApi.listEmployees).toHaveBeenCalledWith(
-      expect.not.objectContaining({ position_id: 3 }))
+      expect.not.objectContaining({ position_id: expect.anything() }))
     w.unmount()
   })
 
-  it('должности нет в справочнике — пометка называет id; без параметра фильтра нет', async () => {
+  it('адрес с ?amt= — запрос с amt_code_id (клик по «Должностей» из таблицы АМТ); снятие — без параметра', async () => {
     setAdmin()
-    route.query = { position: '99' }
+    route.query = { amt: '5' }
     const w = mountPage()
     await wait()
-    expect(w.find('[data-testid="staff-position-note"]').text()).toContain('#99')
-    expect(staffApi.listEmployees).toHaveBeenCalledWith(
-      expect.objectContaining({ position_id: 99 }))
-    w.unmount()
-    route.query = {}
-    const w2 = mountPage()
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ amt_code_id: 5 }))
+    expect(comp(w, 'staff-amt-filter').props('modelValue')).toBe(5)
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    comp(w, 'staff-amt-filter').vm.$emit('update:modelValue', null)
     await wait()
-    expect(w2.find('[data-testid="staff-position-note"]').exists()).toBe(false)
-    w2.unmount()
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/staff', query: {} })
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.not.objectContaining({ amt_code_id: expect.anything() }))
+    w.unmount()
   })
 
-  it('у руководителя по ссылке на должность «мои» не включается (№5): сервер охват игнорирует', async () => {
+  it('варианты «Должность АМТ» — из справочника АМТ: код — направление', async () => {
+    setAdmin()
+    const w = mountPage()
+    await wait()
+    expect(comp(w, 'staff-amt-filter').props('options'))
+      .toEqual([{ label: '79.315 — Управление разработкой', id: 5 }])
+    w.unmount()
+  })
+
+  it('у руководителя по ссылке на должность «мои» не включается: сервер охват игнорирует', async () => {
     setManager()
     route.query = { position: '3' }
     const w = mountPage()
@@ -221,8 +245,6 @@ describe('StaffListView: фильтр должности (?position=…, change 
     expect((w.vm as any).mineOnly).toBe(false)
     expect(staffApi.listEmployees).toHaveBeenCalledWith(
       expect.not.objectContaining({ scope: 'mine' }))
-    // пометка должности на месте
-    expect(w.find('[data-testid="staff-position-note"]').text()).toContain('Разработчик бэкенд')
     w.unmount()
   })
 
@@ -231,9 +253,95 @@ describe('StaffListView: фильтр должности (?position=…, change 
     route.query = { position: 'abc' }
     const w = mountPage()
     await wait()
-    expect(w.find('[data-testid="staff-position-note"]').exists()).toBe(false)
+    expect(comp(w, 'staff-position-filter').props('modelValue')).toBeNull()
     expect(staffApi.listEmployees).toHaveBeenCalledWith(
       expect.not.objectContaining({ position_id: expect.anything() }))
+    w.unmount()
+  })
+})
+
+describe('StaffListView: фильтры цикла, руководителя и запущенного ассесмента (приёмка 23.12)', () => {
+  const wait = () => new Promise((r) => setTimeout(r, 20))
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('цикл не предвыбран: запрос участников не уходит, «В цикле» появляется после выбора', async () => {
+    setAdmin()
+    const w = mountPage()
+    await wait()
+    expect((w.vm as any).cycleId).toBeNull()
+    expect(reviewsApi.participants).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="participant-filter"]').exists()).toBe(false)
+    // селект цикла — в блоке фильтров таблицы (Т3), не в шапке страницы
+    expect(w.find('[data-testid="staff"] [data-testid="staff-cycle-filter"]').exists()).toBe(true)
+    comp(w, 'staff-cycle-filter').vm.$emit('update:modelValue', 7)
+    comp(w, 'staff-cycle-filter').vm.$emit('change', 7)
+    await wait()
+    expect(reviewsApi.participants).toHaveBeenCalledWith(7)
+    expect(w.find('[data-testid="participant-filter"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('смена цикла на пусто — список снова полный, без участников', async () => {
+    setAdmin()
+    const w = mountPage()
+    await wait()
+    const vm: any = w.vm
+    comp(w, 'staff-cycle-filter').vm.$emit('update:modelValue', 7)
+    comp(w, 'staff-cycle-filter').vm.$emit('change', 7)
+    await wait()
+    expect(vm.cycleId).toBe(7)
+    comp(w, 'staff-cycle-filter').vm.$emit('update:modelValue', null)
+    comp(w, 'staff-cycle-filter').vm.$emit('change', null)
+    await wait()
+    expect(vm.cycleId).toBeNull()
+    expect(vm.rows.map((e: any) => e.id)).toEqual([1, 2])
+    w.unmount()
+  })
+
+  it('«Руководитель» — варианты из руководителей подразделений, выбор уходит в запрос', async () => {
+    setAdmin()
+    ;(staffApi.orgUnits as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 1, parent_id: null, name: 'Разработка', kind: 'dept', path: 'Разработка', level: 1,
+        employees: 0, employees_total: 2, head_employee_id: 9, head_name: 'Лидеров Лид',
+        head_source: 'manual' },
+      { id: 2, parent_id: 1, name: 'IT', kind: 'dept', path: 'Разработка / IT', level: 2,
+        employees: 0, employees_total: 2, head_employee_id: 9, head_name: 'Лидеров Лид',
+        head_source: 'manual' },
+    ])
+    const w = mountPage()
+    await wait()
+    // два подразделения с одним руководителем — один вариант (без повторов)
+    expect(comp(w, 'staff-manager-filter').props('options'))
+      .toEqual([{ label: 'Лидеров Лид', value: 9 }])
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    comp(w, 'staff-manager-filter').vm.$emit('update:modelValue', 9)
+    comp(w, 'staff-manager-filter').vm.$emit('change', 9)
+    await wait()
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ manager_id: 9 }))
+    comp(w, 'staff-manager-filter').vm.$emit('update:modelValue', null)
+    comp(w, 'staff-manager-filter').vm.$emit('change', null)
+    await wait()
+    expect(staffApi.listEmployees).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ manager_id: expect.anything() }))
+    w.unmount()
+  })
+
+  it('«есть запущенный ассесмент» — запрос с has_open_assessment; снятие — без параметра', async () => {
+    setAdmin()
+    const w = mountPage()
+    await wait()
+    const box = w.find('[data-testid="open-assessment-filter"] input')
+    expect(box.exists()).toBe(true)
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    await box.setValue(true)
+    await wait()
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.objectContaining({ has_open_assessment: true }))
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    await box.setValue(false)
+    await wait()
+    expect(staffApi.listEmployees).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ has_open_assessment: true }))
     w.unmount()
   })
 })
@@ -347,7 +455,6 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     expect(w.find('.filter-bar').exists()).toBe(false)
     expect(bar.find('input[placeholder="Поиск по ФИО / email"]').exists()).toBe(true)
     expect(w.text()).toContain('мои')
-    expect(w.text()).toContain('В цикле')
     // масс-панель не рендерится без выбора — фильтры не пляшут
     expect(w.find('.mass-bar').exists()).toBe(false)
   })
@@ -398,8 +505,9 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     const w = mountPage()
     await new Promise((r) => setTimeout(r, 20))
     const vm: any = w.vm
+    vm.cycleId = 7 // цикл — фильтр по выбору: контекст масс-действий появляется с ним
+    await nextTick()
     expect(w.find('.pi-ban').exists()).toBe(true)
-    window.prompt = () => 'причина'
     await vm.toggleCycleFor(vm.rows[0])
     expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(7, [1], 'причина')
     // после перезагрузки участников состояние актуально: включённый снова виден как «исключить»
@@ -423,9 +531,6 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
       expect.not.objectContaining({ can_start_assessment: true }))
   })
 })
-
-
-
 
 describe('StaffListView: выбор по ключам AppTable (перевод срезов 17.11)', () => {
   beforeEach(() => {
@@ -470,6 +575,8 @@ describe('StaffListView: масс-действия из плавающей па�
   async function mountAndSelect(w: any) {
     await new Promise((r) => setTimeout(r, 20))
     const vm: any = w.vm
+    vm.cycleId = 7 // контекст цикла — фильтр по выбору пользователя (приёмка 23.12)
+    await nextTick()
     vm.baseRows.forEach((e: any) => vm.toggleKey(String(e.id)))
     await nextTick()
     return vm
@@ -542,7 +649,6 @@ describe('StaffListView: масс-действия из плавающей па�
   })
 })
 
-
 describe('MassActionBar: контекстная непротиворечивость (fixes9+)', () => {
   it('все выбранные исключены: нет «Исключить»/«Уведомить»/«Отправить», есть «Вернуть»', () => {
     const w = mount(MassActionBar, {
@@ -582,6 +688,7 @@ describe('StaffListView: панель в фильтре «Исключены»',
     const w = mountPage()
     await new Promise((r) => setTimeout(r, 20))
     const vm: any = w.vm
+    vm.cycleId = 7
     vm.participantFilter = 'excluded'
     vm.excludedIds = new Set(vm.baseRows.map((e: any) => e.id)) // все исключены
     vm.baseRows.forEach((e: any) => vm.toggleKey(String(e.id)))
@@ -597,6 +704,7 @@ describe('StaffListView: панель в фильтре «Исключены»',
     const w = mountPage()
     await new Promise((r) => setTimeout(r, 20))
     const vm: any = w.vm
+    vm.cycleId = 7
     vm.excludedIds = new Set([vm.baseRows[0].id]) // первый исключён, второй нет
     vm.baseRows.forEach((e: any) => vm.toggleKey(String(e.id)))
     await nextTick()
@@ -606,67 +714,21 @@ describe('StaffListView: панель в фильтре «Исключены»',
   })
 })
 
-describe('StaffListView: анкеты ассесментов (перенесены из хаба «Оценки»)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    setActivePinia(createPinia())
-    useAuth().me = { id: 3, email: 'k@itgri.ru', full_name: 'K', role: 'line-manager',
-      roles: ['line-manager'], permissions: ['ROLE_R_STAFF'], has_subordinates: true } as any
-  })
-
-  it('руководителю — стороны с полнотой и «Подтверждена»; фильтр по состоянию', async () => {
-    ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      { session_id: 4, goal: 'baseline', deadline: '2026-12-23', status: 'open',
-        employee: { id: 6, name: 'Дзюба Владимир', grade: 'Основной 1',
-                    functional_group: 'android', org_unit: 'Android' },
-        sides: [
-          { role: 'self', type_code: null, status: 'draft', covered: 0, total: 13, returned: false },
-          { role: 'manager', type_code: 'hard', status: 'submitted', covered: 9, total: 9, returned: false },
-          { role: 'manager', type_code: 'soft', status: 'draft', covered: 2, total: 4, returned: true },
-        ] },
-      { session_id: 5, goal: 'regular', deadline: '2026-12-23', status: 'pending_approval',
-        employee: { id: 7, name: 'Бэкендов Борис', grade: 'Старший 1',
-                    functional_group: 'backend', org_unit: 'Backend' },
-        sides: [{ role: 'self', type_code: null, status: 'submitted', covered: 1, total: 1,
-                  returned: false }] },
-    ])
-    const w = mountPage()
-    await new Promise((r) => setTimeout(r, 20))
-    await w.findAll('button').find((b) => b.text() === 'Анкеты ассесментов')!.trigger('click')
-    await nextTick()
-    const table = w.find('[data-testid="questionnaires"]')
-    expect(table.exists()).toBe(true)
-    const text = table.text()
-    // неподтверждённая сторона — «N из M» (и «возвращена»), подтверждённая — статус
-    for (const expected of ['Оценка · hard', 'Оценка · soft', 'Дзюба Владимир', '0 из 13', '2 из 4',
-                            'возвращена', 'на утверждении']) {
-      expect(text).toContain(expected)
-    }
-    expect(table.text().match(/Подтверждена/g)?.length).toBe(2)  // hard Дзюбы + самооценка Бэкендова
-    // все колонки с данными sortable, включая динамические «Оценка · тип»
-    expect(table.findAll('th[data-p-sortable-column="true"]').map((c) => c.text().trim())).toEqual([
-      'ФИО', 'Специализация', 'Грейд', 'Подразделение', 'Ассесмент', 'Самооценка',
-      'Оценка · hard', 'Оценка · soft',
-    ])
-    ;(w.vm as any).anketaState = 'approval'  // состояние: только «на утверждении»
-    await nextTick()
-    expect(table.text()).toContain('Бэкендов Борис')
-    expect(table.text()).not.toContain('Дзюба Владимир')
-  })
-})
-
-
 describe('StaffListView: фильтр «Подразделение» — узел вместе со всеми вложенными', () => {
   // демо-мир: направление → отдел → команды
   const UNITS = [
     { id: 1, parent_id: null, name: 'Разработка', kind: 'dept', path: 'Разработка',
-      level: 1, employees: 0, employees_total: 3 },
+      level: 1, employees: 0, employees_total: 3, head_employee_id: null, head_name: null,
+      head_source: null },
     { id: 2, parent_id: 1, name: 'IT', kind: 'dept', path: 'Разработка / IT',
-      level: 2, employees: 0, employees_total: 3 },
+      level: 2, employees: 0, employees_total: 3, head_employee_id: null, head_name: null,
+      head_source: null },
     { id: 3, parent_id: 2, name: 'Backend', kind: 'group', path: 'Разработка / IT / Backend',
-      level: 3, employees: 2, employees_total: 2 },
+      level: 3, employees: 2, employees_total: 2, head_employee_id: null, head_name: null,
+      head_source: null },
     { id: 4, parent_id: 2, name: 'Android', kind: 'group', path: 'Разработка / IT / Android',
-      level: 3, employees: 1, employees_total: 1 },
+      level: 3, employees: 1, employees_total: 1, head_employee_id: null, head_name: null,
+      head_source: null },
   ]
   const wait = () => new Promise((r) => setTimeout(r, 20))
   /** выбрать узел дерева — как выбор в поле: наружу id, страница перечитывает список */
@@ -686,34 +748,6 @@ describe('StaffListView: фильтр «Подразделение» — узе�
     await pick(w, 3)
     expect(staffApi.listEmployees).toHaveBeenLastCalledWith(
       expect.objectContaining({ org_unit_id: 3 }))
-    w.unmount()
-  })
-
-  it('анкеты: остаются строки команд внутри узла (в анкете — только название); корень — все', async () => {
-    setManager()
-    const side = { role: 'self', type_code: null, status: 'draft', covered: 0, total: 1, returned: false }
-    ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { session_id: 4, goal: 'baseline', deadline: '2026-12-23', status: 'open',
-        employee: { id: 6, name: 'Дзюба Владимир', grade: 'Основной 1',
-                    functional_group: 'android', org_unit: 'Android' },
-        sides: [side] },
-      { session_id: 5, goal: 'regular', deadline: '2026-12-23', status: 'open',
-        employee: { id: 7, name: 'Бэкендов Борис', grade: 'Старший 1',
-                    functional_group: 'backend', org_unit: 'Backend' },
-        sides: [side] },
-    ])
-    const w = mountPage()
-    await wait()
-    await w.findAll('button').find((b) => b.text() === 'Анкеты ассесментов')!.trigger('click')
-    await nextTick()
-    const table = () => w.find('[data-testid="questionnaires"]').text()
-    expect(table()).toContain('Дзюба Владимир')
-    expect(table()).toContain('Бэкендов Борис')
-    await pick(w, 4) // Android
-    expect(table()).toContain('Дзюба Владимир')
-    expect(table()).not.toContain('Бэкендов Борис')
-    await pick(w, 1) // направление — обе команды внутри
-    expect(table()).toContain('Бэкендов Борис')
     w.unmount()
   })
 })

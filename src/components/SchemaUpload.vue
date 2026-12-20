@@ -16,8 +16,21 @@
       Распознано строк: {{ uploadPreview.rows_total }}. Применение создаст
       <b>черновики</b> изменившихся пар — активные матрицы не изменятся до активации.
     </p>
-    <AppTable v-if="uploadPreview" :value="uploadPreview.pairs || []" size="small"
+    <!-- фильтры в блоке таблицы (Т2): Тип и Статус — выбором, Роль — поиск;
+         Пунктов — число, «Итог» — составная -->
+    <AppTable v-if="uploadPreview" :value="filteredPairs" size="small"
               data-testid="upload-pairs">
+      <template #filters>
+        <Select v-if="typeOptions.length" v-model="fType" :options="typeOptions" show-clear
+                placeholder="Тип" size="small" class="f-field" data-testid="upload-pairs-type-filter" />
+        <Select v-if="statusOptions.length" v-model="fStatus" :options="statusOptions" show-clear
+                placeholder="Статус" size="small" class="f-field" data-testid="upload-pairs-status-filter" />
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="fRole" placeholder="Поиск по роли" size="small" class="w100"
+                     data-testid="upload-pairs-q" />
+        </span>
+      </template>
       <Column header="Тип">
         <template #body="{ data: p }">
           <Tag :value="p.type_code"
@@ -94,7 +107,9 @@ import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { competenciesApi, trackAction } from '../api/endpoints'
 import type { SchemaDiffPair } from '../api/endpoints'
@@ -156,6 +171,22 @@ const changedPairs = computed(() =>
   (uploadPreview.value?.pairs || []).filter((p) => p.status === 'changed'))
 const hasUnchangedPairs = computed(() =>
   (uploadPreview.value?.pairs || []).some((p) => p.status === 'unchanged'))
+
+// --- фильтры предпросмотра (Т2, клиентские): тип и статус — выбором, роль — поиск ---
+const fType = ref<string | null>(null)
+const fStatus = ref<string | null>(null)
+const fRole = ref('')
+const pairs = computed(() => uploadPreview.value?.pairs || [])
+const typeOptions = computed(() => [...new Set(pairs.value.map((p) => p.type_code))].sort())
+const statusOptions = computed(() =>
+  [...new Set(pairs.value.map((p) => p.status))].map((s) => ({ value: s, label: pairStatusLabel(s) })))
+const filteredPairs = computed(() => {
+  const s = fRole.value.trim().toLowerCase()
+  return pairs.value.filter((p) =>
+    (!fType.value || p.type_code === fType.value)
+    && (!fStatus.value || p.status === fStatus.value)
+    && (!s || p.specialty.toLowerCase().includes(s)))
+})
 
 function pairStatusLabel(s: SchemaDiffPair['status']): string {
   return ({ new: 'новая', changed: 'изменилось', unchanged: 'без изменений' } as const)[s]

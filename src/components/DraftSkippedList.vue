@@ -27,8 +27,17 @@
         некому оценивать — назначьте ответственного (реестр версии откроется в соседней
         вкладке). После решения нажмите «Пересчитать».
       </p>
-      <AppTable :value="rows" row-key="employee_id" size="small" :rows="8" :page-sizes="null"
+      <!-- фильтры в блоке таблицы (Т2/Т3): Сотрудник — текст, поиск по ФИО;
+           Причина — составная (LaunchBlockInfo), фильтра по матрице не имеет -->
+      <AppTable :value="filteredRows" row-key="employee_id" size="small" :rows="8" :page-sizes="null"
                 table-testid="draft-skipped-rows">
+        <template #filters>
+          <span class="f-search">
+            <i class="pi pi-search" />
+            <InputText v-model="q" placeholder="Поиск по ФИО" size="small" class="w100"
+                       data-testid="draft-skipped-q" />
+          </span>
+        </template>
         <Column header="Сотрудник" style="width: 240px">
           <template #body="{ data: r }">
             <b>{{ r.name }}</b>
@@ -58,6 +67,7 @@ import LaunchBlockInfo from './LaunchBlockInfo.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import { computed, ref } from 'vue'
 import type { LaunchPreviewRow } from '../api/endpoints'
 import { skipGroups, skipReason } from '../domain/launchDraft'
@@ -83,6 +93,13 @@ const names = computed(() => {
 })
 const summary = computed(() =>
   skipGroups(props.rows).map((g) => `${g.label} — ${g.count}`).join(' · '))
+
+// --- фильтр таблицы (Т2): поиск по ФИО, клиентский по загруженным строкам ---
+const q = ref('')
+const filteredRows = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  return s ? props.rows.filter((r) => r.name.toLowerCase().includes(s)) : props.rows
+})
 </script>
 
 <style scoped>

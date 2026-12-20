@@ -45,7 +45,7 @@ import { useAuth } from '../src/stores/auth'
 const CODES: AmtCodeOut[] = [
   { id: 7, code: '79.315', activity: 'Управление разработкой',
     description: 'Управление командами разработки продуктовых команд',
-    description_short: 'Разработка',
+    description_short: 'Разработка', positions: 1,
     levels: [
       { id: 71, amt_code: '79.315', level_code: 'с3', level_title: 'Профессионал',
         description: 'Ведёт разработку ядра' },
@@ -53,7 +53,7 @@ const CODES: AmtCodeOut[] = [
         description: 'Отвечает за направление разработки' },
     ] },
   { id: 8, code: '81.001', activity: 'Системный анализ', description: '', description_short: '',
-    levels: [] },
+    positions: 0, levels: [] },
 ]
 // глоссарий уровней: строка есть только у «с3» — «Расшифровка» правит её, «р2»
 // получает действие «Добавить расшифровку» (приёмка 20.12)
@@ -142,6 +142,8 @@ describe('«Должности АМТ» — список', () => {
       expect(button(w, 'amt-code-edit-7').exists()).toBe(false)
       // один раздел — одна таблица (заказчик 20.12)
       expect(w.findAll('.p-datatable')).toHaveLength(1)
+      // название раздела — h1 страницы; дубля в панели нет (К5)
+      expect(w.findAll('h2')).toHaveLength(0)
     })
 
   it('код — ссылка на карточку', async () => {
@@ -152,7 +154,21 @@ describe('«Должности АМТ» — список', () => {
     expect(pushMock).toHaveBeenCalledTimes(1)
   })
 
-  it('поиск по коду и направлению — на клиенте', async () => {
+  it('«Должностей» — число-ссылка на список должностей с фильтром АМТ (Т5, Н5, Q2)',
+    async () => {
+      const w = mount(AmtTab, MOUNT)
+      await settle()
+      const link = w.find('[data-testid="amt-positions-7"]')
+      expect(link.exists()).toBe(true)
+      expect(link.attributes('data-to')).toBe('/admin/positions?amt=7')
+      expect(link.text()).toBe('1') // код 79.315 опирает одну должность
+      // код без должностей — 0 тоже ссылка: список покажет пустую выборку с фильтром
+      expect(w.find('[data-testid="amt-positions-8"]').text()).toBe('0')
+    })
+
+  it('поиск по коду, направлению и краткому описанию — на клиенте (Т2)', async () => {
+    // у 81.001 краткое описание есть только здесь: игла встречается лишь в этой колонке
+    api.codes.mockResolvedValue([CODES[0]!, { ...CODES[1]!, description_short: 'Проектные офисы' }])
     const w = mount(AmtTab, MOUNT)
     await settle()
     const rows = () => w.findAll('[data-testid^="amt-open-"]').map((x) => x.attributes('data-testid'))
@@ -160,6 +176,8 @@ describe('«Должности АМТ» — список', () => {
     await w.find('input[data-testid="filter-amt-q"]').setValue('79')
     expect(rows()).toEqual(['amt-open-7'])
     await w.find('input[data-testid="filter-amt-q"]').setValue('АНАЛИЗ')
+    expect(rows()).toEqual(['amt-open-8'])
+    await w.find('input[data-testid="filter-amt-q"]').setValue('проектн')
     expect(rows()).toEqual(['amt-open-8'])
     await w.find('input[data-testid="filter-amt-q"]').setValue('')
     expect(rows()).toEqual(['amt-open-7', 'amt-open-8'])
@@ -220,6 +238,26 @@ describe('«Должности АМТ» — карточка кода', () => {
       // …«Добавить расшифровку» — у «р2» (строки глоссария нет; приёмка 20.12)
       expect(button(w, 'amt-level-add-72').exists()).toBe(true)
     })
+
+  it('поиск уровней — по коду уровня, названию и описанию (Т2)', async () => {
+    signIn(['ROLE_C_IMPORT'])
+    route.path = '/admin/amt/7'
+    const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+    await settle()
+    const table = () => w.find('[data-testid="amt-levels"]').text()
+    const search = w.find('input[data-testid="filter-amt-level-q"]')
+    expect(table()).toContain('Профессионал')
+    expect(table()).toContain('Руководитель направления')
+    await search.setValue('ядра') // описание
+    expect(table()).toContain('Профессионал')
+    expect(table()).not.toContain('Руководитель направления')
+    await search.setValue('р2') // код уровня
+    expect(table()).not.toContain('Профессионал')
+    expect(table()).toContain('Руководитель направления')
+    await search.setValue('') // снятие — оба уровня
+    expect(table()).toContain('Профессионал')
+    expect(table()).toContain('Руководитель направления')
+  })
 
   it('«Должности со ставками этого кода»: должности-ссылки с грейдами, сумм вилки нет (П.6)',
     async () => {

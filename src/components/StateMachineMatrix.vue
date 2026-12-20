@@ -11,9 +11,18 @@
         <span v-if="i < machine.places.length - 1"> · </span>
       </template>
     </div>
-    <AppTable :value="machine.transitions" size="small" row-key="name"
+    <!-- фильтр в блоке таблицы (Т2/Т3): Действие — текст, поиск; колонки-состояния —
+         матрица переходов (составные ячейки), фильтра по матрице не имеют -->
+    <AppTable :value="filteredTransitions" size="small" row-key="name"
               table-testid="sm-matrix-table" v-model:expanded-rows="expandedRows" scrollable
               scroll-height="600px" empty-text="Каталог пуст">
+      <template #filters>
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="q" placeholder="Поиск по действию" size="small" class="w100"
+                     data-testid="sm-matrix-q" />
+        </span>
+      </template>
       <Column expander style="width: 3rem" />
       <Column header="Действие" style="width: 220px">
         <template #body="{ data: t }">
@@ -40,12 +49,22 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
 import TransitionDetails from './TransitionDetails.vue'
 import { computed, ref } from 'vue'
 import type { StateMachine } from '../api/endpoints'
 
 const props = defineProps<{ machine: StateMachine }>()
+
+// --- фильтр (Т2): поиск по действию, клиентский по загруженным строкам ---
+const q = ref('')
+const filteredTransitions = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  return s
+    ? props.machine.transitions.filter((t) => t.label.toLowerCase().includes(s))
+    : props.machine.transitions
+})
 
 /** раскрытые строки подробностей (uncontrolled у DataTable не работает — v4) */
 const expandedRows = ref<object[]>([])

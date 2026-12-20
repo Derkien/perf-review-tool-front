@@ -57,11 +57,28 @@
             </p>
           </div>
         </div>
-        <AppTable :value="code.levels" size="small" row-key="id" :rows="50"
+        <AppTable :value="levelRows" size="small" row-key="id" :rows="50"
                   table-testid="amt-levels" empty-text="Уровней у должности нет — их приносит файл-справочник">
+          <!-- фильтры — в блоке фильтров своей таблицы (Т2, Т3): текст — поиск,
+               перечислимое (тип расшифровки) — выбор значений, show-clear = все -->
+          <template #filters>
+            <span class="f-search">
+              <i class="pi pi-search" />
+              <InputText v-model="levelQ" placeholder="Поиск: уровень, название, описание" size="small"
+                         class="w100" data-testid="filter-amt-level-q" />
+            </span>
+            <Select v-model="levelKind" :options="glossaryKinds" placeholder="Тип" size="small"
+                    show-clear class="f-field" data-testid="filter-amt-level-kind" />
+          </template>
           <Column field="level_code" header="Уровень" sortable style="width: 110px" />
           <Column field="level_title" header="Название" sortable style="min-width: 200px" />
-          <Column field="description" header="Описание" style="min-width: 380px" />
+          <Column field="description" header="Описание" style="min-width: 300px" />
+          <Column field="kind" header="Тип" sortable style="width: 130px">
+            <template #body="{ data: l }">
+              <span v-if="l.kind">{{ l.kind }}</span>
+              <span v-else class="muted">—</span>
+            </template>
+          </Column>
           <Column v-if="auth.can('ROLE_C_IMPORT')" header="Действия" frozen align-frozen="right" style="width: 96px">
             <template #body="{ data: l }">
               <!-- расшифровка — правка глоссария: она есть не у каждого кода уровня;
@@ -93,7 +110,9 @@ import AmtCodeDialog from './AmtCodeDialog.vue'
 import AmtLevelDialog from './AmtLevelDialog.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import {
   amtApi, positionsApi, type AmtCodeLevelOut, type AmtCodeOut, type AmtLevelOut,
 } from '../api/endpoints'
@@ -129,9 +148,25 @@ function glossary(levelCode: string): AmtLevelOut | null {
   return glossaryLevels.value.find((l) => l.code === levelCode) ?? null
 }
 
-/** типы существующих расшифровок — варианты Select'а в режиме добавления */
+/** типы существующих расшифровок — варианты Select'ов: фильтра таблицы уровней (Т2)
+ *  и режима добавления в диалоге расшифровки */
 const glossaryKinds = computed(() =>
   [...new Set(glossaryLevels.value.map((l) => l.kind))])
+
+/** фильтры уровней — в блоке фильтров своей таблицы (Т2, Т3): поиск по названию,
+ *  тип — по строке глоссария кода уровня; тип нужен колонкой, иначе фильтр нечитаем */
+const levelQ = ref('')
+const levelKind = ref<string | null>(null)
+const levelRows = computed(() => (code.value?.levels ?? [])
+  .map((l) => ({ ...l, kind: glossary(l.level_code)?.kind ?? '' }))
+  // поиск — по всем текстовым колонкам (Т2): код уровня, название, описание
+  .filter((l) => {
+    const needle = levelQ.value.trim().toLowerCase()
+    return (!needle || l.level_code.toLowerCase().includes(needle)
+                    || l.level_title.toLowerCase().includes(needle)
+                    || l.description.toLowerCase().includes(needle))
+      && (!levelKind.value || l.kind === levelKind.value)
+  }))
 
 /** должности со ставками этого кода: название-ссылка и грейды (без сумм вилки) */
 const bandPositions = computed(() => {

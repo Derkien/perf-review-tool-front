@@ -142,16 +142,17 @@ const roleLabel = computed(
 
 // меню по правам (fixes5): пункты и их права — mainMenu.ts (один источник с матрицей прав);
 // счётчики пунктов — menuCounters, их выставляет refreshUnread
-const items = computed(() => visibleMenu((p) => auth.can(p)).map((i) => {
-  const counter = i.counter
-  return {
-    ...i,
-    path: i.to,
-    // значок нерешённых вопросов реестра: вход в админку ведёт к проблемным матрицам
-    to: i.to === '/admin' && menuCounters.registryAttention > 0 ? '/admin/schemas?attention=1' : i.to,
-    counter: counter ? () => menuCounters[counter] : undefined,
-  }
-}))
+const items = computed(() =>
+  visibleMenu((p) => auth.can(p), !!auth.me?.has_subordinates).map((i) => {
+    const counter = i.counter
+    return {
+      ...i,
+      path: i.to,
+      // значок нерешённых вопросов реестра: вход в админку ведёт к проблемным матрицам
+      to: i.to === '/admin' && menuCounters.registryAttention > 0 ? '/admin/schemas?attention=1' : i.to,
+      counter: counter ? () => menuCounters[counter] : undefined,
+    }
+  }))
 
 // --- меню админки в боковой колонке: группы раскрыты все сразу, свёрнутые раскрывает
 //     клик в заголовок; вход в раздел разворачивает его группу ---

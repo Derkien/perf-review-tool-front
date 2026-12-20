@@ -18,8 +18,20 @@
     <p v-if="failed" class="state state-error" data-testid="hr-modes-error">
       Режимы не загрузились — <button type="button" class="ulink" @click="load">обновить</button>.
     </p>
-    <AppTable v-else :value="places" size="small" row-key="code" :loading="loading"
+    <!-- фильтры в блоке таблицы (Т2): Место — поиск, Режим — выбором;
+         «Что делает процедура» — описание процедуры, фильтра по матрице не имеет -->
+    <AppTable v-else :value="filteredPlaces" size="small" row-key="code" :loading="loading"
               table-testid="hr-modes-table" empty-text="Мест нет">
+      <template #filters>
+        <span class="f-search">
+          <i class="pi pi-search" />
+          <InputText v-model="fQ" placeholder="Поиск по месту" size="small" class="w100"
+                     data-testid="hr-modes-q" />
+        </span>
+        <Select v-model="fMode" :options="MODE_OPTIONS" option-label="label" option-value="value"
+                placeholder="Режим" size="small" show-clear class="f-field"
+                data-testid="hr-modes-mode-filter" />
+      </template>
       <Column field="title" header="Место" sortable style="min-width: 210px" />
       <Column field="does" header="Что делает процедура" style="min-width: 440px" />
       <Column field="mode" header="Режим" sortable style="width: 270px" frozen align-frozen="right">
@@ -40,9 +52,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
@@ -58,6 +72,16 @@ const places = ref<HrPlace[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const busy = ref(false)
+
+// --- фильтры таблицы (Т2, клиентские): поиск по месту, режим — выбором ---
+const fQ = ref('')
+const fMode = ref<string | null>(null)
+const filteredPlaces = computed(() => {
+  const s = fQ.value.trim().toLowerCase()
+  return places.value.filter((p) =>
+    (!fMode.value || p.mode === fMode.value)
+    && (!s || p.title.toLowerCase().includes(s)))
+})
 /** смена режима — право настроек (то же, что у общих настроек) */
 const canEdit = auth.can('ROLE_U_SETTINGS')
 /** пересборка выбора после клика: вариант отмечен по состоянию каталога, а не по клику

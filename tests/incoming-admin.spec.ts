@@ -460,6 +460,31 @@ describe('карточка пакета', () => {
     expect(tab(w, 'Аудит').attributes('data-p-active')).toBe('true')
   })
 
+  it('фильтры аудита пакета (Т2): действие — выбором, кто/сущность — поиск; снятие возвращает', async () => {
+    route.query = { tab: 'audit' }
+    api.audit.mockResolvedValueOnce({ items: [
+      { id: 1, at: '2026-12-19T10:00:00', user: 'admin@x.ru', entity: 'import_batch',
+        entity_id: 12, action: 'apply', before: null, after: { status: 'applied' } },
+      { id: 2, at: '2026-12-19T11:00:00', user: 'hr@x.ru', entity: 'org_unit',
+        entity_id: 4, action: 'update', before: null, after: null },
+    ], total: 2, facets: { entity: {}, action: {} } })
+    const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+    await settle()
+    const table = w.find('[data-testid="batch-audit"]')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    const actionSelect = table.findComponent(Select)
+    actionSelect.vm.$emit('update:modelValue', 'apply')
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.text()).toContain('admin@x.ru')
+    actionSelect.vm.$emit('update:modelValue', null)
+    await settle()
+    await w.find('[data-testid="batch-audit-q"]').setValue('hr@')
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    await w.find('[data-testid="batch-audit-q"]').setValue('')
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+  })
+
   it('карточка черновика: сказано, что применение не запускалось; с правом импорта — «Продолжить черновик» в мастер, без права — только сказано',
     async () => {
       api.card.mockResolvedValue({ ...BATCHES[1]!, summary: '',

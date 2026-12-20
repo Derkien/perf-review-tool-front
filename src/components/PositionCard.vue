@@ -16,7 +16,11 @@
     <template v-else>
       <h2 style="margin:0" data-testid="position-card-title">{{ position.name }}</h2>
       <p class="muted small" data-testid="position-card-meta">
-        Сотрудников: {{ position.employees }} · Ставок: {{ position.rates }}
+        <!-- число-сводка — ссылка на отфильтрованный список (Т5): «Сотрудники» с фильтром
+             должности в адресе — селект «Должность» там предвыбран, снимается крестиком -->
+        Сотрудников: <RouterLink :to="`/staff?position=${position.id}`" class="ulink"
+                                 data-testid="position-card-employees">{{ position.employees }}</RouterLink>
+        · Ставок: {{ position.rates }}
       </p>
       <div v-if="auth.can('ROLE_C_IMPORT')" class="card-actions">
         <Button icon="pi pi-pencil" label="Переименовать" text size="small" severity="secondary"
@@ -46,44 +50,75 @@
                   size="small" aria-label="Добавить ставку" v-tooltip.top="'Добавить ставку'"
                   data-testid="band-add" @click="openCreate" />
         </div>
-        <AppTable v-if="canSalary" :value="bands" size="small" row-key="id" :loading="bandsLoading" :rows="50"
+        <AppTable v-if="canSalary" :value="bandRows" size="small" row-key="id" :loading="bandsLoading" :rows="50"
                   table-testid="position-bands" empty-text="Ставок у должности нет — добавьте первую">
-          <Column field="grade" header="Грейд" sortable style="min-width: 140px" />
-          <Column field="spec" header="Специальность" sortable style="min-width: 150px">
+          <!-- фильтры — в блоке фильтров своей таблицы (Т2, Т3): перечислимое — выбор
+               значений, show-clear = все; текст — поиск; дата — плашка по смыслу -->
+          <template #filters>
+            <span class="f-search">
+              <i class="pi pi-search" />
+              <InputText v-model="fText" placeholder="Поиск: специальность, квалификация" size="small"
+                         class="w100" data-testid="filter-band-q" />
+            </span>
+            <Select v-model="fGrade" :options="gradeOptions" placeholder="Грейд" size="small"
+                    show-clear class="f-field" data-testid="filter-band-grade" />
+            <Select v-model="fKind" :options="SPEC_KINDS" option-label="label" option-value="value"
+                    placeholder="Вид" size="small" show-clear class="f-field" data-testid="filter-band-kind" />
+            <Select v-model="fAmt" :options="bandAmtOptions" placeholder="Код АМТ" size="small"
+                    show-clear class="f-field" data-testid="filter-band-amt" />
+          </template>
+          <!-- «Действует с»: действует уже или вступит позже — плашка с числом (Т9); список
+               ставок в памяти, число считается под остальными фильтрами -->
+          <template #quick>
+            <FilterChips :model-value="fWhen ? [fWhen] : []" :multiple="false"
+                         testid="band-chip-effective" aria-label="Действует с"
+                         :options="effectiveOptions" @update:model-value="setWhen" />
+          </template>
+          <!-- компактная таблица (приёмка 23.12: «табличку компактнее»): ширины колонок
+               ужаты, данные не резаны — «Код АМТ» + «Грейд АМТ» одной колонкой «АМТ»,
+               вилка — «мин – макс» со средним второй строкой -->
+          <Column field="grade" header="Грейд" sortable style="min-width: 130px" />
+          <Column field="spec" header="Специальность" sortable style="min-width: 120px">
             <template #body="{ data: b }">{{ b.spec || '—' }}</template>
           </Column>
-          <Column field="spec_kind" header="Вид" style="width: 180px">
+          <Column field="spec_kind" header="Вид" sortable style="min-width: 170px">
             <template #body="{ data: b }">
               <Tag :value="SPEC_KIND_LABEL[b.spec_kind as SpecKind] || b.spec_kind"
                    :severity="SPEC_KIND_SEVERITY[b.spec_kind as SpecKind] || 'secondary'" />
             </template>
           </Column>
-          <Column field="amt_code" header="Код АМТ" sortable style="width: 110px">
+          <Column field="amt_code" header="АМТ" sortable style="width: 130px">
             <template #body="{ data: b }">
-              <!-- перекрёстная ссылка (приёмка 20.12): код АМТ ведёт в карточку должности АМТ -->
-              <RouterLink v-if="amtCodeId(b.amt_code)" :to="`/admin/amt/${amtCodeId(b.amt_code)}`"
-                          class="ulink" :data-testid="`band-amt-code-${b.id}`">{{ b.amt_code }}</RouterLink>
-              <span v-else>{{ b.amt_code || '—' }}</span>
+              <template v-if="b.amt_code">
+                <!-- перекрёстная ссылка (приёмка 20.12): код АМТ ведёт в карточку должности АМТ -->
+                <RouterLink v-if="amtCodeId(b.amt_code)" :to="`/admin/amt/${amtCodeId(b.amt_code)}`"
+                            class="ulink" :data-testid="`band-amt-code-${b.id}`">{{ b.amt_code }}</RouterLink>
+                <span v-else>{{ b.amt_code }}</span>
+                <span v-if="b.amt_grade" class="muted"> · {{ b.amt_grade }}</span>
+              </template>
+              <span v-else class="muted">—</span>
             </template>
           </Column>
-          <Column field="amt_grade" header="Грейд АМТ" sortable style="width: 120px" />
-          <Column field="qualification" header="Квалификация" style="min-width: 140px">
+          <Column field="qualification" header="Квалификация" style="min-width: 120px">
             <template #body="{ data: b }">{{ b.qualification || '—' }}</template>
           </Column>
-          <Column header="Вилка" style="min-width: 220px">
+          <Column header="Вилка" style="min-width: 150px">
             <template #body="{ data: b }">
               <span class="range" :data-testid="`band-range-${b.id}`">
-                {{ fmt(b.min_rub) }} – {{ fmt(b.avg_rub) }} – {{ fmt(b.max_rub) }}
+                {{ fmt(b.min_rub) }} – {{ fmt(b.max_rub) }}
+              </span>
+              <span class="muted small avg" :data-testid="`band-avg-${b.id}`">
+                среднее {{ fmt(b.avg_rub) }}
               </span>
             </template>
           </Column>
-          <Column field="bonus_pct" header="Премия %" sortable style="width: 110px">
+          <Column field="bonus_pct" header="Премия %" sortable style="width: 90px">
             <template #body="{ data: b }">{{ b.bonus_pct == null ? '—' : `${b.bonus_pct}%` }}</template>
           </Column>
-          <Column field="effective_from" header="Действует с" sortable style="width: 130px">
+          <Column field="effective_from" header="Действует с" sortable style="width: 105px">
             <template #body="{ data: b }">{{ dmy(b.effective_from) }}</template>
           </Column>
-          <Column header="Вилка сотрудника" style="width: 160px">
+          <Column header="Вилка сотрудника" style="width: 140px">
             <template #body="{ data: b }">
               <Tag v-if="b.in_use" value="Вилка сотрудника" severity="success"
                    v-tooltip.top="'Эту вилку получают сотрудники должности этого грейда'"
@@ -115,19 +150,22 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppTable from './AppTable.vue'
 import BandDialog from './BandDialog.vue'
+import FilterChips from './FilterChips.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { amtApi, positionsApi, type AmtBandOut, type AmtCodeOut, type PositionOut } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
+import { SPEC_KINDS, type SpecKind } from '../domain/positionSpec'
 
-type SpecKind = AmtBandOut['spec_kind']
 /** вид ставки словами (design: приставка специальности из файла) */
-const SPEC_KIND_LABEL: Record<string, string> = {
+const SPEC_KIND_LABEL: Record<SpecKind, string> = {
   specialist: 'специалист', flead: 'функц. руководитель', lead: 'руководитель направления',
 }
 const SPEC_KIND_SEVERITY: Record<string, string> = {
@@ -154,6 +192,40 @@ const canSalary = computed(() =>
   auth.canAny('ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE'))
 /** коды АМТ читаются за кадровое чтение — без него сразу текст без запроса */
 const canStaffRead = computed(() => auth.can('ROLE_R_STAFF'))
+
+/** фильтры ставок — в блоке фильтров своей таблицы (Т2, Т3): перечислимое — выбор,
+ *  текст — поиск, дата — плашка «действует / будущая» */
+const fGrade = ref<string | null>(null)
+const fKind = ref<SpecKind | null>(null)
+const fAmt = ref<string | null>(null)
+const fText = ref('')
+const fWhen = ref<'now' | 'future' | null>(null)
+const gradeOptions = computed(() =>
+  [...new Set(bands.value.map((b) => b.grade))].sort((a, b) => a.localeCompare(b)))
+const bandAmtOptions = computed(() =>
+  [...new Set(bands.value.map((b) => b.amt_code).filter(Boolean))].sort((a, b) => a.localeCompare(b)))
+function matchesRest(b: AmtBandOut): boolean {
+  const needle = fText.value.trim().toLowerCase()
+  return (!fGrade.value || b.grade === fGrade.value)
+    && (!fKind.value || b.spec_kind === fKind.value)
+    && (!fAmt.value || b.amt_code === fAmt.value)
+    && (!needle || [b.spec, b.qualification].some((v) => (v || '').toLowerCase().includes(needle)))
+}
+/** сегодня строкой 'YYYY-MM-DD' — как effective_from из API (день, без часовых поясов) */
+const TODAY = new Date().toLocaleDateString('sv-SE')
+/** ставка без даты вступает сразу; будущая — та, у которой дата позже сегодня */
+const isFuture = (b: AmtBandOut) => !!b.effective_from && b.effective_from > TODAY
+const effectiveOptions = computed(() => {
+  const rest = bands.value.filter(matchesRest)
+  const future = rest.filter(isFuture).length
+  return [
+    { value: 'now', label: 'Действуют', count: rest.length - future },
+    { value: 'future', label: 'Будущие', count: future },
+  ]
+})
+function setWhen(v: string[]) { fWhen.value = v.length ? (v[0] as 'now' | 'future') : null }
+const bandRows = computed(() => bands.value.filter((b) => matchesRest(b)
+  && (!fWhen.value || (fWhen.value === 'future') === isFuture(b))))
 
 const bandDialogVisible = ref(false)
 const editedBand = ref<AmtBandOut | null>(null)
@@ -283,7 +355,8 @@ onMounted(load)
 .ulink:hover { text-decoration: underline; }
 .bands { width: 100%; }
 .bands .journal-head { align-items: flex-end; }
-.range { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.range { font-variant-numeric: tabular-nums; white-space: nowrap; display: block; }
+.avg { white-space: nowrap; }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

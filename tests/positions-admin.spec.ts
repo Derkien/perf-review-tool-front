@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, config, enableAutoUnmount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
@@ -47,8 +47,9 @@ import PositionsTab from '../src/components/PositionsTab.vue'
 import { useAuth } from '../src/stores/auth'
 
 const POSITIONS: PositionOut[] = [
-  { id: 3, name: 'Разработчик бэкенд', employees: 12, rates: 3 },
-  { id: 4, name: 'Аналитик', employees: 5, rates: 1 },
+  { id: 3, name: 'Разработчик бэкенд', employees: 12, rates: 3,
+    amt_codes: [{ code: '79.315', id: 5 }] },
+  { id: 4, name: 'Аналитик', employees: 5, rates: 1, amt_codes: [] },
 ]
 const AMT_CODES = [
   { id: 5, code: '79.315', activity: 'Управление разработкой', description: '',
@@ -121,7 +122,7 @@ beforeEach(() => {
   api.bands.mockResolvedValue(BANDS)
   api.amtCodes.mockResolvedValue(AMT_CODES)
   api.dictItems.mockResolvedValue(GRADE_ITEMS)
-  api.create.mockResolvedValue({ id: 9, name: 'X', employees: 0, rates: 0 })
+  api.create.mockResolvedValue({ id: 9, name: 'X', employees: 0, rates: 0, amt_codes: [] })
   api.rename.mockResolvedValue({ ...POSITIONS[0]!, name: 'Y' })
   api.createBand.mockResolvedValue(BANDS[0])
   api.patchBand.mockResolvedValue(BANDS[0]!)
@@ -184,7 +185,8 @@ describe('«Должности» — список', () => {
 
   it('длинное название усекается многоточием, полное — в подсказке (П.8)', async () => {
     api.list.mockResolvedValue([{ id: 7, name: 'Ведущий специалист по сопровождению '
-      + 'внутренних сервисов и платформ интеграции данных', employees: 1, rates: 1 }])
+      + 'внутренних сервисов и платформ интеграции данных', employees: 1, rates: 1,
+      amt_codes: [] }])
     const w = mount(PositionsTab, MOUNT)
     await settle()
     const link = w.find('[data-testid="position-open-7"]')
@@ -198,14 +200,55 @@ describe('«Должности» — список', () => {
     await settle()
     const heads = w.findAll('[data-testid="positions-table"] thead th')
       .map((th) => ({ text: th.text().trim(), style: th.attributes('style') ?? '' }))
-    expect(heads.map((h) => h.text)).toEqual(['Должность', 'Сотрудников', 'Ставок'])
+    expect(heads.map((h) => h.text)).toEqual(['Должность', 'Должности АМТ', 'Сотрудников', 'Ставок'])
     // доля задана колонке; остаток забирают счётчики, а не «Должность»
     expect(heads[0]!.style).toContain('width: 45%')
-    expect(heads[1]!.style).toContain('min-width: 140px')
-    expect(heads[2]!.style).toContain('min-width: 110px')
+    expect(heads[2]!.style).toContain('min-width: 140px')
+    expect(heads[3]!.style).toContain('min-width: 110px')
     // многоточие названия — внутри колонки
     expect(heads[0]!.style).not.toContain('min-width: 260px')
   })
+
+  it('«Должности АМТ» — каждый код ссылки в карточку АМТ, все видны без «+N» (Н5, Q1)',
+    async () => {
+      const w = mount(PositionsTab, MOUNT)
+      await settle()
+      const link = w.find('[data-testid="position-amt-3-5"]')
+      expect(link.exists()).toBe(true)
+      expect(link.attributes('data-to')).toBe('/admin/amt/5')
+      expect(link.text()).toBe('79.315')
+      // должность без кодов АМТ — прочерк вместо пустоты
+      expect(w.find('[data-testid="positions-table"]').text()).toContain('—')
+    })
+
+  it('фильтр «Должность АМТ» — селект в блоке фильтров: выбрал → строк меньше, снял → вернулись (Т2)',
+    async () => {
+      const w = mount(PositionsTab, MOUNT)
+      await settle()
+      const rows = () => w.findAll('[data-testid^="position-open-"]').length
+      expect(rows()).toBe(2)
+      comp(w, 'filter-position-amt').vm.$emit('update:modelValue', 5)
+      await nextTick()
+      expect(rows()).toBe(1) // только «Разработчик бэкенд» с кодом 79.315
+      comp(w, 'filter-position-amt').vm.$emit('update:modelValue', null)
+      await nextTick()
+      expect(rows()).toBe(2)
+    })
+
+  it('ссылка ?amt=<id> из «Должностей АМТ» предвыбирает селект и сужает список; снятие чистит адрес (Т5)',
+    async () => {
+      route.query = { amt: '5' }
+      const w = mount(PositionsTab, MOUNT)
+      await settle()
+      expect(comp(w, 'filter-position-amt').props('modelValue')).toBe(5)
+      expect(w.findAll('[data-testid^="position-open-"]').length).toBe(1)
+      // пометок над таблицей нет (приёмка 23.12) — работает селект
+      expect(w.find('[data-testid="positions-amt-note"]').exists()).toBe(false)
+      comp(w, 'filter-position-amt').vm.$emit('update:modelValue', null)
+      await nextTick()
+      expect(replaceMock).toHaveBeenCalledWith({ query: {} })
+      expect(w.findAll('[data-testid^="position-open-"]').length).toBe(2)
+    })
 
   it('«Добавить должность» — модалка с полем → create ровно с введённым именем → список перечитан',
     async () => {
@@ -297,7 +340,7 @@ describe('«Должности» — карточка должности', () =>
   /** разделитель групп этой сборки ICU (toLocaleString('ru-RU')) — для проверки вилки */
   const sep = (150000).toLocaleString('ru-RU').match(/\D/)![0]
 
-  it('ставки читаются по имени должности; вилка — с разделителями; тег «Вилка сотрудника» только у in_use',
+  it('ставки читаются по имени должности; вилка — «мин – макс» со средним второй строкой; тег «Вилка сотрудника» только у in_use',
     async () => {
       route.path = '/admin/positions/3'
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
@@ -311,9 +354,11 @@ describe('«Должности» — карточка должности', () =>
       expect(w.find('[data-testid="position-card-meta"]').text()).toContain('Ставок: 3')
       // страница зовёт себя названием должности — подпись последней крошки (П.6)
       expect(pageLabel.value).toEqual({ path: '/admin/positions/3', label: 'Разработчик бэкенд' })
-      // вилка min – avg – max, рубли с разделителями (как в BandBar)
+      // вилка «мин – макс», среднее — второй строкой, рубли с разделителями
       expect(w.find('[data-testid="band-range-21"]').text())
-        .toBe(`150${sep}000 – 200${sep}000 – 260${sep}000`)
+        .toBe(`150${sep}000 – 260${sep}000`)
+      expect(w.find('[data-testid="band-avg-21"]').text())
+        .toBe(`среднее 200${sep}000`)
       // премия и пустые значения — прочерком
       expect(w.find('[data-testid="position-bands"]').text()).toContain('25%')
       // вид ставки — пилюлей по spec_kind
@@ -326,16 +371,101 @@ describe('«Должности» — карточка должности', () =>
       expect(button(w, 'band-in-use-22').exists()).toBe(false)
     })
 
-  it('код АМТ ставки — ссылка в карточку должности АМТ; неизвестный код — текстом (П.6)',
+  it('«Сотрудников: N» в карточке — ссылка на список сотрудников с фильтром должности (Т5)',
+    async () => {
+      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+      await settle()
+      const link = w.find('[data-testid="position-card-employees"]')
+      expect(link.exists()).toBe(true)
+      expect(link.attributes('data-to')).toBe('/staff?position=3')
+      expect(link.text()).toBe('12')
+    })
+
+  it('«АМТ» — код и грейд одной колонкой («79.315 · с3»), код — ссылка (компактность, Q3)',
     async () => {
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
       const link = w.find('[data-testid="band-amt-code-21"]')
       expect(link.exists()).toBe(true)
       expect(link.attributes('data-to')).toBe('/admin/amt/5')
-      // ставка с кодом вне справочника АМТ остаётся текстом
-      const plain = w.find('[data-testid="position-bands"]').text()
-      expect(plain).toContain('79.315')
+      expect(link.text()).toBe('79.315')
+      const cell = link.element.parentElement!
+      expect(cell.textContent).toContain('с3')
+      // ставка с кодом вне справочника АМТ остаётся текстом; «Грейд АМТ» отдельной колонки нет
+      const heads = w.findAll('[data-testid="position-bands"] thead th').map((th) => th.text().trim())
+      expect(heads).not.toContain('Код АМТ')
+      expect(heads).not.toContain('Грейд АМТ')
+      expect(heads).toContain('АМТ')
+    })
+
+  it('фильтры ставок — селекты в блоке фильтров: Грейд, Вид, Код АМТ (Т2, Т3)',
+    async () => {
+      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+      await settle()
+      const rows = () => w.findAll('[data-testid^="band-range-"]').length
+      expect(rows()).toBe(2)
+      // грейд: обе ставки «Основной 3»; выбор другого грейда — пусто; снятие — обе
+      comp(w, 'filter-band-grade').vm.$emit('update:modelValue', 'Основной 3')
+      await nextTick()
+      expect(rows()).toBe(2)
+      comp(w, 'filter-band-grade').vm.$emit('update:modelValue', 'Основной 2')
+      await nextTick()
+      expect(rows()).toBe(0)
+      comp(w, 'filter-band-grade').vm.$emit('update:modelValue', null)
+      await nextTick()
+      expect(rows()).toBe(2)
+      // вид: flead — только вторая ставка
+      comp(w, 'filter-band-kind').vm.$emit('update:modelValue', 'flead')
+      await nextTick()
+      expect(rows()).toBe(1)
+      expect(w.find('[data-testid="band-range-22"]').exists()).toBe(true)
+      expect(w.find('[data-testid="band-range-21"]').exists()).toBe(false)
+      comp(w, 'filter-band-kind').vm.$emit('update:modelValue', null)
+      await nextTick()
+      expect(rows()).toBe(2)
+      // код АМТ: обе ставки с 79.315; пустой код в списке — нет
+      expect(comp(w, 'filter-band-amt').props('options')).toEqual(['79.315'])
+      comp(w, 'filter-band-amt').vm.$emit('update:modelValue', '79.315')
+      await nextTick()
+      expect(rows()).toBe(2)
+      w.unmount()
+    })
+
+  it('фильтры ставок — поиск по специальности и квалификации, плашки даты «Действует с» (Т2, Т9)',
+    async () => {
+      // третья ставка — будущая: вступает позже сегодня (дата — относительно даты теста)
+      const soon = new Date()
+      soon.setDate(soon.getDate() + 10)
+      api.bands.mockResolvedValue([...BANDS, { ...BANDS[1]!, id: 23, spec: 'QA, QA',
+        qualification: 'Инженер по нагрузке', effective_from: soon.toLocaleDateString('sv-SE') }])
+      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+      await settle()
+      const rows = () => w.findAll('[data-testid^="band-range-"]').map((x) => x.attributes('data-testid'))
+      expect(rows()).toEqual(['band-range-21', 'band-range-22', 'band-range-23'])
+      // поиск — по текстовым колонкам: специальность, квалификация
+      const search = w.find('input[data-testid="filter-band-q"]')
+      await search.setValue('python')
+      expect(rows()).toEqual(['band-range-21'])
+      await search.setValue('нагрузк')
+      expect(rows()).toEqual(['band-range-23'])
+      await search.setValue('')
+      // плашки даты — с числом под остальными фильтрами; нажатие сужает, повторное снимает
+      const chip = (v: string) => w.find(`[data-testid="band-chip-effective-${v}"]`)
+      expect(chip('now').text()).toBe('Действуют · 2')
+      expect(chip('future').text()).toBe('Будущие · 1')
+      await chip('future').trigger('click')
+      expect(rows()).toEqual(['band-range-23'])
+      expect(chip('future').attributes('aria-pressed')).toBe('true')
+      // число на плашках — под остальными фильтрами, своя не входит
+      expect(chip('now').text()).toBe('Действуют · 2')
+      await chip('future').trigger('click')
+      expect(rows()).toEqual(['band-range-21', 'band-range-22', 'band-range-23'])
+      await chip('now').trigger('click')
+      expect(rows()).toEqual(['band-range-21', 'band-range-22'])
+      // поиск и плашка — вместе: слова ищутся уже внутри выбранной даты
+      await search.setValue('flead')
+      expect(rows()).toEqual(['band-range-22'])
+      w.unmount()
     })
 
   it('стрелки «← К должностям» в карточке нет — возврат крошкой-родителем', async () => {

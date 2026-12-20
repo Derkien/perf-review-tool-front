@@ -1,6 +1,12 @@
 <template>
   <div class="app-table" :class="{ 'app-table-compact': compact, 'app-table-flow': flows }"
-       :style="{ '--filters-h': `${filtersH}px` }" :data-testid="tableTestid">
+       :style="{ '--filters-h': `${filtersH}px` }" :data-testid="tableTestid"
+       :data-filters="$slots.filters || $slots.quick ? 'on' : filtersExempt ? 'exempt' : 'none'"
+       :data-filters-exempt="filtersExempt || undefined">
+    <!-- корень один: комментарий перед корневым элементом делает шаблон фрагментом (падает
+         wrapper.classes() в tests/app-table.spec.ts) — комментарии только внутри корня -->
+    <!-- data-filters: on — есть блок фильтров; exempt — фильтров нет по объявленной причине
+         (filters-exempt, причина — в data-filters-exempt); none — нарушение, гон e2e [G13] -->
     <!-- --filters-h: высота блока фильтров замером — под неё прибиваются заголовки колонок;
          app-table-flow — таблица «течёт» со страницей: шапка прибита к странице (см. скрипт) -->
     <!-- фильтры — одним блоком над таблицей, и только здесь: поля первым рядом, быстрые
@@ -126,10 +132,15 @@ const props = withDefaults(defineProps<{
    *  отступы ячеек меньше, данные и действия остаются на экране без прокрутки */
   compact?: boolean
   tableTestid?: string
+  /** почему у таблицы нет блока фильтров (#filters / #quick) — по матрице стандарта таблиц
+   *  (02-TABLES «Колонка = фильтр + сортировка»): причина обязательна и видна в DOM
+   *  (data-filters-exempt) — гон e2e [G13] и линт L1 снимают таблицу без фильтров и без
+   *  причины; с фильтрами и с причиной — устаревшее исключение, линт L1 падает */
+  filtersExempt?: string | null
 }>(), {
   rowKey: 'id', rows: 20, pageSizes: () => [20, 50, 100], loading: false,
   emptyText: 'Нет данных', selectedKeys: null, selectable: null, total: null,
-  exportable: true, compact: false, tableTestid: 'app-table',
+  exportable: true, compact: false, tableTestid: 'app-table', filtersExempt: null,
 })
 
 defineEmits<{ (e: 'toggle-key', key: string): void; (e: 'toggle-all', checked: boolean): void }>()
