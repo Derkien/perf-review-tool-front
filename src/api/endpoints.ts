@@ -3,7 +3,7 @@
  *  Все обёртки бросают ApiError при ошибке ответа — видам остаётся catch + errMsg.
  *  Этот слой самодостаточен: при переносе в общую админку копируется целиком. */
 import type { components } from './types'
-import type { ImportBatchRow, ImportDraft } from '../domain/importBatch'
+import type { ImportBatchRow, ImportDirection, ImportDraft } from '../domain/importBatch'
 import { client } from './client'
 import { ApiError, notifyApiError } from './errors'
 
@@ -290,7 +290,8 @@ export const authApi = {
     return data as { auth_mode: string; keycloak_server_url: string; keycloak_realm: string; keycloak_client_id: string }
   },
   async devToken(email: string, role: string): Promise<string> {
-    const { data, error } = await client.POST('/auth/dev-token', { body: { email, role } })
+    // external — эмуляция смены роли внешним IdP (только тесты), вход через UI — обычный
+    const { data, error } = await client.POST('/auth/dev-token', { body: { email, role, external: false } })
     if (error) raise(error, '/auth/dev-token')
     return data.access_token
   },
@@ -1613,8 +1614,12 @@ export const notificationsApi = {
 export type ImportApplyParams = { month?: string; deactivate_missing?: boolean; force?: boolean }
 
 export const importsApi = {
-  async list(): Promise<ImportBatchRow[]> {
-    const { data, error } = await client.GET('/imports')
+  /** пакеты — целиком, с фильтром по направлению и статусу (страница направления:
+   *  вкладки «Черновики» и «Пакеты») */
+  async list(type?: string | null, status?: string | null): Promise<ImportBatchRow[]> {
+    const { data, error } = await client.GET('/imports', {
+      params: { query: { type: type || undefined, status: status || undefined } as never },
+    })
     if (error) raise(error, '/imports')
     return data as ImportBatchRow[]
   },
@@ -1662,11 +1667,133 @@ export const importsApi = {
     if (error) raise(error, '/imports/{batch_id}/errors')
     return data as Blob
   },
-  /** шаблон кадровой книги: колонки уровней названы именами уровней схемы оргструктуры */
+  /** шаблон кадровой книги: колонки уровней названы именами уровней схемы оргструктуры;
+   *  листы «Как заполнять» и «Справочники» — допустимые значения из системы на момент
+   *  скачивания (доработка 20.12) */
   async staffTemplate(): Promise<Blob> {
     const { data, error } = await client.GET('/imports/staff/template', { parseAs: 'blob' })
     if (error) raise(error, '/imports/staff/template')
     return data as Blob
+  },
+  /** направления импорта (мастер, доработка 20.12): что загружает и меняет каждое,
+   *  число черновиков в работе и последний пакет */
+  async directions(): Promise<ImportDirection[]> {
+    const { data, error } = await client.GET('/imports/directions')
+    if (error) raise(error, '/imports/directions')
+    return data as ImportDirection[]
+  },
+  /** настройки ступени «Настройки» — на пакете; confirmed — пользователь подтвердил
+   *  настройки и перешёл к обзору последствий */
+  async saveSettings(batchId: number, values: Record<string, unknown>, confirmed = true): Promise<ImportDraft> {
+    const { data, error } = await client.PATCH('/imports/{batch_id}/settings', {
+      params: { path: { batch_id: batchId } },
+      body: { values, confirmed } as never,
+    })
+    if (error) raise(error, '/imports/{batch_id}/settings')
+    return data as ImportDraft
+  },
+  /** перепроверка черновика по сохранённым строкам — после пополнения справочников
+   *  из списка ошибок; файл загружать заново не нужно */
+  async recheck(batchId: number): Promise<ImportDraft> {
+    const { data, error } = await client.POST('/imports/{batch_id}/recheck', {
+      params: { path: { batch_id: batchId } },
+    })
+    if (error) raise(error, '/imports/{batch_id}/recheck')
+    return data as ImportDraft
+  },
+}
+
+// ---- справочники должностей (change position-dictionaries): внутренние должности,
+// должности АМТ с уровнями и ставки (должность × грейд × специальность × уровень АМТ) ----
+
+export type PositionOut = components['schemas']['PositionOut']
+export type AmtCodeOut = components['schemas']['AmtCodeOut']
+export type AmtCodeLevelOut = components['schemas']['AmtCodeLevelOut']
+export type AmtLevelOut = components['schemas']['AmtLevelOut']
+export type AmtBandOut = components['schemas']['AmtBandOut']
+export type BandIn = components['schemas']['BandIn']
+export type BandPatch = components['schemas']['BandPatch']
+
+export const positionsApi = {
+  /** внутренние должности: сколько сотрудников и ставок на каждую опирается */
+  async list(): Promise<PositionOut[]> {
+    const { data, error } = await client.GET('/staff/positions')
+    if (error) raise(error, '/staff/positions')
+    return data as PositionOut[]
+  },
+  async create(name: string): Promise<PositionOut> {
+    const { data, error } = await client.POST('/staff/positions', { body: { name } as never })
+    if (error) raise(error, '/staff/positions')
+    return data as PositionOut
+  },
+  /** переименование: сотрудники привязаны по id, ставки — по названию (переименовываются) */
+  async rename(id: number, name: string): Promise<PositionOut> {
+    const { data, error } = await client.PATCH('/staff/positions/{position_id}', {
+      params: { path: { position_id: id } }, body: { name } as never,
+    })
+    if (error) raise(error, '/staff/positions/{position_id}')
+    return data as PositionOut
+  },
+  /** должность в работе (сотрудники, ставки) не удаляется — 409 называет число */
+  async remove(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/positions/{position_id}', {
+      params: { path: { position_id: id } },
+    })
+    if (error) raise(error, '/staff/positions/{position_id}')
+  },
+}
+
+export const amtApi = {
+  async codes(): Promise<AmtCodeOut[]> {
+    const { data, error } = await client.GET('/staff/amt/codes')
+    if (error) raise(error, '/staff/amt/codes')
+    return data as AmtCodeOut[]
+  },
+  async patchCode(id: number, body: components['schemas']['AmtCodePatch']): Promise<AmtCodeOut> {
+    const { data, error } = await client.PATCH('/staff/amt/codes/{code_id}', {
+      params: { path: { code_id: id } }, body: body as never,
+    })
+    if (error) raise(error, '/staff/amt/codes/{code_id}')
+    return data as AmtCodeOut
+  },
+  async levels(): Promise<AmtLevelOut[]> {
+    const { data, error } = await client.GET('/staff/amt/levels')
+    if (error) raise(error, '/staff/amt/levels')
+    return data as AmtLevelOut[]
+  },
+  async patchLevel(id: number, body: components['schemas']['AmtLevelPatch']): Promise<AmtLevelOut> {
+    const { data, error } = await client.PATCH('/staff/amt/levels/{level_id}', {
+      params: { path: { level_id: id } }, body: body as never,
+    })
+    if (error) raise(error, '/staff/amt/levels/{level_id}')
+    return data as AmtLevelOut
+  },
+  /** ставки; у пары (должность, грейд) может быть несколько — in_use помечает ту,
+   *  чью вилку получают сотрудники */
+  async bands(positionName?: string): Promise<AmtBandOut[]> {
+    const { data, error } = await client.GET('/staff/amt/bands', {
+      params: { query: positionName ? { position_name: positionName } : {} },
+    })
+    if (error) raise(error, '/staff/amt/bands')
+    return data as AmtBandOut[]
+  },
+  async createBand(body: BandIn): Promise<AmtBandOut> {
+    const { data, error } = await client.POST('/staff/amt/bands', { body: body as never })
+    if (error) raise(error, '/staff/amt/bands')
+    return data as AmtBandOut
+  },
+  async patchBand(id: number, body: BandPatch): Promise<AmtBandOut> {
+    const { data, error } = await client.PATCH('/staff/amt/bands/{band_id}', {
+      params: { path: { band_id: id } }, body: body as never,
+    })
+    if (error) raise(error, '/staff/amt/bands/{band_id}')
+    return data as AmtBandOut
+  },
+  async removeBand(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/amt/bands/{band_id}', {
+      params: { path: { band_id: id } },
+    })
+    if (error) raise(error, '/staff/amt/bands/{band_id}')
   },
 }
 

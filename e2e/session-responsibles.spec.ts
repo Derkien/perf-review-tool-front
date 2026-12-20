@@ -58,8 +58,12 @@ async function importStaff(r: APIRequestContext, auth: { Authorization: string }
                          buffer: readFileSync(`e2e/fixtures/${file}`) } } })
   expect(preview.status(), `staff preview: ${await preview.text()}`).toBe(200)
   const { batch_id } = (await preview.json()) as { batch_id: number }
-  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`,
-    { headers: auth, params: { deactivate_missing: deactivateMissing } })
+  if (deactivateMissing) {  // деактивация — настройка пакета: apply параметров не принимает
+    const saved = await r.patch(`/api/v1/imports/${batch_id}/settings`, { headers: auth,
+      data: { values: { deactivate_missing: true }, confirmed: true } })
+    expect(saved.status(), `staff settings: ${await saved.text()}`).toBe(200)
+  }
+  const applied = await r.post(`/api/v1/imports/${batch_id}/apply`, { headers: auth })
   expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
 }
 

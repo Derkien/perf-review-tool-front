@@ -7,8 +7,10 @@
        один раздел — одна таблица): «События и решения», «Журнал переходов», «Аудит»;
        активная вкладка — в адресе (?tab=), переживает рефреш -->
   <div class="batch-card" data-testid="incoming-card">
-    <Button icon="pi pi-arrow-left" text rounded size="small" aria-label="К пакетам импорта"
-            v-tooltip.top="'К пакетам импорта'" data-testid="incoming-back" @click="back" />
+    <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
+    <Button icon="pi pi-arrow-left" label="К пакетам импорта" text rounded size="small"
+            aria-label="К пакетам импорта" v-tooltip.top="'К пакетам импорта'"
+            data-testid="incoming-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="incoming-card-error">
       Пакет #{{ batchId }} не загрузился
     </Message>

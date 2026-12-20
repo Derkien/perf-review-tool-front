@@ -4,37 +4,41 @@ import { defineComponent, h, reactive } from 'vue'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
-import Checkbox from 'primevue/checkbox'
-import Select from 'primevue/select'
+import FileControls from '../src/components/FileControls.vue'
 import type { HrEvent, HrEvents, UnitHeadsPreview } from '../src/api/endpoints'
-import type { ImportBatchRow, ImportDraft } from '../src/domain/importBatch'
+import type { ImportBatchRow, ImportDirection, ImportDraft } from '../src/domain/importBatch'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
-// Импорт как quality gate (change external-hr-events, доработка 20.12): выбранный файл
-// проверяется — открывается черновик; применяет его только кнопка «Применить» и только
-// после подтверждения; исправленный файл заменяет черновик; ошибки выгружаются файлом.
+// Импорт данных (change external-hr-events, доработка 20.12): хаб направлений → страница
+// направления (загрузка, черновики, пакеты) → мастер (проверка → настройки → что изменится →
+// применение → результат). Пакет применяется только целиком и только после подтверждения;
+// ошибки маппинга исправляются справочником из мастера; черновик заменяется и пересобирается.
 // Мокается только API-слой, роутер и модалка подтверждения; действия проверяются
 // «клик → уходящий запрос с конкретными аргументами».
-const { ask, api, pushMock, replaceMock, toastAdd } = vi.hoisted(() => ({
+const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.hoisted(() => ({
   // настоящая модалка без поля ввода резолвится пустой строкой — так и в моке
   ask: vi.fn<(options: ConfirmOptions) => Promise<string | null>>(async () => ''),
-  pushMock: vi.fn(), replaceMock: vi.fn(),
-  toastAdd: vi.fn(),
+  pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(), toastAdd: vi.fn(),
+  positions: { create: vi.fn(async (name: string) => ({ id: 9, name, employees: 0, rates: 0 })) },
   api: {
     list: vi.fn(async (): Promise<ImportBatchRow[]> => []),
+    directions: vi.fn(async (): Promise<ImportDirection[]> => []),
     get: vi.fn(),
     preview: vi.fn(async (_type: string, _file: File,
-                           _params: { month?: string; replace_of?: number }
-    ): Promise<Record<string, unknown> & { batch_id: number }> => ({ batch_id: 5 })),
+                           _params: { month?: string; replace_of?: number } = {},
+                          ): Promise<Record<string, unknown> & { batch_id: number }> => ({ batch_id: 5 })),
     apply: vi.fn(async () => ({ summary: 'Кадровая матрица: загружено 6, деактивировано 1' })),
     remove: vi.fn(async () => undefined),
     errorsFile: vi.fn(async () => new Blob(['x'])),
     staffTemplate: vi.fn(async () => new Blob(['t'])),
+    saveSettings: vi.fn(),
+    recheck: vi.fn(),
   },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
   importsApi: api,
+  positionsApi: positions,
   errMsg: (e: unknown) => String((e as Error)?.message || e),
   ORG_UNIT_HEAD_SOURCE: { package: 'из книги', derived: 'выведен', manual: 'назначен у нас' },
 }))
@@ -42,11 +46,13 @@ vi.mock('../src/api/endpoints', () => ({
 vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask }),
 }))
+vi.mock('../src/composables/useBack', () => ({ useBack: () => backMock }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
-// адрес страницы импорта: черновик и вкладка — в query, меняются как при переходе
-const route = reactive({ path: '/imports', fullPath: '/imports', query: {} as Record<string, string>,
-  params: {}, hash: '', name: 'imports', meta: {}, matched: [] })
+// адрес: направление — параметр пути, черновик и вкладка — query, меняются как при переходе
+const route = reactive({ path: '/imports/staff', fullPath: '/imports/staff',
+  query: {} as Record<string, string>, params: { type: 'staff' } as Record<string, string>,
+  hash: '', name: 'imports-type', meta: {}, matched: [] })
 vi.mock('vue-router', async (original) => ({
   ...await original<typeof import('vue-router')>(),
   useRoute: () => route,
@@ -71,30 +77,45 @@ const MOUNT = { global: {
 } }
 
 import ImportsView from '../src/views/ImportsView.vue'
-import FileControls from '../src/components/FileControls.vue'
+import ImportDirectionView from '../src/views/ImportDirectionView.vue'
+import ImportWizard from '../src/components/ImportWizard.vue'
 import { useAuth } from '../src/stores/auth'
 
 const AT = '2026-12-20T10:00:00Z'
 const FILE = new File(['x'], 'staffing.xlsx')
 const FILE_2 = new File(['y'], 'staffing-fixed.xlsx')
+const ADMIN = ['ROLE_C_IMPORT', 'ROLE_R_AUDIT', 'ROLE_U_SETTINGS']
 
-/** черновик кадровой матрицы без событий: по умолчанию готовый, без ошибок —
- *  применятся все 6 строк; конфликты с номером строки файла — пропущенные строки */
+/** черновик кадровой матрицы без событий: по умолчанию готовый, без ошибок — применятся все
+ *  6 строк; конфликты — строки с ошибками (пакет с ошибкой не готов) */
 function draftOf(extra: Partial<ImportDraft> = {}): ImportDraft {
   const conflicts = extra.conflicts ?? []
-  const skipped = conflicts.filter((c) => typeof c.row === 'number').length
+  const errors = conflicts.filter((c) => typeof c.row === 'number').length
   return {
     id: 5, type: 'staff', filename: 'staffing.xlsx', status: 'draft', status_label: 'Черновик',
-    ready: true, rows_total: 6, rows_ok: 6 - skipped, rows_skipped: skipped,
-    summary: '', created_at: AT,
+    ready: errors === 0, rows_total: 6, rows_ok: 6 - errors, rows_errors: errors,
+    summary: '', created_at: AT, updated_at: AT,
     conflicts_count: conflicts.length, conflicts,
     author_email: 'admin@itgri.ru', applied_at: null, replace_of: null, fail_reason: null,
     month: null, preview: [{ row: 2, full_name: 'Лидеров Лид', email: 'lead@itgri.ru' }],
     preview_fields: [{ key: 'row', label: 'Строка' }, { key: 'full_name', label: 'ФИО' },
       { key: 'email', label: 'Email' }],
     report: { pairs: null, to_deactivate: [], unit_heads: null, hr_events: null },
-    hr_events: null, ...extra,
+    hr_events: null, changes: null, settings: {}, settings_confirmed: false,
+    step: errors ? 'check' : 'settings', ...extra,
   }
+}
+
+const GRADE_ERROR = { row: 3, kind: 'grade', value: 'Кривой грейд', fio: 'Грейдов Грей',
+  email: 'grade@itgri.ru', error: 'неизвестный грейд «Кривой грейд»' }
+const POSITION_ERROR = { row: 4, kind: 'position', value: 'Продуктовый дизайнер',
+  fio: 'Новиков Ник', email: 'new@example.com', error: 'должность «Продуктовый дизайнер» отсутствует в справочнике должностей' }
+
+function directionOf(type = 'staff', extra: Partial<ImportDirection> = {}): ImportDirection {
+  return { type, title: type === 'staff' ? 'Кадровая матрица' : 'Светофор', template: type === 'staff',
+    loads: type === 'staff' ? 'Сотрудники: должности, грейды, подразделения' : 'Статусы светофора',
+    changes: type === 'staff' ? 'Создаёт и обновляет сотрудников' : 'Записывает показатели светофора',
+    draft_ttl_days: 30, drafts: 0, last: null, ...extra }
 }
 
 /** вход: права — списком */
@@ -109,528 +130,479 @@ async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-function button(w: ReturnType<typeof mount>, testid: string) {
+function el(w: ReturnType<typeof mount>, testid: string) {
   return w.find(`[data-testid="${testid}"]`)
 }
 
-/** вкладка — по подписи */
-function tab(w: ReturnType<typeof mount>, label: string) {
-  return w.findAll('[role="tab"]').find((t) => t.text().includes(label))!
-}
-
-function mountImports() {
-  return mount(ImportsView, MOUNT)
-}
-
-/** экран с выбранным типом; второй Select — тип файла, который проверят */
-async function pickType(w: ReturnType<typeof mount>, type = 'staff') {
-  w.findComponent(Select).vm.$emit('update:modelValue', type)
-  await settle()
-}
-
-/** выбранный файл проверен: черновик № 5 открыт */
-async function draftScreen(draft: ImportDraft = draftOf()) {
-  api.get.mockResolvedValue(draft)
-  const w = mountImports()
-  await pickType(w)
-  w.findComponent(FileControls).vm.$emit('select', FILE)
-  await settle(40)
-  return w
-}
+const wizard = (draft: ImportDraft) => mount(ImportWizard, { props: { draft }, ...MOUNT })
 
 enableAutoUnmount(afterEach)
 
 beforeEach(() => {
   vi.clearAllMocks()
   route.query = {}
+  route.params = { type: 'staff' }
+  route.path = '/imports/staff'
   ask.mockResolvedValue('')
-  signIn(['ROLE_C_IMPORT', 'ROLE_R_AUDIT', 'ROLE_U_SETTINGS'])
+  signIn(ADMIN)
   api.get.mockResolvedValue(draftOf())
+  api.directions.mockResolvedValue([directionOf(), directionOf('traffic')])
   // открытие черновика — переходом: адрес страницы меняется как в настоящем роутере
   pushMock.mockImplementation((arg: unknown) => {
     if (arg && typeof arg === 'object' && 'query' in arg) route.query = (arg as { query: Record<string, string> }).query
   })
+  replaceMock.mockImplementation((arg: unknown) => {
+    if (arg && typeof arg === 'object' && 'query' in arg) route.query = (arg as { query: Record<string, string> }).query
+  })
 })
 
-describe('Импорт данных — загрузка создаёт черновик, ничего не применяя', () => {
-  it('выбранный файл проверяется сразу: запрос с типом и файлом, черновик открывается по id и в адресе', async () => {
-    const w = mountImports()
-    expect(api.preview).not.toHaveBeenCalled()
-    expect(button(w, 'import-check').exists()).toBe(false)  // промежуточной кнопки нет
-    await pickType(w)
+describe('Импорт данных — хаб направлений', () => {
+  it('перечень направлений: ссылки на страницы, черновики и последний пакет; поиск', async () => {
+    api.directions.mockResolvedValue([
+      directionOf('staff', { drafts: 2, last: { id: 11, filename: 'staffing.xlsx', ready: true,
+        status: 'applied', status_label: 'Применён', created_at: AT, summary: '' } }),
+      directionOf('traffic')])
+    const w = mount(ImportsView, MOUNT)
+    await settle()
+    expect(api.directions).toHaveBeenCalledTimes(1)
+    const rows = w.findAll('[data-testid="imports-directions"] tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Кадровая матрица')
+    expect(rows[0].text()).toContain('Создаёт и обновляет сотрудников')
+    expect(el(w, 'import-direction-staff').attributes('data-to')).toBe('/imports/staff')
+    expect(el(w, 'import-direction-drafts-staff').text()).toBe('2')
+    expect(rows[0].text()).toContain('staffing.xlsx')
+    expect(rows[0].text()).toContain('Применён')
+    expect(rows[1].text()).not.toContain('Создаёт и обновляет сотрудников')
+    await w.find('[data-testid="imports-directions-q"]').setValue('светофор')
+    expect(w.findAll('[data-testid="imports-directions"] tbody tr')).toHaveLength(1)
+  })
+
+  it('«Продолжить» ведёт на страницу направления', async () => {
+    api.directions.mockResolvedValue([directionOf('staff', { drafts: 1 })])
+    const w = mount(ImportsView, MOUNT)
+    await settle()
+    const btn = el(w, 'import-direction-open-staff')
+    // действие строки — значок с подсказкой (стандарт таблиц): подписи нет, имя — aria-label
+    expect(btn.attributes('aria-label')).toBe('Продолжить')
+    expect(btn.text()).toBe('')
+    expect(btn.html()).toContain('pi-pencil')
+    await btn.trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/imports/staff')
+  })
+
+  it('прошлый адрес мастера /imports?draft=N — редирект на страницу направления пакета', async () => {
+    route.path = '/imports'
+    api.get.mockResolvedValue(draftOf({ type: 'traffic' }))
+    route.query = { draft: '5' }
+    mount(ImportsView, MOUNT)
+    await settle()
+    expect(replaceMock).toHaveBeenCalledWith({ path: '/imports/traffic', query: { draft: '5' } })
+  })
+})
+
+describe('Импорт данных — страница направления', () => {
+  async function screen() {
+    api.list.mockResolvedValue([
+      { ...draftOf({ id: 7 }), step: 'review' },
+      { id: 8, type: 'staff', filename: 'old.xlsx', status: 'expired', status_label: 'Истёк',
+        ready: false, rows_total: 3, rows_ok: 0, rows_errors: 0, summary: '', conflicts_count: 0,
+        created_at: AT, author_email: 'a@itgri.ru', step: 'closed' },
+      { id: 6, type: 'staff', filename: 'done.xlsx', status: 'applied', status_label: 'Применён',
+        ready: true, rows_total: 6, rows_ok: 6, rows_errors: 0, summary: 'загружено 6',
+        conflicts_count: 0, created_at: AT, author_email: 'a@itgri.ru', step: 'result' },
+    ])
+    const w = mount(ImportDirectionView, MOUNT)
+    await settle()
+    return w
+  }
+
+  it('заголовок и пояснение — из направления; загрузка файла: запрос с типом, черновик открывается по id', async () => {
+    const w = await screen()
+    expect(el(w, 'import-direction-title').text()).toBe('Кадровая матрица')
+    expect(el(w, 'import-direction-lead').text()).toContain('Сотрудники: должности')
+    expect(api.list).toHaveBeenCalledWith('staff')
     w.findComponent(FileControls).vm.$emit('select', FILE)
     await settle(40)
-    expect(api.preview).toHaveBeenCalledTimes(1)
-    expect(api.preview.mock.calls[0]!.slice(0, 2)).toEqual(['staff', FILE])
-    expect(api.apply).not.toHaveBeenCalled()
-    // черновик открыт: адрес ?draft=5, пакет прочитан по id, шапка называет черновик и файл
+    expect(api.preview).toHaveBeenCalledWith('staff', FILE, {})
     expect(pushMock).toHaveBeenCalledWith({ query: { draft: '5' } })
-    expect(api.get).toHaveBeenCalledWith(5)
-    expect(w.get('[data-testid="import-draft-title"]').text()).toContain('Черновик #5')
-    expect(w.get('[data-testid="import-draft-title"]').text()).toContain('Кадровая матрица — staffing.xlsx')
-    expect(w.get('[data-testid="import-status"]').text()).toBe('Черновик')
-    expect(w.get('[data-testid="import-verdict"]').text()).toBe('Проверка пройдена: строк — 6, ошибок нет.')
+  })
+
+  it('шаблон — только у кадровой матрицы: клик — запрос шаблона; у светофора шаблона нет и месяц — параметром', async () => {
+    const w = await screen()
+    expect(el(w, 'import-staff-template').exists()).toBe(true)
+    await el(w, 'import-staff-template').trigger('click')
+    expect(api.staffTemplate).toHaveBeenCalledTimes(1)
+    w.unmount()
+    route.params = { type: 'traffic' }
+    route.path = '/imports/traffic'
+    const t = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(t, 'import-staff-template').exists()).toBe(false)
+    expect(el(t, 'import-month').exists()).toBe(true)
+    await t.find('[data-testid="import-month"]').setValue('2026-07')
+    t.findComponent(FileControls).vm.$emit('select', FILE)
+    await settle(40)
+    expect(api.preview).toHaveBeenLastCalledWith('traffic', FILE, { month: '2026-07' })
   })
 
   it('файл не разобран — черновика нет, файл остаётся чипом; «Проверить файл» повторяет проверку', async () => {
-    api.preview.mockRejectedValueOnce(new Error('422'))
-    const w = mountImports()
-    await pickType(w)
+    api.preview.mockRejectedValueOnce(new Error('не удалось разобрать файл'))
+    const w = await screen()
     w.findComponent(FileControls).vm.$emit('select', FILE)
     await settle(40)
-    expect(w.find('[data-testid^="import-panel-"]').exists()).toBe(false)
     expect(pushMock).not.toHaveBeenCalled()
-    expect(button(w, 'import-check').exists()).toBe(true)
-    await button(w, 'import-check').trigger('click')
+    expect(el(w, 'import-check').exists()).toBe(true)
+    await el(w, 'import-check').trigger('click')
     await settle(40)
     expect(api.preview).toHaveBeenCalledTimes(2)
     expect(pushMock).toHaveBeenCalledWith({ query: { draft: '5' } })
-    expect(button(w, 'import-check').exists()).toBe(false)  // проверенный файл снят с чипа
   })
 
-  it('светофор — месячный тип: месяц уходит параметром проверки, если указан', async () => {
-    const w = mountImports()
-    await pickType(w, 'traffic')
-    await w.find('[data-testid="import-month"]').setValue('2026-07')
-    w.findComponent(FileControls).vm.$emit('select', new File(['x'], 'lights.xlsx'))
-    await settle(40)
-    expect(api.preview).toHaveBeenCalledWith('traffic', expect.any(File), { month: '2026-07' })
-  })
-
-  it('шаблон кадровой книги — только у кадровой матрицы; клик — запрос шаблона и сохранение файла', async () => {
-    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:staff')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-    const w = mountImports()
-    expect(button(w, 'import-staff-template').exists()).toBe(false)
-    await pickType(w, 'amt')
-    expect(button(w, 'import-staff-template').exists()).toBe(false)
-    await pickType(w, 'staff')
-    expect(button(w, 'import-staff-template').text()).toBe('Шаблон кадровой книги')
-    await button(w, 'import-staff-template').trigger('click')
+  it('черновики и пакеты — двумя вкладками: у черновика ступень и «Продолжить», у пакета итог', async () => {
+    const w = await screen()
+    const drafts = w.findAll('[data-testid="imports-drafts"] tbody tr')
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].text()).toContain('staffing.xlsx')
+    expect(drafts[0].text()).toContain('Что изменится')
+    // действия — значками: имя действия вынесено в aria-label
+    expect(el(w, 'import-open-7').attributes('aria-label')).toBe('Продолжить')
+    await el(w, 'import-open-7').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith({ query: { draft: '7' } })
+    // пакеты — по адресу ?tab=packages: заменой записи истории
+    const tabs = w.findAll('[role="tab"]')
+    await tabs.find((t) => t.text().includes('Пакеты'))!.trigger('click')
     await settle()
-    expect(api.staffTemplate).toHaveBeenCalledTimes(1)
-    expect(click.mock.instances[0]).toBeInstanceOf(HTMLAnchorElement)
-    expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('staff-template.xlsx')
-    create.mockRestore()
-    click.mockRestore()
+    expect(replaceMock).toHaveBeenCalledWith({ query: { draft: '7', tab: 'packages' } })
+    route.query = { tab: 'packages' }
+    await settle()
+    const rows = w.findAll('[data-testid="imports-history"] tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows.map((r) => r.text())).toEqual(expect.arrayContaining([
+      expect.stringContaining('Истёк'), expect.stringContaining('загружено 6')]))
+    expect(el(w, 'import-rebuild-8').exists()).toBe(true)
+    expect(el(w, 'import-rebuild-6').exists()).toBe(false)
+  })
+
+  it('пересборка истёкшего пакета: файл — с replace_of (настройки переносятся)', async () => {
+    const w = await screen()
+    route.query = { tab: 'packages' }
+    await settle()
+    await el(w, 'import-rebuild-8').trigger('click')
+    const input = w.find('[data-testid="import-rebuild-input"]')
+    Object.defineProperty(input.element, 'files', { value: [FILE_2], configurable: true })
+    await input.trigger('change')
+    await settle(40)
+    expect(api.preview).toHaveBeenCalledWith('staff', FILE_2, { replace_of: 8 })
+    expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'packages', draft: '5' } })
+  })
+
+  it('?draft=N — мастер открывается с пакетом по id', async () => {
+    route.query = { draft: '5' }
+    const w = mount(ImportDirectionView, MOUNT)
+    await settle(40)
+    expect(api.get).toHaveBeenCalledWith(5)
+    expect(w.findComponent(ImportWizard).exists()).toBe(true)
+    expect(el(w, 'import-panel-5').exists()).toBe(true)
   })
 })
 
-describe('Импорт данных — проверка черновика', () => {
-  it('неготовый черновик: ошибки — таблицей (строка, кто, причина), «Применить» заблокирован, файл ошибок выгружается', async () => {
-    const w = await draftScreen(draftOf({ ready: false, rows_ok: 0, rows_skipped: 0, conflicts: [
-      { row: 3, fio: 'Грейдов Грей', email: 'grade@itgri.ru', error: 'неизвестный грейд' }] }))
-    expect(w.get('[data-testid="import-verdict"]').text())
-      .toBe('Не готов к применению: ошибок проверки — 1. Исправьте файл и загрузите заново — этот черновик заменится.')
-    const table = w.get('[data-testid="import-conflicts"]').text()
-    // кого касается — человек и почта строкой файла
-    for (const text of ['Строка', 'Кого касается', 'Причина', '3', 'Грейдов Грей · grade@itgri.ru',
-      'неизвестный грейд']) {
-      expect(table).toContain(text)
-    }
-    expect(button(w, 'import-apply').attributes('disabled')).toBeDefined()
+describe('Мастер импорта — проверка', () => {
+  it('неготовый черновик: ошибки — таблицей (строка, кто, значение, причина), дальше проверки не пройти', async () => {
+    const d = draftOf({ conflicts: [GRADE_ERROR, POSITION_ERROR] })
+    const w = wizard(d)
+    await settle()
+    expect(el(w, 'import-verdict').text()).toContain('Не готов к применению: строк с ошибками — 2')
+    const table = el(w, 'import-conflicts')
+    expect(table.text()).toContain('Строка')
+    expect(table.text()).toContain('Грейдов Грей')
+    expect(table.text()).toContain('Кривой грейд')
+    expect(table.text()).toContain('неизвестный грейд')
+    // ступени дальше проверки закрыты; кнопка «дальше» тоже
+    const steps = w.findAll('[data-pc-name="step"]')
+    expect(steps.map((s) => s.attributes('data-p-disabled'))).toEqual(
+      ['false', 'true', 'true', 'true'])
+    expect(el(w, 'import-check-next').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="import-apply"]').attributes('disabled')).toBeDefined()
+    // поиск — по сотруднику, значению и причине
+    await w.find('[data-testid="import-conflicts-q"]').setValue('дизайнер')
+    expect(w.findAll('[data-testid="import-conflicts"] tbody tr')).toHaveLength(1)
+  })
 
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:errors')
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
-    await button(w, 'import-errors-file').trigger('click')
+  it('ошибка маппинга «должность вне справочника»: кнопка в строке создаёт должность и перепроверяет пакет без файла', async () => {
+    const ready = draftOf()
+    api.recheck.mockResolvedValue(ready)
+    const w = wizard(draftOf({ conflicts: [POSITION_ERROR] }))
+    await settle()
+    await el(w, 'import-conflict-add-position-0').trigger('click')
+    await settle()
+    expect(positions.create).toHaveBeenCalledWith('Продуктовый дизайнер')
+    expect(api.recheck).toHaveBeenCalledWith(5)
+    expect(w.emitted('changed')![0]).toEqual([ready])
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Должность добавлена в справочник' }))
+  })
+
+  it('без права импорта кнопки справочника нет; грейд — ссылкой на справочник грейдов', async () => {
+    const w = wizard(draftOf({ conflicts: [GRADE_ERROR, POSITION_ERROR] }))
+    await settle()
+    expect(el(w, 'import-conflict-add-position-1').exists()).toBe(true)
+    expect(el(w, 'import-conflict-grades-link').attributes('data-to')).toBe('/admin/dictionaries')
+    w.unmount()
+    signIn(['ROLE_R_AUDIT'])  // без права импорта справочник из мастера не пополняют
+    const plain = wizard(draftOf({ conflicts: [POSITION_ERROR] }))
+    await settle()
+    expect(plain.find('[data-testid^="import-conflict-add-position-"]').exists()).toBe(false)
+    expect(positions.create).not.toHaveBeenCalled()
+  })
+
+  it('без ошибок проверки — ступень говорит это прямо; распознанные строки — с подписями колонок', async () => {
+    const w = wizard(draftOf({ ready: false, step: 'check', settings_confirmed: false }))
+    await settle()
+    expect(el(w, 'import-check-clean').text()).toContain('Ошибок проверки нет')
+    const rows = el(w, 'import-rows')
+    expect(rows.text()).toContain('Лидеров Лид')
+    expect(rows.text()).toContain('lead@itgri.ru')
+    expect(w.find('[data-testid="import-conflicts"]').exists()).toBe(false)
+  })
+
+  it('пустой файл — не готов, вердикт говорит об этом прямо; на проверке ни одной строки', async () => {
+    const w = wizard(draftOf({ ready: false, rows_total: 0, rows_ok: 0, step: 'check' }))
+    await settle()
+    expect(el(w, 'import-verdict').text()).toContain('В файле нет строк для загрузки')
+    expect(w.find('[data-testid="import-conflicts"]').exists()).toBe(false)
+  })
+
+  it('«Скачать ошибки» — файл ошибок пакета сохраняется', async () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:errors')
+    const w = wizard(draftOf({ conflicts: [GRADE_ERROR] }))
+    await settle()
+    await el(w, 'import-errors-file').trigger('click')
     await settle()
     expect(api.errorsFile).toHaveBeenCalledWith(5)
-    expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe('errors-5.xlsx')
+    expect(create).toHaveBeenCalledTimes(1)
+    create.mockRestore()
   })
 
-  it('готовый с пропущенной строкой: вердикт называет, сколько применится и сколько пропущено', async () => {
-    const w = await draftScreen(draftOf({ conflicts: [
-      { row: 4, fio: 'Нет Такого', error: 'руководитель не найден' }] }))
-    expect(w.get('[data-testid="import-verdict"]').text())
-      .toBe('Готов к применению: будет применено 5 из 6 строк, пропущено 1 — причины на вкладке «Проверка».')
-    expect(button(w, 'import-apply').attributes('disabled')).toBeUndefined()
-  })
-
-  it('замечание строку не пропускает: применятся все строки, вердикт называет число замечаний', async () => {
-    const w = await draftScreen(draftOf({ conflicts: [
-      { row: 'lead@itgri.ru', email: 'lead@itgri.ru', error: 'руководитель не найден: nosuch@example.com' }] }))
-    expect(w.get('[data-testid="import-verdict"]').text())
-      .toBe('Готов к применению: будет применено 6 строк, с замечаниями — 1 — причины на вкладке «Проверка».')
-    expect(button(w, 'import-apply').attributes('disabled')).toBeUndefined()
-  })
-
-  it('пустой файл — не готов, вердикт говорит об этом прямо; на вкладке проверки ни одной строки', async () => {
-    const w = await draftScreen(draftOf({ ready: false, rows_total: 0, rows_ok: 0, rows_skipped: 0,
-      preview: [], preview_fields: [] }))
-    expect(w.get('[data-testid="import-verdict"]').text())
-      .toBe('В файле нет строк для загрузки — проверьте, что выбран нужный файл и лист.')
-    expect(w.get('[data-testid="import-check-clean"]').text()).toBe('В файле не распознано ни одной строки.')
-    expect(button(w, 'import-apply').attributes('disabled')).toBeDefined()
-  })
-
-  it('вкладка «Данные»: колонки — с подписями с сервера; пропущенная строка и строка с замечанием помечены', async () => {
-    const w = await draftScreen(draftOf({
-      preview: [{ row: 2, full_name: 'Лидеров Лид', email: 'lead@itgri.ru', levels: ['Отдел Y', 'Группа X'],
-        norms: { 'Младший': '3', 'Основной 1': '5' } },
-      { row: 3, full_name: 'Грейдов Грей', email: 'grade@itgri.ru', levels: ['Отдел Y'] },
-      { row: 4, full_name: 'Менеджеров Мен', email: 'mgr@itgri.ru', levels: [] }],
-      preview_fields: [{ key: 'row', label: 'Строка' }, { key: 'full_name', label: 'ФИО' },
-        { key: 'email', label: 'Email' }, { key: 'levels', label: 'Подразделение' },
-        { key: 'norms', label: 'Нормы' }],
-      conflicts: [{ row: 3, fio: 'Грейдов Грей', email: 'grade@itgri.ru', error: 'неизвестный грейд' },
-        { row: 'mgr@itgri.ru', error: 'руководитель не найден: nosuch@example.com' }] }))
-    await tab(w, 'Данные').trigger('click')
+  it('«Загрузить исправленный файл» — замена этого черновика: событие с файлом', async () => {
+    const w = wizard(draftOf({ conflicts: [GRADE_ERROR] }))
     await settle()
-    const table = w.get('[data-testid="import-rows"]')
-    expect(table.findAll('th').map((h) => h.text()))
-      .toEqual(['Строка', 'ФИО', 'Email', 'Подразделение', 'Нормы'])
-    expect(table.text()).toContain('Отдел Y / Группа X')  // путь подразделения — через « / »
-    expect(table.text()).toContain('Младший: 3 · Основной 1: 5')  // словарь — не сырым JSON
-    expect(table.findAll('.row-mark').map((m) => m.text()))
-      .toEqual(['пропущена', 'замечание'])  // третья и четвёртая строки файла
-  })
-
-  it('без ошибок проверки — вкладка проверки говорит это прямо', async () => {
-    const w = await draftScreen()
-    await tab(w, 'Проверка').trigger('click')
-    await settle()
-    expect(w.get('[data-testid="import-check-clean"]').text()).toBe('Ошибок проверки нет — все строки будут применены.')
+    w.findComponent(FileControls).vm.$emit('select', FILE_2)
+    expect(w.emitted('replace')![0]).toEqual([FILE_2])
   })
 })
 
-describe('Импорт данных — проверочный барьер', () => {
-  it('«Применить» всегда спрашивает: модалка называет, что применится и что пакет не откатывается; подтверждение — запрос с id',
-    async () => {
-      const w = await draftScreen()
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      expect(ask).toHaveBeenCalledTimes(1)
-      expect(ask.mock.calls[0]![0]).toMatchObject({ header: 'Применить пакет — Кадровая матрица?', okLabel: 'Применить' })
-      expect(ask.mock.calls[0]![0].message).toContain('Строки пакета: будет применено 6 строк.')
-      expect(ask.mock.calls[0]![0].message).toContain('После применения пакет не откатывается')
-      expect(api.apply).toHaveBeenCalledWith(5, {})
-    })
+describe('Мастер импорта — настройки', () => {
+  it('готовый черновик открывается на настройках; подтверждение сохраняет настройки на пакете и ведёт к обзору', async () => {
+    const reviewed = draftOf({ settings: { deactivate_missing: true }, settings_confirmed: true, step: 'review' })
+    api.saveSettings.mockResolvedValue(reviewed)
+    const w = wizard(draftOf({ report: { pairs: null, to_deactivate: [{ id: 3, full_name: 'Борисов Борис' }],
+      unit_heads: null, hr_events: null } }))
+    await settle()
+    expect(w.findAll('[data-pc-name="step"]')[1].attributes('data-p-disabled')).toBe('false')
+    expect(w.findAll('[data-pc-name="step"]')[2].attributes('data-p-disabled')).toBe('true')
+    expect(el(w, 'to-deactivate').text()).toContain('Нет в файле (останутся активными): Борисов Борис')
+    await w.find('#deactivate-missing').setValue(true)
+    expect(el(w, 'to-deactivate').text()).toContain('Будут деактивированы: Борисов Борис')
+    await el(w, 'import-settings-confirm').trigger('click')
+    await settle()
+    expect(api.saveSettings).toHaveBeenCalledWith(5, { deactivate_missing: true }, true)
+    expect(w.emitted('changed')![0]).toEqual([reviewed])
+  })
 
-  it('подтверждение пустой строкой (модалка без поля ввода) — запрос уходит; отмена — только null',
-    async () => {
-      const w = await draftScreen()
-      ask.mockResolvedValueOnce('')
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      expect(api.apply).toHaveBeenCalledWith(5, {})
-      ask.mockResolvedValueOnce(null)
-      api.apply.mockClear()
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      expect(api.apply).not.toHaveBeenCalled()
-    })
+  it('флаг деактивации есть только когда в файле кого-то нет; «назад» — к проверке', async () => {
+    const w = wizard(draftOf())
+    await settle()
+    expect(w.find('[data-testid="deactivate-missing"]').exists()).toBe(false)
+    expect(w.find('[data-testid="import-setting-deactivate"]').exists()).toBe(false)
+    await el(w, 'import-settings-back').trigger('click')
+    expect(w.findAll('[data-pc-name="step"]')[0].attributes('aria-current')).toBe('step')
+  })
+})
 
-  it('отмена в модалке — импорт не применяется', async () => {
-    const w = await draftScreen()
-    ask.mockResolvedValueOnce(null)
-    await button(w, 'import-apply').trigger('click')
+describe('Мастер импорта — что изменится и применение', () => {
+  const CHANGES = {
+    create: [{ row: 2, email: 'nina@example.com', fio: 'Новикова Нина', position: 'Тестировщик',
+      grade: 'Основной 2', unit: 'Отдел Z / Команда New' }],
+    update: [{ row: 3, id: 4, email: 'emp1@itgri.ru', fio: 'Алёшин Алёша',
+      fields: [{ field: 'Грейд', old: 'Основной 1', new: 'Основной 2' },
+        { field: 'Должность', old: 'Разработчик', new: 'Тестировщик' }] }],
+    deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'emp2@itgri.ru' }],
+    new_units: ['Отдел Z / Команда New'],
+  }
+
+  function reviewed(extra: Partial<ImportDraft> = {}) {
+    return draftOf({ settings: { deactivate_missing: true }, settings_confirmed: true, step: 'review',
+      changes: CHANGES, ready: true, ...extra })
+  }
+
+  it('обзор называет группы действий со списками: создать, изменить (что именно), подразделения', async () => {
+    const w = wizard(reviewed())
+    await settle()
+    expect(el(w, 'import-impact-note').text()).toContain('Применение создаст и обновит сотрудников')
+    const create = el(w, 'changes-create')
+    expect(create.text()).toContain('Создать сотрудников (1)')
+    expect(create.text()).toContain('Новикова Нина')
+    expect(create.text()).toContain('Отдел Z / Команда New')
+    const update = el(w, 'changes-update')
+    expect(update.text()).toContain('Изменить сотрудников (1)')
+    expect(update.text()).toContain('Грейд: Основной 1 → Основной 2')
+    expect(update.text()).toContain('Должность: Разработчик → Тестировщик')
+    expect(el(w, 'changes-update-link').attributes('data-to')).toBe('/staff/4')
+    expect(el(w, 'changes-new-units').text()).toContain('Отдел Z / Команда New')
+    // деактивация — только при включённой настройке
+    expect(el(w, 'changes-deactivate').text()).toContain('Деактивировать (1)')
+    expect(el(w, 'changes-deactivate').text()).toContain('Борисов Борис')
+    const off = wizard(reviewed({ settings: { deactivate_missing: false }, changes: { ...CHANGES, deactivate: [{ id: 3, fio: 'Борисов Борис', email: 'e' }] } }))
+    expect(off.find('[data-testid="changes-deactivate"]').exists()).toBe(false)
+  })
+
+  it('«Применить» всегда спрашивает: модалка называет, что применится и что пакет не откатывается; подтверждение — запрос с id', async () => {
+    const w = wizard(reviewed({ settings: { deactivate_missing: false }, changes: CHANGES }))
+    await settle()
+    expect(el(w, 'import-apply').attributes('disabled')).toBeUndefined()
+    await el(w, 'import-apply').trigger('click')
     await settle()
     expect(ask).toHaveBeenCalledTimes(1)
+    const options = ask.mock.calls[0][0]
+    expect(options.header).toContain('Применить пакет — Кадровая матрица')
+    expect(options.message).toContain('будет применено 6 строк')
+    expect(options.message).toContain('Создать сотрудников: 1, изменить: 1')
+    expect(options.message).toContain('не откатывается')
+    expect(api.apply).toHaveBeenCalledWith(5)
+    expect(w.emitted('changed')).toBeTruthy()
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Пакет применён' }))
+  })
+
+  it('отмена в модалке — импорт не применяется', async () => {
+    ask.mockResolvedValue(null)
+    const w = wizard(reviewed({ settings: { deactivate_missing: false } }))
+    await settle()
+    await el(w, 'import-apply').trigger('click')
+    await settle()
     expect(api.apply).not.toHaveBeenCalled()
   })
 
-  it('после применения пакет перечитан: статус «Применён», сколько применено и пропущено', async () => {
-    const w = await draftScreen()
-    api.apply.mockResolvedValueOnce({ summary: 'Кадровая матрица: загружено 5' })
-    api.get.mockResolvedValue(draftOf({ status: 'applied', status_label: 'Применён',
-      applied_at: AT, conflicts: [{ row: 4, fio: 'Нет Такого', error: 'руководитель не найден' }] }))
-    await button(w, 'import-apply').trigger('click')
+  it('настройка деактивации включена — модалка называет объект действия списком со ссылками, запрос уходит', async () => {
+    const w = wizard(reviewed({ report: { pairs: null, unit_heads: null, hr_events: null,
+      to_deactivate: [{ id: 3, full_name: 'Борисов Борис' }] } }))
     await settle()
-    expect(api.get).toHaveBeenCalledTimes(2)
-    expect(w.get('[data-testid="import-status"]').text()).toBe('Применён')
-    expect(w.get('[data-testid="import-verdict"]').text())
-      .toBe('Пакет применён: применено 5 из 6 строк, пропущено 1 — причины на вкладке «Проверка», файл ошибок — кнопкой там же.')
-    expect(toastAdd).toHaveBeenCalledWith({ severity: 'success', summary: 'Пакет применён',
-      detail: 'Кадровая матрица: загружено 5', life: 8000 })
-    // применённый пакет — без действий: применить повторно нельзя
-    expect(button(w, 'import-apply').exists()).toBe(false)
-    expect(button(w, 'import-delete').exists()).toBe(false)
+    await el(w, 'import-apply').trigger('click')
+    await settle()
+    const options = ask.mock.calls[0][0]
+    expect(options.header).toContain('деактивацией отсутствующих')
+    expect(options.okLabel).toBe('Деактивировать')
+    expect(options.details![0].label).toBe('Деактивируются (1):')
+    expect(options.details![0].items[0]).toEqual({ label: 'Борисов Борис', to: '/staff/3' })
+    expect(api.apply).toHaveBeenCalledWith(5)
   })
 
-  it('отказ применения — пакет перечитан в «Ошибка применения» с причиной; ошибки API не тостятся повторно',
-    async () => {
-      const w = await draftScreen()
-      api.apply.mockRejectedValueOnce(new Error('409'))
-      api.get.mockResolvedValue(draftOf({ status: 'failed', status_label: 'Ошибка применения',
-        fail_reason: 'ValueError: кривой грейд' }))
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      expect(api.get).toHaveBeenCalledTimes(2)
-      const verdict = w.get('[data-testid="import-verdict"]').text()
-      expect(verdict).toContain('изменения откатаны целиком')
-      expect(verdict).toContain('ValueError: кривой грейд')
-      expect(toastAdd).not.toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }))
-    })
-})
-
-describe('Импорт данных — исправление и удаление черновика', () => {
-  it('новый файл того же типа заменяет открытый черновик: запрос с replace_of', async () => {
-    const w = await draftScreen()
-    expect(api.preview.mock.calls[0]![2]).toEqual({})
-    w.findComponent(FileControls).vm.$emit('select', FILE_2)
-    await settle(40)
-    expect(api.preview).toHaveBeenLastCalledWith('staff', FILE_2, { replace_of: 5 })
-    // замена — заменой записи истории: заменённый черновик удалён, «назад» из нового
-    // ведёт к списку, а не к мёртвой ссылке на прежний
-    expect(replaceMock).toHaveBeenLastCalledWith({ query: { draft: '5' } })
-    expect(pushMock).toHaveBeenCalledTimes(1)  // только открытие первого черновика
+  it('отказ применения — пакет перечитан; ошибки API не тостятся повторно', async () => {
+    api.apply.mockRejectedValueOnce(new Error('применение не удалось'))
+    const w = wizard(reviewed({ settings: { deactivate_missing: false } }))
+    await settle()
+    await el(w, 'import-apply').trigger('click')
+    await settle()
+    expect(w.emitted('changed')).toBeTruthy()
+    expect(toastAdd).not.toHaveBeenCalled()
   })
 
-  it('«Загрузить исправленный файл» из черновика — замена этого черновика; файл другого типа — новый черновик',
-    async () => {
-      const w = await draftScreen()
-      // второй блок файлов на странице — в панели черновика
-      w.findAllComponents(FileControls)[1]!.vm.$emit('select', FILE_2)
-      await settle(40)
-      expect(api.preview).toHaveBeenLastCalledWith('staff', FILE_2, { replace_of: 5 })
-
-      await pickType(w, 'amt')
-      w.findAllComponents(FileControls)[0]!.vm.$emit('select', new File(['z'], 'amt.xlsx'))
-      await settle(40)
-      expect(api.preview).toHaveBeenLastCalledWith('amt', expect.any(File), {})
-      // другой тип — новый черновик: своя запись истории
-      expect(pushMock).toHaveBeenCalledTimes(2)
-    })
-})
-
-describe('Импорт данных — деактивация отсутствующих в кадровой матрице', () => {
-  const WITH_ABSENT = { report: { pairs: null, unit_heads: null, hr_events: null,
-    to_deactivate: [{ id: 4, full_name: 'Ковалёв Тимур' }] } }
-
-  it('флаг есть только у кадровой матрицы и только когда в файле кого-то нет; черновик называет отсутствующих',
-    async () => {
-      const w = await draftScreen()
-      expect(w.find('[data-testid="deactivate-missing"]').exists()).toBe(false)
-      const w2 = await draftScreen({ ...draftOf(), ...WITH_ABSENT })
-      // флаг выключен — отсутствующие названы, но останутся активными
-      const line = w2.get('[data-testid="to-deactivate"]')
-      expect(line.text()).toContain('Нет в файле (останутся активными): Ковалёв Тимур')
-      w2.findComponent(Checkbox).vm.$emit('update:modelValue', true)
-      await settle()
-      expect(line.text()).toContain('Будут деактивированы: Ковалёв Тимур')
-      expect(api.apply).not.toHaveBeenCalled()
-    })
-
-  it('применение с флагом — модалка с объектом действия, запрос уходит с deactivate_missing', async () => {
-    const w = await draftScreen({ ...draftOf(), ...WITH_ABSENT })
-    w.findComponent(Checkbox).vm.$emit('update:modelValue', true)
+  it('возврат из обзора — к настройкам; назад к проверке', async () => {
+    const w = wizard(reviewed({ settings: { deactivate_missing: false } }))
     await settle()
-    await button(w, 'import-apply').trigger('click')
-    await settle()
-    expect(ask).toHaveBeenCalledTimes(1)
-    expect(ask.mock.calls[0]![0]).toMatchObject({ header: 'Деактивировать отсутствующих?',
-      okLabel: 'Деактивировать', danger: true })
-    // объект действия — общим блоком «детали»: карточка сотрудника — переходом
-    expect(ask.mock.calls[0]![0].details).toEqual([{ label: 'Деактивируются (1):',
-      allTo: '/staff?ids=4', items: [{ label: 'Ковалёв Тимур', to: '/staff/4' }] }])
-    expect(api.apply).toHaveBeenCalledWith(5, { deactivate_missing: true })
-  })
-
-  it('среди деактивируемых ответственный за оценку — модалка объясняет, что будет с его сторонами и заданиями',
-    async () => {
-      // change competency-assessor-reconfirmation: подтверждённые им стороны уходят на
-      // повторное подтверждение, открытые задания отменяются — до нажатия, со ссылками
-      const w = await draftScreen({ ...draftOf(), report: { pairs: null, unit_heads: null, hr_events: null,
-        to_deactivate: [
-          { id: 4, full_name: 'Ковалёв Тимур' },
-          { id: 6, full_name: 'Логинов Пётр', assessor: { types: ['soft'], confirmed_sides: 2,
-            confirmed_sides_employees: [7, 8], open_assignments: 1, open_assignments_employees: [9] } }] } })
-      w.findComponent(Checkbox).vm.$emit('update:modelValue', true)
-      await settle()
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      const question = ask.mock.calls[0]![0]
-      expect(question.message).toContain('Ответственные за оценку: Логинов Пётр — '
-        + 'подтверждённые им стороны (2) уйдут на повторное подтверждение, оценки сохранены; '
-        + 'открытые задания оценки (1) отменятся.')
-      expect(question.details).toEqual([
-        { label: 'Деактивируются (2):', allTo: '/staff?ids=4,6',
-          items: [{ label: 'Ковалёв Тимур', to: '/staff/4' }, { label: 'Логинов Пётр', to: '/staff/6' }] },
-        { label: 'Ответственные за оценку:', allTo: undefined,
-          items: [{ label: 'Логинов Пётр — soft: сторон на повторное подтверждение 2, заданий 1',
-            to: '/staff/6' }] },
-        { label: 'Сотрудники сессий, которых затронет (3):', allTo: undefined,
-          items: [{ label: 'открыть этих сотрудников →', to: '/staff?ids=7,8,9' }] },
-      ])
-      expect(api.apply).toHaveBeenCalledWith(5, { deactivate_missing: true })
-    })
-
-  it('несколько ответственных — «ими»; без сторон и заданий — сказано прямо, «у них нет»', async () => {
-    const noImpact = { confirmed_sides: 0, confirmed_sides_employees: [], open_assignments: 0,
-      open_assignments_employees: [] }
-    const w = await draftScreen({ ...draftOf(), report: { pairs: null, unit_heads: null, hr_events: null,
-      to_deactivate: [
-        { id: 4, full_name: 'Ковалёв Тимур', assessor: { types: ['hard'], ...noImpact } },
-        { id: 6, full_name: 'Логинов Пётр', assessor: { types: ['soft'], ...noImpact } }] } })
-    w.findComponent(Checkbox).vm.$emit('update:modelValue', true)
-    await settle()
-    await button(w, 'import-apply').trigger('click')
-    await settle()
-    expect(ask.mock.calls[0]![0].message).toContain('Ответственные за оценку: Ковалёв Тимур, Логинов Пётр — '
-      + 'подтверждённых ими сторон в открытых сессиях нет; открытых заданий оценки у них нет.')
+    await el(w, 'import-review-back').trigger('click')
+    expect(w.findAll('[data-pc-name="step"]')[1].attributes('aria-current')).toBe('step')
   })
 })
 
-describe('Импорт данных — удаление черновика', () => {
-  it('«Удалить черновик» — модалка → запрос remove с id → панель закрыта', async () => {
-    const w = await draftScreen()
-    await button(w, 'import-delete').trigger('click')
+describe('Мастер импорта — закрытые пакеты', () => {
+  it('применённый: открывается на результате, итог и ссылки; без действий черновика', async () => {
+    const w = wizard(draftOf({ status: 'applied', status_label: 'Применён', applied_at: AT, rows_ok: 6,
+      summary: 'Кадровая матрица: загружено 6, деактивировано 1', step: 'result',
+      hr_events: { events: [], pending: 0 } as unknown as HrEvents }))
     await settle()
-    expect(ask).toHaveBeenCalledTimes(1)
-    expect(ask.mock.calls[0]![0]).toMatchObject({ header: 'Удалить черновик #5?', okLabel: 'Удалить', danger: true })
+    expect(el(w, 'import-verdict').text()).toContain('Пакет применён: применено 6 строк')
+    expect(el(w, 'import-result-summary').text()).toContain('загружено 6')
+    expect(el(w, 'import-result-card').attributes('data-to')).toBe('/admin/incoming/5')
+    expect(w.find('[data-testid="import-apply"]').exists()).toBe(false)
+    expect(w.find('[data-testid="import-delete"]').exists()).toBe(false)
+    await el(w, 'import-result-done').trigger('click')
+    expect(backMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('ошибка применения: причина названа; истёкший: срок назван, действий нет', async () => {
+    const failed = wizard(draftOf({ status: 'failed', status_label: 'Ошибка применения', fail_reason: 'взрыв' }))
+    await settle()
+    expect(el(failed, 'import-verdict').text()).toContain('взрыв')
+    expect(failed.find('[data-testid="import-apply"]').exists()).toBe(false)
+    failed.unmount()
+    const expired = wizard(draftOf({ status: 'expired', status_label: 'Истёк', ready: false, step: 'closed' }))
+    await settle()
+    expect(el(expired, 'import-verdict').text()).toContain('Срок черновика истёк')
+    expect(expired.find('[data-testid="import-delete"]').exists()).toBe(false)
+  })
+
+  it('«Удалить черновик» — модалка → запрос remove с id → событие removed; отмена — без запроса', async () => {
+    const w = wizard(draftOf())
+    await settle()
+    await el(w, 'import-delete').trigger('click')
+    await settle()
+    expect(ask.mock.calls[0][0].header).toBe('Удалить черновик #5?')
     expect(api.remove).toHaveBeenCalledWith(5)
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Черновик удалён' }))
-    // по прямой ссылке (истории нет) — возврат к странице без черновика
-    expect(pushMock).toHaveBeenCalledWith('/imports')
-  })
-
-  it('отмена — без запроса, панель на месте', async () => {
-    const w = await draftScreen()
-    ask.mockResolvedValueOnce(null)
-    await button(w, 'import-delete').trigger('click')
+    expect(w.emitted('removed')).toBeTruthy()
+    w.unmount()
+    ask.mockResolvedValue(null)
+    const kept = wizard(draftOf())
     await settle()
-    expect(api.remove).not.toHaveBeenCalled()
-    expect(w.find('[data-testid="import-panel-5"]').exists()).toBe(true)
+    await el(kept, 'import-delete').trigger('click')
+    await settle()
+    expect(api.remove).toHaveBeenCalledTimes(1)
   })
 })
 
-// change org-unit-heads: черновик называет последствия для руководителей подразделений
-describe('Импорт данных — руководители подразделений в черновике', () => {
-  const withHeads = (unitHeads: UnitHeadsPreview) => ({ ...draftOf(), report: {
-    pairs: null, to_deactivate: [], hr_events: null, unit_heads: unitHeads } })
+describe('Мастер импорта — руководители подразделений и кадровые события', () => {
+  const UNIT_HEADS: UnitHeadsPreview = {
+    set: [{ path: 'Отдел Y', source: 'derived', employee_id: 1, employee_name: 'Отделов Олег' }],
+    clears_manual: [{ path: 'Отдел Y', former_employee_name: 'Отделов Олег', new_employee_name: 'Тимлидов Тимур', new_source: 'derived' }],
+    unresolved: [{ path: 'Отдел Y / Группа Z', reason: 'у сотрудников не указан линейный руководитель' }],
+    managers_filled: [{ employee_id: 2, employee_name: 'Диспетчерова Дарья', manager_id: 1, manager_name: 'Отделов Олег' }],
+  }
+  const EVENT: HrEvent = { kind: 'manager_changed', employee_id: 3, employee_name: 'Борисов Борис',
+    old_manager_name: 'Лидеров Лид', new_manager_name: 'Отделов Олег', effects: [] } as unknown as HrEvent
 
-  it('пакет меняет руководителей — блок называет поставленных, снятие назначений, невыведенные с причиной и достройки',
-    async () => {
-      const w = await draftScreen(withHeads({
-        set: [{ path: 'Разработка / Backend', source: 'package', employee_id: 11, employee_name: 'Сидоров Сидор' },
-          { path: 'Разработка / QA', source: 'derived', employee_id: 12, employee_name: 'Петров Пётр' }],
-        clears_manual: [{ path: 'Разработка / Mobile', former_employee_name: 'Иванов Иван',
-          new_employee_name: 'Логинов Пётр', new_source: 'derived' }],
-        unresolved: [{ path: 'Разработка / Data', reason: 'разные линейные руководители сотрудников: А, Б' }],
-        managers_filled: [{ employee_id: 21, employee_name: 'Один', manager_id: 11, manager_name: 'Сидоров Сидор' },
-          { employee_id: 22, employee_name: 'Два', manager_id: 12, manager_name: 'Петров Пётр' },
-          { employee_id: 23, employee_name: 'Три', manager_id: 12, manager_name: 'Петров Пётр' }],
-      }))
-      const block = w.get('[data-testid="unit-heads-preview"]')
-      expect(block.text()).toContain('Руководители подразделений')
-      expect(w.get('[data-testid="unit-heads-set"]').text()).toBe('Станут руководителями (2):')
-      expect([...block.findAll('[data-testid="unit-heads-set"] + ul li')].map((li) => li.text()))
-        .toEqual(['Разработка / Backend — Сидоров Сидор (из книги)', 'Разработка / QA — Петров Пётр (выведен)'])
-      expect(block.text()).toContain('Назначения у нас снимутся (1):')
-      expect(block.text()).toContain('Разработка / Mobile: Иванов Иван → Логинов Пётр (выведен)')
-      expect(block.text()).toContain('Руководителя не будет (1):')
-      expect(block.text()).toContain('Разработка / Data — разные линейные руководители сотрудников: А, Б')
-      expect(w.get('[data-testid="unit-heads-filled"]').text())
-        .toBe('Линейный руководитель достроится по подразделению: 3 сотрудникам.')
-    })
+  function reviewed(report: ImportDraft['report']) {
+    return draftOf({ settings: { deactivate_missing: false }, settings_confirmed: true, step: 'review', report })
+  }
 
-  it('одна достройка — «сотруднику»; нечего менять — блока нет', async () => {
-    const w = await draftScreen(withHeads({ set: [], clears_manual: [], unresolved: [], managers_filled: [
-      { employee_id: 21, employee_name: 'Один', manager_id: 11, manager_name: 'Сидоров Сидор' }] }))
-    expect(w.get('[data-testid="unit-heads-filled"]').text())
-      .toBe('Линейный руководитель достроится по подразделению: 1 сотруднику.')
-    expect(w.find('[data-testid="unit-heads-set"]').exists()).toBe(false)
+  it('пакет меняет руководителей — блок называет поставленных, снятие назначений, невыведенные с причиной и достройки', async () => {
+    const w = wizard(reviewed({ pairs: null, to_deactivate: [], unit_heads: UNIT_HEADS, hr_events: null }))
+    await settle()
+    expect(el(w, 'unit-heads-set').text()).toBe('Станут руководителями (1):')
+    expect(el(w, 'unit-heads-preview').text()).toContain('Отдел Y — Отделов Олег (выведен)')
+    expect(el(w, 'unit-heads-clears').text()).toBe('Назначения у нас снимутся (1):')
+    expect(el(w, 'unit-heads-unresolved').text()).toBe('Руководителя не будет (1):')
+    expect(el(w, 'unit-heads-filled').text()).toContain('1 сотруднику')
   })
-})
 
-describe('Импорт данных — кадровые события в черновике', () => {
-  const ref = (entity_id: number, employee_id: number, title: string) =>
-    ({ entity_type: 'assessment_session', entity_id, employee_id, title })
-  const EVENTS: HrEvent[] = [
-    { kind: 'deactivated', employee_id: 4, employee_name: 'Ковалёв Тимур', old_manager_id: 2,
-      old_manager_name: 'Самородский И.', new_manager_id: null, new_manager_name: '', effects: [
-        { place: 'subject_sessions', place_title: 'Сессии деактивированного', mode: 'manual',
-          status: 'decision', count: 2, summary: 'Аннулированы: 2 сессии',
-          refs: [ref(9, 4, 'Ковалёв Тимур — сессия #9')], decision_id: 5, result: null }] },
-    { kind: 'manager_changed', employee_id: 3, employee_name: 'Дзюба Антон', old_manager_id: 4,
-      old_manager_name: 'Ковалёв Тимур', new_manager_id: 2, new_manager_name: 'Самородский И.',
-      effects: [
-        { place: 'approver', place_title: 'Утверждающий сессии', mode: 'auto', status: 'auto',
-          count: 1, summary: 'Утверждающий переназначен: 1 сессия', refs: [], decision_id: null,
-          result: { sessions: [7] } }] },
-  ]
-  const withHr = (hr: HrEvents | null, absent = false) => ({ ...draftOf(), report: {
-    pairs: null, unit_heads: null, hr_events: hr,
-    to_deactivate: absent ? [{ id: 4, full_name: 'Ковалёв Тимур' }] : [] } })
-
-  it('пакет без событий — блока нет', async () => {
-    const w = await draftScreen(withHr(null, true))
+  it('нечего менять — блока руководителей и событий нет', async () => {
+    const w = wizard(reviewed({ pairs: null, to_deactivate: [],
+      unit_heads: { set: [], clears_manual: [], unresolved: [], managers_filled: [] }, hr_events: null }))
+    await settle()
+    expect(w.find('[data-testid="unit-heads-preview"]').exists()).toBe(false)
     expect(w.find('[data-testid="hr-preview"]').exists()).toBe(false)
   })
 
-  it('смена руководителя — всегда; деактивация — только когда пакет пойдёт с деактивацией отсутствующих',
-    async () => {
-      const w = await draftScreen(withHr({ events: EVENTS, pending: 1 }, true))
-      const block = () => w.find('[data-testid="hr-preview"]')
-      expect(block().text()).toContain('Дзюба Антон')
-      expect(w.find('[data-testid="hr-event-deactivated"]').exists()).toBe(false)
-      w.findComponent(Checkbox).vm.$emit('update:modelValue', true)
-      await settle()
-      expect(w.find('[data-testid="hr-event-deactivated"]').text()).toContain('Ковалёв Тимур')
-      expect(w.find('[data-testid="hr-events-pending"]').text()).toContain('ждёт решений: 1')
-      // что не сделается само и где это смотреть — ссылками: решения, пакеты
-      expect(w.find('[data-testid="hr-decisions-link"]').attributes('data-to')).toBe('/admin/hr-decisions')
-      expect(w.find('[data-testid="hr-incoming-link"]').attributes('data-to')).toBe('/admin/incoming')
-      // модалка применения считает автоматические места и ждущие решения
-      await button(w, 'import-apply').trigger('click')
-      await settle()
-      expect(ask.mock.calls[0]![0].header).toBe('Деактивировать отсутствующих?')
-    })
-
-  it('ссылки на разделы — только тому, кто их видит', async () => {
-    signIn(['ROLE_C_IMPORT'])
-    const w = await draftScreen(withHr({ events: EVENTS, pending: 1 }))
-    expect(w.find('[data-testid="hr-preview"]').exists()).toBe(true)
-    expect(w.find('[data-testid="hr-incoming-link"]').exists()).toBe(false)
-    expect(w.find('[data-testid="hr-decisions-link"]').exists()).toBe(false)
-  })
-})
-
-describe('Импорт данных — история импортов', () => {
-  const HISTORY = [
-    draftOf({ id: 12, status: 'applied', status_label: 'Применён', rows_ok: 6 }),
-    draftOf({ id: 11, type: 'amt', filename: 'amt.xlsx', status: 'draft', status_label: 'Черновик',
-      rows_total: 40, conflicts_count: 1 }),
-    draftOf({ id: 10, status: 'failed', status_label: 'Ошибка применения' }),
-  ]
-
-  it('вкладка из адреса: статусы словами, строки, ошибки; открыть — черновик по id в адресе', async () => {
-    api.list.mockResolvedValue(HISTORY)
-    route.query = { tab: 'history' }
-    const w = mountImports()
+  it('смена руководителя — всегда; деактивация — только когда настройка деактивации включена', async () => {
+    const deactivated = { ...EVENT, kind: 'deactivated' } as HrEvent
+    const report = { pairs: null, to_deactivate: [], unit_heads: null,
+      hr_events: { events: [EVENT, deactivated], pending: 0 } as unknown as HrEvents }
+    const off = wizard(reviewed(report))
     await settle()
-    const table = w.get('[data-testid="imports-history"]').text()
-    for (const text of ['Применён', 'Черновик', 'Ошибка применения', '6/6', 'Кадровая матрица',
-      'АМТ-справочник']) {
-      expect(table).toContain(text)
-    }
-    // один раздел — одна таблица: таблица истории на своей вкладке, формы загрузки нет
-    expect(w.findAll('.p-datatable')).toHaveLength(1)
-    expect(button(w, 'import-upload').exists()).toBe(false)
-    await button(w, 'import-open-11').trigger('click')
-    expect(pushMock).toHaveBeenCalledWith({ query: { draft: '11' } })
-  })
-
-  it('переключение вкладок — заменой записи истории; фильтры — по типу и статусу', async () => {
-    api.list.mockResolvedValue(HISTORY)
-    replaceMock.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
-    const w = mountImports()
+    expect(off.findAll('[data-testid="hr-event-manager_changed"]')).toHaveLength(1)
+    expect(off.find('[data-testid="hr-event-deactivated"]').exists()).toBe(false)
+    off.unmount()
+    const on = wizard({ ...reviewed({ ...report, to_deactivate: [{ id: 3, full_name: 'Борисов Борис' }] }),
+      settings: { deactivate_missing: true } })
     await settle()
-    await tab(w, 'История импортов').trigger('click')
-    await settle()
-    expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'history' } })
-    const rows = () => w.findAll('[data-testid^="import-open-"]').map((x) => x.attributes('data-testid'))
-    expect(rows()).toEqual(['import-open-12', 'import-open-11', 'import-open-10'])
-    // форма загрузки размонтирована (lazy): на вкладке только два селекта фильтров
-    const selects = w.findAllComponents(Select)
-    expect(selects).toHaveLength(2)
-    selects[1]!.vm.$emit('update:modelValue', 'draft')
-    await settle()
-    expect(rows()).toEqual(['import-open-11'])
-    await tab(w, 'Загрузка').trigger('click')
-    await settle()
-    expect(replaceMock).toHaveBeenLastCalledWith({ query: {} })
+    expect(on.findAll('[data-testid="hr-event-deactivated"]')).toHaveLength(1)
   })
 })

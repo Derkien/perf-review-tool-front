@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 
@@ -10,13 +11,34 @@ export const USERS = {
   lineManager: { email: 'loginov_p_a@itgri.ru', role: 'line-manager' },
 }
 
+type StaffPreview = { batch_id: number; hr_events: { events: unknown[]; pending: number } | null }
+
+/** Штатный импорт кадровой книги через API (файл из e2e/fixtures); ответ предпросмотра.
+ *  Деактивация отсутствующих — настройка пакета: apply параметров не принимает. */
+export async function importStaffBook(r: APIRequestContext, auth: { Authorization: string }, file: string,
+                                      deactivateMissing = false): Promise<StaffPreview> {
+  const preview = await r.post('/api/v1/imports/staff/preview', { headers: auth,
+    multipart: { file: { name: file, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                         buffer: readFileSync(`e2e/fixtures/${file}`) } } })
+  expect(preview.status(), `staff preview ${file}: ${await preview.text()}`).toBe(200)
+  const body = (await preview.json()) as StaffPreview
+  if (deactivateMissing) {
+    const saved = await r.patch(`/api/v1/imports/${body.batch_id}/settings`, { headers: auth,
+      data: { values: { deactivate_missing: true }, confirmed: true } })
+    expect(saved.status(), `staff settings ${file}: ${await saved.text()}`).toBe(200)
+  }
+  const applied = await r.post(`/api/v1/imports/${body.batch_id}/apply`, { headers: auth })
+  expect(applied.status(), `staff apply ${file}: ${await applied.text()}`).toBe(200)
+  return body
+}
+
 /**
  * Логин через dev-режим без UI: dev-token + me кладём в localStorage
  * (тот же контракт, что у auth.devLogin из LoginView).
  */
-export async function login(page: Page, user: { email: string; role: string }) {
+export async function login(page: Page, user: { email: string; role: string; external?: boolean }) {
   const tokenResp = await page.request.post('/api/v1/auth/dev-token', {
-    data: { email: user.email, role: user.role },
+    data: { email: user.email, role: user.role, ...(user.external ? { external: true } : {}) },
   })
   if (!tokenResp.ok()) throw new Error(`dev-token ${user.email}: HTTP ${tokenResp.status()}`)
   const { access_token } = (await tokenResp.json()) as { access_token: string }
@@ -52,8 +74,10 @@ export async function adminAuth(r: Page | APIRequestContext): Promise<{ Authoriz
   return { Authorization: `Bearer ${access_token}` }
 }
 
-/** Заголовки произвольного пользователя (dev-token) — без захода в UI. */
-export async function userAuth(r: Page | APIRequestContext, user: { email: string; role: string }) {
+/** Заголовки произвольного пользователя (dev-token) — без захода в UI. external —
+ *  смена роли «как из внешнего IdP» (без пересчёта сторон): эмуляция для сцен «роль снята». */
+export async function userAuth(r: Page | APIRequestContext,
+                               user: { email: string; role: string; external?: boolean }) {
   const req = 'request' in r ? r.request : r
   const resp = await req.post('/api/v1/auth/dev-token', { data: user })
   const { access_token } = (await resp.json()) as { access_token: string }

@@ -17,8 +17,9 @@ import { SidePermissionDialog } from './pages/SidePermissionDialog'
  * Исполнитель по разрешению администратора (change competency-assessor-exception) —
  * путь заказчика на эфемерном e2e-стеке.
  *
- * 5.1: исполнителю снята роль (вход с ролью employee — как смена роли извне: строка
- * users меняется при входе, синхронизации сторон нет) → сторона «под угрозой срыва»
+ * 5.1: исполнителю снята роль (вход с ролью employee и флагом external — эмуляция
+ * смены роли внешним IdP: строка users меняется, синхронизации сторон нет) → сторона
+ * «под угрозой срыва»
  * и ждёт решения → блок сессий открыт — администратору уведомление → ссылка ведёт
  * в карточку на подсвеченное решение → «Оставить на этой сессии» с причиной →
  * в хабе исполнителя метка «по разрешению», в разметке плашка → отметки и
@@ -37,8 +38,9 @@ import { SidePermissionDialog } from './pages/SidePermissionDialog'
  */
 const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
 const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }
-/** роль учётки снялась извне: тот же человек входит с ролью employee */
-const NO_RIGHT = { email: 'loginov_p_a@itgri.ru', role: 'employee' }
+/** роль учётки снялась извне: тот же человек входит с ролью employee (external —
+ *  смена роли без пересчёта сторон, как из внешнего IdP) */
+const NO_RIGHT = { email: 'loginov_p_a@itgri.ru', role: 'employee', external: true }
 const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }  // способный запасной
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }  // сид реестра
 /** ответственный hard демо-мира: сессии Дзюбы идут по hard и soft — роль hard-

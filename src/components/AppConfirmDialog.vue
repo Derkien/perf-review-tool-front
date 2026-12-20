@@ -47,7 +47,7 @@ const { state } = useAppConfirm()
 const draft = ref('')
 
 function resetDraft() {
-  draft.value = ''
+  draft.value = state.value?.inputValue || ''
 }
 
 function onOk() {

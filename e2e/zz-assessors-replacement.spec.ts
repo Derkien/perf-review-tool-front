@@ -150,15 +150,19 @@ test('деактивация ответственного: сессия под �
     await expect(deactivateDialog).toBeHidden()
     // вернулись к применению: предпросмотр и модалка — заново
     await imports.open()
-    await imports.previewStaff('staff-org-seed-without-kovalev.xlsx')
+    const draftId = await imports.previewStaff('staff-org-seed-without-kovalev.xlsx')
+    // деактивация — настройка пакета (ступень «Настройки»): сохраняется до применения
+    const saving = page.waitForResponse((res) => res.request().method() === 'PATCH'
+      && res.url().includes(`/imports/${draftId}/settings`))
     await imports.enableDeactivation()
+    const savedSettings = await saving
+    expect((await savedSettings.json()).settings.deactivate_missing).toBe(true)
     await imports.openApply()
     const applying = page.waitForResponse((r) => r.request().method() === 'POST'
       && r.url().includes('/api/v1/imports/') && r.url().includes('/apply'))
     await deactivateDialog.getByRole('button', { name: 'Деактивировать' }).click()
     const appliedResp = await applying
     expect(appliedResp.status(), `staff apply: ${await appliedResp.text()}`).toBe(200)
-    expect(appliedResp.url()).toContain('deactivate_missing=true')
     const applied = (await appliedResp.json()) as { summary: string; conflicts: unknown[] }
     expect(applied.summary).toContain('деактивировано 1')
     expect(applied.conflicts, JSON.stringify(applied.conflicts)).toHaveLength(0)

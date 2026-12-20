@@ -66,13 +66,13 @@ const AT = '2026-12-19T10:00:00Z'
 const BATCHES: IncomingBatch[] = [
   { id: 12, type: 'staff', filename: 'staff.xlsx', status: 'applied', status_label: 'Применён',
     author_email: 'admin@itgri.ru',
-    rows_total: 6, rows_ok: 6, rows_skipped: 0, conflicts_count: 0,
+    rows_total: 6, rows_ok: 6, rows_errors: 0, conflicts_count: 0,
     created_at: AT, applied_at: AT,
     events: 2, pending: 1, transitions: 4, audit: 3 },
-  // одна строка пропускается, одна — применяется с замечанием
+  // одна строка с ошибкой: пакет не готов, применяется только целиком
   { id: 11, type: 'amt', filename: 'amt.xlsx', status: 'draft', status_label: 'Черновик',
-    author_email: 'importer@itgri.ru', rows_total: 40, rows_ok: 39, rows_skipped: 1,
-    conflicts_count: 2, created_at: AT, applied_at: null,
+    author_email: 'importer@itgri.ru', rows_total: 40, rows_ok: 39, rows_errors: 1,
+    conflicts_count: 1, created_at: AT, applied_at: null,
     events: 0, pending: 0, transitions: 0, audit: 0 },
 ]
 const ref = (entity_id: number, employee_id: number, title: string) =>
@@ -199,7 +199,7 @@ describe('«Пакеты импорта» — список пакетов', () =
       const table = w.find('[data-testid="incoming-batches-table"]').text()
       for (const text of ['Кадровая матрица · staff.xlsx', 'АМТ-справочник · amt.xlsx',
         'admin@itgri.ru', 'importer@itgri.ru', 'Применён', 'Черновик', '6/6', '39/40',
-        'будет пропущено 1', 'замечания 1', 'переходы 4 · аудит 3']) {
+        'с ошибками 1', 'переходы 4 · аудит 3']) {
         expect(table).toContain(text)
       }
       // ждущих — числом; где их нет — прочерк

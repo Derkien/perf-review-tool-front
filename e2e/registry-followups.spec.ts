@@ -129,7 +129,11 @@ async function readyHardVersion(r: APIRequestContext, auth: Auth,
                                         buffer: readFileSync('e2e/fixtures/schema-backend-hard-e2e.xlsx') } } })
   expect(preview.status(), await preview.text()).toBe(200)
   const batch = (await preview.json() as { batch_id: number }).batch_id
-  const applied = await r.post(`/api/v1/imports/${batch}/apply`, { headers: auth, params: { force: 'true' } })
+  // дифф-импорт (версии и неизменившимся парам) — настройка пакета, у apply параметров нет
+  const saved = await r.patch(`/api/v1/imports/${batch}/settings`, { headers: auth,
+    data: { values: { force: true }, confirmed: true } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  const applied = await r.post(`/api/v1/imports/${batch}/apply`, { headers: auth })
   expect(applied.status(), await applied.text()).toBe(200)
   const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth })).json()) as
     { groups: Group[] }).groups
