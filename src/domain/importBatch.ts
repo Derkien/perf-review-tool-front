@@ -89,7 +89,7 @@ export type ImportDraft = ImportBatchRow & {
   month: string | null
   /** распознанные строки — срез (первые строки) */
   preview: Record<string, unknown>[]
-  /** колонки распознанных строк с подписями — с сервера (вкладка «Данные») */
+  /** колонки распознанных строк с подписями — с сервера (вкладка «Распознанные строки») */
   preview_fields: { key: string; label: string }[]
   report: {
     pairs: unknown
