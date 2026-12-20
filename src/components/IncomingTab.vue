@@ -63,7 +63,14 @@
       </Column>
       <Column header="Действия" frozen align-frozen="right" style="width: 64px">
         <template #body="{ data: b }">
-          <Button icon="pi pi-eye" text rounded size="small" severity="secondary"
+          <!-- черновик — работа, а не итог: тому, кто вправе импортировать, строка ведёт в
+               мастер этого черновика (карточке черновика смотреть нечего — переходы и аудит
+               появятся после применения); без права импорта — карточка, в ней сказано прямо -->
+          <Button v-if="b.status === 'draft' && auth.can('ROLE_C_IMPORT')" icon="pi pi-pencil" text rounded
+                  size="small" severity="secondary" aria-label="Продолжить черновик"
+                  v-tooltip.top="'Продолжить черновик'"
+                  :data-testid="`incoming-continue-${b.id}`" @click="continueDraft(b)" />
+          <Button v-else icon="pi pi-eye" text rounded size="small" severity="secondary"
                   aria-label="Карточка пакета" v-tooltip.top="'Карточка пакета'"
                   :data-testid="`incoming-open-${b.id}`" @click="open(b.id)" />
         </template>
@@ -85,6 +92,7 @@ import Tag from 'primevue/tag'
 import { incomingApi, type IncomingBatch } from '../api/endpoints'
 import { IMPORT_STATUS_SEVERITY, importWhen, type ImportBatchRow } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
+import { useAuth } from '../stores/auth'
 import ImportRowsCell from './ImportRowsCell.vue'
 
 type ImportStatus = ImportBatchRow['status']
@@ -94,6 +102,7 @@ const STATUS_OPTIONS: { value: ImportStatus; label: string }[] = [
   { value: 'failed', label: 'Ошибка применения' }]
 const route = useRoute()
 const router = useRouter()
+const auth = useAuth()
 
 const batches = ref<IncomingBatch[]>([])
 const loading = ref(false)
@@ -111,6 +120,11 @@ const rows = computed(() => batches.value.filter((b) =>
     .some((s) => (s || '').toLowerCase().includes(fQ.value.trim().toLowerCase())))))
 
 function open(id: number) { void router.push(`/admin/incoming/${id}`) }
+
+/** черновик продолжается там, где живёт, — в мастере своего направления */
+function continueDraft(b: IncomingBatch) {
+  void router.push({ path: `/imports/${b.type}`, query: { draft: String(b.id) } })
+}
 
 async function load() {
   loading.value = true

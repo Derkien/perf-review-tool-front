@@ -34,14 +34,29 @@
       <p v-if="card.summary" class="muted small summary" data-testid="incoming-card-summary">
         Сводка на момент применения: {{ card.summary }}
       </p>
+      <!-- черновик и истёкший в реестре пакетов: применения не было — сказано прямо, и работа
+           с пакетом (мастер импорта) — одной кнопкой, а не пустыми вкладками журналов -->
+      <Message v-if="card.status === 'draft' || card.status === 'expired'" severity="info" :closable="false"
+               data-testid="incoming-card-draft">
+        <template v-if="card.status === 'draft'">
+          Пакет ещё черновик — применение не запускалось: события, переходы и аудит появятся после
+          применения.
+        </template>
+        <template v-else>Срок черновика истёк — применить его нельзя; файл загружается заново.</template>
+        <button v-if="auth.can('ROLE_C_IMPORT')" type="button" class="ulink"
+                data-testid="incoming-card-continue" @click="continueDraft">
+          {{ card.status === 'draft' ? 'Продолжить черновик' : 'Открыть пакет в мастере' }}</button>
+      </Message>
 
       <!-- lazy: панель журнала и аудита собирается при первом открытии своей вкладки —
-           не спрашивает данные, пока их не открыли -->
-      <Tabs :value="tab" class="batch-tabs" lazy @update:value="setTab">
+           не спрашивает данные, пока их не открыли. Черновику и истёкшему журналы не о чём:
+           вкладки — только ошибки проверки, если они есть -->
+      <Tabs v-if="!unapplied || card.conflicts.length" :value="tab" class="batch-tabs" lazy
+            @update:value="setTab">
         <TabList>
-          <Tab value="events">События и решения</Tab>
-          <Tab value="journal">Журнал переходов · {{ card.transitions }}</Tab>
-          <Tab value="audit">Аудит · {{ card.audit }}</Tab>
+          <Tab value="events">{{ unapplied ? `Ошибки проверки: ${card.conflicts.length}` : 'События и решения' }}</Tab>
+          <Tab v-if="!unapplied" value="journal">Журнал переходов · {{ card.transitions }}</Tab>
+          <Tab v-if="!unapplied" value="audit">Аудит · {{ card.audit }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="events">
@@ -82,7 +97,7 @@
           </TabPanel>
 
           <!-- переходы и аудит пакета грузятся при первом открытии своей вкладки -->
-          <TabPanel value="journal">
+          <TabPanel v-if="!unapplied" value="journal">
             <section class="journal" data-testid="incoming-card-journal">
               <p class="muted small journal-note">
                 Смены состояний, сделанные применением пакета и его решениями.
@@ -91,7 +106,7 @@
             </section>
           </TabPanel>
 
-          <TabPanel value="audit">
+          <TabPanel v-if="!unapplied" value="audit">
             <section class="journal" data-testid="incoming-card-audit">
               <p class="muted small journal-note">
                 Записи аудита со ссылкой на пакет: кто, что и что изменилось.
@@ -156,6 +171,7 @@ import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { IMPORT_STATUS_SEVERITY, type ImportBatchRow } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
+import { useAuth } from '../stores/auth'
 import ImportRowsCell from './ImportRowsCell.vue'
 
 type ImportStatus = ImportBatchRow['status']
@@ -188,6 +204,17 @@ function setTab(value: string | number) {
 
 /** «откуда ушёл — туда и пришёл»: из списка — назад по истории, иначе — к списку */
 const back = useBack('/admin/incoming')
+
+const auth = useAuth()
+
+/** применения не было — черновик или истёкший: карточка не показывает пустые журналы */
+const unapplied = computed(() => card.value?.status === 'draft' || card.value?.status === 'expired')
+
+/** черновик продолжается в мастере своего направления — там, где он живёт */
+function continueDraft() {
+  const c = card.value
+  if (c) void router.push({ path: `/imports/${c.type}`, query: { draft: String(c.id) } })
+}
 
 /** «дд.ММ.гггг ЧЧ:мм» — локальное время */
 function when(iso: string | null): string {

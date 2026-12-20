@@ -33,14 +33,44 @@ export class IncomingPage {
     await this.decisions.waitFor()
   }
 
+  /** действие-значок строки: у пакета-итога — «Карточка пакета»; у черновика тому, кто
+   *  вправе импортировать, — «Продолжить черновик» (в мастер), без права — карточка */
+  rowAction(batchId: number): Locator {
+    return this.page.locator(`[data-testid="incoming-open-${batchId}"], `
+      + `[data-testid="incoming-continue-${batchId}"]`)
+  }
+
   /** действие-значок «Карточка пакета» строки — ведёт на карточку (текст строки — в batchRow) */
   batchLink(batchId: number): Locator {
     return this.page.getByTestId(`incoming-open-${batchId}`)
   }
 
+  /** действие-значок «Продолжить черновик» строки черновика (право импорта) */
+  draftLink(batchId: number): Locator {
+    return this.page.getByTestId(`incoming-continue-${batchId}`)
+  }
+
   /** строка пакета: Время · Источник · Автор · Статус · Строки · События · Ждёт решений · Изменения */
   batchRow(batchId: number): Locator {
-    return this.batchLink(batchId).locator('xpath=ancestor::tr')
+    return this.rowAction(batchId).locator('xpath=ancestor::tr')
+  }
+
+  /** карточка черновика (истёкшего): сказано, что применения не было; с правом импорта —
+   *  кнопка в мастер */
+  get draftNote(): Locator {
+    return this.card.getByTestId('incoming-card-draft')
+  }
+
+  get continueFromCard(): Locator {
+    return this.card.getByTestId('incoming-card-continue')
+  }
+
+  /** «Продолжить черновик» из списка — мастер черновика на странице направления:
+   *  адрес с id и панель мастера ждут именно этот черновик */
+  async continueDraft(batchId: number) {
+    await this.draftLink(batchId).click()
+    await expect(this.page).toHaveURL(new RegExp(`/imports/[^/?#]+\\?draft=${batchId}(?:&|$)`))
+    await expect(this.page.getByTestId(`import-panel-${batchId}`)).toBeVisible()
   }
 
   /** очередь ждущих решений — заголовок с числом; пустая — таблица с пустым состоянием */

@@ -212,6 +212,20 @@ describe('«Пакеты импорта» — список пакетов', () =
       expect(api.places).not.toHaveBeenCalled()
     })
 
+  it('черновик — работа, а не итог: с правом импорта строка ведёт в мастер этого черновика; применённый — в карточку',
+    async () => {
+      // заказчик 20.12: «черновик лежит в пакетах импорта, то есть в другом отделе» —
+      // из реестра черновик открывался пустой карточкой без выхода к работе над ним
+      signIn(['ROLE_R_AUDIT', 'ROLE_C_IMPORT'])
+      const w = mount(IncomingTab, MOUNT)
+      await settle()
+      expect(w.find('[data-testid="incoming-open-11"]').exists()).toBe(false)
+      await w.find('[data-testid="incoming-continue-11"]').trigger('click')
+      expect(pushMock).toHaveBeenCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+      await w.find('[data-testid="incoming-open-12"]').trigger('click')
+      expect(pushMock).toHaveBeenLastCalledWith('/admin/incoming/12')
+    })
+
   it('вкладка живёт в KeepAlive: возврат из карточки на свой адрес перечитывает список, фильтры — на месте',
     async () => {
       // найдено на live 19.12: в карточке тем временем закрыли решение — список стоял старый
@@ -444,6 +458,42 @@ describe('карточка пакета', () => {
     expect(w.find('[data-testid="batch-hr-events"]').exists()).toBe(false)
     expect(tab(w, 'Аудит').attributes('data-p-active')).toBe('true')
   })
+
+  it('карточка черновика: сказано, что применение не запускалось; с правом импорта — «Продолжить черновик» в мастер, без права — только сказано',
+    async () => {
+      api.card.mockResolvedValue({ ...BATCHES[1]!, summary: '',
+        conflicts: [{ row: 3, error: 'Должность «Аналитик» отсутствует в справочнике' }],
+        hr_events: null, decisions: [] })
+      const noRight = mount(IncomingBatchCard, { props: { batchId: 11 }, ...MOUNT })
+      await settle()
+      const said = noRight.find('[data-testid="incoming-card-draft"]')
+      expect(said.exists()).toBe(true)
+      expect(said.text()).toContain('Пакет ещё черновик — применение не запускалось')
+      expect(noRight.find('[data-testid="incoming-card-continue"]').exists()).toBe(false)
+      expect(noRight.text()).toMatch(/строка 3:\s+Должность «Аналитик» отсутствует в справочнике/)
+      // пустых вкладок журналов у черновика нет — одна вкладка с ошибками проверки
+      const draftTabs = noRight.findAll('[role="tab"]')
+      expect(draftTabs).toHaveLength(1)
+      expect(draftTabs[0]!.text()).toContain('Ошибки проверки: 1')
+
+      signIn(['ROLE_R_AUDIT', 'ROLE_C_IMPORT'])
+      const w = mount(IncomingBatchCard, { props: { batchId: 11 }, ...MOUNT })
+      await settle()
+      await w.find('[data-testid="incoming-card-continue"]').trigger('click')
+      expect(pushMock).toHaveBeenCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+
+      // истёкший: применение закрыто сроком — сказано прямо, ведёт туда же (мастер объяснит,
+      // что загрузить файл заново)
+      api.card.mockResolvedValue({ ...BATCHES[1]!, status: 'expired', status_label: 'Истёк',
+        summary: '', conflicts: [], hr_events: null, decisions: [] })
+      const expired = mount(IncomingBatchCard, { props: { batchId: 11 }, ...MOUNT })
+      await settle()
+      expect(expired.find('[data-testid="incoming-card-draft"]').text()).toContain('Срок черновика истёк')
+      // ошибок нет — вкладок нет вовсе: не о чем
+      expect(expired.findAll('[role="tab"]')).toHaveLength(0)
+      await expired.find('[data-testid="incoming-card-continue"]').trigger('click')
+      expect(pushMock).toHaveBeenLastCalledWith({ path: '/imports/amt', query: { draft: '11' } })
+    })
 
   it('«К пакетам импорта»: из списка — назад по истории; по прямой ссылке (уведомление) — к списку',
     async () => {

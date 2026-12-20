@@ -32,6 +32,16 @@ export async function importStaffBook(r: APIRequestContext, auth: { Authorizatio
   return body
 }
 
+/** Только проверка файла — пакет-черновик (в системе ничего не меняется); id черновика. */
+export async function createDraft(r: APIRequestContext, auth: { Authorization: string },
+                                  type: string, file: string): Promise<number> {
+  const preview = await r.post(`/api/v1/imports/${type}/preview`, { headers: auth,
+    multipart: { file: { name: file, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                         buffer: readFileSync(`e2e/fixtures/${file}`) } } })
+  expect(preview.status(), `${type} preview ${file}: ${await preview.text()}`).toBe(200)
+  return ((await preview.json()) as { batch_id: number }).batch_id
+}
+
 /**
  * Логин через dev-режим без UI: dev-token + me кладём в localStorage
  * (тот же контракт, что у auth.devLogin из LoginView).

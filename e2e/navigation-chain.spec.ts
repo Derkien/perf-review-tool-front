@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { adminAuth, importStaffBook, login, USERS } from './helpers'
+import { adminAuth, createDraft, importStaffBook, login, USERS } from './helpers'
+import { IncomingPage } from './pages/IncomingPage'
 
 /**
  * «Возврат — по цепочке входа» (openspec: ui-rules-guard; заказчик 20.12: «откуда ушёл,
  * туда и пришёл»): возврат из карточки к списку идёт назад по истории, а не новой
  * записью — цепочка не зарастает; «Назад» из админки возвращает туда, откуда пришли
- * (из раздела вне админки и из другого раздела админки).
+ * (из раздела вне админки и из другого раздела админки); подпись возврата не врёт —
+ * страница внутри раздела разделом не считается. Черновик из реестра «Пакетов импорта»
+ * ведёт в мастер, где его продолжают (а не в пустую карточку).
  *
  * Списки приходят после адреса — строку ждём, а не считаем: подсчёт сразу после goto
  * читал пустую таблицу, и четыре сцены молча уходили в skip (проверки не было вовсе).
@@ -117,4 +120,52 @@ test.describe('возврат по цепочке входа', () => {
     await page.getByTestId('admin-back').click()
     await expect(page).toHaveURL(/\/staff$/)
   })
+
+  test('хаб → направление → черновик → закрыть: возврат по цепочке, «К импорту данных» ведёт к перечню, а не снова в мастер',
+    async ({ page, request }) => {
+      // петля (20.12, вечер): страница мастера считалась страницей перечня — «К импорту
+      // данных» возвращала в закрытый мастер
+      const auth = await adminAuth(request)
+      const draftId = await createDraft(request, auth, 'staff', 'staff-org-seed.xlsx')
+      await page.goto('/#/imports')
+      const direction = page.getByTestId('import-direction-staff')
+      await direction.waitFor()
+      await direction.click()
+      await expect(page).toHaveURL(/\/imports\/staff$/)
+      await page.getByTestId(`import-open-${draftId}`).click()
+      await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
+      await page.getByTestId('import-draft-close').click()
+      await expect(page).toHaveURL(/\/imports\/staff$/)
+      await expect(page.getByTestId(`import-panel-${draftId}`)).toHaveCount(0)
+      await page.getByTestId('import-direction-back').click()
+      await expect(page).toHaveURL(/\/imports$/)
+      await expect(page.getByTestId('imports-lead')).toBeVisible()
+      // записи закрытого мастера под перечнем нет: браузерный «назад» уходит из перечня
+      await page.goBack()
+      await expect(page).not.toHaveURL(/draft=/)
+    })
+
+  test('черновик из реестра «Пакеты импорта» — в мастер, а не в пустую карточку; карточка черновика говорит, что применения не было',
+    async ({ page, request }) => {
+      // заказчик 20.12: «черновик лежит в пакетах импорта, то есть в другом отделе» — из
+      // реестра черновик открывался карточкой с пустыми вкладками и без выхода к работе
+      const auth = await adminAuth(request)
+      const draftId = await createDraft(request, auth, 'staff', 'staff-org-seed.xlsx')
+      const incoming = new IncomingPage(page)
+      await incoming.open()
+      await expect(incoming.batchLink(draftId)).toHaveCount(0)
+      await incoming.continueDraft(draftId)
+      // закрыли мастер — на странице направления; «К импорту данных» — к перечню
+      await page.getByTestId('import-draft-close').click()
+      await expect(page).toHaveURL(/\/imports\/staff$/)
+      await page.getByTestId('import-direction-back').click()
+      await expect(page).toHaveURL(/\/imports$/)
+
+      // по прямой ссылке — карточка черновика: сказано, что применения не было, и ведёт в мастер
+      await page.goto(`/#/admin/incoming/${draftId}`)
+      await expect(incoming.draftNote).toContainText('Пакет ещё черновик — применение не запускалось')
+      await page.screenshot({ path: 'e2e/screenshots/navigation-chain/draft-card.png' })
+      await incoming.continueFromCard.click()
+      await expect(page.getByTestId(`import-panel-${draftId}`)).toBeVisible()
+    })
 })
