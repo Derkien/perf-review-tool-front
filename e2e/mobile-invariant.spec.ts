@@ -21,6 +21,7 @@ const ADMIN_SECTIONS = [
   '/admin/state-machines', '/admin/state-machines/review_cycle',
   '/admin/activity', '/admin/audit', '/admin/incoming', '/admin/hr-decisions',
   '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
+  '/admin/positions', '/admin/amt', '/admin/cycle-launch',
 ]
 
 /** замер переполнения страницы: documentElement.scrollWidth - innerWidth */
@@ -34,6 +35,14 @@ test.describe('инвариант: страница без горизонтал�
     await login(page, USERS.admin)
     // id карточек — из сида e2e-мира (правило scripts/e2e.sh: id не хардкодятся)
     const auth = await adminAuth(request)
+    // длинное имя цикла: подпись селекта на дашборде усекается, а не растягивает страницу
+    // (регресс 20.12 — «Цикл e2e <мс> · до 2027-06-30 · подготовка» дал 115 px прокрутки);
+    // цикл свой и по завершении отменяется — иначе остался бы действующим циклом мира
+    const created = await request.post('/api/v1/reviews/cycles', { headers: auth, data: {
+      name: `Цикл с очень длинным названием для проверки узкого экрана e2e ${Date.now()}`,
+      stage: 'preparation', period_start: '2027-01-01', period_end: '2027-06-30' } })
+    expect(created.status(), 'цикл с длинным именем').toBeLessThan(300)
+    const longCycleId = (await created.json() as { id: number }).id
     const empId = await employeeId(request, USERS.employee.email)
     const matrixId = await activeSoftMatrix(request, auth)
     const launches = await request.get('/api/v1/admin/competency-reassessment/launches',
@@ -48,7 +57,6 @@ test.describe('инвариант: страница без горизонтал�
       launchId ? `/admin/reassessment/${launchId}` : null,
       sessionId ? `/staff/${empId}?session=${sessionId}` : null,
     ].filter((r): r is string => r !== null)
-    await expectNoOverflow(page, routes)
 
     // кадры ключевых экранов — смотрит глазами сдающий
     const shots: [string, string][] = [
@@ -61,6 +69,14 @@ test.describe('инвариант: страница без горизонтал�
       ['/admin/org-scheme', '07-org-scheme'],
       ['/notifications', '08-notifications'],
     ]
+    try {
+      await expectNoOverflow(page, routes)
+    } finally {
+      const cancelled = await request.post(`/api/v1/reviews/cycles/${longCycleId}/cancel`,
+        { headers: auth })
+      expect(cancelled.status(), 'отмена цикла с длинным именем').toBeLessThan(300)
+    }
+
     for (const [route, name] of shots) {
       await openRoute(page, route)
       await page.screenshot({ path: `e2e/screenshots/mobile/${name}.png` })

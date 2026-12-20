@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { adminAuth, employeeId, login, USERS, userAuth } from './helpers'
+import { activeCycle, adminAuth, employeeId, login, USERS, userAuth } from './helpers'
 import { NotificationsPage } from './pages/NotificationsPage'
 
 /**
@@ -138,8 +138,7 @@ test('массовая отметка: галочки у непрочитанн�
   // событие — две рассылки по циклу сотруднику (вызывает администратор): у сотрудника
   // минимум два непрочитанных; отметим ровно их
   const auth = await adminAuth(request)
-  const cycle = ((await (await request.get('/api/v1/reviews/cycles',
-    { headers: auth })).json() as { id: number }[])[0])!
+  const cycle = { id: await activeCycle(request, auth) }
   const employee = await employeeId(request, USERS.employee.email)
   const mark = `Массовая отметка e2e ${Date.now()}`
   for (const tail of [' — раз', ' — два']) {

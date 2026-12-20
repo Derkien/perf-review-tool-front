@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { adminAuth, employeeId, login, notifications, USERS, userAuth } from './helpers'
+import { activeCycle, adminAuth, employeeId, login, notifications, USERS, userAuth } from './helpers'
 import { NotificationsAdminPage } from './pages/NotificationsAdminPage'
 import { OutboxPage } from './pages/OutboxPage'
 
@@ -74,8 +74,7 @@ test.describe('Виды уведомлений и реестр (change notificat
     const catalog = await (await request.get('/api/v1/admin/notifications/kinds',
       { headers: auth })).json() as { channels: string[]; kinds: Kind[] }
     const kind = catalog.kinds.find((k) => k.code === KIND)!
-    const cycle = ((await (await request.get('/api/v1/reviews/cycles',
-      { headers: auth })).json() as { id: number }[])[0])!
+    const cycle = { id: await activeCycle(request, auth) }
     const employee = await employeeId(request, USERS.employee.email)
     const me = await (await request.get('/api/v1/auth/me',
       { headers: await userAuth(request, USERS.employee) })).json() as { id: number }

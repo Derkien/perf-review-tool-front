@@ -95,10 +95,11 @@ test('схемы: переключатель машин на одной стра
   const sm = new StateMachinesPage(page)
   await sm.open()
   // без машины в адресе открыта первая машина каталога, она же выбрана в переключателе;
-  // машин — пятнадцать (решение ручного привода кадровых событий и машина пакета
-  // импорта — change external-hr-events), первая — пакет импорта: каталог идёт по ходу
-  // жизни цикла, а цикл начинается с кадрового пакета; журнала на страницах схем нет
-  await expect(page.locator('.sm-type')).toHaveCount(15)
+  // машин — шестнадцать (машина запуска цикла — change cycle-launch; решение ручного
+  // привода кадровых событий и машина пакета импорта — change external-hr-events),
+  // первая — пакет импорта: каталог идёт по ходу жизни цикла, а цикл начинается с
+  // кадрового пакета; журнала на страницах схем нет
+  await expect(page.locator('.sm-type')).toHaveCount(16)
   await expect(sm.journal).toHaveCount(0)
   await expect(sm.title).toHaveText('Пакет импорта')
   await expect(sm.typeCard('import_batch')).toHaveAttribute('aria-selected', 'true')

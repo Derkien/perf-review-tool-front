@@ -252,8 +252,9 @@ async function exportCsv() {
    position: sticky инлайн — для th он содержащий блок, th из своей строки не выедет).
    Правило — только «текущим» таблицам (app-table-flow, см. скрипт): у таблиц с
    прокруткой внутри заголовки прибиты самим PrimeVue */
+/* блок с рамкой и подложкой — содержимое не ближе 12 px к границе (03-UI-DESIGN §6) */
 .app-table-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
-  background: var(--t-surface-alt-2); border: 1px solid var(--t-border); border-radius: 10px; padding: 8px 10px;
+  background: var(--t-surface-alt-2); border: 1px solid var(--t-border); border-radius: 10px; padding: var(--sp-3);
   position: sticky; top: 0; z-index: 5; }
 /* страховка «таблица не распирает страницу» (ui-rules-guard): пока замер не перевернул
    широкую таблицу в прокрутку внутри, её край обрезается по границе блока, а не толкает

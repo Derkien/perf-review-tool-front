@@ -426,6 +426,7 @@ import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { roleLabel } from '../domain/roles'
 import { useAppConfirm, type ConfirmOptions } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { sessionsWord, sidesWord } from '../domain/plural'
 import { sessionDetails, staffIdsLink } from '../domain/confirmDetails'
@@ -439,6 +440,7 @@ const { open: openTransitions } = useEntityTransitions()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const pageLabel = usePageLabel()
 
 const CHECK_LABELS: Record<string, string> = {
   items_imported: 'Пункты импортированы', norms_filled: 'Нормы заполнены',
@@ -495,6 +497,8 @@ async function load() {
     const overview = await competenciesApi.schemas()
     group.value = overview.groups.find((g) => g.versions.some((v) => v.id === props.matrixId)) || null
     failed.value = !group.value
+    // карточка зовёт себя для крошки («Perf Review › Матрицы компетенций › <роль> · <тип>»)
+    if (group.value) pageLabel.set(`${group.value.specialty} · ${group.value.type_code}`)
     openLinkedRegistry()
   } catch {
     failed.value = true

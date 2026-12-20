@@ -7,10 +7,12 @@
       <!-- админка: вместо общего меню — её разделы группами (референс — боковое меню
            настроек Jira / Ant Design Pro: группы раскрываются, текущий пункт подсвечен) -->
       <nav v-if="inAdmin" ref="adminNav" class="menu admin-menu" data-testid="admin-menu" aria-label="Разделы админки">
-        <button type="button" class="menu-back" data-testid="admin-back" @click="leaveAdmin">
-          <i class="pi pi-arrow-left" /> {{ backLabel }}
-        </button>
-        <div class="menu-caption">Админ</div>
+        <div class="admin-menu-head">
+          <button type="button" class="menu-back" data-testid="admin-back" @click="leaveAdmin">
+            <i class="pi pi-arrow-left" /> {{ backLabel }}
+          </button>
+          <div class="menu-caption">Админ</div>
+        </div>
         <PanelMenu :model="adminMenu" v-model:expanded-keys="adminExpanded" class="admin-nav" />
       </nav>
       <ul v-else class="menu">
@@ -287,6 +289,12 @@ async function goProfile() {
 .menu a.active, .menu a:hover, .menu-back:hover { background: var(--t-ink-3); color: var(--t-on-color); }
 .menu-back { background: none; border: 0; cursor: pointer; font-family: inherit; width: 100%; text-align: left; }
 .admin-menu { margin: 0; padding-bottom: 10px; overflow-y: auto; }
+/* «Назад» не уезжает с прокруткой длинного меню: выход из админки — один клик с любого
+   места (openspec ui-rules-guard); текущий пункт, доводимый до глаз, не прячется под
+   шапкой — отступ прокрутки высотой шапки */
+.admin-menu-head { position: sticky; top: 0; z-index: 1; background: var(--t-ink-2); }
+.admin-menu :deep(.p-panelmenu-header-content),
+.admin-menu :deep(.p-panelmenu-item-content) { scroll-margin-top: 64px; }
 .menu-caption { padding: 4px 16px 6px; font-size: .72rem; font-weight: 600; letter-spacing: .06em;
   text-transform: uppercase; color: var(--t-on-ink-muted); }
 /* PanelMenu в тёмной колонке: цвета темы — переменные компонента, заданные на его корне */

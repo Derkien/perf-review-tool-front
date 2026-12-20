@@ -54,6 +54,9 @@ async function freshApprovedPair(r: APIRequestContext, auth: Auth, employee: num
 test.describe('Гейты ревью по ассесментам (change 5)', () => {
   test('старт ревью через preflight: находки, решения, цикл стартует сессиями review', async ({ page, request }) => {
     const auth = await adminAuth(request)
+    // цикл в подготовке — тот, что ниже выбирает дашборд («Тестовый цикл · preparation»):
+    // не `[0]` (новее — циклы, оставленные другими спеками) и не «первый активный»
+    // (в мире сида есть циклы и на поздних стадиях)
     const cycleId = ((await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
       { id: number; name: string; stage: string }[]).find((c) => c.stage === 'preparation')!.id
     const participantsPath = `/api/v1/reviews/cycles/${cycleId}/participants`

@@ -68,6 +68,7 @@ import StateBadge from './StateBadge.vue'
 import StateMachineDiagram from './StateMachineDiagram.vue'
 import StateMachineMatrix from './StateMachineMatrix.vue'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 
 const route = useRoute()
@@ -88,6 +89,11 @@ const shown = computed(() => types.value
 /** машина страницы: та, что в адресе (из доступных); чужой или отсутствующий id — первая доступная */
 const machine = computed(() =>
   shown.value.find((t) => t.type === String(route.params?.id || '')) ?? shown.value[0])
+
+// страница машины зовёт себя для крошки («Perf Review › Схемы переходов › <машина>»);
+// подпись хранится с адресом, для которого названа
+const pageLabel = usePageLabel()
+watch(machine, (m) => { if (m) pageLabel.set(m.title) }, { immediate: true })
 
 // подсказка о значках — только у машин, где есть переходы за гейтом или с заданиями
 const hasBadges = computed(() =>

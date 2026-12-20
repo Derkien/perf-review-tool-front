@@ -44,13 +44,16 @@ const ENTITY_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
 
 /** реестр «список → сущность»: действие первой строки ведёт на адрес глубже адреса
  *  списка; на странице списка нет панели сущности мастера импорта — у сущности
- *  отдельная страница (панель мастера придёт потоком C по импорту) */
+ *  отдельная страница (панель мастера придёт потоком C по импорту).
+ *  action — селектор действия строки (префиксы полей фильтра не подхватывать:
+ *  «launch-» ловил фильтр вида запуска, а не строку) */
 const LISTS: { list: string; action: string; deeper: RegExp; section: string }[] = [
-  { list: '/admin/incoming', action: 'incoming-open-', deeper: /\/admin\/incoming\/\d+/, section: 'Пакеты импорта' },
-  { list: '/admin/positions', action: 'position-open-', deeper: /\/admin\/positions\/\d+/, section: 'Должности' },
-  { list: '/admin/amt', action: 'amt-open-', deeper: /\/admin\/amt\/\d+/, section: 'Должности АМТ' },
-  { list: '/admin/schemas', action: 'matrix-open-', deeper: /\/admin\/schemas\/[^/?#]+/, section: 'Матрицы компетенций' },
-  { list: '/admin/reassessment', action: 'launch-', deeper: /\/admin\/reassessment\/(new|\d+)/, section: 'Запуски' },
+  { list: '/admin/incoming', action: '[data-testid^="incoming-open-"]', deeper: /\/admin\/incoming\/\d+/, section: 'Пакеты импорта' },
+  { list: '/admin/positions', action: '[data-testid^="position-open-"]', deeper: /\/admin\/positions\/\d+/, section: 'Должности' },
+  { list: '/admin/amt', action: '[data-testid^="amt-open-"]', deeper: /\/admin\/amt\/\d+/, section: 'Должности АМТ' },
+  { list: '/admin/schemas', action: '[data-testid^="matrix-open-"]', deeper: /\/admin\/schemas\/[^/?#]+/, section: 'Матрицы компетенций' },
+  // у черновика действие «Продолжить», у запуска — «Открыть»: оба ведут глубже списка
+  { list: '/admin/reassessment', action: '[data-testid^="launch-open-"], [data-testid^="launch-continue-"]', deeper: /\/admin\/reassessment\/(new|\d+)/, section: 'Запуски' },
 ]
 
 async function open(page: Page, route: string) {
@@ -220,10 +223,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       // панель сущности, вставленная в список над таблицей, не применяется: у сущности
       // отдельный адрес («в таблице, которая внизу, отъедет в ебеня» — заказчик 20.12)
       expect(await page.locator('[data-testid^="import-panel-"]').count(), list).toBe(0)
-      const first = page.locator(`[data-testid^="${action}"]`).first()
+      const first = page.locator(action).first()
       await first.waitFor()
       await first.click()
-      expect(page.url(), `${list}: адрес глубже списка`).toMatch(deeper)
+      // навигация в SPA асинхронна — ждём адрес, а не читаем сразу после клика
+      await expect(page, `${list}: адрес глубже списка`).toHaveURL(deeper)
       // тропа карточки: «Perf Review › раздел › сущность», сущность — не ссылка
       const count = await layout.crumbCount()
       expect(count, `${list}: крошек`).toBeGreaterThanOrEqual(3)

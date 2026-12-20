@@ -293,6 +293,18 @@ export async function activeSoftMatrix(r: APIRequestContext, auth: Auth): Promis
   return g.versions.find((v) => v.status === 'active')!.id
 }
 
+/** Действующий цикл — первый активный в списке (новые сверху): тот же выбор, что у
+ *  страницы «Сотрудники». `[0]` брать нельзя: спеки оставляют после себя отменённые и
+ *  свои циклы (20.12 — запуск цикла из мастера оставил действующий цикл только с Backend,
+ *  и пять поздних спек падали на «нужного человека нет в цикле»). */
+export async function activeCycle(r: APIRequestContext, auth: Auth): Promise<number> {
+  const cycles = (await (await r.get('/api/v1/reviews/cycles', { headers: auth })).json()) as {
+    id: number; stage: string }[]
+  const cycle = cycles.find((c) => !['closed', 'imported', 'cancelled'].includes(c.stage))
+  if (!cycle) throw new Error('в e2e-мире нет действующего цикла')
+  return cycle.id
+}
+
 /** Реестр soft-версии — точно заданный состав и порядок (приоритет).
  *  Сначала назначаем недостающих, потом убираем лишних: гейт бэка «последнего
  *  способного не убрать, пока сессии ждут оценку» не должен ловить промежуточное
