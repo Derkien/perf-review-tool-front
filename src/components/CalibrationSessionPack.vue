@@ -1,7 +1,8 @@
 <template>
-  <!-- Пакет сотрудника на калибровке (перенесён из карточки сессии как был, П2):
-       рекомендация системы, AI-предсказания, пиры, оценки руклей, эффективность
-       и светофор, достижения, радар компетенций по типам сессии. -->
+  <!-- Пакет сотрудника на калибровке (П2: как работал): рекомендация системы,
+       AI-предсказания, пиры, оценки руклей, эффективность и светофор, достижения,
+       радар компетенций по типам сессии. Данные — CalibPackView из domain
+       (CalibrationPackOut с развёрнутыми словарями, разбор в одном месте). -->
   <Card :data-testid="`calibration-pack-${pack.employee.id}`">
     <template #title>{{ pack.employee.full_name }} · {{ pack.employee.grade }}</template>
     <template #subtitle>{{ pack.employee.position }} · {{ pack.employee.team }}</template>
@@ -18,9 +19,9 @@
             <span class="muted">{{ c.value != null ? Math.round(c.value * 100) + '%' : 'нет' }}</span>
           </div>
         </div>
-        <div class="ins-card" v-if="pack.ai_predictions?.length">
+        <div class="ins-card" v-if="pack.aiPredictions.length">
           <h2>AI-предсказания</h2>
-          <div v-for="(ai, i) in pack.ai_predictions" :key="i">
+          <div v-for="ai in pack.aiPredictions" :key="`${ai.provider}-${ai.model}`">
             <b :style="{ color: letterColor(ai.letter) }">{{ ai.letter }}</b>
             <span class="muted"> · {{ ai.provider }}/{{ ai.model }}</span>
             <p class="muted">{{ ai.rationale }}</p>
@@ -28,27 +29,30 @@
         </div>
         <div class="ins-card">
           <h2>Пиры</h2>
-          <template v-if="pack.peer_stats">
-            <div class="kv"><span>Ответов</span><b>{{ pack.peer_stats.num_of_answers }}/{{ pack.peer_stats.num_of_peers }}</b></div>
+          <template v-if="pack.peerStats">
+            <div class="kv"><span>Ответов</span><b>{{ pack.peerStats.answers }}/{{ pack.peerStats.peers }}</b></div>
             <div class="kv"><span>Средняя</span>
-              <b :style="{ color: letterColor(pack.peer_stats.avg_rating) }">
-                {{ pack.peer_stats.avg_rating }} ({{ pack.peer_stats.avg_rating_num }})</b></div>
+              <b :style="{ color: letterColor(pack.peerStats.avg) }">
+                {{ pack.peerStats.avg }} ({{ pack.peerStats.avgNum }})</b></div>
           </template>
           <p v-else class="muted">нет данных</p>
         </div>
         <div class="ins-card">
           <h2>Оценки руклей</h2>
-          <div v-for="m in pack.manager_reviews" :key="m.role" class="kv">
+          <div v-for="m in pack.managerReviews" :key="m.role" class="kv">
             <span>{{ m.role === 'line-manager' ? 'Линейный' : 'Функциональный' }}</span>
-            <b>{{ m.ratings ? letterOf(m.ratings) : '—' }} {{ m.submitted ? '' : '(черновик)' }}</b>
+            <b :style="{ color: letterColor(m.letter) }">{{ m.letter }}</b>
+            {{ m.submitted ? '' : '(черновик)' }}
           </div>
-          <p v-if="!pack.manager_reviews?.length" class="muted">нет</p>
+          <p v-if="!pack.managerReviews.length" class="muted">нет</p>
         </div>
         <div class="ins-card">
           <h2>Эффективность / светофор</h2>
-          <SparkLine v-if="pack.efficiency?.length" :points="pack.efficiency.map((e) => ({ label: e.month, value: e.value }))" :height="40" />
-          <SparkLine v-if="pack.traffic?.length" color="var(--t-warn-bright)" :points="pack.traffic.map((t) => ({ label: t.month, value: t.value }))" :height="40" />
-          <p v-if="!pack.efficiency?.length && !pack.traffic?.length" class="muted">нет данных</p>
+          <SparkLine v-if="pack.efficiency.length"
+                     :points="pack.efficiency.map((e) => ({ label: e.month, value: e.value }))" :height="40" />
+          <SparkLine v-if="pack.traffic.length" color="var(--t-warn-bright)"
+                     :points="pack.traffic.map((t) => ({ label: t.label || t.month, value: t.value }))" :height="40" />
+          <p v-if="!pack.efficiency.length && !pack.traffic.length" class="muted">нет данных</p>
         </div>
       </div>
       <h2>Достижения</h2>
@@ -56,11 +60,11 @@
         <b class="muted">#{{ Number(i) + 1 }}</b>
         <p>{{ a.text }}</p>
       </div>
-      <h2>Радар компетенций <span v-if="pack.assessed_type_codes?.length"
-        class="muted small">(анкеты: {{ pack.assessed_type_codes.join(', ') }})</span></h2>
-      <RadarChart v-if="pack.competency_radar?.axis?.length"
-                  :axis="pack.competency_radar.axis" :self="pack.competency_radar.self"
-                  :manager="pack.competency_radar.manager" :norm="pack.competency_radar.norm" />
+      <h2>Радар компетенций <span v-if="pack.assessedTypeCodes.length"
+        class="muted small">(анкеты: {{ pack.assessedTypeCodes.join(', ') }})</span></h2>
+      <RadarChart v-if="pack.radar.axis.length"
+                  :axis="pack.radar.axis" :self="pack.radar.self"
+                  :manager="pack.radar.manager" :norm="pack.radar.norm" />
       <p v-else class="muted">нет разметок</p>
     </template>
   </Card>
@@ -72,41 +76,15 @@ import RadarChart from './RadarChart.vue'
 import SparkLine from './SparkLine.vue'
 import { computed } from 'vue'
 import { letterColor } from '../domain/gradeColors'
+import type { CalibPackView } from '../domain/calibration'
 
-/** Пакет сотрудника (GET …/pack/{employee_id}) — то, что рендерим. */
-export interface CalibPack {
-  employee: { id: number; full_name: string; grade: string; team: string
-              position: string; hire_date: string | null }
-  achievements: { text: string }[]
-  peer_stats: { num_of_answers: number; num_of_peers: number
-                avg_rating: string; avg_rating_num: string } | null
-  manager_reviews: { role: string; ratings?: { letter: string }[]; submitted: boolean }[]
-  competency_radar: { axis: string[]; self: (number | null)[]; manager: (number | null)[]
-                      norm: (number | null)[] }
-  assessed_type_ids: number[]
-  assessed_type_codes: string[]
-  efficiency: { month: string; value: number }[]
-  traffic: { month: string; value: number; label: string }[]
-  rule_recommendation: { letter: string; borderline: string
-                         components: { name: string; value: number | null }[] }
-  ai_predictions?: { provider: string; model: string; letter: string
-                     confidence: number; rationale: string }[]
-}
+const props = defineProps<{ pack: CalibPackView }>()
 
-const props = defineProps<{ pack: CalibPack }>()
-
-const rec = computed(() => props.pack.rule_recommendation)
+const rec = computed(() => props.pack.recommendation)
 
 const compNames: Record<string, string> = {
   peers: 'Пиры', line: 'Лин. рукль', functional: 'Функц. рукль',
   matrix: 'Матрица', efficiency: 'Эффективность',
-}
-
-function letterOf(ratings: { letter: string }[]): string {
-  if (!ratings?.length) return '—'
-  const vals = ratings.map((r) => 'ABCDE'.indexOf(r.letter) + 1)
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length
-  return avg >= 4.5 ? 'A' : avg >= 3.5 ? 'B' : avg >= 2.5 ? 'C' : avg >= 1.5 ? 'D' : 'E'
 }
 </script>
 

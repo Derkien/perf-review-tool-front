@@ -96,9 +96,8 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { adminApi, calibrationApi, competencyTypesApi, staffApi } from '../api/endpoints'
+import { calibrationApi, staffApi } from '../api/endpoints'
 import type { Employee } from '../api/endpoints'
-import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { CALIB_STEPS, STEP_LABELS, confirmedStep, isCalibStep, stepIndex } from '../domain/calibration'
@@ -107,7 +106,6 @@ import type { CalibBucket, CalibCheck, CalibDraft, CalibExcluded,
 
 const route = useRoute()
 const router = useRouter()
-const auth = useAuth()
 const confirmDialog = useAppConfirm()
 const pageLabel = usePageLabel()
 
@@ -168,18 +166,14 @@ onMounted(async () => {
   try {
     employees.value = await staffApi.listEmployees({ active: true })
   } catch { /* глобальный канал уже показал; имена останутся «#id» */ }
-  if (auth.can('ROLE_R_USERS')) {
-    try {
-      // строки без id в состав предложить нельзя (Ф2) — отфильтрованы
-      users.value = (await adminApi.users())
-        .filter((u) => u.id != null)
-        .map((u) => ({ id: u.id as number, email: u.email, full_name: u.full_name }))
-    } catch { /* глобальный канал */ }
-  }
   try {
-    // «нужно от API»: ответ пока без id — опции типов появятся с ним (отчёт)
-    typeOptions.value = (await competencyTypesApi.all() as unknown as CalibTypeOption[])
-      .filter((t) => typeof t.id === 'number')
+    // Ф2: каталог участников — свой эндпоинт под право калибровок; adminApi.users
+    // недоступен держателям без ROLE_R_USERS (cto) — селекты оставались пустые
+    users.value = await calibrationApi.participantsCatalog()
+  } catch { /* глобальный канал */ }
+  try {
+    // реестр типов с id (B1): активные — в MultiSelect анкет бакета
+    typeOptions.value = await calibrationApi.typeOptions()
   } catch { /* глобальный канал */ }
 })
 
@@ -343,7 +337,9 @@ async function launch() {
   const res = await calibrationApi.launchDraft(draft.value.id)
   dirty.value = false
   clearTimeout(saveTimer)
-  draft.value = { ...draft.value, launched_at: new Date().toISOString(), sessions: res.sessions }
+  // сессии из запуска не несут статус — он известен: «Запланирована»
+  draft.value = { ...draft.value, launched_at: new Date().toISOString(),
+                  sessions: res.sessions.map((s) => ({ ...s, status: 'scheduled' })) }
   await router.push(`/calibration/drafts/${draft.value.id}/launch`)
 }
 </script>

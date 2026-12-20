@@ -7,9 +7,15 @@
        страницы, подпись и статус-строка — у страницы пакета; крестика закрытия нет —
        страницу закрывают хлебные крошки и ссылка на пакеты направления -->
   <section class="wizard" :data-testid="`import-panel-${draft.id}`">
+    <!-- шапка мастера: статус и действие над черновиком — доступно с любой ступени
+         (удаление — действие над черновиком, не над ступенью; панель действий ступени
+         «Проверка» видна только на ней) -->
     <div class="wizard-head">
       <Tag :value="draft.status_label" :severity="IMPORT_STATUS_SEVERITY[draft.status]"
            data-testid="import-status" />
+      <span class="spacer" />
+      <Button v-if="isDraft" icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
+              data-testid="import-delete" @click="remove" />
     </div>
 
     <Message v-if="draft.status === 'failed'" severity="error" :closable="false" data-testid="import-verdict">
@@ -178,6 +184,11 @@
             </div>
             <AppTable :value="filteredSchemaRows" :rows="20" row-key="key" table-testid="schema-changes-table"
                       empty-text="Пар с таким фильтром нет">
+              <template #filters>
+                <Select v-if="schemaKindOptions.length > 1" v-model="schemaKind" :options="schemaKindOptions"
+                        show-clear placeholder="Тип компетенции" size="small" class="f-field"
+                        data-testid="schema-changes-kind" />
+              </template>
               <template #quick>
                 <FilterChips v-model="schemaTypeModel" :options="schemaTypeOptions" :multiple="false"
                              testid="schema-changes-chip" aria-label="Тип действий" />
@@ -318,6 +329,13 @@
                       <InputText v-model="fioQ" placeholder="Поиск: ФИО" size="small" class="w100"
                                  data-testid="changes-q" />
                     </span>
+                    <!-- колонка = фильтр + сортировка (Т2): перечислимые — выбором значений колонки -->
+                    <Select v-if="positionOptions.length" v-model="fPosition" :options="positionOptions"
+                            placeholder="Должность" size="small" show-clear class="f-field"
+                            data-testid="changes-position" />
+                    <Select v-if="gradeOptions.length" v-model="fGrade" :options="gradeOptions"
+                            placeholder="Грейд" size="small" show-clear class="f-field"
+                            data-testid="changes-grade" />
                     <Select v-if="unitOptions.length" v-model="fUnit" :options="unitOptions"
                             placeholder="Подразделение" size="small" show-clear class="f-field"
                             data-testid="changes-unit" />
@@ -411,7 +429,16 @@
                                 data-testid="unit-heads-source-filter" />
                       </template>
                       <Column field="path" header="Подразделение" sortable style="min-width: 220px" />
-                      <Column field="employee_name" header="Руководитель" sortable style="min-width: 200px" />
+                      <Column field="employee_name" header="Руководитель" sortable style="min-width: 200px">
+                        <template #body="{ data: r }">
+                          <!-- руководитель — карточка сотрудника (Н5): открывается соседней
+                               вкладкой, работа с пакетом не теряется; без id — текстом -->
+                          <router-link v-if="r.employee_id" class="ulink"
+                                       :to="`/staff/${r.employee_id}`" target="_blank" rel="noopener"
+                                       data-testid="unit-heads-employee">{{ r.employee_name }}</router-link>
+                          <span v-else>{{ r.employee_name }}</span>
+                        </template>
+                      </Column>
                       <Column field="source" header="Источник" sortable style="width: 160px" />
                     </AppTable>
                   </template>
@@ -832,7 +859,14 @@ const schemaTypeModel = computed({
     if (next && next !== schemaType.value) schemaType.value = next
   },
 })
-const filteredSchemaRows = computed(() => schemaRows.value.filter((r) => r.kind === schemaType.value))
+/** тип компетенции — фильтр колонки «Тип» (Т2: перечислимое — выбором значений);
+ *  плитки действий остаются счётчиками по массиву (Т9) */
+const schemaKind = ref<string | null>(null)
+const schemaKindOptions = computed<string[]>(() =>
+  columnOptions(schemaRows.value.map((r) => r.type_code)))
+const filteredSchemaRows = computed(() => schemaRows.value
+  .filter((r) => r.kind === schemaType.value
+    && (!schemaKind.value || r.type_code === schemaKind.value)))
 
 /** force — настройка ступени обзора (сохранение на пакете — сразу при переключении) */
 const schemaForce = computed({
@@ -919,7 +953,8 @@ const unitHeads = computed<UnitHeadsPreview | null>(() => {
 })
 /** поставленные руководители — строками таблицы «Подразделение — Руководитель — Источник» */
 const headRows = computed(() => (unitHeads.value?.set ?? []).map((s) => ({
-  path: s.path, employee_name: s.employee_name, source: ORG_UNIT_HEAD_SOURCE[s.source] ?? s.source })))
+  path: s.path, employee_id: s.employee_id, employee_name: s.employee_name,
+  source: ORG_UNIT_HEAD_SOURCE[s.source] ?? s.source })))
 // --- фильтры таблицы руководителей (Т2, клиентские): поиск по подразделению
 //     и руководителю, источник — выбором из имеющихся ---
 const headQ = ref('')
@@ -979,6 +1014,8 @@ type PeopleRow = {
 }
 const changesType = ref('create')
 const fioQ = ref('')
+const fPosition = ref<string | null>(null)
+const fGrade = ref<string | null>(null)
 const fUnit = ref<string | null>(null)
 /** тип «Деактивировать» — только когда настройка включена (иначе деактивации не будет) */
 const changeTypeOptions = computed(() => {
@@ -1003,6 +1040,8 @@ const typeModel = computed({
     if (next && next !== changesType.value) {
       changesType.value = next
       fioQ.value = ''
+      fPosition.value = null
+      fGrade.value = null
       fUnit.value = null
     }
   },
@@ -1040,24 +1079,48 @@ const unitOptions = computed<string[]>(() => {
     : []
   return [...new Set(units.filter((u): u is string => !!u))].sort()
 })
+/** варианты фильтров должности и грейда — значения колонки активного типа (Т2:
+ *  перечислимое — выбором) */
+const columnOptions = (values: (string | null | undefined)[]): string[] =>
+  [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'ru'))
+const positionOptions = computed<string[]>(() => {
+  const c = changes.value
+  if (!c) return []
+  return columnOptions(changesType.value === 'create' ? c.create.map((r) => r.position)
+    : changesType.value === 'update' ? c.update.map((r) => r.position)
+    : changesType.value === 'deactivate' ? c.deactivate.map((r) => r.position)
+    : [])
+})
+const gradeOptions = computed<string[]>(() => {
+  const c = changes.value
+  if (!c) return []
+  return columnOptions(changesType.value === 'create' ? c.create.map((r) => r.grade)
+    : changesType.value === 'update' ? c.update.map((r) => r.grade)
+    : changesType.value === 'deactivate' ? c.deactivate.map((r) => r.grade)
+    : [])
+})
 const peopleRows = computed<PeopleRow[]>(() => {
   const c = visibleChanges.value
   if (!c) return []
   const q = fioQ.value.trim().toLowerCase()
+  const position = fPosition.value
+  const grade = fGrade.value
   const unit = fUnit.value
-  const ok = (fio: string | null, u: string | null | undefined) =>
-    (!q || (fio ?? '').toLowerCase().includes(q)) && (!unit || u === unit)
+  const ok = (fio: string | null, p: string | null | undefined, g: string | null | undefined,
+              u: string | null | undefined) =>
+    (!q || (fio ?? '').toLowerCase().includes(q))
+    && (!position || p === position) && (!grade || g === grade) && (!unit || u === unit)
   if (changesType.value === 'create') {
-    return c.create.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+    return c.create.filter((r) => ok(r.fio, r.position, r.grade, r.unit)).map((r) => ({
       key: `c-${r.email}`, fio: r.fio, email: r.email, position: r.position, grade: r.grade, unit: r.unit }))
   }
   if (changesType.value === 'update') {
-    return c.update.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+    return c.update.filter((r) => ok(r.fio, r.position, r.grade, r.unit)).map((r) => ({
       key: `u-${r.id}`, id: r.id, fio: r.fio, email: r.email, position: r.position, grade: r.grade,
       unit: r.unit, fields: r.fields }))
   }
   if (changesType.value === 'deactivate') {
-    return c.deactivate.filter((r) => ok(r.fio, r.unit)).map((r) => ({
+    return c.deactivate.filter((r) => ok(r.fio, r.position, r.grade, r.unit)).map((r) => ({
       key: `d-${r.id}`, id: r.id, fio: r.fio, email: r.email, position: r.position, grade: r.grade,
       unit: r.unit, impact: deactivationImpact(r.id) }))
   }
@@ -1181,9 +1244,10 @@ async function apply() {
 /* minmax(0, 1fr): трек не распирается до min-content таблицы — иначе широкая таблица
    выносила панель (и страницу) за край */
 .wizard { margin-top: var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
-/* шапка мастера — статус пакета; название страницы («Черновик #N») — у страницы пакета,
-   крестика закрытия нет: страницу закрывают крошки и пакеты направления */
+/* шапка мастера — статус и действие черновика; название страницы («Черновик #N») — у
+   страницы пакета, крестика закрытия нет: страницу закрывают крошки и пакеты направления */
 .wizard-head { display: flex; align-items: center; gap: var(--sp-2); }
+.wizard-head .spacer { flex: 1; }
 /* перечень диффа пары схем внутри ячейки таблицы обзора */
 .diff-list { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: 0.82rem; }
 /* текст ступени не прижат к границе панели (ui-rules-guard «Блоки с текстом —

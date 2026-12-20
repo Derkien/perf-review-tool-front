@@ -40,11 +40,15 @@ async function employeeName(r: APIRequestContext, auth: { Authorization: string 
 }
 
 /** Блокирующие исключаются прямо из находки проверки (З.3) — путь пользователя:
- * «выкинуть нафиг из состава. Не париться», без хождения на ступень «Состав». */
+ * «выкинуть нафиг из состава. Не париться», без хождения на ступень «Состав».
+ * Возвращает ПОСЛЕДНИЙ свежий отчёт (сам он приходит от исключений — на ступени
+ * «Проверка» проверка перезапускается только действием, повторный переход не нужен). */
 async function excludeBlockingFromCheck(wizard: CycleLaunchPage, draftId: number,
-                                        report: { blocking: { employee_ids: number[] }[] },
-                                        request: APIRequestContext, auth: { Authorization: string }) {
+                                        report: CheckReport,
+                                        request: APIRequestContext, auth: { Authorization: string }):
+Promise<CheckReport> {
   const done = new Set<number>()
+  let fresh = report
   for (const issue of report.blocking) {
     for (const id of issue.employee_ids) {
       if (done.has(id)) continue // один сотрудник бывает в нескольких находках
@@ -52,12 +56,13 @@ async function excludeBlockingFromCheck(wizard: CycleLaunchPage, draftId: number
       await employeeName(request, auth, id) // сотрудник существует (ошибка мира — не 4xx)
       const recheck = wizard.checkResponded()
       await wizard.excludeFromCheck(id, 'e2e: блокирующая проблема')
-      const fresh = await recheck
+      fresh = await recheck
       // ступень не сменилась, находка ушла из свежего отчёта
       expect(await wizard.activeStep()).toBe('check')
       expect(fresh.blocking.find((b) => b.employee_ids.includes(id))).toBeUndefined()
     }
   }
+  return fresh
 }
 
 /** Тест не оставляет следов: запущенный цикл отменяется (из «подготовки» можно,
@@ -76,6 +81,8 @@ async function cleanupDraft(r: APIRequestContext, auth: { Authorization: string 
 
 /** Уникальное название цикла — уникальность проверяет сервер (409). */
 const cycleName = `Цикл e2e ${Date.now()}`
+
+type CheckReport = { blocking: { employee_ids: number[] }[] }
 
 test('мастер: фильтр → роли → исключение → проверка с экшеном на месте → настройка с дефолтами → запуск → карточка запуска (З.3, З.4, З.6)',
   async ({ page, request }) => {
@@ -117,14 +124,16 @@ test('мастер: фильтр → роли → исключение → пр�
         // у каждого имени — ссылка (роутер) и «Исключить» на месте (З.1, З.3)
         const blocking = wizard.scope.getByTestId('cl-blocking').first()
         await expect(blocking.getByRole('link').first()).toBeVisible()
-        await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
-        const recheck = wizard.checkResponded()
-        await wizard.toCheck()
-        const clean = await recheck
-        expect(clean.blocking.length, 'блокирующие исключены — проверка чистая').toBe(0)
       } else {
         await expect(wizard.scope.getByTestId('cl-check-clean')).toBeVisible()
       }
+      // исключаем прямо из находок (З.3) — на «Проверке» и остаёмся; финальный
+      // отчёт даёт последнее исключение (повторный переход — не нужен и висел бы:
+      // кнопки «К проверке» на этой ступени нет)
+      const clean = report.blocking.length
+        ? await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
+        : report
+      expect(clean.blocking.length, 'блокирующие исключены — проверка чистая').toBe(0)
       // предупреждения (например, нет пиров) запуск не блокируют
       await expect(wizard.scope.getByTestId('cl-to-settings')).toBeEnabled()
 
@@ -249,12 +258,10 @@ test('черновик помнит подтверждённый этап (З.2)
       const recheck = wizard.checkResponded()
       await wizard.toCheck()
       const report = await recheck
-      await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
-      if (report.blocking.length) {
-        const recheck2 = wizard.checkResponded()
-        await wizard.toCheck()
-        expect((await recheck2).blocking.length, 'блокирующие исключены').toBe(0)
-      }
+      const clean = report.blocking.length
+        ? await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
+        : report
+      expect(clean.blocking.length, 'блокирующие исключены').toBe(0)
       await wizard.toSettings()
       const nameSaved = wizard.draftSaved(draftId)
       const draftName = `Черновик автосейв ${Date.now()}`
@@ -337,15 +344,14 @@ test('масштаб (З.7): проверка и списки карточки �
     const checkStarted = Date.now()
     const check = wizard.checkResponded()
     await wizard.toCheck()
-    await check
+    const report = await check
     const checkMs = Date.now() - checkStarted
     expect(checkMs, `проверка состава за ${checkMs} мс — быстрее 2 с`).toBeLessThan(2000)
 
-    // доводим до запуска (блокирующих исключаем прямо из находок — З.3)
-    const recheck = wizard.checkResponded()
-    await wizard.toCheck()
-    const report = await recheck
-    await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
+    // доводим до запуска (блокирующих исключаем прямо из находок — З.3);
+    // мы уже на «Проверке» — свежие отчёты приходят от самих исключений
+    const clean = await excludeBlockingFromCheck(wizard, draftId, report, request, auth)
+    expect(clean.blocking.length, 'блокирующие исключены — запуск пройдёт').toBe(0)
     const launched = wizard.launchResponded()
     await wizard.toSettings()
     await wizard.setName(`Цикл e2e масштаб ${Date.now()}`)

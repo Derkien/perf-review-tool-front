@@ -34,9 +34,16 @@
         <span>Ведущий: <b>{{ session.host || '—' }}</b></span>
         <span>Цикл: <b>#{{ session.cycle_id }}</b></span>
         <span v-if="session.draft_id">Черновик: <b>#{{ session.draft_id }}</b></span>
-        <!-- состав со ссылками, К.5: сотрудники сессии ссылаются в очередь -->
+        <!-- состав со ссылками (К.5): известен employee_id — карточка сотрудника
+             в соседней вкладке, из работы не уводит -->
         <span>Участники ({{ session.participants.length }}):
-          <b>{{ participantNames }}</b></span>
+          <template v-for="(p, i) in session.participants" :key="p.user_id">
+            <a v-if="p.employee_id" :href="staffHref(router, p.employee_id)" target="_blank"
+               rel="noopener" class="ulink"
+               :data-testid="`calibration-part-staff-${p.user_id}`">{{ p.name || `#${p.user_id}` }}</a>
+            <b v-else>{{ p.name || `#${p.user_id}` }}</b><span v-if="i < session.participants.length - 1">, </span>
+          </template>
+        </span>
       </div>
 
       <Message v-if="session.status === 'scheduled'" severity="info" :sticky="true"
@@ -123,6 +130,17 @@
                       </template>
                     </Column>
                     <Column field="votes_count" header="Голосов" sortable style="width: 90px" />
+                    <!-- B4: после вскрытия item.votes приходит всем участникам —
+                         имена и буквы прямо в очереди; до вскрытия список пуст -->
+                    <Column header="Голоса" style="min-width: 150px">
+                      <template #body="{ data: it }">
+                        <div v-for="v in it.votes" :key="v.voter_user_id" class="votes-line">
+                          <b :style="{ color: letterColor(v.letter) }">{{ v.letter }}</b>
+                          {{ v.voter }}
+                        </div>
+                        <span v-if="!it.votes?.length" class="muted">скрыты</span>
+                      </template>
+                    </Column>
                     <Column header="Действия" style="width: 64px" frozen align-frozen="right">
                       <template #body="{ data: it }">
                         <!-- строка — не кнопка: пакет открывается действием (Т4) -->
@@ -165,13 +183,11 @@
                                 data-testid="calibration-vote" @click="vote" />
                       </div>
                       <Message v-else-if="currentItem?.status === 'revealed'">
-                        <!-- вскрытые голоса целиком видит ведущий (запрос вскрытия
-                             ведущийский, idempotent); участнику — «Голоса вскрыты» и
-                             право на смену голоса с причиной; списком с именами —
-                             в «Результатах» (нужно от API: голоса участникам — отчёт) -->
-                        <template v-if="revealed">
-                          <div v-for="v in revealed.votes" :key="v.voter" class="kv">
-                            <span>{{ v.voter }}</span><b>{{ v.letter }}</b>
+                        <!-- B4: вскрытые голоса с именами приходят всем участникам
+                             в item.votes; смена голоса — с причиной, история в «Результатах» -->
+                        <template v-if="currentItem.votes?.length">
+                          <div v-for="v in currentItem.votes" :key="v.voter_user_id" class="kv">
+                            <span>{{ v.voter }}</span><b :style="{ color: letterColor(v.letter) }">{{ v.letter }}</b>
                             <span class="muted">{{ v.comment }}</span>
                           </div>
                         </template>
@@ -376,7 +392,7 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import CalibrationSessionPack, { type CalibPack } from '../components/CalibrationSessionPack.vue'
+import CalibrationSessionPack from '../components/CalibrationSessionPack.vue'
 import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import FilterChips from '../components/FilterChips.vue'
 import Button from 'primevue/button'
@@ -393,7 +409,7 @@ import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tag from 'primevue/tag'
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { calibrationApi } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
@@ -402,8 +418,9 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { letterColor } from '../domain/gradeColors'
 import { CALIB_ITEM_STATUS_LABELS, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
-         scheduledAtLabel } from '../domain/calibration'
-import type { CalibItemRow, CalibResults, CalibResultRow, CalibSessionDetail } from '../domain/calibration'
+         packView, scheduledAtLabel, staffHref } from '../domain/calibration'
+import type { CalibAnalytics, CalibItemRow, CalibPackView, CalibProgress, CalibResults,
+               CalibResultRow, CalibSessionDetail, CalibVoterStat } from '../domain/calibration'
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E']
 const ITEM_SEVERITY: Record<string, string> = {
@@ -419,10 +436,9 @@ const pageLabel = usePageLabel()
 
 const session = ref<CalibSessionDetail | null>(null)
 const loading = ref(true)
-const pack = ref<CalibPack | null>(null)
+const pack = ref<CalibPackView | null>(null)
 const currentItem = ref<CalibItemRow | null>(null)
-const revealed = ref<{ votes: { voter: string; letter: string; comment: string }[] } | null>(null)
-const progressInfo = ref<{ viewed: number; total: number } | null>(null)
+const progressInfo = ref<CalibProgress | null>(null)
 const myVote = ref<string | null>(null)
 const myComment = ref('')
 const revoteLetter = ref<string | null>(null)
@@ -432,7 +448,7 @@ const finalBorderline = ref('')
 const finalComment = ref('')
 const newHost = ref<number | null>(null)
 const busy = ref(false)
-const analytics = ref<Record<string, unknown> | null>(null)
+const analytics = ref<CalibAnalytics | null>(null)
 const results = ref<CalibResults | null>(null)
 
 // --- вкладка в адресе (?tab=) ---
@@ -456,17 +472,15 @@ const canDiscuss = computed(() =>
   session.value?.status === 'in_progress' || session.value?.status === 'finalizing')
 const canVoteNow = computed(() =>
   session.value?.status === 'in_progress' && currentItem.value?.status === 'pending')
-/** фиксация: право на любые либо участник сессии в «Итогах» (своих подчинённых —
- *  проверяет сервер; Ф2 на клиенте: чужую сессию не показываем) */
+/** фиксация — только там, где сервер разрешил (item.can_fix: line-руководитель —
+ *  участник или держатель права; Ф2: сервер знает точно, клиент не угадывает) */
 const canFixHere = computed(() =>
   session.value?.status === 'finalizing'
   && currentItem.value?.status !== 'fixed'
-  && (auth.can('ROLE_U_CALIBRATION_FINAL') || isParticipant.value))
+  && currentItem.value?.can_fix === true)
 
 const participantOptions = computed(() =>
   (session.value?.participants || []).map((p) => ({ user_id: p.user_id, name: p.name || `#${p.user_id}` })))
-const participantNames = computed(() =>
-  participantOptions.value.map((p) => p.name).join(', ') || '—')
 
 // --- очередь ---
 const fEmployee = ref('')
@@ -493,6 +507,28 @@ const itemStatusOptions = Object.entries(CALIB_ITEM_STATUS_LABELS)
 // переход между сессиями по ссылке реиспользует компонент — перезагружаем данные
 watch(() => route.params.id, (id) => { if (id) void load() }, { immediate: true })
 
+// --- «Запланирована»: сессию открывает джоба по времени — перечитываем деталь
+//     раз в 10 секунд, чтобы участник видел открытие сам (без 409 «ещё не началась»);
+//     таймер снимается на размонтировании и при смене статуса ---
+let pollTimer: ReturnType<typeof setInterval> | undefined
+function stopScheduledPoll() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined }
+}
+watch(() => session.value?.status, (st) => { if (st && st !== 'scheduled') stopScheduledPoll() })
+onUnmounted(stopScheduledPoll)
+
+async function pollScheduled() {
+  const fresh = await calibrationApi.detail(String(route.params.id)).catch(() => null)
+  if (!fresh) return
+  session.value = fresh
+  if (fresh.status !== 'scheduled') stopScheduledPoll()
+}
+
+function startScheduledPoll() {
+  stopScheduledPoll()
+  pollTimer = setInterval(() => { void pollScheduled() }, 10_000)
+}
+
 async function load() {
   loading.value = true
   try {
@@ -505,6 +541,8 @@ async function load() {
       : null
     const first = session.value.items.find((i) => i.status !== 'fixed')
     if (first && session.value.status !== 'scheduled') await openPack(first)
+    if (session.value.status === 'scheduled') startScheduledPoll()
+    else stopScheduledPoll()
   } finally {
     loading.value = false
   }
@@ -517,8 +555,9 @@ async function openPack(it: CalibItemRow) {
   myVote.value = null; myComment.value = ''
   revoteLetter.value = null; revoteComment.value = ''
   finalLetter.value = null; finalBorderline.value = ''; finalComment.value = ''
-  revealed.value = null
-  pack.value = await calibrationApi.pack(String(route.params.id), it.employee_id) as unknown as CalibPack
+  // голоса после вскрытия приходят всем участникам в item.votes (B4) — отдельного
+  // запроса вскрытия для просмотра не нужно; reveal — только действие ведущего
+  pack.value = packView(await calibrationApi.pack(String(route.params.id), it.employee_id))
   if (seq !== packLoadSeq.value) return
   // прогресс просмотра (4.1): свой просмотр отмечается сразу после открытия
   if (isParticipant.value) {
@@ -526,8 +565,6 @@ async function openPack(it: CalibItemRow) {
     it.viewed = true
     progressInfo.value = await calibrationApi.progress(String(route.params.id)).catch(() => null)
   }
-  // вскрытие — ведущийское (idempotent revealed→revealed): участнику 403 не нужен
-  if (it.status === 'revealed' && isHost.value) await reveal(true)
 }
 
 function nav(delta: number) {
@@ -554,11 +591,10 @@ async function refreshItem(itemId: number) {
   if (fresh) await openPack(fresh)
 }
 
-async function reveal(silent = false) {
+async function reveal() {
   if (!currentItem.value) return
-  revealed.value = await calibrationApi.reveal(String(route.params.id),
-                                               currentItem.value.item_id) as typeof revealed.value
-  if (!silent) await refreshItem(currentItem.value.item_id)
+  await calibrationApi.reveal(String(route.params.id), currentItem.value.item_id)
+  await refreshItem(currentItem.value.item_id)
 }
 
 async function revote() {
@@ -570,7 +606,7 @@ async function revote() {
       comment: revoteComment.value,
     })
     toast.add({
-      severity: 'warn', summary: `Голос изменён: ${(r as { changed_from?: string }).changed_from} → ${(r as { letter?: string }).letter}`,
+      severity: 'warn', summary: `Голос изменён: ${r.changed_from} → ${r.letter}`,
       detail: 'Смена зафиксирована в истории', life: 6000,
     })
     await refreshItem(currentItem.value.item_id)
@@ -611,7 +647,7 @@ async function applyFix() {
       { letter: fixLetter.value, borderline_flag: fixFlag.value || null, comment: fixComment.value })
     fixDialog.value = false
     toast.add({ severity: 'success', summary: 'Финал зафиксирован', life: 4000 })
-    if ((r as { session_status?: string }).session_status === 'closed') {
+    if (r.session_status === 'closed') {
       toast.add({ severity: 'success', summary: 'Сессия завершена — финалы в решениях', life: 6000 })
     }
     await load()
@@ -634,7 +670,7 @@ async function closeSession() {
     const r = await calibrationApi.close(String(route.params.id))
     toast.add({
       severity: 'success', summary: 'Сессия завершена',
-      detail: String((r as { summary?: string }).summary || ''), life: 8000,
+      detail: String(r.summary || ''), life: 8000,
     })
     await load()
   } finally { busy.value = false }
@@ -675,9 +711,9 @@ const resultRows = computed(() => {
 
 function flipsOf(r: CalibResultRow) {
   return r.votes.flatMap((v) => v.vote_log
-    .filter((e) => e.phase === 'revealed')
-    .map((e) => ({ from: e.from || '', letter: e.letter || '', comment: e.comment || '',
-                   at: e.at, voter: v.voter })))
+    .filter((e) => String(e.phase) === 'revealed')
+    .map((e) => ({ from: String(e.from ?? ''), letter: String(e.letter ?? ''),
+                   comment: String(e.comment ?? ''), at: String(e.at ?? ''), voter: v.voter })))
 }
 
 function when(iso: string | null): string {
@@ -700,13 +736,12 @@ async function loadResults() {
 const fVoter = ref('')
 const fGroup = ref<string | null>(null)
 const groupOptions = computed(() => {
-  const rows = (analytics.value?.by_voter || []) as { voter_group: string }[]
+  const rows: CalibVoterStat[] = analytics.value?.by_voter || []
   return [...new Set<string>(rows.map((v) => v.voter_group))]
     .sort((a, b) => a.localeCompare(b, 'ru'))
 })
 const filteredVoters = computed(() => {
-  const rows = (analytics.value?.by_voter || []) as
-    { voter: string; voter_group: string }[]
+  const rows: CalibVoterStat[] = analytics.value?.by_voter || []
   const s = fVoter.value.trim().toLowerCase()
   return rows.filter((v) =>
     (!fGroup.value || v.voter_group === fGroup.value)

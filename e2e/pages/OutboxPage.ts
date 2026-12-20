@@ -11,8 +11,8 @@ export class OutboxPage extends AdminPage {
   }
 
   async open() {
-    await this.gotoSection('/admin')
-    await this.tab('Лог рассылки').click()
+    // единое правило навигации: раздел — по адресу пункта меню, не кликом по свёрнутой группе
+    await this.gotoSection('/admin/outbox')
     await this.table.waitFor()
   }
 

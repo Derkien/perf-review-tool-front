@@ -16,15 +16,15 @@
                class="finding" :data-testid="`draft-check-blocker-${p.code}`">
         <span class="finding-text">{{ p.text }}</span>
         <span class="finding-actions">
-          <Button v-if="p.employee_ids?.length" icon="pi pi-list" label="Показать" text size="small"
+          <Button v-if="problemEmployees(p).length" icon="pi pi-list" label="Показать" text size="small"
                   severity="contrast" :aria-label="`Показать ${p.count}`"
                   v-tooltip.top="'Показать сотрудников на шаге «Состав»'"
-                  :data-testid="`draft-check-show-${p.code}`" @click="$emit('showEmployees', p.employee_ids as number[])" />
+                  :data-testid="`draft-check-show-${p.code}`" @click="$emit('showEmployees', problemEmployees(p))" />
           <Button v-if="canExclude(p)" icon="pi pi-user-minus" label="Убрать" text size="small"
                   severity="danger" aria-label="Убрать из черновика"
                   v-tooltip.top="'Исключить этих сотрудников из черновика'"
-                  :data-testid="`draft-check-exclude-${p.code}`" @click="$emit('excludeEmployees', p.employee_ids as number[])" />
-          <Button v-if="p.bucket_keys?.length" icon="pi pi-arrow-right" label="К параметрам"
+                  :data-testid="`draft-check-exclude-${p.code}`" @click="$emit('excludeEmployees', problemEmployees(p))" />
+          <Button v-if="problemBuckets(p).length" icon="pi pi-arrow-right" label="К параметрам"
                   text size="small" severity="contrast" aria-label="К параметрам"
                   v-tooltip.top="'Заполнить дату и ведущего на шаге «Параметры»'"
                   :data-testid="`draft-check-params-${p.code}`" @click="$emit('gotoParams')" />
@@ -38,10 +38,10 @@
                class="finding" :data-testid="`draft-check-warning-${p.code}`">
         <span class="finding-text">{{ p.text }}</span>
         <span class="finding-actions">
-          <Button v-if="p.employee_ids?.length" icon="pi pi-list" label="Показать" text size="small"
+          <Button v-if="problemEmployees(p).length" icon="pi pi-list" label="Показать" text size="small"
                   severity="contrast" :aria-label="`Показать ${p.count}`"
                   v-tooltip.top="'Показать сотрудников на шаге «Состав»'"
-                  :data-testid="`draft-check-show-${p.code}`" @click="$emit('showEmployees', p.employee_ids as number[])" />
+                  :data-testid="`draft-check-show-${p.code}`" @click="$emit('showEmployees', problemEmployees(p))" />
         </span>
       </Message>
     </template>
@@ -56,6 +56,7 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
 import Message from 'primevue/message'
+import { problemBuckets, problemEmployees } from '../domain/calibration'
 import type { CalibCheck, CalibProblem } from '../domain/calibration'
 
 defineProps<{ check: CalibCheck }>()
@@ -69,12 +70,12 @@ defineEmits<{
 /** «Убрать» предлагается там, где исключение решает проблему: дубли, вне цикла,
  *  занят в открытой сессии. Отсутствие руководителей — не лечится исключением. */
 function canExclude(p: CalibProblem): boolean {
-  return !!p.employee_ids?.length
+  return problemEmployees(p).length > 0
     && ['duplicate_bucket_employees', 'not_in_cycle', 'already_in_open_session'].includes(p.code)
 }
 
 function textOf(p: CalibProblem): string {
-  return p.bucket_keys?.join(',') || String(p.count)
+  return problemBuckets(p).join(',') || String(p.count)
 }
 </script>
 

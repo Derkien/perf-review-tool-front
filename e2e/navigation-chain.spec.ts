@@ -34,7 +34,8 @@ test.describe('возврат по цепочке входа', () => {
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     await link.click()
-    expect(page.url()).toMatch(CARD_URL)
+    // push асинхронен: ждём адрес, не читаем сразу после клика
+    await expect(page).toHaveURL(CARD_URL)
     // раздел в крошке — пункт меню «Импорт данных» (Н6): клик возвращает к реестру,
     // пришли из него — назад по истории (та же запись таблицы)
     await expect(layout.crumb(1)).toHaveText('Импорт данных')
@@ -77,8 +78,10 @@ test.describe('возврат по цепочке входа', () => {
       await importStaffBook(request, auth, 'staff-hr-world.xlsx')
       const gone = await importStaffBook(request, auth, 'staff-org-seed.xlsx', true)
       expect(gone.hr_events?.events.length).toBeGreaterThan(0)
-      // ссылка в уведомлении — старый адрес карточки: роутер редиректит в единый раздел
-      const cardPath = `/admin/incoming/${gone.batch_id}`
+      // ссылка в уведомлении — адрес карточки пакета в едином разделе
+      // (app/hr_events/service.py: url = /imports/<тип>/<id>); старый адрес
+      // /admin/incoming/<id> — редирект, покрыт тестом «старые адреса» ниже
+      const cardPath = `/imports/staff/${gone.batch_id}`
       const registry = await request.get('/api/v1/admin/notifications',
         { headers: auth, params: { event: 'hr_events_processed' } })
       expect(registry.status(), 'реестр уведомлений').toBe(200)
@@ -90,7 +93,7 @@ test.describe('возврат по цепочке входа', () => {
       await open.waitFor()
       const here = page.url()
       await open.click()
-      await expect(page).toHaveURL(new RegExp(`/imports/[a-z-]+/${gone.batch_id}$`))
+      await expect(page).toHaveURL(new RegExp(`/imports/staff/${gone.batch_id}$`))
       // тропа карточки — иерархия раздела, не история (NN/g): раздел — пункт меню
       // «Импорт данных» (ссылка), название пакета — последняя крошка без ссылки
       await expect(layout.crumb(0)).toHaveText('Perf Review')

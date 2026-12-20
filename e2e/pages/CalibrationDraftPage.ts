@@ -70,9 +70,10 @@ export class CalibrationDraftPage extends AdminPage {
     await dialog.getByTestId('draft-add-part-bucket').click()
     await this.page.getByRole('option', { name: bucketTitle, exact: true }).click()
     await dialog.getByTestId('draft-add-part-q').fill(search)
-    // первый кандидат после поиска — искомый пользователь
+    // поиск по уникальному email: ровно одна строка-кандидат — искомый пользователь
+    await expect(dialog.getByTestId('draft-add-part-list')).toContainText(search)
     await dialog.getByTestId('draft-add-part-list').getByRole('button', { name: 'Добавить' })
-      .first().click()
+      .click()
     await dialog.getByTestId('draft-add-part-done').click()
     await expect(this.saveState).toContainText('Сохранено')
   }
@@ -119,11 +120,28 @@ export class CalibrationDraftPage extends AdminPage {
     return this.wizard.getByTestId('draft-launch-sessions').getByRole('link')
   }
 
+  /** Ссылка на сессию конкретного бакета (title бакета = название сессии);
+   *  точное имя — «android» не должен ловить «android · 4» после разделения. */
+  sessionLinkByTitle(title: string): Locator {
+    return this.sessionLinks().filter({ hasText: new RegExp(`^${title}$`) })
+  }
+
   /** Перечитать «Проверку» после правок: назад по тропе (явное действие) и
    *  снова «К проверке» — мастер перезагружает check черновика. */
   async reloadCheck() {
     await this.wizard.getByTestId('draft-step-params').getByRole('button').click()
     await this.wizard.getByTestId('draft-params').waitFor()
     await this.nextCheck()
+  }
+
+  /** «Параметры»: удалить опустевшие бакеты (корзина активна только у пустых). */
+  async removeEmptyBuckets(keys: string[]) {
+    await this.wizard.getByTestId('draft-step-params').getByRole('button').click()
+    await this.wizard.getByTestId('draft-params').waitFor()
+    for (const key of keys) {
+      const trash = this.wizard.getByTestId(`draft-params-remove-${key}`)
+      if (await trash.isEnabled()) await trash.click()
+    }
+    await expect(this.saveState).toContainText('Сохранено')
   }
 }

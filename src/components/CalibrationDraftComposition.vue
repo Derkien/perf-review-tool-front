@@ -124,8 +124,19 @@
           </template>
           <Column header="Участник" sortable sort-field="name" style="min-width: 220px">
             <template #body="{ data: r }">
-              <b>{{ r.name }}</b>
-              <div class="muted small">{{ r.email }}</div>
+              <!-- К.5: известен employee_id — карточка сотрудника в соседней вкладке -->
+              <a v-if="r.employeeId" :href="staffHref(router, r.employeeId)" target="_blank"
+                 rel="noopener" class="ulink"
+                 :data-testid="`draft-part-staff-${r.userId}`">{{ r.name }}</a>
+              <b v-else>{{ r.name }}</b>
+            </template>
+          </Column>
+          <!-- предложен системой / добавлен администратором (спека: вкладка «Участники») -->
+          <Column field="source" header="Источник" sortable style="width: 140px">
+            <template #body="{ data: r }">
+              <Tag :value="PARTICIPANT_SOURCE_LABELS[r.source] || r.source"
+                   :severity="r.source === 'added' ? 'info' : 'secondary'"
+                   :data-testid="`draft-part-source-${r.userId}-${r.bucketKey}`" />
             </template>
           </Column>
           <Column header="Бакет" style="min-width: 200px">
@@ -198,7 +209,7 @@
       <p v-if="!addCandidates.length" class="muted small">Нет кандидатов: все подходящие
         пользователи уже в бакете.</p>
       <div v-for="u in addCandidates" :key="u.id" class="add-row">
-        <span><b>{{ u.full_name }}</b> <span class="muted small">{{ u.email }}</span></span>
+        <span><b>{{ u.full_name }}</b></span>
         <Button icon="pi pi-plus" label="Добавить" size="small" text
                 :data-testid="`draft-add-part-user-${u.id}`" @click="addParticipant(u)" />
       </div>
@@ -221,6 +232,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tab from 'primevue/tab'
 import Tabs from 'primevue/tabs'
+import Tag from 'primevue/tag'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
@@ -228,7 +240,8 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import type { Employee } from '../api/endpoints'
-import type { CalibBucket, CalibExcluded, CalibUser } from '../domain/calibration'
+import { PARTICIPANT_SOURCE_LABELS, staffHref } from '../domain/calibration'
+import type { CalibBucket, CalibBucketParticipant, CalibExcluded, CalibUser } from '../domain/calibration'
 
 const props = defineProps<{
   buckets: CalibBucket[]
@@ -370,7 +383,8 @@ function splitSelected() {
   const zone = rows[0].zone || buckets.value.find((b) => b.key === rows[0].bucketKey)?.zone || ''
   const fresh: CalibBucket = {
     key: `bucket-${n}`, title: `${zone || 'Группа'} · ${n}`, zone,
-    employee_ids: rows.map((r) => r.employee_id), participant_ids: [],
+    employee_ids: rows.map((r) => r.employee_id),
+    participants: [], participant_ids: [], participant_sources: {},
     host_user_id: null, scheduled_at: null, assessed_type_ids:
       [...(buckets.value.find((b) => b.key === rows[0].bucketKey)?.assessed_type_ids || [])],
   }
@@ -389,6 +403,17 @@ function removeFromBuckets(employeeIds: number[]) {
   buckets.value = buckets.value.map((b) => ({
     ...b, employee_ids: b.employee_ids.filter((id) => !set.has(id)),
   }))
+}
+
+/** участники бакета — одна запись: participants, participant_ids и
+ *  participant_sources синхронны (сервер читает ids, источник — участники) */
+function withParts(b: CalibBucket, parts: CalibBucketParticipant[]): CalibBucket {
+  return {
+    ...b,
+    participants: parts,
+    participant_ids: [...new Set(parts.map((p) => p.user_id))],
+    participant_sources: Object.fromEntries(parts.map((p) => [String(p.user_id), p.source])),
+  }
 }
 
 /** исключить из черновика: из бакета — в список исключённых с причиной */
@@ -431,7 +456,8 @@ async function addBucket() {
   while (taken.has(`bucket-${n}`)) n++
   buckets.value = [...buckets.value, {
     key: `bucket-${n}`, title: title.trim(), zone: '', employee_ids: [],
-    participant_ids: [], host_user_id: null, scheduled_at: null, assessed_type_ids: [],
+    participants: [], participant_ids: [], participant_sources: {},
+    host_user_id: null, scheduled_at: null, assessed_type_ids: [],
   }]
 }
 
@@ -444,38 +470,42 @@ function applyMerge() {
   const target = buckets.value.find((b) => b.key === mergeTarget.value)
   if (!target) return
   const mergedIds = [...target.employee_ids]
-  const mergedParts = [...target.participant_ids]
+  const mergedParts = [...(target.participants || [])]
   for (const b of buckets.value) {
     if (!sources.has(b.key)) continue
     mergedIds.push(...b.employee_ids)
-    mergedParts.push(...b.participant_ids)
+    mergedParts.push(...(b.participants || []))
   }
+  // дубликаты: источник сохраняется у первого вхождения
+  const byId = new Map(mergedParts.map((p) => [p.user_id, p]))
   buckets.value = buckets.value
     .filter((b) => !sources.has(b.key))
     .map((b) => b.key === mergeTarget.value
-      ? { ...b, employee_ids: [...new Set(mergedIds)], participant_ids: [...new Set(mergedParts)] }
+      ? withParts({ ...b, employee_ids: [...new Set(mergedIds)] }, [...byId.values()])
       : b)
   mergeDialog.value = false
   mergeTarget.value = null
   mergeSources.value = []
 }
 
-// --- участники ---
+// --- участники: participants[{user_id, source}] — источник виден колонкой ---
 const fParticipant = ref('')
 const fPartBucket = ref<string | null>(null)
 
-type PartRow = { userId: number; name: string; email: string; bucketKey: string; rowKey: string }
+type PartRow = { userId: number; name: string; employeeId: number | null; source: string;
+                 bucketKey: string; rowKey: string }
 
 const participantRows = computed<PartRow[]>(() => {
   const rows: PartRow[] = []
   const seen = new Set<string>()
   for (const b of buckets.value) {
-    for (const uid of b.participant_ids) {
-      const rowKey = `${b.key}:${uid}`
+    for (const p of b.participants || []) {
+      const rowKey = `${b.key}:${p.user_id}`
       if (seen.has(rowKey)) continue
       seen.add(rowKey)
-      const u = userById.value.get(uid)
-      rows.push({ userId: uid, name: userName(uid), email: u?.email || '', bucketKey: b.key, rowKey })
+      rows.push({ userId: p.user_id, name: userName(p.user_id),
+                  employeeId: p.employee_id ?? null, source: p.source,
+                  bucketKey: b.key, rowKey })
     }
   }
   return rows
@@ -484,22 +514,28 @@ const participantRows = computed<PartRow[]>(() => {
 const shownParticipants = computed(() => {
   const q = fParticipant.value.trim().toLowerCase()
   return participantRows.value.filter((r) =>
-    (!q || r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q))
+    (!q || r.name.toLowerCase().includes(q))
     && (!fPartBucket.value || r.bucketKey === fPartBucket.value))
 })
 
 function moveParticipant(r: PartRow, targetKey: string) {
   if (!targetKey || targetKey === r.bucketKey) return
   buckets.value = buckets.value.map((b) => {
-    if (b.key === r.bucketKey) return { ...b, participant_ids: b.participant_ids.filter((id) => id !== r.userId) }
-    if (b.key === targetKey) return { ...b, participant_ids: [...new Set([...b.participant_ids, r.userId])] }
+    if (b.key === r.bucketKey) {
+      return withParts(b, (b.participants || []).filter((p) => p.user_id !== r.userId))
+    }
+    if (b.key === targetKey) {
+      return withParts(b, [...(b.participants || []),
+                           { user_id: r.userId, employee_id: r.employeeId,
+                             source: r.source as 'proposed' | 'added' }])
+    }
     return b
   })
 }
 
 function removeParticipant(r: PartRow) {
   buckets.value = buckets.value.map((b) => b.key === r.bucketKey
-    ? { ...b, participant_ids: b.participant_ids.filter((id) => id !== r.userId) }
+    ? withParts(b, (b.participants || []).filter((p) => p.user_id !== r.userId))
     : b)
 }
 
@@ -510,11 +546,12 @@ const addPartQ = ref('')
 const addCandidates = computed(() => {
   const target = addPartBucket.value || bucketOptions.value[0]?.key
   if (!target) return []
-  const inBucket = new Set(buckets.value.find((b) => b.key === target)?.participant_ids || [])
+  const inBucket = new Set(
+    (buckets.value.find((b) => b.key === target)?.participants || []).map((p) => p.user_id))
   const q = addPartQ.value.trim().toLowerCase()
   return props.users.filter((u) =>
     !inBucket.has(u.id)
-    && (!q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)))
+    && (!q || u.full_name.toLowerCase().includes(q)))
     .slice(0, 50)
 })
 function openAddParticipants() {
@@ -526,7 +563,7 @@ function addParticipant(u: CalibUser) {
   const target = addPartBucket.value || bucketOptions.value[0]?.key
   if (!target) return
   buckets.value = buckets.value.map((b) => b.key === target
-    ? { ...b, participant_ids: [...new Set([...b.participant_ids, u.id])] }
+    ? withParts(b, [...(b.participants || []), { user_id: u.id, source: 'added' as const }])
     : b)
 }
 </script>

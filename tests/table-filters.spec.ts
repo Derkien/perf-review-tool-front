@@ -124,10 +124,10 @@ const SESSION_ITEM = () => ({
   finalizing_since_at: null, draft_id: null,
   participants: [{ user_id: 1, name: 'Админ', source: 'added' }],
   items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'A', order_no: 0,
-            status: 'final', my_vote: 'B', votes_count: 1, final_letter: 'B',
+            status: 'final', my_vote: 'B', votes: [], votes_count: 1, final_letter: 'B',
             borderline_flag: null, comment: 'ок', fixed_letter: null, fixed_flag: null,
-            fixed_comment: null, fixed_by_user_id: null, fixed_by: '', fixed_at: null,
-            viewed: false }],
+            fixed_comment: '', fixed_by_user_id: null, fixed_by: '', fixed_at: null,
+            can_fix: false, viewed: false }],
   closed_at: null, close_summary: null,
 })
 
@@ -204,7 +204,14 @@ vi.mock('../src/api/endpoints', () => ({
   adminApi: { putSettings: vi.fn(async () => ({})) },
   calibrationApi: {
     detail: vi.fn(async () => SESSION_ITEM()),
-    pack: vi.fn(async () => ({})),
+    pack: vi.fn(async () => ({
+      employee: { id: 6, full_name: 'Дзюба Владимир', grade: 'A', team: '', position: '', hire_date: null },
+      achievements: [], ai_predictions: [], peer_stats: null, manager_reviews: [],
+      competency_radar: { axis: [], self: [], manager: [], norm: [] },
+      assessed_type_ids: [1], assessed_type_codes: ['hard'],
+      efficiency: [], traffic: [],
+      rule_recommendation: { letter: 'B', borderline: '', components: [] },
+    })),
     progress: vi.fn(async () => ({ viewed: 0, total: 1 })),
     markViewed: vi.fn(async () => ({ ok: true })),
     analytics: vi.fn(async () => ANALYTICS()),

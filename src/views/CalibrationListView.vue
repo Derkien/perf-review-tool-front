@@ -34,13 +34,13 @@
               removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
               @sort="sort.onSort">
       <template #filters>
-        <!-- перечислимое — Select с show-clear (Т2); «все» — пустое значение -->
-        <Select v-model="status" :options="statusOptions" option-label="label" option-value="value"
-                placeholder="Статус" size="small" show-clear class="f-field"
-                data-testid="calibration-status-filter" @change="reload" />
         <Select v-model="cycleId" :options="cycles" option-label="name" option-value="id"
                 placeholder="Цикл" size="small" show-clear class="f-field"
                 data-testid="calibration-cycle-filter" @change="reload" />
+        <!-- ведущий — выбором из хостов ответа (Т2); сортировка колонки — сервером -->
+        <Select v-model="hostUserId" :options="hosts" option-label="name" option-value="user_id"
+                placeholder="Ведущий" size="small" show-clear class="f-field"
+                data-testid="calibration-host-filter" @change="reload" />
         <!-- свободный текст — поиск по названию/номеру (Т2) -->
         <span class="f-search">
           <i class="pi pi-search" />
@@ -51,6 +51,12 @@
         <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
                 aria-label="Обновить" v-tooltip.top="'Обновить'" data-testid="calibration-refresh"
                 @click="reload" />
+      </template>
+      <template #quick>
+        <!-- B2/Т9: статусы — одна плашка «фильтр = счётчик»; число считает сервер
+             под остальными фильтрами (facets), статус один — multiple=false -->
+        <FilterChips v-model="statusChips" :options="statusChipOptions" :multiple="false"
+                     aria-label="Быстрый фильтр по статусам" testid="calibration-status-chip" />
       </template>
 
       <Column field="title" header="Калибровка" sortable style="min-width: 220px">
@@ -85,7 +91,7 @@
           <span v-else class="muted">—</span>
         </template>
       </Column>
-      <Column field="host" header="Ведущий" style="width: 180px" />
+      <Column field="host" header="Ведущий" sortable style="width: 180px" />
       <!-- сервер поддерживает сортировку только по id/title/scheduled_at/status -->
       <Column field="scheduled_at" header="Дата и время" sortable style="width: 170px">
         <template #body="{ data: r }">{{ scheduledAtLabel(r.scheduled_at) }}</template>
@@ -101,11 +107,15 @@
                   v-tooltip.top="'Продолжить черновик'"
                   :data-testid="`calibration-resume-${r.id}`"
                   @click="router.push(`/calibration/drafts/${r.id}/${confirmedStep(r.confirmed_step)}`)" />
-          <Button v-else icon="pi pi-eye" text rounded size="small" severity="secondary"
-                  aria-label="Открыть" v-tooltip.top="'Открыть карточку сессии'"
+          <!-- «Открыть» — только участнику или праву (can_open считает сервер, Ф2):
+               чужая сессия — строка без действия и без запроса -->
+          <Button v-else-if="r.can_open" icon="pi pi-eye" text rounded size="small"
+                  severity="secondary" aria-label="Открыть" v-tooltip.top="'Открыть карточку сессии'"
                   :data-testid="`calibration-open-${r.id}`"
                   @click="router.push(`/calibration/${r.id}`)" />
-          <Button v-if="r.kind === 'draft' && auth.can('ROLE_C_CALIBRATION')"
+          <span v-else class="muted small" :data-testid="`calibration-no-open-${r.id}`">—</span>
+          <!-- запущенный черновик не удаляется (и в списке больше не появляется) -->
+          <Button v-if="r.kind === 'draft' && !r.launched && auth.can('ROLE_C_CALIBRATION')"
                   icon="pi pi-trash" text rounded size="small"
                   severity="danger" aria-label="Удалить"
                   v-tooltip.top="'Удалить черновик'"
@@ -118,11 +128,12 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import FileUpload from 'primevue/fileupload'
+import FilterChips from '../components/FilterChips.vue'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
@@ -132,7 +143,7 @@ import { useToast } from 'primevue/usetoast'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
 import { fetchAll } from '../domain/fetchAll'
-import { CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY, confirmedStep,
+import { CALIB_STATUSES, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY, confirmedStep,
          scheduledAtLabel } from '../domain/calibration'
 import type { CalibListRow } from '../domain/calibration'
 import type { Cycle } from '../api/endpoints'
@@ -144,7 +155,11 @@ const confirmDialog = useAppConfirm()
 
 const rows = ref<CalibListRow[]>([])
 const cycles = ref<Cycle[]>([])
-const status = ref<string | null>(null)
+/** статусы — плашки-счётчики (Т9): модель FilterChips; один статус или ни одного */
+const statusChips = ref<string[]>([])
+const facets = ref<Record<string, number>>({})
+const hosts = ref<{ user_id: number; name: string }[]>([])
+const hostUserId = ref<number | null>(null)
 const cycleId = ref<number | null>(null)
 const q = ref('')
 const loading = ref(false)
@@ -153,8 +168,12 @@ const page = ref(1)
 const pageSize = 50
 const total = ref(0)
 
-const statusOptions = Object.entries(CALIB_STATUS_LABELS)
-  .map(([value, label]) => ({ value, label }))
+/** плашка «фильтр = счётчик»: число — facets сервера под остальными фильтрами (Т9) */
+const statusChipOptions = computed(() => CALIB_STATUSES.map((value) => ({
+  value, label: CALIB_STATUS_LABELS[value], count: facets.value[value] ?? 0,
+})))
+
+watch(statusChips, () => reload())
 
 let debounce: ReturnType<typeof setTimeout> | undefined
 function debounced() {
@@ -176,8 +195,9 @@ async function load() {
   loading.value = true
   try {
     const res = await calibrationApi.sessions({
-      status: status.value || undefined,
+      status: statusChips.value[0] || undefined,
       cycle_id: cycleId.value || undefined,
+      host_user_id: hostUserId.value || undefined,
       q: q.value.trim() || undefined,
       page: page.value, page_size: pageSize,
       ...sort.query(),
@@ -185,6 +205,8 @@ async function load() {
     if (seq !== loadSeq) return
     rows.value = res.items
     total.value = res.total
+    facets.value = res.facets || {}
+    hosts.value = res.hosts || []
   } finally {
     if (seq === loadSeq) loading.value = false
   }
@@ -193,8 +215,9 @@ async function load() {
 /** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
 function listPage(p: number) {
   return calibrationApi.sessions({
-    status: status.value || undefined,
+    status: statusChips.value[0] || undefined,
     cycle_id: cycleId.value || undefined,
+    host_user_id: hostUserId.value || undefined,
     q: q.value.trim() || undefined,
     page: p, page_size: pageSize,
     ...sort.query(),
@@ -209,7 +232,8 @@ function onPage(p: number) {
 
 onMounted(async () => {
   cycles.value = await reviewsApi.cycles()
-  cycleId.value = cycles.value.find((c) => !['closed', 'imported'].includes(c.stage))?.id || null
+  // фильтр цикла пустой по умолчанию (заказчик: предвыбранный цикл в разделе —
+  // «это неверно»): таблица показывает все циклы, черновики сверху даёт сервер
   await load()
 })
 onUnmounted(() => clearTimeout(debounce))

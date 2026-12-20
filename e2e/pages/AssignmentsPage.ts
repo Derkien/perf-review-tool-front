@@ -32,8 +32,10 @@ export class AssignmentsPage extends AdminPage {
   }
 
   async open() {
-    await this.gotoSection('/admin')
-    await this.tab('Задания').click()
+    // единое правило навигации: раздел — по адресу пункта меню (SYSTEM_MENU); кликами
+    // по пунктам свёрнутых групп меню ходить нельзя — навигацию проверяют navigation-chain,
+    // mobile-menu и G14
+    await this.gotoSection('/admin/assignments')
     await this.table.waitFor()
   }
 

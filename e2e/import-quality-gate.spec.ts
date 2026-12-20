@@ -123,7 +123,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       expect(createdResponse.status()).toBe(201)
       const created = (await createdResponse.json()) as { id: number }
       await expect(toast(page)).toContainText('Должность добавлена в справочник')
-      await expect(imports.verdict).toHaveText('Проверка пройдена: строк — 1, ошибок нет.')
+      await expect(imports.verdict).toHaveText('Проверка пройдена: распознано строк файла — 1, ошибок нет.')
       // проверка пройдена — открылись настройки
       await expect(steps(page).nth(1)).toHaveAttribute('data-p-disabled', 'false')
       await expect(page.getByTestId('import-settings-confirm')).toBeVisible()
@@ -142,7 +142,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       const fixedId = Number(new URL(page.url()).hash.split('/').pop())
       expect(fixedId).not.toBe(again)
       await expect(page.getByTestId('import-draft-meta')).toContainText(`заменил черновик #${again}`)
-      await expect(imports.verdict).toHaveText('Проверка пройдена: строк — 1, ошибок нет.')
+      await expect(imports.verdict).toHaveText('Проверка пройдена: распознано строк файла — 1, ошибок нет.')
       expect(await batch(request, auth, again)).toBeNull()
       expect((await batch(request, auth, fixedId))!.replace_of).toBe(again)
       // мастер — на настройках; обзор последствий (и применение) открывается подтверждением
@@ -269,11 +269,11 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await page.goto(`/#/imports/staff?draft=${last}`)
       await expect(page).toHaveURL(new RegExp(`/imports/staff/${last}$`))
       await expect(page.locator(`[data-testid="import-panel-${last}"]`)).toBeVisible()
-      // закрыть — крошкой-родителем «Кадровая матрица»: черновик остаётся в списке,
-      // работа продолжается оттуда
+      // закрыть — крошкой-родителем «Импорт данных» (Н6: раздел крошки = пункт меню,
+      // крошки-направления нет): черновик остаётся в единой таблице, работа продолжается оттуда
       await new LayoutPage(page).goBackToParent()
       await expect(imports.panel).toHaveCount(0)
-      await expect(page).toHaveURL(/\/imports\/staff$/)
+      await expect(page).toHaveURL(/\/imports$/)
       const row = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${last}`) })
       await expect(page.getByTestId(`import-open-${last}`)).toHaveAttribute('aria-label', 'Продолжить')
       await shot(page, '10-drafts-continue')
@@ -320,15 +320,15 @@ test.describe('Импорт данных — мастер и quality gate', () =
       // черновик из большой книги: загрузка ничего не меняет (в системе ничего не создаётся)
       const id = await createDraft(request, auth, 'staff', 'staff-scale-620.xlsx')
       await imports.openBatch(id)
-      // крошки страницы пакета: «Perf Review › Импорт данных › Кадровая матрица › Черновик #N»
+      // крошки страницы пакета: «Perf Review › Импорт данных › Черновик #N» (Н6: раздел
+      // крошки = пункт меню, крошки-направления больше нет)
       await expect(layout.crumbs).toBeVisible()
-      expect(await layout.crumbCount()).toBe(4)
+      expect(await layout.crumbCount()).toBe(3)
       await expect(layout.crumb(1)).toHaveText('Импорт данных')
-      await expect(layout.crumb(2)).toHaveText('Кадровая матрица')
-      await expect(layout.crumb(3)).toHaveText(`Черновик #${id}`)
-      expect(await layout.crumb(3).getAttribute('href')).toBeNull()
+      await expect(layout.crumb(2)).toHaveText(`Черновик #${id}`)
+      expect(await layout.crumb(2).getAttribute('href')).toBeNull()
       // ступень «Проверка»: строки без ошибок; блоки с подложкой — с отступом от 12 px
-      await expect(imports.verdict).toContainText('Проверка пройдена: строк — 620')
+      await expect(imports.verdict).toContainText('Проверка пройдена: распознано строк файла — 620')
       expect(await paddingOffences(page), 'отступы на ступени «Проверка»').toEqual([])
       // настройки пустые — подтверждение открывает обзор последствий
       await page.getByTestId('import-settings-confirm').click()

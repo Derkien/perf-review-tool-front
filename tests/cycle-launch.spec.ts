@@ -257,6 +257,14 @@ describe('CycleLaunchTab: список запусков цикла', () => {
     await settle()
     expect(push).not.toHaveBeenCalled()
 
+    // Т5: число в «Сотрудников» — ссылка на вкладку «Состав» карточки запуска
+    // (у черновика карточка ведёт в мастер, на ступень «Состав»)
+    const employeesLink = w.find('[data-testid="cycle-launch-employees-12"]')
+    expect(employeesLink.text()).toBe('3')
+    expect(employeesLink.attributes('href')).toBe('/admin/cycle-launch/12?tab=composition')
+    expect(w.find('[data-testid="cycle-launch-employees-301"]').attributes('href'))
+      .toBe('/admin/cycle-launch/301?tab=composition')
+
     // у черновика — «Продолжить» (мастер с этим черновиком) и «Удалить»; «Открыть» нет
     expect(w.find('[data-testid="cycle-launch-open-12"]').exists()).toBe(false)
     await w.find('[data-testid="cycle-launch-continue-12"]').trigger('click')
@@ -569,6 +577,27 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     expect(table.text()).toContain('нет роли')
     // счётчик состава на вкладке
     expect(w.find('[data-testid="cl-tab-composition"]').text()).toContain('(2)')
+
+    // Т3: фильтры состава живут в блоке фильтров своей таблицы — и только там;
+    // над таблицей их больше нет, семантика та же (условия отбора — в черновик)
+    const appTable = w.findAllComponents(AppTable)
+      .find((c) => c.props('tableTestid') === 'cl-rows')!
+    for (const testid of ['cl-filter-unit', 'cl-filter-group', 'cl-filter-grade', 'cl-filter-position']) {
+      expect(appTable.find(`[data-testid="${testid}"]`).exists(), testid).toBe(true)
+    }
+    const section = w.find('[data-testid="cl-step-composition"]')
+    expect(section.findAllComponents(OrgUnitTreeSelect).length, 'дерево подразделений — одно, внутри таблицы').toBe(1)
+    expect(appTable.findComponent(OrgUnitTreeSelect).exists()).toBe(true)
+
+    // Н5: люди в строке — ссылки на карточки сотрудников (роутер, соседняя вкладка)
+    const linkByHref = (href: string) =>
+      table.findAll('a').find((a) => a.attributes('href') === href)!
+    const managerLink = linkByHref('/staff/9')
+    expect(managerLink.text()).toBe('Гриценко Ольга')
+    expect(managerLink.attributes('target')).toBe('_blank')
+    expect(linkByHref('/staff/11').text()).toBe('Доднов Дод')
+    const executorLinks = table.findAll('a').filter((a) => a.attributes('href') === '/staff/9')
+    expect(executorLinks.length, 'руководитель и оценивающий — обе ссылки на карточку').toBeGreaterThanOrEqual(2)
     w.unmount()
     await settle(700)
   })

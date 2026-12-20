@@ -26,19 +26,7 @@
              на экране), вкладка — в адресе страницы -->
         <StepPanel :value="1">
           <section class="card" data-testid="cl-step-composition">
-            <div class="filters">
-              <OrgUnitTreeSelect v-model="orgUnitId" testid="cl-filter-unit" />
-              <Select v-model="functionalGroup" :options="groupOptions" option-label="label"
-                      option-value="value" placeholder="Функциональная группа" show-clear
-                      size="small" class="f-field" data-testid="cl-filter-group" />
-              <Select v-model="grade" :options="gradeOptions" option-label="label"
-                      option-value="value" placeholder="Грейд" show-clear size="small"
-                      class="f-field" data-testid="cl-filter-grade" />
-              <Select v-model="positionId" :options="positionOptions" option-label="label"
-                      option-value="value" placeholder="Должность" show-clear size="small"
-                      class="f-field" data-testid="cl-filter-position" />
-            </div>
-            <p class="muted small" style="margin:6px 0 10px">
+            <p class="muted small" style="margin:0 0 10px">
               Без фильтров в состав входят все активные сотрудники; условия пересекаются,
               подразделение — вместе с вложенными. Состав меняется фильтрами и поимённым
               добавлением; исключённые — на вкладке «Не включены».
@@ -63,7 +51,20 @@
                             :total-records="preview?.total ?? 0" :total="preview?.total ?? 0"
                             :first="(page - 1) * PAGE" :load-all="loadAll" @page="onPage"
                             empty-text="Состав пуст — измените фильтры или добавьте сотрудника поимённо">
+                    <!-- фильтры состава живут в блоке фильтров своей таблицы и только
+                         там (Т3): те же контролы, та же семантика — условия отбора
+                         пишутся в черновик -->
                     <template #filters>
+                      <OrgUnitTreeSelect v-model="orgUnitId" testid="cl-filter-unit" />
+                      <Select v-model="functionalGroup" :options="groupOptions" option-label="label"
+                              option-value="value" placeholder="Функциональная группа" show-clear
+                              size="small" class="f-field" data-testid="cl-filter-group" />
+                      <Select v-model="grade" :options="gradeOptions" option-label="label"
+                              option-value="value" placeholder="Грейд" show-clear size="small"
+                              class="f-field" data-testid="cl-filter-grade" />
+                      <Select v-model="positionId" :options="positionOptions" option-label="label"
+                              option-value="value" placeholder="Должность" show-clear size="small"
+                              class="f-field" data-testid="cl-filter-position" />
                       <span class="f-search">
                         <i class="pi pi-search" />
                         <InputText v-model="q" placeholder="Поиск по ФИО" size="small" class="w100"
@@ -92,12 +93,19 @@
                     </Column>
                     <Column header="Линейный руководитель" style="min-width: 170px">
                       <template #body="{ data: r }">
-                        <span v-if="r.manager" class="ulink-plain">{{ r.manager.name }}</span>
+                        <!-- люди в строке — ссылки на карточки (Н5), соседняя вкладка -->
+                        <RouterLink v-if="r.manager" :to="`/staff/${r.manager.id}`" target="_blank"
+                                    rel="noopener" class="ulink">{{ r.manager.name }}</RouterLink>
                         <span v-else class="missing" v-tooltip.top="'Нет линейного руководителя — проверка подскажет'">нет роли</span>
                       </template>
                     </Column>
                     <Column header="Функциональный руководитель" style="min-width: 170px">
-                      <template #body="{ data: r }">{{ r.functional_manager?.name || '—' }}</template>
+                      <template #body="{ data: r }">
+                        <RouterLink v-if="r.functional_manager" :to="`/staff/${r.functional_manager.id}`"
+                                    target="_blank" rel="noopener" class="ulink">
+                          {{ r.functional_manager.name }}</RouterLink>
+                        <span v-else>—</span>
+                      </template>
                     </Column>
                     <Column header="Пиры" style="width: 80px">
                       <template #body="{ data: r }">
@@ -109,7 +117,11 @@
                       <template #body="{ data: r }">
                         <div v-for="t in r.executors" :key="t.type_code" class="exec-line">
                           <span class="type-name">{{ t.type_code }}:</span>
-                          <template v-if="t.executors.length">{{ t.executors.map((e: { id: number; name: string }) => e.name).join(', ') }}</template>
+                          <template v-if="t.executors.length">
+                            <RouterLink v-for="e in t.executors" :key="e.id"
+                                        :to="`/staff/${e.id}`" target="_blank" rel="noopener"
+                                        class="ulink">{{ e.name }}</RouterLink>
+                          </template>
                           <span v-else class="missing" v-tooltip.top="'Нет ответственного по типу — проверка подскажет'">нет роли</span>
                         </div>
                         <span v-if="!r.executors.length" class="muted">—</span>
@@ -963,13 +975,14 @@ onMounted(async () => {
 .issue-people { margin: 2px 0; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
 .person-line { display: inline-flex; gap: 2px; align-items: center; }
 .issue-details { margin-top: 4px; }
-.exec-line { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+.exec-line { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; flex-wrap: wrap; }
+/* запятая между соседними ссылками оценивающих — без индексного разделителя */
+.exec-line .ulink ~ .ulink::before { content: ', '; }
 .type-name { min-width: 60px; font-size: 0.85rem; color: var(--t-text-subtle); }
 .missing { color: var(--t-warn-strong); font-style: italic; }
 .state-ok { color: var(--t-success-strong); font-weight: 600; }
 .ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.ulink-plain { color: var(--t-text-2); }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

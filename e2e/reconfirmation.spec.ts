@@ -252,8 +252,14 @@ test('снятие → повторное подтверждение → воз�
       { headers: auth })).json()) as { registry_attention?: number }).registry_attention
     expect(attention, 'soft-версия без способного — на значке').toBeGreaterThanOrEqual(1)
     // единое меню (change ui-rules-guard): значок — на пункте «Матрицы компетенций»
-    // группы «Админ: компетенции»; группа свёрнута — содержимое скрыто (v-show)
-    await page.getByRole('button', { name: 'Админ: компетенции' }).click()
+    // группы «Админ: компетенции». Раскрываем группу по состоянию (aria-expanded):
+    // тест был на /admin/schemas — watch активной группы ключи только добавляет, группа
+    // могла остаться раскрытой, и слепой клик по заголовку свернул бы её (поймано
+    // прогоном 21.12: бейдж успел показаться в окне сворачивания, клик завис)
+    const competencyGroup = page.getByRole('button', { name: 'Админ: компетенции' })
+    if ((await competencyGroup.getAttribute('aria-expanded')) !== 'true') {
+      await competencyGroup.click()
+    }
     const matrixItem = page.getByRole('treeitem', { name: 'Матрицы компетенций', exact: true })
     await expect(matrixItem.locator('.menu-badge')).toHaveText(String(attention))
     await shot('11-badge')

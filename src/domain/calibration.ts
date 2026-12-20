@@ -1,54 +1,49 @@
-/** Домен калибровок (change calibration-session-management): типы черновика,
- *  сессии и её пункта, подписи статусов и этапов мастера, дефолты параметров.
- *  Контракт — app/calibration (router.py, drafts.py); ответы списка и черновика
- *  на бэке не типизированы (словари) — типы живут здесь, endpoints кастует. */
+/** Домен калибровок (change calibration-session-management): типы — алиасы на
+ *  сгенерированные схемы OpenAPI (src/api/types.ts, 45 схем Calibration*) +
+ *  подписи статусов/этапов и дефолты параметров. Контракт — app/calibration. */
+import type { components } from '../api/types'
 
-/** Бакет черновика = будущая сессия: состав хранит сервер (drafts.params). */
-export type CalibBucket = {
-  key: string
-  title: string
-  zone: string
-  employee_ids: number[]
-  participant_ids: number[]
-  host_user_id: number | null
-  /** ISO datetime-local («YYYY-MM-DDTHH:mm») или null до назначения */
-  scheduled_at: string | null
-  assessed_type_ids: number[]
-}
+type S = components['schemas']
 
-/** Явно исключённый администратором сотрудник (вне бакетов). */
-export type CalibExcluded = { employee_id: number; reason: string }
+/** Бакет черновика = будущая сессия; participants несёт источник (proposed/added). */
+export type CalibBucket = S['CalibrationDraftBucketOut']
+export type CalibBucketParticipant = S['CalibrationBucketParticipantOut']
+export type CalibExcluded = S['CalibrationExcludedOut']
+/** Находка шага «Проверка»; employee_ids/bucket_keys — при наличии (индексная
+ *  часть схемы — unknown: сервер кладёт их только когда есть). */
+export type CalibProblem = S['CalibrationProblemOut']
+export type CalibCheck = S['CalibrationCheckOut']
+/** Черновик с check (GET /drafts/{id}). */
+export type CalibDraft = S['CalibrationDraftOut']
+/** Черновик после создания/PATCH/пересборки — без check (считается на GET). */
+export type CalibDraftSaved = S['CalibrationDraftSavedOut']
+export type CalibDraftPatch = S['CalibrationDraftPatchIn']
+export type CalibListRow = S['CalibrationListRowOut']
+export type CalibSessionPage = S['CalibrationSessionPageOut']
+export type CalibItemRow = S['CalibrationItemOut']
+export type CalibParticipant = S['CalibrationParticipantOut']
+export type CalibSessionDetail = S['CalibrationSessionDetailOut']
+export type CalibProgress = S['CalibrationProgressOut']
+export type CalibResults = S['CalibrationResultsOut']
+export type CalibResultRow = S['CalibrationResultItemOut']
+export type CalibVoteRow = S['CalibrationResultVoteOut']
+export type CalibRevealOut = S['CalibrationRevealOut']
+export type CalibAnalytics = S['CalibrationAnalyticsOut']
+export type CalibVoterStat = S['CalibrationVoterStatOut']
+export type CalibCloseOut = S['CalibrationCloseOut']
+export type CalibOk = S['CalibrationOkOut']
+export type CalibStatusOut = S['CalibrationStatusOut']
+export type CalibFixOut = S['CalibrationFixOut']
+export type CalibTransferOut = S['CalibrationTransferHostOut']
+export type CalibLaunch = S['CalibrationDraftLaunchOut']
+export type CalibPack = S['CalibrationPackOut']
+export type CalibRevoteOut = S['CalibrationRevoteOut']
 
-/** Находка шага «Проверка»: блокирующая или предупреждение (drafts.check_draft). */
-export type CalibProblem = {
-  code: string
-  text: string
-  count: number
-  employee_ids?: number[]
-  bucket_keys?: string[]
-}
+/** Страница списка «Калибровки»: черновики и сессии + facets статусов (Т9). */
+export type CalibPage = CalibSessionPage
 
-export type CalibCheck = { blockers: CalibProblem[]; warnings: CalibProblem[] }
-
-export type CalibDraftSessionRef = { id: number; title: string; status: string }
-
-/** Черновик калибровки (GET/PATCH /calibration/drafts/{id}); check приходит всегда. */
-export type CalibDraft = {
-  id: number
-  cycle_id: number
-  title: string
-  author_user_id: number
-  /** подтверждённый этап мастера (К.1): открывается на нём, назад — явным действием */
-  confirmed_step: string
-  launched_at: string | null
-  buckets: CalibBucket[]
-  excluded: CalibExcluded[]
-  sessions: CalibDraftSessionRef[]
-  check?: CalibCheck
-}
-
-/** Этапы мастера «Состав → Параметры → Проверка → Запуск» — те же ключи, что на сервере
- *  (drafts.STEPS, валидация confirmed_step). */
+/** Этапы мастера «Состав → Параметры → Проверка → Запуск» — те же ключи, что
+ *  на сервере (drafts.STEPS, валидация confirmed_step). */
 export const CALIB_STEPS = ['composition', 'params', 'check', 'launch'] as const
 export type CalibStep = (typeof CALIB_STEPS)[number]
 
@@ -73,6 +68,9 @@ export function confirmedStep(step: string | null | undefined): CalibStep {
 }
 
 /** Статусы одной таблицы «Калибровки»: черновики — отдельным значением (К.2). */
+export const CALIB_STATUSES = ['draft', 'scheduled', 'in_progress', 'finalizing',
+  'closed', 'cancelled'] as const
+
 export const CALIB_STATUS_LABELS: Record<string, string> = {
   draft: 'Черновик',
   scheduled: 'Запланирована',
@@ -99,96 +97,37 @@ export const CALIB_ITEM_STATUS_LABELS: Record<string, string> = {
   fixed: 'финал зафиксирован',
 }
 
-/** Строка таблицы «Калибровки» (GET /calibration/sessions — черновики и сессии вместе). */
-export type CalibListRow = {
-  id: number
-  kind: 'draft' | 'session'
-  status: string
-  title: string
-  cycle_id: number
-  group: string
-  host_user_id: number | null
-  host: string
-  scheduled_at: string | null
-  buckets: number
-  employees: number
-  participants: number
-  items_total: number
-  items_fixed: number
-  confirmed_step: string | null
-  launched: boolean
+/** Подпись источника участника (калибровка: предложен системой / добавлен админом). */
+export const PARTICIPANT_SOURCE_LABELS: Record<string, string> = {
+  proposed: 'предложен',
+  added: 'добавлен',
 }
 
-export type CalibPage<T> = { items: T[]; total: number }
-
-/** Пункт сессии в карточке (GET /calibration/sessions/{id}). */
-export type CalibItemRow = {
-  item_id: number
-  employee_id: number
-  employee: string
-  grade: string
-  order_no: number
-  status: string
-  my_vote: string | null
-  votes_count: number
-  final_letter: string | null
-  borderline_flag: string | null
-  comment: string | null
-  fixed_letter: string | null
-  fixed_flag: string | null
-  fixed_comment: string | null
-  fixed_by_user_id: number | null
-  fixed_by: string
-  fixed_at: string | null
-  viewed: boolean
+/** Сотрудники находки — в схеме это индексные ключи (unknown): один разбор. */
+export function problemEmployees(p: CalibProblem): number[] {
+  const raw = (p as Record<string, unknown>).employee_ids
+  return Array.isArray(raw) ? raw.filter((x): x is number => typeof x === 'number') : []
 }
 
-/** Участник сессии — строка таблицы calibration_participants (состав со ссылками, К.5). */
-export type CalibParticipant = { user_id: number; name: string; source: string }
-
-/** Карточка сессии — единый интерфейс для всех ролей (participant_ids больше нет). */
-export type CalibSessionDetail = {
-  id: number
-  cycle_id: number
-  group: string
-  title: string
-  status: string
-  host_user_id: number
-  host: string
-  scheduled_at: string | null
-  assessed_type_ids: number[]
-  finalizing_since_at: string | null
-  draft_id: number | null
-  participants: CalibParticipant[]
-  items: CalibItemRow[]
-  closed_at: string | null
-  close_summary: string | null
+/** Бакеты находки — тот же разбор. */
+export function problemBuckets(p: CalibProblem): string[] {
+  const raw = (p as Record<string, unknown>).bucket_keys
+  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []
 }
 
-/** Результаты (GET …/results): голоса с именами и историей, фиксации — ведущему
- *  и праву просмотра любых калибровок. */
-export type CalibVoteRow = {
-  voter_user_id: number
-  voter: string
-  letter: string
-  comment: string
-  vote_log: { phase: string; from?: string; letter?: string; comment?: string; at: string }[]
+/** Пользователь из каталога участников мастера (participants-catalog): id и имя.
+ *  Email каталог не отдаёт — поиск и подписи только по имени. */
+export type CalibUser = { id: number; full_name: string }
+
+/** Ссылка на карточку сотрудника для участника с известным employee_id (К.5). */
+export function staffHref(router: { resolve: (to: string) => { href: string } },
+                          employeeId: number): string {
+  return router.resolve(`/staff/${employeeId}`).href
 }
 
-export type CalibResultRow = {
-  item_id: number
-  employee_id: number
-  employee: string
-  grade: string
-  status: string
-  votes: CalibVoteRow[]
-  proposal: { letter: string | null; flag: string | null; comment: string | null }
-  fix: { letter: string | null; flag: string | null; comment: string | null
-         at: string | null; by_user_id: number | null; by: string }
-  history: { transition: string; at: string; actor: string; reason: string | null }[]
-}
-
-export type CalibResults = { session_id: number; items: CalibResultRow[] }
+/** Вариант типа анкет для MultiSelect: id + подпись (записи реестра несут id,
+ *  но операции /competencies/types* в схеме не типизированы — разбор на границе). */
+export type CalibTypeOption = { id: number; title: string }
 
 /** Дефолт даты сессии (К.4: «есть дефолтные значения — выставь их»): завтра в 10:00
  *  по локальному времени, в формате datetime-local. */
@@ -199,15 +138,6 @@ export function defaultScheduledAt(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T10:00`
 }
 
-/** Пользователь с учётной записью — для ведущих и участников (Ф2: в состав
- *  предлагаются только способные; строки без id не предлагаются). */
-export type CalibUser = { id: number; email: string; full_name: string }
-
-/** Вариант типа анкет для MultiSelect: id + подпись. «нужно от API» —
- *  /competencies/types/all отдаёт {code,title,order_no,is_active} без id,
- *  а assessed_type_ids бакета — числовые id (отчёт R2-C-front). */
-export type CalibTypeOption = { id: number; title: string }
-
 /** Дата/время сессии для людей («21.12.2026 10:00») или — если не назначена. */
 export function scheduledAtLabel(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -215,4 +145,68 @@ export function scheduledAtLabel(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return iso
   return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric',
                                      hour: '2-digit', minute: '2-digit' })
+}
+
+// --- пакет сотрудника: схема endpoints возвращает словари — один разбор на виде ---
+
+/** Вид пакета для рендера (CalibrationPackOut с развёрнутыми словарями). */
+export type CalibPackView = {
+  employee: S['CalibrationPackEmployeeOut']
+  achievements: { text: string }[]
+  peerStats: { answers: number; peers: number; avg: string; avgNum: string } | null
+  managerReviews: { role: string; letter: string; submitted: boolean }[]
+  radar: { axis: string[]; self: (number | null)[]; manager: (number | null)[];
+           norm: (number | null)[] }
+  assessedTypeCodes: string[]
+  efficiency: { month: string; value: number }[]
+  traffic: { month: string; value: number; label: string | null }[]
+  recommendation: { letter: string; borderline: string;
+                    components: { name: string; value: number | null }[] }
+  aiPredictions: S['CalibrationPackAiPredictionOut'][]
+}
+
+/** CalibrationPackOut → CalibPackView: словари endpoints читаются один раз здесь. */
+export function packView(pack: S['CalibrationPackOut']): CalibPackView {
+  const rec = pack.rule_recommendation as {
+    letter?: string; borderline?: string; components?: { name: string; value: number | null }[]
+  }
+  const peers = pack.peer_stats as {
+    num_of_answers?: number; num_of_peers?: number
+    avg_rating?: string; avg_rating_num?: string
+  } | null
+  return {
+    employee: pack.employee,
+    achievements: ((pack.achievements ?? []) as { text?: string }[])
+      .map((a) => ({ text: a.text ?? '' })),
+    peerStats: peers ? {
+      answers: peers.num_of_answers ?? 0,
+      peers: peers.num_of_peers ?? 0,
+      avg: peers.avg_rating ?? '—',
+      avgNum: peers.avg_rating_num ?? '',
+    } : null,
+    managerReviews: ((pack.manager_reviews ?? []) as {
+      role?: string; ratings?: { letter: string }[]; submitted?: boolean
+    }[]).map((m) => ({
+      role: m.role ?? '',
+      letter: m.ratings?.length
+        ? gradeOf(m.ratings.map((r) => 'ABCDE'.indexOf(r.letter) + 1)) : '—',
+      submitted: m.submitted ?? false,
+    })),
+    radar: (pack.competency_radar ?? {}) as CalibPackView['radar'],
+    assessedTypeCodes: pack.assessed_type_codes ?? [],
+    efficiency: pack.efficiency ?? [],
+    traffic: pack.traffic ?? [],
+    recommendation: {
+      letter: rec.letter ?? '—',
+      borderline: rec.borderline ?? '',
+      components: rec.components ?? [],
+    },
+    aiPredictions: pack.ai_predictions ?? [],
+  }
+}
+
+/** Средняя оценок 1–5 → буква (как считали в карточке ранее). */
+function gradeOf(vals: number[]): string {
+  const avg = vals.reduce((a, b) => a + b, 0) / (vals.length || 1)
+  return avg >= 4.5 ? 'A' : avg >= 3.5 ? 'B' : avg >= 2.5 ? 'C' : avg >= 1.5 ? 'D' : 'E'
 }

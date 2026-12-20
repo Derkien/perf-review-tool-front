@@ -24,7 +24,9 @@ test.describe.serial('Справочники: workflow справочники-д
     // рефреш сохраняет раздел (единое правило навигации)
     await page.reload()
     await expect(dicts.listTable).toBeVisible()
-    await expect(dicts.tab('Справочники')).toHaveClass(/is-current/)
+    // пункт меню подсвечен (крошки и меню — одно дерево, Н6); активная группа раскрыта
+    await expect(page.getByRole('treeitem', { name: 'Справочники', exact: true }))
+      .toHaveClass(/is-current/)
 
     // 1. раздел = список справочников (слаг, название, счётчик, бейдж «в коде»)
     await expect(dicts.listRow('Грейды')).toBeVisible()
@@ -77,8 +79,9 @@ test.describe.serial('Справочники: workflow справочники-д
     expect((await dicts.exportOne()).suggestedFilename()).toBe('dictionary-competency-item.xlsx')
     await dicts.back()
 
-    // 6. импорт схемы с новыми значениями — проходит (workflow словари-до-схем)
-    await dicts.tab('Матрицы компетенций').click()
+    // 6. импорт схемы с новыми значениями — проходит (workflow словари-до-схем);
+    // раздел — по адресу пункта меню (единое правило навигации, не клик по свёрнутой группе)
+    await dicts.gotoSection('/admin/schemas')
     await schemas.importSchema('e2e/fixtures/schema-dictionaries-e2e.xlsx')
     // в сид-мире пара (hard, backend) новая; после прошлых прогонов — «без изменений»
     await expect(page.getByRole('dialog')).toContainText('backend')

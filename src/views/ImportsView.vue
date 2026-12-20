@@ -144,9 +144,15 @@ const auth = useAuth()
 const canImport = computed(() => auth.can('ROLE_C_IMPORT'))
 
 // --- предвыбранное направление: адрес /imports/<тип> (старые ссылки живы); переход между
-//     направлениями реиспользует компонент — читаем по адресу и следим
+//     направлениями реиспользует компонент — читаем по адресу и следим. Предвыбор — это
+//     применённый фильтр таблицы (G07 «список → сущность»): /imports/staff показывает
+//     пакеты staff, Select направления стоит на нём и снимается; хаб — все пакеты
 const type = ref(String(route.params.type || ''))
-watch(() => route.params.type, (t) => { type.value = String(t || '') })
+const fType = ref<string | null>(route.params.type ? String(route.params.type) : null)
+watch(() => route.params.type, (t) => {
+  type.value = String(t || '')
+  fType.value = t ? String(t) : null
+})
 
 const pageLabel = usePageLabel()
 const directions = ref<ImportDirection[]>([])
@@ -161,12 +167,12 @@ const typeOptions = computed(() => directions.value.map((d) => ({ value: d.type,
 const batches = ref<ImportBatchRow[]>([])
 const loading = ref(true)
 const failed = ref(false)
-const fType = ref<string | null>(null)
 const fStatus = ref<ImportStatus | null>(null)
 const fQ = ref('')
-/** направления фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден здесь) */
+/** направления фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден
+ *  здесь) плюс предвыбранное адресом, даже если пакетов направления ещё нет */
 const filterTypeOptions = computed(() =>
-  [...new Set(batches.value.map((b) => b.type))]
+  [...new Set([type.value, ...batches.value.map((b) => b.type)].filter(Boolean))]
     .map((t) => ({ value: t, label: importTypeLabel(t) })))
 const STATUS_OPTIONS: { value: ImportStatus; label: string }[] = [
   { value: 'draft', label: 'Черновик' }, { value: 'applied', label: 'Применён' },

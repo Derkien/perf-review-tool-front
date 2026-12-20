@@ -81,12 +81,22 @@ export class CycleLaunchPage extends AdminPage {
       .then(async (r) => await r.json())
   }
 
-  /** активная ступень мастера — по видимой панели (неактивные в DOM скрыты). */
+  /** Активная ступень мастера — по видимой панели. Не мгновенный опрос:
+   *  возобновление черновика выставляет ступень после загрузки card+preview,
+   *  а панели Stepper переключаются анимацией out-in — в окне перехода не видна
+   *  ни одна; ждём ступень с дедлайном. */
   async activeStep(): Promise<'composition' | 'check' | 'settings' | 'launch'> {
-    for (const key of ['launch', 'settings', 'check', 'composition'] as const) {
-      if (await this.scope.getByTestId(`cl-step-${key}`).isVisible()) return key
+    const keys = ['launch', 'settings', 'check', 'composition'] as const
+    const deadline = Date.now() + 10_000
+    for (;;) {
+      for (const key of keys) {
+        if (await this.scope.getByTestId(`cl-step-${key}`).isVisible()) return key
+      }
+      if (Date.now() > deadline) {
+        throw new Error('ни одна ступень мастера не видима')
+      }
+      await this.page.waitForTimeout(100)
     }
-    throw new Error('ни одна ступень мастера не видима')
   }
 
   async open() {

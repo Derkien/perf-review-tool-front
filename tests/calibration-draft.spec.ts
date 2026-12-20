@@ -20,9 +20,16 @@ const draftBase = {
   confirmed_step: 'composition', launched_at: null,
   buckets: [
     { key: 'backend', title: 'Backend', zone: 'backend', employee_ids: [6, 7],
-      participant_ids: [2, 3], host_user_id: null, scheduled_at: null, assessed_type_ids: [1, 2] },
+      participants: [
+        { user_id: 2, source: 'proposed', employee_id: 12 },
+        { user_id: 3, source: 'added', employee_id: null },
+      ],
+      participant_ids: [2, 3], participant_sources: { '2': 'proposed', '3': 'added' },
+      host_user_id: null, scheduled_at: null, assessed_type_ids: [1, 2] },
     { key: 'frontend', title: 'Frontend', zone: 'frontend', employee_ids: [8],
-      participant_ids: [4], host_user_id: 4, scheduled_at: null, assessed_type_ids: [1, 2] },
+      participants: [{ user_id: 4, source: 'proposed' }],
+      participant_ids: [4], participant_sources: { '4': 'proposed' },
+      host_user_id: 4, scheduled_at: null, assessed_type_ids: [1, 2] },
   ],
   excluded: [],
   sessions: [],
@@ -35,9 +42,10 @@ const staff = [
   { id: 8, full_name: 'Фронтов Фрон', grade: 'A1', functional_group: 'frontend' },
 ]
 const users = [
-  { id: 2, email: 'u2@x.ru', full_name: 'Рукль Рук' },
-  { id: 3, email: 'u3@x.ru', full_name: 'Лидеров Лид' },
-  { id: 4, email: 'u4@x.ru', full_name: 'Фронтовый Рукль' },
+  { id: 2, full_name: 'Рукль Рук' },
+  { id: 3, full_name: 'Лидеров Лид' },
+  { id: 4, full_name: 'Фронтовый Рукль' },
+  { id: 5, full_name: 'Лидеров Второй' },
 ]
 
 vi.mock('../src/api/endpoints', () => ({
@@ -56,9 +64,10 @@ vi.mock('../src/api/endpoints', () => ({
       sessions: [{ id: 11, title: 'Backend', status: 'scheduled' },
                  { id: 12, title: 'Frontend', status: 'scheduled' }],
     })),
+    participantsCatalog: vi.fn(async () => users),
   },
   staffApi: { listEmployees: vi.fn(async () => staff) },
-  adminApi: { users: vi.fn(async () => users) },
+  adminApi: { users: vi.fn(async () => [{ id: 9, email: 'x@example.com', full_name: 'X' }]) },
   competencyTypesApi: { all: vi.fn(async () => [
     { id: 1, code: 'hard', title: 'Харды', order_no: 1, is_active: true },
     { id: 2, code: 'soft', title: 'Софты', order_no: 2, is_active: true },
@@ -66,7 +75,8 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace,
+                      resolve: (to: string) => ({ href: to }) }),
   useRoute: () => routeMock,
   onBeforeRouteLeave: vi.fn(),
   RouterLink: { props: ['to'], template: '<a :data-to="String(to)"><slot /></a>' },
@@ -80,7 +90,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CalibrationDraftWizard from '../src/components/CalibrationDraftWizard.vue'
-import { calibrationApi } from '../src/api/endpoints'
+import { adminApi, calibrationApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
 /** автосохранение — дебаунс 600 мс: ждём его честно */
@@ -91,7 +101,7 @@ function mountWizard() {
   setActivePinia(createPinia())
   useAuth().me = {
     id: 1, email: 'a@x.ru', full_name: 'A', role: 'admin', roles: ['admin'],
-    permissions: ['ROLE_C_CALIBRATION', 'ROLE_R_USERS'], has_subordinates: false,
+    permissions: ['ROLE_C_CALIBRATION'], has_subordinates: false,
   } as any
   return mount(CalibrationDraftWizard, { global: { stubs: { teleport: true } } })
 }
@@ -196,6 +206,67 @@ describe('CalibrationDraftWizard: шаг «Состав»', () => {
     const rows = w.findAll('[data-testid="draft-participants"] tbody tr')
     expect(rows).toHaveLength(3)
     expect(w.find('[data-testid="draft-add-participants"]').exists()).toBe(true)
+  })
+
+  it('Ф2/B: участники и ведущие — из participants-catalog; adminApi.users не зовётся', async () => {
+    routeMock.query = { tab: 'participants' }
+    const w = mountWizard()
+    await flushSave()
+    // окно добавления открыто кандидатами каталога под пользователем только
+    // с ROLE_C_CALIBRATION (cto-подобным) — без ROLE_R_USERS
+    await w.find('[data-testid="draft-add-participants"]').trigger('click')
+    await settle(50)
+    const dialog = w.find('[data-testid="draft-add-participants-dialog"]')
+    const candidates = dialog.findAll('[data-testid^="draft-add-part-user-"]')
+    expect(candidates.length).toBeGreaterThan(0)
+    expect(dialog.text()).toContain('Лидеров Второй')
+    // старый источник (ROLE_R_USERS) не дёргается вовсе
+    expect((adminApi.users as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0)
+    await dialog.find('[data-testid="draft-add-part-done"]').trigger('click')
+    // каталог загружен мастером: ведущий на «Параметрах» и кандидаты из него же
+    expect(calibrationApi.participantsCatalog).toHaveBeenCalled()
+    expect((w.vm as any).users).toHaveLength(4)
+  })
+
+  it('К.5: участник с employee_id — ссылка на карточку сотрудника, без — текст', async () => {
+    routeMock.query = { tab: 'participants' }
+    const w = mountWizard()
+    await flushSave()
+    const link = w.find('[data-testid="draft-part-staff-2"]')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toBe('/staff/12')
+    expect(link.attributes('target')).toBe('_blank')
+    // без employee_id — имя текстом, ссылки нет
+    expect(w.find('[data-testid="draft-part-staff-3"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="draft-participants"] tbody tr')[1].text()).toContain('Лидеров Лид')
+  })
+
+  it('«Источник» участника — колонка с сортировкой; добавленный помечен «добавлен» (B3)', async () => {
+    routeMock.query = { tab: 'participants' }
+    const w = mountWizard()
+    await flushSave()
+    // Tier 2 добавлен администратором Tier 1/3/4 предложены системой
+    expect(w.find('[data-testid="draft-part-source-2-backend"]').text()).toBe('предложен')
+    expect(w.find('[data-testid="draft-part-source-3-backend"]').text()).toBe('добавлен')
+    const sortable = w.findAll('[data-testid="draft-participants"] th[data-p-sortable-column="true"]')
+      .map((c) => c.text().trim())
+    expect(sortable).toContain('Источник')
+    // добавление: участник появляется с источником «added», PATCH несёт participants
+    ;(calibrationApi.patchDraft as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="draft-add-participants"]').trigger('click')
+    await settle(50)
+    const dialog = w.find('[data-testid="draft-add-participants-dialog"]')
+    await dialog.find('[data-testid="draft-add-part-bucket"]').findComponent(Select)
+      .vm.$emit('update:modelValue', 'backend')
+    await dialog.find('[data-testid="draft-add-part-q"]').setValue('Второй')
+    await dialog.find('[data-testid="draft-add-part-user-5"]').trigger('click')
+    await settle(30)
+    expect(w.find('[data-testid="draft-part-source-5-backend"]').text()).toBe('добавлен')
+    await flushSave()
+    const call = (calibrationApi.patchDraft as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    const backend = (call?.[1] as { buckets: { key: string; participants:
+      { user_id: number; source: string }[] }[] }).buckets.find((b) => b.key === 'backend')
+    expect(backend?.participants).toContainEqual({ user_id: 5, source: 'added' })
   })
 })
 

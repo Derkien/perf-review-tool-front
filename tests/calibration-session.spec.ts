@@ -32,19 +32,20 @@ function makeSession(overrides: Record<string, unknown> = {}, itemOverrides: Rec
     host_user_id: 99, host: 'Хостов Хост', scheduled_at: '2026-12-20T10:00',
     assessed_type_ids: [1, 2], finalizing_since_at: null, draft_id: 7,
     participants: [
-      { user_id: 1, name: 'Учасник Уча', source: 'proposed' },
-      { user_id: 99, name: 'Хостов Хост', source: 'added' },
+      { user_id: 1, name: 'Учасник Уча', source: 'proposed', employee_id: 42 },
+      { user_id: 99, name: 'Хостов Хост', source: 'added', employee_id: null },
     ],
     items: [
       { item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'C1', order_no: 0,
-        status: 'pending', my_vote: null, votes_count: 2, final_letter: null,
-        borderline_flag: null, comment: null, fixed_letter: null, fixed_flag: null,
-        fixed_comment: null, fixed_by_user_id: null, fixed_by: '', fixed_at: null, viewed: false },
+        status: 'pending', my_vote: null, votes: [], votes_count: 2, final_letter: null,
+        borderline_flag: null, comment: '', fixed_letter: null, fixed_flag: null,
+        fixed_comment: '', fixed_by_user_id: null, fixed_by: '', fixed_at: null,
+        can_fix: false, viewed: false },
       { item_id: 12, employee_id: 8, employee: 'Пиров Пир', grade: 'B2', order_no: 1,
-        status: 'final', my_vote: 'B', votes_count: 3, final_letter: 'B', borderline_flag: 'B-',
-        comment: 'ок', fixed_letter: null, fixed_flag: null, fixed_comment: null,
-        fixed_by_user_id: null, fixed_by: '', fixed_at: null, viewed: true },
-      ...[],
+        status: 'final', my_vote: 'B', votes: [], votes_count: 3, final_letter: 'B',
+        borderline_flag: 'B-', comment: 'ок', fixed_letter: null, fixed_flag: null,
+        fixed_comment: '', fixed_by_user_id: null, fixed_by: '', fixed_at: null,
+        can_fix: false, viewed: true },
     ].map((i) => ({ ...i, ...itemOverrides })),
     closed_at: null, close_summary: null,
     ...overrides,
@@ -88,7 +89,8 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace,
+                      resolve: (to: string) => ({ href: to }) }),
   useRoute: () => routeMock,
   RouterLink: { props: ['to'], template: '<a :data-to="String(to)"><slot /></a>' },
 }))
@@ -154,6 +156,35 @@ describe('CalibrationSessionView: очередь и пакет (4.1)', () => {
       { item_id: 11, letter: 'B', comment: 'крепкий середняк' })
   })
 
+  it('B4: после вскрытия item.votes виден участнику в очереди — имена и буквы', async () => {
+    // ведущий вскрыл пункт 12: сервер отдаёт голоса всем; до вскрытия — «скрыты»
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(makeSession(
+      { status: 'in_progress' },
+      { status: 'revealed',
+        votes: [{ voter_user_id: 99, voter: 'Хостов Хост', letter: 'B', comment: 'по матрице' }] }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    // участник НЕ вызывает reveal (это действие ведущего) — голоса уже в detail
+    expect(calibrationApi.reveal).not.toHaveBeenCalled()
+    const queue = w.find('[data-testid="calibration-queue"]')
+    expect(queue.text()).toContain('Хостов Хост')
+    expect(queue.text()).not.toContain('скрыты')
+    // у непокрытого пункта голоса скрыты
+    expect(queue.text()).toContain('Дзюба Владимир')
+  })
+
+  it('К.5: участник с employee_id в шапке — ссылка на карточку, без — текст', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    const link = w.find('[data-testid="calibration-part-staff-1"]')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toBe('/staff/42')
+    expect(link.text()).toBe('Учасник Уча')
+    // без employee_id — текст, ссылки нет
+    expect(w.find('[data-testid="calibration-part-staff-99"]').exists()).toBe(false)
+    expect(w.find('[data-testid="calibration-session-meta"]').text()).toContain('Хостов Хост')
+  })
+
   it('«Запланирована»: дата и состав без пакетов (решение заказчика)', async () => {
     ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
       makeSession({ status: 'scheduled' }))
@@ -216,10 +247,11 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
     expect(w.find('[data-testid="calibration-cancel"]').exists()).toBe(false)
   })
 
-  it('«Итоги»: фиксация держателем права — модалкой, клик → fixItem с буквой', async () => {
-    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(
-      makeSession({ status: 'finalizing' }))
-    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_FINAL'])
+  it('«Итоги»: фиксация там, где сервер разрешил (can_fix) — модалкой, клик → fixItem с буквой', async () => {
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(makeSession(
+      { status: 'finalizing' }, { can_fix: true }))
+    // обычный участник без специальных прав: can_fix=true — кнопка есть (B5)
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
     await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
     await settle()
@@ -235,14 +267,11 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
       { letter: 'C', borderline_flag: 'C+', comment: 'переговорили' })
   })
 
-  it('чужая сессия на просмотре (не участник, без права фиксации) — кнопки фиксации нет', async () => {
-    // зритель с ROLE_V_CALIBRATION_ANY видит сессию, но не участник и не фиксатор:
-    // ему действие не показывается (Ф2)
-    const viewer = makeSession()
-    viewer.participants = [{ user_id: 99, name: 'Хостов Хост', source: 'added' }]
+  it('can_fix=false — кнопки фиксации нет, как бы ни был пользователь (Ф2/B5)', async () => {
+    // держатель права на чужой сессии: сервер не разрешил пункт — действия нет
     ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(
-      makeSession({ status: 'finalizing', participants: viewer.participants }))
-    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_V_CALIBRATION_ANY'])
+      makeSession({ status: 'finalizing' }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_FINAL'])
     await settle()
     await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
     await settle()
@@ -276,5 +305,40 @@ describe('CalibrationSessionView: «Результаты» (4.3)', () => {
     await settle()
     expect(w.find('[data-testid="tab-results"]').exists()).toBe(false)
     expect(calibrationApi.results).not.toHaveBeenCalled()
+  })
+})
+
+describe('CalibrationSessionView: «Запланирована» — поллинг до открытия (джоба)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+  })
+
+  it('перечитывает деталь раз в 10 секунд; статус сменился — таймер снят', async () => {
+    vi.useFakeTimers()
+    try {
+      const scheduled = makeSession({ status: 'scheduled' })
+      ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(scheduled)
+      const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+      await vi.advanceTimersByTimeAsync(0)
+      const callsAfterLoad = (calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length
+      expect(callsAfterLoad).toBeGreaterThan(0)
+      // тик 10 с — поллинг перечитывает деталь
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect((calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length)
+        .toBeGreaterThan(callsAfterLoad)
+      // сессия открылась — поллинг снимается: больше вызовов detail нет
+      const opened = makeSession({ status: 'in_progress' })
+      ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(opened)
+      await vi.advanceTimersByTimeAsync(10_000)
+      const callsAfterOpen = (calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length
+      expect(w.find('[data-testid="calibration-session-status"]').text()).toBe('Идёт')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect((calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length)
+        .toBe(callsAfterOpen)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

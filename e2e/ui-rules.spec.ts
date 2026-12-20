@@ -939,12 +939,25 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
 
   test('[G14] крошка — пункт меню (Н6): каждая крошка-ссылка ведёт на адрес пункта единого меню; активный пункт виден и подсвечен', async ({ page, request }) => {
     await login(page, USERS.admin)
+    // login() только кладёт токен в localStorage — приложение открываем явно (иначе
+    // страница остаётся about:blank и меню не смонтируется)
+    await open(page, '/dashboard')
     const layout = new LayoutPage(page)
-    // множество адресов пунктов меню — с живого меню (href пунктов; группы свёрнуты,
-    // но в DOM: v-show). Колонка — единственный источник истины: крошка обязана вести
-    // в то самое меню, которое видит пользователь
+    // множество адресов пунктов меню — с живого меню: колонка единственный источник
+    // истины, крошка обязана вести в то самое меню, которое видит пользователь.
+    // Каркас и меню монтируются асинхронно после логина — ждём колонку; группы свёрнуты
+    // по умолчанию — раскрываем каждую заголовком, иначе пунктов в DOM не собрать
+    const menu = page.locator('[data-testid="main-menu"]')
+    await menu.waitFor()
+    const headers = menu.locator('[role="button"][aria-expanded]')
+    const headerCount = await headers.count()
+    expect(headerCount, 'группы меню отрисованы').toBeGreaterThan(5)
+    for (let i = 0; i < headerCount; i++) {
+      const header = headers.nth(i)
+      if ((await header.getAttribute('aria-expanded')) === 'false') await header.click()
+    }
     const menuAddresses = new Set<string>()
-    for (const a of await page.locator('[data-testid="main-menu"] .p-panelmenu-item-link[href]').all()) {
+    for (const a of await menu.locator('.p-panelmenu-item-link').all()) {
       const href = await a.getAttribute('href')
       if (href) menuAddresses.add(href.replace(/^#/, '').split('?')[0]!)
     }

@@ -51,7 +51,12 @@
       </template>
     </Column>
     <Column header="Сотрудников" style="width: 120px" sortable sort-field="employees">
-      <template #body="{ data: r }">{{ r.employees }}</template>
+      <template #body="{ data: r }">
+        <!-- Т5: число-ссылка на отфильтрованный список — вкладка «Состав» карточки
+             (у черновика карточка ведёт в мастер, на ступень «Состав») -->
+        <RouterLink :to="`/admin/cycle-launch/${r.id}?tab=composition`" class="ulink"
+                    :data-testid="`cycle-launch-employees-${r.id}`">{{ r.employees }}</RouterLink>
+      </template>
     </Column>
     <!-- действия значками с подсказкой, колонка закреплена справа (единый формат таблиц) -->
     <Column header="Действия" style="width: 110px" frozen align-frozen="right">

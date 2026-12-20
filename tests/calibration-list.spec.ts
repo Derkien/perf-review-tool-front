@@ -23,13 +23,27 @@ vi.mock('../src/api/endpoints', () => ({
         { id: 3, kind: 'draft', status: 'draft', title: 'Черновик #3', cycle_id: 3,
           group: '', host_user_id: null, host: '', scheduled_at: null,
           buckets: 2, employees: 14, participants: 5, items_total: 0, items_fixed: 0,
-          confirmed_step: 'params', launched: false },
+          confirmed_step: 'params', launched: false, can_open: false },
+        { id: 4, kind: 'draft', status: 'draft', title: 'Черновик #4', cycle_id: 3,
+          group: '', host_user_id: null, host: '', scheduled_at: null,
+          buckets: 1, employees: 3, participants: 2, items_total: 0, items_fixed: 0,
+          confirmed_step: 'check', launched: true, can_open: false },
         { id: 5, kind: 'session', status: 'in_progress', title: 'Сессия бэкенд', cycle_id: 3,
           group: 'backend', host_user_id: 2, host: 'Лидеров Лид',
           scheduled_at: '2026-12-20T10:00', buckets: 0, employees: 5, participants: 4,
-          items_total: 5, items_fixed: 2, confirmed_step: null, launched: true },
+          items_total: 5, items_fixed: 2, confirmed_step: null, launched: true, can_open: true },
+        { id: 6, kind: 'session', status: 'in_progress', title: 'Чужая сессия', cycle_id: 3,
+          group: 'qa', host_user_id: 9, host: 'Чужой Чуж', scheduled_at: null,
+          buckets: 0, employees: 2, participants: 2, items_total: 2, items_fixed: 0,
+          confirmed_step: null, launched: true, can_open: false },
+        { id: 7, kind: 'draft', status: 'draft', title: 'Черновик другого цикла', cycle_id: 4,
+          group: '', host_user_id: null, host: '', scheduled_at: null,
+          buckets: 1, employees: 4, participants: 2, items_total: 0, items_fixed: 0,
+          confirmed_step: 'params', launched: false, can_open: false },
       ],
-      total: 2,
+      total: 5,
+      facets: { draft: 4, scheduled: 1, in_progress: 1, finalizing: 0, closed: 2, cancelled: 0 },
+      hosts: [{ user_id: 2, name: 'Лидеров Лид' }, { user_id: 9, name: 'Чужой Чуж' }],
     })),
     createDraft: vi.fn(async () => ({ id: 9, cycle_id: 3, title: 'Черновик #9',
       author_user_id: 1, confirmed_step: 'composition', launched_at: null,
@@ -63,7 +77,7 @@ async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
 function mountPage() {
   setActivePinia(createPinia())
   useAuth().me = {
-    id: 1, email: 'a@itgri.ru', full_name: 'A', role: 'admin', roles: ['admin'],
+    id: 1, email: 'a@example.com', full_name: 'A', role: 'admin', roles: ['admin'],
     permissions: ['ROLE_C_CALIBRATION', 'ROLE_R_USERS', 'ROLE_U_AI_PACK'], has_subordinates: false,
   } as any
   return mount(CalibrationListView, {
@@ -86,7 +100,7 @@ describe('CalibrationListView: одна таблица черновиков и �
   it('черновики и сессии — одна таблица, статус плашкой с подписью', async () => {
     const w = mountPage()
     await settle()
-    expect(w.findAll('[data-testid="calibration"] tbody tr')).toHaveLength(2)
+    expect(w.findAll('[data-testid="calibration"] tbody tr')).toHaveLength(5)
     expect(w.find('[data-testid="calibration-status-3"]').text()).toBe('Черновик')
     expect(w.find('[data-testid="calibration-status-5"]').text()).toBe('Идёт')
   })
@@ -109,16 +123,80 @@ describe('CalibrationListView: одна таблица черновиков и �
     await settle()
     const links = w.findAll('[data-testid^="calibration-employees-"]')
     expect(links[0].attributes('data-to')).toBe('/calibration/drafts/3/composition')
-    expect(links[1].attributes('data-to')).toBe('/calibration/5')
+    expect(links[2].attributes('data-to')).toBe('/calibration/5')
   })
 
-  it('фильтры — в блоке фильтров таблицы: статус и цикл перечитывают список (Т2/Т3)', async () => {
+  it('«Открыть» только при can_open: чужая сессия — строка без действия (Ф2/B)', async () => {
+    const w = mountPage()
+    await settle()
+    expect(w.find('[data-testid="calibration-open-5"]').exists()).toBe(true)
+    // can_open=false: ни кнопки, ни перехода — сервер не пустит, действие не показываем
+    expect(w.find('[data-testid="calibration-open-6"]').exists()).toBe(false)
+    expect(w.find('[data-testid="calibration-no-open-6"]').exists()).toBe(true)
+    await w.findAll('[data-testid="calibration"] tbody tr')[3].trigger('click')
+    expect(routerPush).not.toHaveBeenCalled()
+  })
+
+  it('запущенный черновик — без «Удалить» (не удаляется); «Продолжить» тоже нет', async () => {
+    const w = mountPage()
+    await settle()
+    expect(w.find('[data-testid="calibration-delete-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="calibration-delete-4"]').exists()).toBe(false)
+  })
+
+  it('«Ведущий» — фильтр Select из hosts с сортировкой колонки (Т2/B)', async () => {
+    const w = mountPage()
+    await settle()
+    // фильтр в блоке фильтров таблицы
+    expect(w.find('[data-testid="calibration"] [data-testid="calibration-host-filter"]').exists()).toBe(true)
+    // колонка sortable (сервер сортирует по host)
+    const sortable = w.findAll('[data-testid="calibration"] th[data-p-sortable-column="true"]')
+      .map((c) => c.text().trim())
+    expect(sortable).toContain('Ведущий')
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
+    await pick(w, 'calibration-host-filter', 2)
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ host_user_id: 2 }))
+  })
+
+  it('статусы — плашки «фильтр = счётчик» из facets сервера (Т9/B2)', async () => {
+    const w = mountPage()
+    await settle()
+    const chips = w.findAll('[data-testid^="calibration-status-chip-"]').map((c) => c.text())
+    expect(chips).toEqual(['Черновик · 4', 'Запланирована · 1', 'Идёт · 1', 'Итоги · 0',
+                           'Завершена · 2', 'Отменена · 0'])
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="calibration-status-chip-draft"]').trigger('click')
+    await settle()
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'draft', page: 1 }))
+    // повторный клик отжимает — статус уходит из запроса
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="calibration-status-chip-draft"]').trigger('click')
+    await settle()
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ status: undefined }))
+  })
+
+  it('фильтры — в блоке фильтров таблицы: цикл перечитывает список (Т2/Т3)', async () => {
     const w = mountPage()
     await settle()
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    await pick(w, 'calibration-status-filter', 'draft')
+    await pick(w, 'calibration-cycle-filter', 4)
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'draft', page: 1 }))
+      expect.objectContaining({ cycle_id: 4 }))
+  })
+
+  it('без предвыбора цикла: запрос без cycle_id, строки всех циклов видны (заказчик: «предвыбран цикл — это неверно»)', async () => {
+    const w = mountPage()
+    await settle()
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ cycle_id: undefined }))
+    // черновики разных циклов видны сразу
+    expect(w.find('[data-testid="calibration-status-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="calibration-status-7"]').exists()).toBe(true)
+    // после выбора цикла — запрос с cycle_id
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
     await pick(w, 'calibration-cycle-filter', 4)
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
       expect.objectContaining({ cycle_id: 4 }))
@@ -127,9 +205,11 @@ describe('CalibrationListView: одна таблица черновиков и �
   it('«Создать сессию» → черновик с предложением → мастер на «Составе»', async () => {
     const w = mountPage()
     await settle()
+    // цикл не предвыбран — выбор в модалке подтверждения
+    confirmAsk.mockResolvedValueOnce('3')
     await w.find('[data-testid="calibration-create"]').trigger('click')
     await settle()
-    expect(calibrationApi.createDraft).toHaveBeenCalledWith(3) // активный цикл из фильтра
+    expect(calibrationApi.createDraft).toHaveBeenCalledWith(3)
     expect(routerPush).toHaveBeenCalledWith('/calibration/drafts/9/composition')
   })
 
@@ -146,7 +226,7 @@ describe('CalibrationListView: одна таблица черновиков и �
   it('право раньше списка: без ROLE_C_CALIBRATION нет ни кнопки создания, ни удаления (Ф2)', async () => {
     setActivePinia(createPinia())
     useAuth().me = {
-      id: 2, email: 'v@itgri.ru', full_name: 'V', role: 'user', roles: ['user'],
+      id: 2, email: 'v@example.com', full_name: 'V', role: 'user', roles: ['user'],
       permissions: ['ROLE_V_REVIEW_RESULT'], has_subordinates: false,
     } as any
     const w = mount(CalibrationListView, {

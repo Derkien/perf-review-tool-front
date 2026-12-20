@@ -1523,6 +1523,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calibration/participants-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Participants Catalog
+         * @description Кто может быть участником калибровки: активные учётные записи —
+         *     {user_id, full_name}, по имени. Право раньше списка (Ф2): мастер не ходит
+         *     за справочником под чужими правами; без почт и ролей — минимум для выбора.
+         */
+        get: operations["participants_catalog_api_v1_calibration_participants_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calibration/sessions": {
         parameters: {
             query?: never;
@@ -1532,8 +1554,8 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description Одна таблица черновиков и сессий: фильтр по статусу, цикл, поиск,
-         *     сортировка, серверная пагинация; по умолчанию черновики сверху.
+         * @description Одна таблица черновиков и сессий: фильтры по статусу, циклу, ведущему,
+         *     поиск, сортировка, серверная пагинация; по умолчанию черновики сверху.
          */
         get: operations["list_sessions_api_v1_calibration_sessions_get"];
         put?: never;
@@ -2776,7 +2798,8 @@ export interface paths {
         };
         /**
          * List Types
-         * @description Активные типы по order_no — источник вкладок профиля и селекторов.
+         * @description Активные типы по order_no — источник вкладок профиля, селекторов и
+         *     MultiSelect анкет калибровки (assessed_type_ids — по числовому id).
          */
         get: operations["list_types_api_v1_competencies_types_get"];
         put?: never;
@@ -2797,7 +2820,8 @@ export interface paths {
         };
         /**
          * List Types All
-         * @description Весь реестр (включая деактивированные) — для админки.
+         * @description Весь реестр (включая деактивированные) — для админки и мастера калибровок
+         *     (справочник типов анкет читает держатель права калибровок, Ф2).
          */
         get: operations["list_types_all_api_v1_competencies_types_all_get"];
         put?: never;
@@ -4592,6 +4616,660 @@ export interface components {
         BulkReadIn: {
             /** Ids */
             ids: number[];
+        };
+        /** CalibrationAiConflictOut */
+        CalibrationAiConflictOut: {
+            /** Error */
+            error: string;
+            /** Row */
+            row: number;
+        };
+        /** CalibrationAiErrorRowOut */
+        CalibrationAiErrorRowOut: {
+            /** Employee Id */
+            employee_id: number;
+            /** Error */
+            error: string;
+        };
+        /** CalibrationAiImportOut */
+        CalibrationAiImportOut: {
+            /** Author */
+            author: string;
+            /** Conflicts */
+            conflicts: components["schemas"]["CalibrationAiConflictOut"][];
+            /** Cycle Id */
+            cycle_id: number;
+            /** Imported */
+            imported: number;
+        };
+        /** CalibrationAiPredictOut */
+        CalibrationAiPredictOut: {
+            /** Errors */
+            errors: components["schemas"]["CalibrationAiErrorRowOut"][];
+            /** Predicted */
+            predicted: components["schemas"]["CalibrationAiPredictedRowOut"][];
+            /** Provider */
+            provider: string;
+        };
+        /** CalibrationAiPredictedRowOut */
+        CalibrationAiPredictedRowOut: {
+            /** Employee Id */
+            employee_id: number;
+            /** Letter */
+            letter: string;
+        };
+        /** CalibrationAnalyticsOut */
+        CalibrationAnalyticsOut: {
+            /** By Voter */
+            by_voter: components["schemas"]["CalibrationVoterStatOut"][];
+            /** Raw */
+            raw: components["schemas"]["CalibrationVoteRawOut"][];
+            /** Votes Total */
+            votes_total: number;
+        };
+        /** CalibrationBucketParticipantOut */
+        CalibrationBucketParticipantOut: {
+            /** Employee Id */
+            employee_id?: number | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "proposed" | "added";
+            /** User Id */
+            user_id: number;
+        };
+        /**
+         * CalibrationCatalogUserOut
+         * @description Строка каталога участников мастера (право раньше списка, Ф2):
+         *     без почт и ролей — минимум для выбора.
+         */
+        CalibrationCatalogUserOut: {
+            /** Full Name */
+            full_name: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** CalibrationCheckOut */
+        CalibrationCheckOut: {
+            /** Blockers */
+            blockers: components["schemas"]["CalibrationProblemOut"][];
+            /** Warnings */
+            warnings: components["schemas"]["CalibrationProblemOut"][];
+        };
+        /** CalibrationCloseOut */
+        CalibrationCloseOut: {
+            /** Created */
+            created: number;
+            /** Ok */
+            ok: boolean;
+            /** Summary */
+            summary: string;
+            /** Updated */
+            updated: number;
+        };
+        /** CalibrationDraftBucketOut */
+        CalibrationDraftBucketOut: {
+            /** Assessed Type Ids */
+            assessed_type_ids: number[];
+            /** Employee Ids */
+            employee_ids: number[];
+            /** Host User Id */
+            host_user_id?: number | null;
+            /** Key */
+            key: string;
+            /** Participant Ids */
+            participant_ids: number[];
+            /**
+             * Participant Sources
+             * @default {}
+             */
+            participant_sources: {
+                [key: string]: "proposed" | "added";
+            };
+            /** Participants */
+            participants: components["schemas"]["CalibrationBucketParticipantOut"][];
+            /** Scheduled At */
+            scheduled_at?: string | null;
+            /** Title */
+            title: string;
+            /** Zone */
+            zone: string;
+        };
+        /** CalibrationDraftLaunchOut */
+        CalibrationDraftLaunchOut: {
+            /** Sessions */
+            sessions: components["schemas"]["CalibrationLaunchSessionRefOut"][];
+        };
+        /**
+         * CalibrationDraftOut
+         * @description Черновик с проблемами предварительной проверки (GET /drafts/{id}).
+         */
+        CalibrationDraftOut: {
+            /** Author User Id */
+            author_user_id: number | null;
+            /** Buckets */
+            buckets: components["schemas"]["CalibrationDraftBucketOut"][];
+            check: components["schemas"]["CalibrationCheckOut"];
+            /** Confirmed Step */
+            confirmed_step: string;
+            /** Cycle Id */
+            cycle_id: number;
+            /** Excluded */
+            excluded: components["schemas"]["CalibrationExcludedOut"][];
+            /** Id */
+            id: number;
+            /** Launched At */
+            launched_at: string | null;
+            /** Sessions */
+            sessions: components["schemas"]["CalibrationSessionRefOut"][];
+            /** Title */
+            title: string;
+        };
+        /**
+         * CalibrationDraftPatchIn
+         * @description Автосохранение мастера: только ключи, которые читает обработчик
+         *     (buckets/excluded/confirmed_step в drafts.patch_draft).
+         */
+        CalibrationDraftPatchIn: {
+            /** Buckets */
+            buckets?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Confirmed Step */
+            confirmed_step?: string | null;
+            /** Excluded */
+            excluded?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
+        /**
+         * CalibrationDraftSavedOut
+         * @description Черновик после создания/автосохранения/пересборки (POST/PATCH/recompute):
+         *     без блока check — он считается на GET.
+         */
+        CalibrationDraftSavedOut: {
+            /** Author User Id */
+            author_user_id: number | null;
+            /** Buckets */
+            buckets: components["schemas"]["CalibrationDraftBucketOut"][];
+            /** Confirmed Step */
+            confirmed_step: string;
+            /** Cycle Id */
+            cycle_id: number;
+            /** Excluded */
+            excluded: components["schemas"]["CalibrationExcludedOut"][];
+            /** Id */
+            id: number;
+            /** Launched At */
+            launched_at: string | null;
+            /** Sessions */
+            sessions: components["schemas"]["CalibrationSessionRefOut"][];
+            /** Title */
+            title: string;
+        };
+        /** CalibrationExcludedOut */
+        CalibrationExcludedOut: {
+            /** Employee Id */
+            employee_id: number;
+            /** Reason */
+            reason: string;
+        };
+        /** CalibrationFixOut */
+        CalibrationFixOut: {
+            /** Ok */
+            ok: boolean;
+            /** Session Status */
+            session_status: string;
+        };
+        /**
+         * CalibrationHostOut
+         * @description Опция фильтра по ведущему (Т2): Select колонки «Ведущий».
+         */
+        CalibrationHostOut: {
+            /** Name */
+            name: string;
+            /** User Id */
+            user_id: number;
+        };
+        /** CalibrationItemOut */
+        CalibrationItemOut: {
+            /** Borderline Flag */
+            borderline_flag: string | null;
+            /** Can Fix */
+            can_fix: boolean;
+            /** Comment */
+            comment: string;
+            /** Employee */
+            employee: string;
+            /** Employee Id */
+            employee_id: number;
+            /** Final Letter */
+            final_letter: string | null;
+            /** Fixed At */
+            fixed_at: string | null;
+            /** Fixed By */
+            fixed_by: string;
+            /** Fixed By User Id */
+            fixed_by_user_id: number | null;
+            /** Fixed Comment */
+            fixed_comment: string;
+            /** Fixed Flag */
+            fixed_flag: string | null;
+            /** Fixed Letter */
+            fixed_letter: string | null;
+            /** Grade */
+            grade: string;
+            /** Item Id */
+            item_id: number;
+            /** My Vote */
+            my_vote: string | null;
+            /** Order No */
+            order_no: number;
+            /** Status */
+            status: string;
+            /** Viewed */
+            viewed: boolean;
+            /** Votes */
+            votes: components["schemas"]["CalibrationRevealedVoteOut"][];
+            /** Votes Count */
+            votes_count: number;
+        };
+        /** CalibrationLaunchSessionRefOut */
+        CalibrationLaunchSessionRefOut: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
+        /** CalibrationListRowOut */
+        CalibrationListRowOut: {
+            /** Buckets */
+            buckets: number;
+            /** Can Open */
+            can_open: boolean;
+            /** Confirmed Step */
+            confirmed_step: string | null;
+            /** Cycle Id */
+            cycle_id: number;
+            /** Employees */
+            employees: number;
+            /** Group */
+            group: string;
+            /** Host */
+            host: string;
+            /** Host User Id */
+            host_user_id: number | null;
+            /** Id */
+            id: number;
+            /** Items Fixed */
+            items_fixed: number;
+            /** Items Total */
+            items_total: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "draft" | "session";
+            /** Launched */
+            launched: boolean;
+            /** Participants */
+            participants: number;
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** CalibrationOkOut */
+        CalibrationOkOut: {
+            /** Ok */
+            ok: boolean;
+        };
+        /** CalibrationPackAiPredictionOut */
+        CalibrationPackAiPredictionOut: {
+            /** Confidence */
+            confidence: number | null;
+            /** Letter */
+            letter: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /** Rationale */
+            rationale: string;
+        };
+        /** CalibrationPackEfficiencyOut */
+        CalibrationPackEfficiencyOut: {
+            /** Month */
+            month: string;
+            /** Value */
+            value: number;
+        };
+        /** CalibrationPackEmployeeOut */
+        CalibrationPackEmployeeOut: {
+            /** Full Name */
+            full_name: string;
+            /** Grade */
+            grade: string;
+            /** Hire Date */
+            hire_date: string | null;
+            /** Id */
+            id: number;
+            /** Position */
+            position: string;
+            /** Team */
+            team: string;
+        };
+        /** CalibrationPackOut */
+        CalibrationPackOut: {
+            /** Achievements */
+            achievements: unknown[];
+            /** Ai Predictions */
+            ai_predictions: components["schemas"]["CalibrationPackAiPredictionOut"][];
+            /** Assessed Type Codes */
+            assessed_type_codes: string[];
+            /** Assessed Type Ids */
+            assessed_type_ids: number[];
+            /** Competency Radar */
+            competency_radar: {
+                [key: string]: unknown;
+            };
+            /** Efficiency */
+            efficiency: components["schemas"]["CalibrationPackEfficiencyOut"][];
+            employee: components["schemas"]["CalibrationPackEmployeeOut"];
+            /** Manager Reviews */
+            manager_reviews: {
+                [key: string]: unknown;
+            }[];
+            /** Peer Stats */
+            peer_stats: {
+                [key: string]: unknown;
+            } | null;
+            /** Rule Recommendation */
+            rule_recommendation: {
+                [key: string]: unknown;
+            };
+            /** Traffic */
+            traffic: components["schemas"]["CalibrationPackTrafficOut"][];
+        };
+        /** CalibrationPackTrafficOut */
+        CalibrationPackTrafficOut: {
+            /** Label */
+            label: string | null;
+            /** Month */
+            month: string;
+            /** Value */
+            value: number;
+        };
+        /** CalibrationParticipantOut */
+        CalibrationParticipantOut: {
+            /** Employee Id */
+            employee_id?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "proposed" | "added";
+            /** User Id */
+            user_id: number;
+        };
+        /**
+         * CalibrationProblemOut
+         * @description Находка шага «Проверка»; employee_ids/bucket_keys — при наличии
+         *     (ссылки на отфильтрованные строки), лишних ключей в ответе не появляется.
+         */
+        CalibrationProblemOut: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CalibrationProgressOut */
+        CalibrationProgressOut: {
+            /** Total */
+            total: number;
+            /** Viewed */
+            viewed: number;
+        };
+        /** CalibrationResultFixOut */
+        CalibrationResultFixOut: {
+            /** At */
+            at: string | null;
+            /** By */
+            by: string;
+            /** By User Id */
+            by_user_id: number | null;
+            /** Comment */
+            comment: string;
+            /** Flag */
+            flag: string | null;
+            /** Letter */
+            letter: string | null;
+        };
+        /** CalibrationResultHistoryOut */
+        CalibrationResultHistoryOut: {
+            /** Actor */
+            actor: string;
+            /** Actor User Id */
+            actor_user_id: number | null;
+            /** At */
+            at: string;
+            /** Context */
+            context: {
+                [key: string]: unknown;
+            };
+            /** Reason */
+            reason: string | null;
+            /** Transition */
+            transition: string;
+        };
+        /** CalibrationResultItemOut */
+        CalibrationResultItemOut: {
+            /** Employee */
+            employee: string;
+            /** Employee Id */
+            employee_id: number;
+            fix: components["schemas"]["CalibrationResultFixOut"];
+            /** Grade */
+            grade: string;
+            /** History */
+            history: components["schemas"]["CalibrationResultHistoryOut"][];
+            /** Item Id */
+            item_id: number;
+            proposal: components["schemas"]["CalibrationResultProposalOut"];
+            /** Status */
+            status: string;
+            /** Votes */
+            votes: components["schemas"]["CalibrationResultVoteOut"][];
+        };
+        /** CalibrationResultProposalOut */
+        CalibrationResultProposalOut: {
+            /** Comment */
+            comment: string;
+            /** Flag */
+            flag: string | null;
+            /** Letter */
+            letter: string | null;
+        };
+        /** CalibrationResultVoteOut */
+        CalibrationResultVoteOut: {
+            /** Comment */
+            comment: string;
+            /** Letter */
+            letter: string;
+            /** Vote Log */
+            vote_log: {
+                [key: string]: unknown;
+            }[];
+            /** Voter */
+            voter: string;
+            /** Voter User Id */
+            voter_user_id: number;
+        };
+        /** CalibrationResultsOut */
+        CalibrationResultsOut: {
+            /** Items */
+            items: components["schemas"]["CalibrationResultItemOut"][];
+            /** Session Id */
+            session_id: number;
+        };
+        /** CalibrationRevealOut */
+        CalibrationRevealOut: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Item Id */
+            item_id: number;
+            /** Status */
+            status: string;
+            /** Votes */
+            votes: components["schemas"]["CalibrationRevealVoteOut"][];
+        };
+        /** CalibrationRevealVoteOut */
+        CalibrationRevealVoteOut: {
+            /** Comment */
+            comment: string;
+            /** Letter */
+            letter: string;
+            /** Voter */
+            voter: string;
+        };
+        /**
+         * CalibrationRevealedVoteOut
+         * @description Чужой голос — после вскрытия пункта (до вскрытия список пуст у всех).
+         */
+        CalibrationRevealedVoteOut: {
+            /** Comment */
+            comment: string;
+            /** Letter */
+            letter: string;
+            /** Voter */
+            voter: string;
+            /** Voter User Id */
+            voter_user_id: number;
+        };
+        /** CalibrationRevoteOut */
+        CalibrationRevoteOut: {
+            /** Changed From */
+            changed_from: string;
+            /** Letter */
+            letter: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** CalibrationSessionDetailOut */
+        CalibrationSessionDetailOut: {
+            /** Assessed Type Ids */
+            assessed_type_ids: number[];
+            /** Close Summary */
+            close_summary: string;
+            /** Closed At */
+            closed_at: string | null;
+            /** Cycle Id */
+            cycle_id: number;
+            /** Draft Id */
+            draft_id: number | null;
+            /** Finalizing Since At */
+            finalizing_since_at: string | null;
+            /** Group */
+            group: string;
+            /** Host */
+            host: string;
+            /** Host User Id */
+            host_user_id: number;
+            /** Id */
+            id: number;
+            /** Items */
+            items: components["schemas"]["CalibrationItemOut"][];
+            /** Participants */
+            participants: components["schemas"]["CalibrationParticipantOut"][];
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** CalibrationSessionPageOut */
+        CalibrationSessionPageOut: {
+            /** Facets */
+            facets: {
+                [key: string]: number;
+            };
+            /** Hosts */
+            hosts: components["schemas"]["CalibrationHostOut"][];
+            /** Items */
+            items: components["schemas"]["CalibrationListRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /** CalibrationSessionRefOut */
+        CalibrationSessionRefOut: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+        };
+        /** CalibrationStatusOut */
+        CalibrationStatusOut: {
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status: string;
+        };
+        /** CalibrationTransferHostOut */
+        CalibrationTransferHostOut: {
+            /** Host User Id */
+            host_user_id: number;
+            /** Ok */
+            ok: boolean;
+        };
+        /** CalibrationVoteRawOut */
+        CalibrationVoteRawOut: {
+            /** Flip Log */
+            flip_log: {
+                [key: string]: unknown;
+            }[];
+            /** Flips */
+            flips: number;
+            /** Letter */
+            letter: string;
+            /** Subject */
+            subject: string;
+            /** Subject Group */
+            subject_group: string;
+            /** Voter */
+            voter: string;
+            /** Voter Group */
+            voter_group: string;
+        };
+        /** CalibrationVoterStatOut */
+        CalibrationVoterStatOut: {
+            /** Bias */
+            bias: number | null;
+            /** Flips */
+            flips: number;
+            /** Others Avg */
+            others_avg: number | null;
+            /** Own Avg */
+            own_avg: number | null;
+            /** Voter */
+            voter: string;
+            /** Voter Group */
+            voter_group: string;
+            /** Votes */
+            votes: number;
         };
         /** CommentIn */
         CommentIn: {
@@ -8310,7 +8988,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationAiImportOut"];
                 };
             };
             /** @description Validation Error */
@@ -8343,7 +9021,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationAiPredictOut"];
                 };
             };
             /** @description Validation Error */
@@ -8376,7 +9054,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationDraftSavedOut"];
                 };
             };
             /** @description Validation Error */
@@ -8407,7 +9085,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationDraftOut"];
                 };
             };
             /** @description Validation Error */
@@ -8438,7 +9116,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationOkOut"];
                 };
             };
             /** @description Validation Error */
@@ -8463,9 +9141,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
+                "application/json": components["schemas"]["CalibrationDraftPatchIn"];
             };
         };
         responses: {
@@ -8475,7 +9151,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationDraftSavedOut"];
                 };
             };
             /** @description Validation Error */
@@ -8506,7 +9182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationDraftLaunchOut"];
                 };
             };
             /** @description Validation Error */
@@ -8537,7 +9213,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationDraftSavedOut"];
                 };
             };
             /** @description Validation Error */
@@ -8551,12 +9227,33 @@ export interface operations {
             };
         };
     };
+    participants_catalog_api_v1_calibration_participants_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationCatalogUserOut"][];
+                };
+            };
+        };
+    };
     list_sessions_api_v1_calibration_sessions_get: {
         parameters: {
             query?: {
                 status?: string | null;
                 cycle_id?: number | null;
                 q?: string | null;
+                host_user_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -8574,7 +9271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationSessionPageOut"];
                 };
             };
             /** @description Validation Error */
@@ -8605,7 +9302,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationSessionDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -8636,7 +9333,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationAnalyticsOut"];
                 };
             };
             /** @description Validation Error */
@@ -8667,7 +9364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationStatusOut"];
                 };
             };
             /** @description Validation Error */
@@ -8698,7 +9395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationCloseOut"];
                 };
             };
             /** @description Validation Error */
@@ -8729,7 +9426,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationStatusOut"];
                 };
             };
             /** @description Validation Error */
@@ -8764,7 +9461,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationOkOut"];
                 };
             };
             /** @description Validation Error */
@@ -8800,7 +9497,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationOkOut"];
                 };
             };
             /** @description Validation Error */
@@ -8836,7 +9533,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationFixOut"];
                 };
             };
             /** @description Validation Error */
@@ -8868,7 +9565,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationOkOut"];
                 };
             };
             /** @description Validation Error */
@@ -8900,7 +9597,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationPackOut"];
                 };
             };
             /** @description Validation Error */
@@ -8931,7 +9628,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationProgressOut"];
                 };
             };
             /** @description Validation Error */
@@ -8962,7 +9659,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationResultsOut"];
                 };
             };
             /** @description Validation Error */
@@ -8995,7 +9692,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationRevealOut"];
                 };
             };
             /** @description Validation Error */
@@ -9030,7 +9727,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationRevoteOut"];
                 };
             };
             /** @description Validation Error */
@@ -9063,7 +9760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationTransferHostOut"];
                 };
             };
             /** @description Validation Error */
@@ -9098,7 +9795,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CalibrationOkOut"];
                 };
             };
             /** @description Validation Error */

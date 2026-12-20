@@ -4,8 +4,10 @@
  *  Этот слой самодостаточен: при переносе в общую админку копируется целиком. */
 import type { components } from './types'
 import type { ImportBatchRow, ImportDirection, ImportDraft } from '../domain/importBatch'
-import type { CalibBucket, CalibDraft, CalibDraftSessionRef, CalibExcluded,
-               CalibListRow, CalibPage, CalibResults, CalibSessionDetail } from '../domain/calibration'
+import type { CalibAnalytics, CalibCloseOut, CalibDraft, CalibDraftPatch, CalibDraftSaved,
+               CalibFixOut, CalibLaunch, CalibOk, CalibPage, CalibPack, CalibProgress,
+               CalibResults, CalibRevealOut, CalibRevoteOut, CalibSessionDetail,
+               CalibStatusOut, CalibTransferOut, CalibTypeOption, CalibUser } from '../domain/calibration'
 import type { SortQuery } from '../composables/useServerSort'
 import { client } from './client'
 import { ApiError, notifyApiError } from './errors'
@@ -248,23 +250,39 @@ export type StateTransitionFilter = {
   sort_by?: string; sort_order?: 'asc' | 'desc'
 }
 
+/** Сообщение пользователю из detail ответа. Отказ валидации списком «поле —
+ *  причина» (Ф1: {message, errors:[{field,reason}]}) разворачивается в строки
+ *  «<field>: <reason>» через «; » — иначе пользователь видел только общий
+ *  заголовок отказа, причины терялись. Прочие формы — как раньше. */
+export function detailToMessage(detail: unknown): string {
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
+    const d = detail as { message?: unknown; errors?: unknown }
+    if (typeof d.message === 'string') {
+      const lines = (Array.isArray(d.errors) ? d.errors : [])
+        .map((e) => (e && typeof e === 'object'
+          ? `${(e as { field?: unknown }).field}: ${(e as { reason?: unknown }).reason}` : ''))
+        .filter((line) => line && !line.includes('undefined'))
+      if (lines.length) return lines.join('; ')
+      return d.message
+    }
+    return 'ошибка запроса'
+  }
+  if (Array.isArray(detail)) {
+    return detail.map((d: { loc?: unknown[]; msg?: string }) =>
+      `${(d.loc || []).join('.')}: ${d.msg}`).join('; ')
+  }
+  return 'ошибка запроса'
+}
+
 /** Ответ API с ошибкой → журнал + ApiError (единая точка: журнал ошибок — раздел
  *  /errors, счётчик у кнопки шапки живёт на событии prtool:error-logged,
  *  тост уже показывают view). */
 function raise<ErrorShape extends object>(error: ErrorShape, url: string): never {
-  const detail = (error as { detail?: unknown }).detail
-  let message = 'ошибка запроса'
-  if (typeof detail === 'string') message = detail
-  else if (detail && typeof detail === 'object' && typeof (detail as { message?: unknown }).message === 'string') {
-    // отказ файла: {message, errors} — пользователю нужна причина словами сервера
-    message = (detail as { message: string }).message
-  } else if (Array.isArray(detail)) {
-    message = detail.map((d: { loc?: unknown[]; msg?: string }) =>
-      `${(d.loc || []).join('.')}: ${d.msg}`).join('; ')
-  }
+  const message = detailToMessage((error as { detail?: unknown }).detail)
   const status = (error as { status?: number }).status
   notifyApiError(message, url, status)
-  throw new ApiError(message, { status, url, detail })
+  throw new ApiError(message, { status, url, detail: (error as { detail?: unknown }).detail })
 }
 
 function qs(params: Record<string, unknown>): string {
@@ -1279,67 +1297,89 @@ export const dictionariesApi = {
 
 export const calibrationApi = {
   /** Одна таблица черновиков и сессий (К.2): фильтр по статусу, цикл, поиск,
-   *  серверная сортировка/пагинация; по умолчанию черновики сверху. */
+   *  серверная сортировка/пагинация; по умолчанию черновики сверху; facets —
+   *  счётчики статусов сервером под остальными фильтрами (Т9). */
   async sessions(params: { status?: string; cycle_id?: number; q?: string;
+                           host_user_id?: number;
                            page?: number; page_size?: number } & SortQuery = {}):
-    Promise<CalibPage<CalibListRow>> {
+    Promise<CalibPage> {
     const { data, error } = await client.GET('/calibration/sessions', {
-      params: { query: params as never },
+      params: { query: params },
     })
     if (error) raise(error, '/calibration/sessions')
-    return data as CalibPage<CalibListRow>
+    return data
+  },
+
+  /** Типы анкет для MultiSelect бакета ({id,title}, активные): записи реестра
+   *  несут id, но операции /competencies/types* в схеме не типизированы — один
+   *  разбор на границе. */
+  async typeOptions(): Promise<CalibTypeOption[]> {
+    const { data, error } = await client.GET('/competencies/types/all')
+    if (error) raise(error, '/competencies/types/all')
+    return ((data ?? []) as { id?: number; title?: string; is_active?: boolean }[])
+      .filter((t) => typeof t.id === 'number' && t.is_active !== false)
+      .map((t) => ({ id: t.id as number, title: t.title ?? String(t.id) }))
+      .sort((a, b) => a.title.localeCompare(b.title, 'ru'))
   },
 
   // --- черновик-мастер -------------------------------------------------------------
 
+  /** Каталог участников мастера ({user_id, full_name}): право
+   *  ROLE_C_CALIBRATION — единственный источник ведущих и добавления участников
+   *  (Ф2: adminApi.users недоступен держателям без ROLE_R_USERS, под ними
+   *  селект «Ведущий» и окно добавления были пустые). */
+  async participantsCatalog(): Promise<CalibUser[]> {
+    const { data, error } = await client.GET('/calibration/participants-catalog')
+    if (error) raise(error, '/calibration/participants-catalog')
+    return (data ?? []).map((u) => ({ id: u.user_id, full_name: u.full_name }))
+  },
+
   /** Создать черновик с предложением состава по зонам цикла. */
-  async createDraft(cycleId: number): Promise<CalibDraft> {
+  async createDraft(cycleId: number): Promise<CalibDraftSaved> {
     const { data, error } = await client.POST('/calibration/drafts', {
       body: { cycle_id: cycleId },
     })
     if (error) raise(error, 'POST /calibration/drafts')
-    return data as CalibDraft
+    return data
   },
   async draft(id: number | string): Promise<CalibDraft> {
     const { data, error } = await client.GET('/calibration/drafts/{draft_id}', {
       params: { path: { draft_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/drafts/{draft_id}')
-    return data as CalibDraft
+    return data
   },
   /** Автосохранение: бакеты, исключения, подтверждённый этап (К.1). Отказ
    *  валидации — 422 списком «поле — причина» (Ф1), показывает глобальный канал. */
-  async patchDraft(id: number | string, body: { buckets?: CalibBucket[];
-                                                 excluded?: CalibExcluded[];
-                                                 confirmed_step?: string }): Promise<CalibDraft> {
+  async patchDraft(id: number | string, body: CalibDraftPatch): Promise<CalibDraftSaved> {
     const { data, error } = await client.PATCH('/calibration/drafts/{draft_id}', {
       params: { path: { draft_id: Number(id) } }, body,
     })
     if (error) raise(error, '/calibration/drafts/{draft_id}')
-    return data as CalibDraft
+    return data
   },
   /** Пересобрать предложение: ручные правки сбрасываются (с подтверждением). */
-  async recomputeDraft(id: number | string): Promise<CalibDraft> {
+  async recomputeDraft(id: number | string): Promise<CalibDraftSaved> {
     const { data, error } = await client.POST('/calibration/drafts/{draft_id}/recompute', {
       params: { path: { draft_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/drafts/{draft_id}/recompute')
-    return data as CalibDraft
+    return data
   },
-  async deleteDraft(id: number | string): Promise<{ ok: boolean }> {
+  async deleteDraft(id: number | string): Promise<CalibOk> {
     const { data, error } = await client.DELETE('/calibration/drafts/{draft_id}', {
       params: { path: { draft_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/drafts/{draft_id}')
-    return data as never
+    return data
   },
   /** Запуск: гард проверки, блокеры — 409 (причины показывает глобальный канал). */
-  async launchDraft(id: number | string): Promise<{ sessions: CalibDraftSessionRef[] }> {
+  async launchDraft(id: number | string): Promise<CalibLaunch> {
     const { data, error } = await client.POST('/calibration/drafts/{draft_id}/launch', {
       params: { path: { draft_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/drafts/{draft_id}/launch')
-    return data as never
+    return data
   },
 
   // --- карточка сессии -------------------------------------------------------------
@@ -1349,79 +1389,79 @@ export const calibrationApi = {
       params: { path: { session_id: Number(id) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}')
-    return data as CalibSessionDetail
+    return data
   },
-  async pack(sessionId: number | string, employeeId: number): Promise<Record<string, unknown>> {
+  async pack(sessionId: number | string, employeeId: number): Promise<CalibPack> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}/pack/{employee_id}', {
       params: { path: { session_id: Number(sessionId), employee_id: employeeId } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/pack/{employee_id}')
-    return data as Record<string, unknown>
+    return data
   },
-  async vote(sessionId: number | string, body: { item_id: number; letter: string; comment?: string }): Promise<{ ok: boolean }> {
+  async vote(sessionId: number | string, body: { item_id: number; letter: string; comment?: string }): Promise<CalibOk> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/vote', {
       params: { path: { session_id: Number(sessionId) } }, body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/vote')
-    return data as never
+    return data
   },
-  async reveal(sessionId: number | string, itemId: number): Promise<Record<string, unknown>> {
+  async reveal(sessionId: number | string, itemId: number): Promise<CalibRevealOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/reveal', {
       params: { path: { session_id: Number(sessionId) }, query: { item_id: itemId } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/reveal')
-    return data as Record<string, unknown>
+    return data
   },
-  async revote(sessionId: number | string, body: { item_id: number; letter: string; comment: string }): Promise<Record<string, unknown>> {
+  async revote(sessionId: number | string, body: { item_id: number; letter: string; comment: string }): Promise<CalibRevoteOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/revote', {
       params: { path: { session_id: Number(sessionId) } }, body,
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/revote')
-    return data as Record<string, unknown>
+    return data
   },
   /** Предложение финала ведущим (буква, флаг, комментарий). */
-  async finalizeItem(sessionId: number | string, body: { item_id: number; final_letter: string; borderline_flag?: string | null; comment?: string }): Promise<Record<string, unknown>> {
+  async finalizeItem(sessionId: number | string, body: { item_id: number; final_letter: string; borderline_flag?: string | null; comment?: string }): Promise<CalibOk> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/finalize-item', {
       params: { path: { session_id: Number(sessionId) } }, body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/finalize-item')
-    return data as Record<string, unknown>
+    return data
   },
   /** Фиксация итоговой оценки: line-руководитель или ROLE_U_CALIBRATION_FINAL. */
   async fixItem(sessionId: number | string, itemId: number,
                 body: { letter?: string | null; borderline_flag?: string | null; comment?: string })
-    : Promise<{ ok: boolean; session_status: string }> {
+    : Promise<CalibFixOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/fix', {
       params: { path: { session_id: Number(sessionId), item_id: itemId } },
       body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/fix')
-    return data as never
+    return data
   },
   /** Правка зафиксированного: причина обязательна (сервер 422 без неё). */
   async correctItem(sessionId: number | string, itemId: number,
                     body: { letter?: string | null; borderline_flag?: string | null; comment: string })
-    : Promise<{ ok: boolean }> {
+    : Promise<CalibOk> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/correct', {
       params: { path: { session_id: Number(sessionId), item_id: itemId } }, body,
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/correct')
-    return data as never
+    return data
   },
   /** Отметить пункт просмотренным — прогресс «просмотрено N из M». */
-  async markViewed(sessionId: number | string, itemId: number): Promise<{ ok: boolean }> {
+  async markViewed(sessionId: number | string, itemId: number): Promise<CalibOk> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/items/{item_id}/viewed', {
       params: { path: { session_id: Number(sessionId), item_id: itemId } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/items/{item_id}/viewed')
-    return data as never
+    return data
   },
-  async progress(sessionId: number | string): Promise<{ viewed: number; total: number }> {
+  async progress(sessionId: number | string): Promise<CalibProgress> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}/progress', {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/progress')
-    return data as never
+    return data
   },
   /** Результаты: все голоса с именами и историей, фиксации — ведущему/праву. */
   async results(sessionId: number | string): Promise<CalibResults> {
@@ -1429,45 +1469,45 @@ export const calibrationApi = {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/results')
-    return data as CalibResults
+    return data
   },
   /** «Завершить обсуждение»: сессия переходит в «Итоги», лидеры фиксируют. */
-  async endDiscussion(sessionId: number | string): Promise<{ ok: boolean; status: string }> {
+  async endDiscussion(sessionId: number | string): Promise<CalibStatusOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/end-discussion', {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/end-discussion')
-    return data as never
+    return data
   },
-  async transferHost(sessionId: number | string, newHostUserId: number): Promise<Record<string, unknown>> {
+  async transferHost(sessionId: number | string, newHostUserId: number): Promise<CalibTransferOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/transfer-host', {
       params: { path: { session_id: Number(sessionId) }, query: { new_host_user_id: newHostUserId } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/transfer-host')
-    return data as Record<string, unknown>
+    return data
   },
   /** «Завершить» — тот же переход complete, что и последней фиксацией (гард
    *  «все финалы зафиксированы»; отказ — 409 с причинами). */
-  async close(sessionId: number | string): Promise<Record<string, unknown>> {
+  async close(sessionId: number | string): Promise<CalibCloseOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/close', {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/close')
-    return data as Record<string, unknown>
+    return data
   },
-  async cancel(sessionId: number | string): Promise<Record<string, unknown>> {
+  async cancel(sessionId: number | string): Promise<CalibStatusOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/cancel', {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/cancel')
-    return data as Record<string, unknown>
+    return data
   },
-  async analytics(sessionId: number | string): Promise<Record<string, unknown>> {
+  async analytics(sessionId: number | string): Promise<CalibAnalytics> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}/analytics', {
       params: { path: { session_id: Number(sessionId) } },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/analytics')
-    return data as Record<string, unknown>
+    return data
   },
   async aiExport(cycleId: number, group?: string): Promise<Blob> {
     const { data, error } = await client.POST('/calibration/ai/export', {

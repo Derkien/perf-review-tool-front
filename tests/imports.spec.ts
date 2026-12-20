@@ -72,11 +72,14 @@ vi.mock('vue-router', async (original) => ({
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
-/** ссылка-стаб с читаемым адресом: строка — как есть, объект (path + query) — JSON */
+/** ссылка-стаб с читаемым адресом: строка — как есть, объект (path + query) — JSON;
+ *  target/rel — для ссылок, открывающихся соседней вкладкой (Н5) */
 const LinkStub = defineComponent({
-  props: { to: { type: [String, Object], required: true } },
+  props: { to: { type: [String, Object], required: true },
+    target: { type: String, default: undefined }, rel: { type: String, default: undefined } },
   setup: (props, { slots }) => () => h('a', {
     'data-to': typeof props.to === 'string' ? props.to : JSON.stringify(props.to),
+    target: props.target, rel: props.rel,
   }, slots.default?.()),
 })
 const MOUNT = { global: {
@@ -170,8 +173,10 @@ beforeEach(() => {
 
 describe('Импорт данных — единая таблица раздела (Н.1)', () => {
   /** пакеты всех направлений: черновик, истёкший и применённый; другой черновик —
-   *  другого направления */
+   *  другого направления. Хаб (/imports) — все пакеты */
   async function screen() {
+    route.params = {}
+    route.path = '/imports'
     api.list.mockResolvedValue([
       { ...draftOf({ id: 7, type: 'staff', filename: 'staffing.xlsx' }), step: 'review' },
       { id: 8, type: 'traffic', filename: 'light.xlsx', status: 'expired', status_label: 'Истёк',
@@ -205,6 +210,26 @@ describe('Импорт данных — единая таблица раздел
     await w.find('[data-testid="imports-q"]').setValue('light')
     expect(rows()).toHaveLength(1)
     expect(rows()[0].text()).toContain('Истёк')
+  })
+
+  it('предвыбранное адресом направление фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
+    const w = await screen()
+    // адрес страницы направления: предвыбор — применённый фильтр таблицы
+    route.params = { type: 'staff' }
+    route.path = '/imports/staff'
+    const w2 = mount(ImportsView, MOUNT)
+    await settle()
+    const rows2 = () => w2.findAll('[data-testid="imports-table"] tbody tr')
+    expect(rows2()).toHaveLength(2)
+    expect(rows2()[0].text()).toContain('staffing.xlsx')
+    // Select направления стоит на предвыборе; фильтр снимается — видны все пакеты
+    el(w2, 'imports-type-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    await settle()
+    expect(rows2()).toHaveLength(3)
+    // действие строки у пакетов своего направления ведёт на страницу пакета
+    await w2.find('[data-testid="import-open-6"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/imports/staff/6')
+    void w
   })
 
   it('действия — значками: «Продолжить» у черновика ведёт на страницу пакета, у применённого «Открыть», у истёкшего «Пересобрать»', async () => {
@@ -563,7 +588,7 @@ describe('Мастер импорта — что изменится и прим�
     expect(table.text()).toContain('Отдел Z / Команда New')
     expect(el(w, 'changes-update-link').attributes('data-to')).toBe('/staff/4')
     // фильтр по подразделению — на «Изменить» тоже: варианты по строкам типа, сужает таблицу
-    w.findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
+    el(w, 'changes-unit').findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
     await settle()
     expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
     await el(w, 'changes-chip-deactivate').trigger('click')
@@ -584,7 +609,7 @@ describe('Мастер импорта — что изменится и прим�
     await settle()
     await el(two, 'changes-chip-deactivate').trigger('click')
     expect(two.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(2)
-    two.findComponent(Select).vm.$emit('update:modelValue', 'Отдел А')
+    two.find('[data-testid="changes-unit"]').findComponent(Select).vm.$emit('update:modelValue', 'Отдел А')
     await settle()
     expect(two.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
     expect(two.find('[data-testid="import-changes-table"]').text()).toContain('Борисов Борис')
@@ -622,9 +647,37 @@ describe('Мастер импорта — что изменится и прим�
     // фильтр по подразделению — на «Создать» (там подразделение известно)
     await w.find('[data-testid="changes-q"]').setValue('')
     await el(w, 'changes-chip-create').trigger('click')
-    w.findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
+    el(w, 'changes-unit').findComponent(Select).vm.$emit('update:modelValue', 'Отдел Z / Команда New')
     await settle()
     expect(w.findAll('[data-testid="import-changes-table"] tbody tr')).toHaveLength(1)
+  })
+
+  it('фильтры (Т2): Должность и Грейд — выбором значений колонки, сужают и снимаются', async () => {
+    const w = wizard(reviewed({ changes: { ...CHANGES, create: [
+      ...CHANGES.create,
+      { row: 4, email: 'pavel@example.com', fio: 'Павлов Павел', position: 'Аналитик',
+        grade: 'Старший 1', unit: 'Отдел А' },
+      { row: 5, email: 'sergey@example.com', fio: 'Сергеев Сергей', position: 'Тестировщик',
+        grade: 'Старший 1', unit: 'Отдел Б' },
+    ] } }))
+    await settle()
+    const table = el(w, 'import-changes-table')
+    expect(table.findAll('tbody tr')).toHaveLength(3)
+    // Должность: перечислимое — выбором значений колонки, снятие возвращает всех
+    el(w, 'changes-position').findComponent(Select).vm.$emit('update:modelValue', 'Аналитик')
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(1)
+    expect(table.text()).toContain('Павлов Павел')
+    await el(w, 'changes-position').findComponent(Select).vm.$emit('update:modelValue', null)
+    expect(table.findAll('tbody tr')).toHaveLength(3)
+    // Грейд: то же правило, фильтры работают вместе
+    el(w, 'changes-grade').findComponent(Select).vm.$emit('update:modelValue', 'Старший 1')
+    await settle()
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    el(w, 'changes-position').findComponent(Select).vm.$emit('update:modelValue', 'Аналитик')
+    await settle()
+    expect(table.text()).toContain('Павлов Павел')
+    expect(table.text()).not.toContain('Сергеев Сергей')
   })
 
   it('«Применить» всегда спрашивает: модалка называет, что применится и что пакет не откатывается; подтверждение — запрос с id', async () => {
@@ -722,7 +775,7 @@ describe('Мастер импорта — закрытые пакеты', () => 
     expect(expired.find('[data-testid="import-delete"]').exists()).toBe(false)
   })
 
-  it('«Удалить черновик» — на ступени проверки: модалка → запрос remove с id → событие removed; отмена — без запроса', async () => {
+  it('«Удалить черновик» — в шапке мастера, доступна с любой ступени: модалка → запрос remove с id → событие removed; отмена — без запроса', async () => {
     const w = wizard(draftOf())
     await settle()
     await el(w, 'import-delete').trigger('click')
@@ -737,6 +790,16 @@ describe('Мастер импорта — закрытые пакеты', () => 
     await el(kept, 'import-delete').trigger('click')
     await settle()
     expect(api.remove).toHaveBeenCalledTimes(1)
+    // удаление — действие над черновиком, а не над ступенью: видно и с обзора последствий
+    kept.unmount()
+    const onReview = wizard(draftOf({ settings: { deactivate_missing: false },
+      settings_confirmed: true, step: 'review' }))
+    await settle()
+    const del = el(onReview, 'import-delete')
+    expect(del.isVisible()).toBe(true)
+    await del.trigger('click')
+    await settle()
+    expect(api.remove).toHaveBeenCalledWith(5)
   })
 })
 
@@ -776,6 +839,16 @@ describe('Мастер импорта — обзор «Что изменится
     await el(w, 'schema-changes-chip-unchanged').trigger('click')
     expect(el(w, 'schema-active-link').attributes('data-to')).toBe('/admin/schemas/88')
     expect(table.text()).toContain('версия не поднимется')
+    // колонка «Тип» — фильтр выбором (Т2): перечислимое — Select со снятием
+    expect(el(w, 'schema-changes-kind').exists()).toBe(true)
+    await el(w, 'schema-changes-chip-update').trigger('click')
+    el(w, 'schema-changes-kind').findComponent(Select).vm.$emit('update:modelValue', 'soft')
+    await settle()
+    expect(table.text()).toContain('frontend')
+    expect(table.text()).not.toContain('backend')
+    await el(w, 'schema-changes-kind').findComponent(Select).vm.$emit('update:modelValue', null)
+    await settle()
+    expect(table.text()).toContain('frontend')
   })
 
   it('флаг force — настройка ступени обзора: переключение сохраняет настройки на пакете', async () => {
@@ -873,6 +946,11 @@ describe('Мастер импорта — руководители подраз�
     expect(setTable.text()).toContain('Отдел Y')
     expect(setTable.text()).toContain('Отделов Олег')
     expect(setTable.text()).toContain('выведен')
+    // руководитель — карточка сотрудника (Н5): соседняя вкладка, id из строки обзора
+    const link = setTable.find('[data-testid="unit-heads-employee"]')
+    expect(link.attributes('data-to')).toBe('/staff/1')
+    expect(link.attributes('target')).toBe('_blank')
+    expect(link.attributes('rel')).toBe('noopener')
     expect(el(w, 'unit-heads-clears').text()).toBe('Назначения у нас снимутся (1):')
     expect(el(w, 'unit-heads-preview').text()).toContain('Отдел Y: Отделов Олег → Тимлидов Тимур (выведен)')
     expect(el(w, 'unit-heads-unresolved').text()).toBe('Руководителя не будет (1):')

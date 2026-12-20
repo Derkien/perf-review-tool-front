@@ -15,7 +15,8 @@ export class CycleSettingsPage extends AdminPage {
   }
 
   async open() {
-    await this.gotoSection('/admin')
-    await this.tab('Настройки цикла').click()
+    // единое правило навигации: раздел — по адресу пункта меню, не кликом по свёрнутой группе
+    await this.gotoSection('/admin/settings')
+    await this.reassessmentSettings.waitFor()
   }
 }
