@@ -265,7 +265,8 @@
             </div>
             <AppTable :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="actTotal > JOURNAL_PAGE_SIZE"
-                     :total-records="actTotal" :total="actTotal" :first="(actPage - 1) * JOURNAL_PAGE_SIZE"
+                     :total-records="actTotal" :total="actTotal" :load-all="loadAllActivity"
+                     :first="(actPage - 1) * JOURNAL_PAGE_SIZE"
                      @page="onActPage($event.page + 1)"
                      removable-sort :sort-field="actSort.field.value" :sort-order="actSort.order.value"
                      @sort="actSort.onSort">
@@ -319,7 +320,8 @@
             </div>
             <AppTable :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="audTotal > JOURNAL_PAGE_SIZE"
-                     :total-records="audTotal" :total="audTotal" :first="(audPage - 1) * JOURNAL_PAGE_SIZE"
+                     :total-records="audTotal" :total="audTotal" :load-all="loadAllAudit"
+                     :first="(audPage - 1) * JOURNAL_PAGE_SIZE"
                      @page="onAudPage($event.page + 1)"
                      removable-sort :sort-field="audSort.field.value" :sort-order="audSort.order.value"
                      @sort="audSort.onSort">
@@ -377,6 +379,18 @@
           <KeepAlive include="IncomingTab">
             <IncomingBatchCard v-if="incomingId" :key="incomingId" :batch-id="incomingId" />
             <IncomingTab v-else />
+          </KeepAlive>
+        </TabPanel>
+        <!-- «Должности» и «Должности АМТ» — справочники (change position-dictionaries):
+             сущности, список → карточка (/admin/positions/12, /admin/amt/12) -->
+        <TabPanel v-if="open('positions')" value="positions" aria-label="Должности">
+          <KeepAlive include="PositionsTab">
+            <PositionsTab :key="positionsEntity || 'list'" :position-id="positionsId" />
+          </KeepAlive>
+        </TabPanel>
+        <TabPanel v-if="open('amt')" value="amt" aria-label="Должности АМТ">
+          <KeepAlive include="AmtTab">
+            <AmtTab :key="amtEntity || 'list'" :code-id="amtId" />
           </KeepAlive>
         </TabPanel>
         <!-- «Решения по событиям»: очередь ручного привода кадровых событий — отдельный
@@ -447,9 +461,12 @@ import NotificationKindsTab from '../components/NotificationKindsTab.vue'
 import HrDecisionsTab from '../components/HrDecisionsTab.vue'
 import HrModesTable from '../components/HrModesTable.vue'
 import IncomingTab from '../components/IncomingTab.vue'
+import PositionsTab from '../components/PositionsTab.vue'
+import AmtTab from '../components/AmtTab.vue'
 import IncomingBatchCard from '../components/IncomingBatchCard.vue'
 import { adminApi } from '../api/endpoints'
 import type { ActivityPage, ActivityRow, AdminUserRow, AuditPage, AuditRow } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useServerSort } from '../composables/useServerSort'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
@@ -483,6 +500,11 @@ const launchEntity = computed(() => entityId('reassessment'))
 const launchId = computed(() => asId(launchEntity.value))
 /** карточка пакета раздела «Входящие изменения»: /admin/incoming/12 */
 const incomingId = computed(() => asId(entityId('incoming')))
+/** карточки справочников должностей: /admin/positions/12, /admin/amt/12 */
+const positionsEntity = computed(() => entityId('positions'))
+const positionsId = computed(() => asId(positionsEntity.value))
+const amtEntity = computed(() => entityId('amt'))
+const amtId = computed(() => asId(amtEntity.value))
 // недоступный/чужой раздел в URL — замена на первый доступный (URL остаётся честным)
 watch(activeSection, (s) => {
   if (String(route.params?.section || 'users') !== s) void router.replace(`/admin/${s}`)
@@ -621,20 +643,28 @@ async function loadSettings() {
                ...(st.competency_reassessment as any) }
 }
 
+/** одна страница журнала текущими фильтрами — та же для таблицы и для выгрузки */
+function listActivity(page: number) {
+  return adminApi.activity({
+    section: actSection.value || undefined, type: actType.value || undefined,
+    q: actQ.value.trim() || undefined,
+    page, page_size: JOURNAL_PAGE_SIZE, ...actSort.query(),
+  })
+}
+
 async function loadActivity() {
   if (!auth.can('ROLE_R_ACTIVITY')) return
   actLoading.value = true
   try {
-    const res = await adminApi.activity({
-      section: actSection.value || undefined, type: actType.value || undefined,
-      q: actQ.value.trim() || undefined,
-      page: actPage.value, page_size: JOURNAL_PAGE_SIZE, ...actSort.query(),
-    })
+    const res = await listActivity(actPage.value)
     activity.value = res.items
     actTotal.value = res.total
     actFacets.value = res.facets
   } catch { /* недоступно */ } finally { actLoading.value = false }
 }
+
+/** «Скачать таблицу»: все записи под фильтрами, страница за страницей */
+const loadAllActivity = () => fetchAll(listActivity, JOURNAL_PAGE_SIZE)
 
 function reloadActivity() { actPage.value = 1; loadActivity() }
 function onActPage(p: number) { actPage.value = p; loadActivity() }
@@ -644,20 +674,28 @@ function onActSearch() {
   actDebounce = setTimeout(reloadActivity, 300)
 }
 
+/** одна страница журнала текущими фильтрами — та же для таблицы и для выгрузки */
+function listAudit(page: number) {
+  return adminApi.audit({
+    entity: audEntity.value || undefined, action: audAction.value || undefined,
+    q: audQ.value.trim() || undefined,
+    page, page_size: JOURNAL_PAGE_SIZE, ...audSort.query(),
+  })
+}
+
 async function loadAudit() {
   if (!auth.can('ROLE_R_AUDIT')) return
   audLoading.value = true
   try {
-    const res = await adminApi.audit({
-      entity: audEntity.value || undefined, action: audAction.value || undefined,
-      q: audQ.value.trim() || undefined,
-      page: audPage.value, page_size: JOURNAL_PAGE_SIZE, ...audSort.query(),
-    })
+    const res = await listAudit(audPage.value)
     audit.value = res.items
     audTotal.value = res.total
     audFacets.value = res.facets
   } catch { /* недоступно */ } finally { audLoading.value = false }
 }
+
+/** «Скачать таблицу»: все записи под фильтрами, страница за страницей */
+const loadAllAudit = () => fetchAll(listAudit, JOURNAL_PAGE_SIZE)
 
 function reloadAudit() { audPage.value = 1; loadAudit() }
 function onAudPage(p: number) { audPage.value = p; loadAudit() }
