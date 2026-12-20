@@ -5,7 +5,7 @@
          меню разделов — группы в боковой колонке (AppLayout) -->
     <!-- у мастера запуска тропа в каркасе («Perf Review › Запуски › Черновик #N»),
          свой заголовок h2; заголовок раздела рядом с крошкой «Запуски» печатался бы дважды -->
-    <h1 v-if="launchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
+    <h1 v-if="launchEntity !== 'new' && cycleLaunchEntity !== 'new'">{{ SECTION_LABELS[activeSection] }}</h1>
     <Tabs :value="activeSection">
       <TabPanels>
         <TabPanel v-if="open('users')" value="users" aria-label="Пользователи и роли">
@@ -234,6 +234,16 @@
             <ReassessmentTab v-else />
           </KeepAlive>
         </TabPanel>
+        <!-- вкладка «Запуски циклов» — сущность: список (/admin/cycle-launch), мастер
+             черновика (…/new), карточка запуска (…/:id; черновик редиректится в мастер).
+             Список живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
+        <TabPanel v-if="open('cycle-launch')" value="cycle-launch" aria-label="Запуски циклов">
+          <KeepAlive include="CycleLaunchTab">
+            <CycleLaunchWizard v-if="cycleLaunchEntity === 'new'" />
+            <CycleLaunchCard v-else-if="cycleLaunchId" :key="cycleLaunchId" :launch-id="cycleLaunchId" />
+            <CycleLaunchTab v-else />
+          </KeepAlive>
+        </TabPanel>
         <TabPanel v-if="open('assessment-sessions')" value="assessment-sessions" aria-label="Ассесмент-сессии">
           <AssessmentSessionsTab />
         </TabPanel>
@@ -452,6 +462,9 @@ import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
 import LaunchView from '../components/LaunchView.vue'
 import LaunchWizardView from '../components/LaunchWizardView.vue'
+import CycleLaunchTab from '../components/CycleLaunchTab.vue'
+import CycleLaunchCard from '../components/CycleLaunchCard.vue'
+import CycleLaunchWizard from '../components/CycleLaunchWizard.vue'
 import AssessmentSessionsTab from '../components/AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
@@ -498,6 +511,9 @@ const schemasMatrixId = computed(() => asId(entityId('schemas')))
 /** что открыто во вкладке «Запуски»: '' — список, 'new' — мастер, иначе id запуска */
 const launchEntity = computed(() => entityId('reassessment'))
 const launchId = computed(() => asId(launchEntity.value))
+/** «Запуски циклов»: '' — список, 'new' — мастер черновика, иначе id запуска */
+const cycleLaunchEntity = computed(() => entityId('cycle-launch'))
+const cycleLaunchId = computed(() => asId(cycleLaunchEntity.value))
 /** карточка пакета раздела «Входящие изменения»: /admin/incoming/12 */
 const incomingId = computed(() => asId(entityId('incoming')))
 /** карточки справочников должностей: /admin/positions/12, /admin/amt/12 */

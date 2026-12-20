@@ -326,6 +326,19 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(labels).toContain('Пользователи и роли')
   })
 
+  it('«Должности» и «Должности АМТ» — нужно оба права: импорт и чтение персонала', () => {
+    // пополняются правом импорта, читаются — за правом чтения персонала (список должностей,
+    // коды и уровни АМТ): одним импортом вход в раздел сыпался отказами чтения — право
+    // раньше списка
+    const labels = (perms: string[]) =>
+      mountLayout(perms).findAll('.p-panelmenu-item-label').map((t) => t.text())
+    expect(labels(['ROLE_C_IMPORT'])).toEqual(['Схемы переходов'])
+    // одним чтением персонала в админку не входят
+    expect(labels(['ROLE_R_STAFF'])).toEqual([])
+    expect(labels(['ROLE_C_IMPORT', 'ROLE_R_STAFF']))
+      .toEqual(['Должности', 'Должности АМТ', 'Схемы переходов'])
+  })
+
   it('разделы уведомлений и «Лог рассылки» — за правом журнала рассылки: без права пунктов нет, одним правом — все', async () => {
     // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право
     const noRight = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_DELIVERY_LOG'))

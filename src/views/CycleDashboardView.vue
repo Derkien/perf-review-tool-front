@@ -5,8 +5,10 @@
       <div class="head-actions">
         <Select v-model="cycleId" :options="cycles" option-label="label" option-value="id"
                   placeholder="Цикл" style="min-width: 260px" />
+        <!-- цикл создаётся только мастером раздела «Запуски циклов» (change cycle-launch):
+             состав → проверка → настройка → запуск; модалки создания на дашборде нет -->
         <Button v-if="auth.can('ROLE_C_CYCLE')" label="Новый цикл" size="small"
-                @click="createVisible = true" />
+                data-testid="btn-new-cycle" @click="$router.push('/admin/cycle-launch/new')" />
       </div>
     </div>
 
@@ -125,19 +127,6 @@
         </template>
       </Card>
     </div>
-    <!-- создание цикла -->
-    <Dialog v-model:visible="createVisible" modal header="Новый цикл перф-ревью" style="width: 420px">
-      <div class="create-form">
-        <label>Название <InputText v-model="newCycle.name" placeholder="Осень 2026" class="w100" /></label>
-        <span class="muted small">
-          Цикл создаётся в стадии «подготовка»; далее — переходами стейт-машины
-          (сбор ачивок → пиры → предоценки → калибровки → решения → закрыт).
-        </span>
-        <Button label="Создать" size="small" :disabled="!newCycle.name.trim()" :loading="busy"
-                @click="createCycle" />
-      </div>
-    </Dialog>
-
     <!-- preflight-отчёт ассесментов перед стартом сбора ачивок (change 5); ширина —
          под колонку находок с поимёнными версиями и пять решений -->
     <Dialog v-model:visible="preflightVisible" modal header="Ассесменты перед стартом ревью"
@@ -241,7 +230,6 @@ import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import Select from 'primevue/select'
-import InputText from 'primevue/inputtext'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import { competenciesApi, reviewsApi } from '../api/endpoints'
@@ -266,8 +254,6 @@ const actions = ref<CycleAction[]>([])
 const busyAction = ref('')
 const busy = ref(false)
 const busyTransition = ref('')
-const createVisible = ref(false)
-const newCycle = ref({ name: '' })
 
 const cycle = computed(() => cycles.value.find((c) => c.id === cycleId.value) || null)
 const t = computed(() => data.value?.totals || {})
@@ -503,21 +489,6 @@ async function runAction(a: CycleAction) {
     toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
   } finally { busyAction.value = '' }
 }
-
-async function createCycle() {
-  busy.value = true
-  try {
-    const r = await reviewsApi.createCycle({ name: newCycle.value.name.trim() })
-    createVisible.value = false
-    newCycle.value = { name: '' }
-    toast.add({ severity: 'success', summary: 'Цикл создан (подготовка)', life: 4000 })
-    await refreshCycles()
-    cycleId.value = r.id
-    await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
-}
 </script>
 
 <style scoped>
@@ -543,15 +514,14 @@ async function createCycle() {
 .stale-versions { margin-top: 4px; font-size: 0.82rem; line-height: 1.35; }
 .stale-version { display: block; font-weight: 600; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
-.create-form { display: flex; flex-direction: column; gap: 10px; }
-.create-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; }
-.w100 { width: 100%; box-sizing: border-box; }
 @media (max-width: 900px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
 /* узкий экран (openspec: adaptive-layout): селект цикла занимает доступную ширину,
    а не фиксированные 260 px (инлайн min-width перебивается важно) */
 @media (max-width: 800px) {
-  .head-actions { flex-wrap: wrap; }
-  .head-actions :deep(.p-select) { min-width: min(100%, 260px) !important; }
+  /* длинное имя цикла в подписи селекта растягивало его шире экрана (e2e 20.12): селект —
+     не шире строки, подпись усекается многоточием */
+  .head-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .head-actions :deep(.p-select) { min-width: min(100%, 260px) !important; max-width: 100%; }
   /* переключатель видов распределения («Пиры», «Лин. рукль»…) — кнопки переносятся */
   .grid-2 :deep(.p-selectbutton) { flex-wrap: wrap; }
 }

@@ -1,0 +1,233 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+import { AdminPage } from './AdminPage'
+import { pickOrgUnit } from './OrgUnitPicker'
+
+/**
+ * Раздел «Запуски циклов» (change cycle-launch): список-таблица (/admin/cycle-launch),
+ * мастер черновика (/admin/cycle-launch/new?draft=N: «Состав» → «Проверка» →
+ * «Настройка» → «Запуск»), карточка запуска (/admin/cycle-launch/:id). Черновик
+ * автосохраняется на сервере; «Состав» и «Не включены» — подвкладки ступени.
+ */
+export class CycleLaunchPage extends AdminPage {
+  readonly scope: Locator
+  readonly launchesTable: Locator
+  readonly wizard: Locator
+  readonly wizardRows: Locator
+  readonly excludedRows: Locator
+  readonly card: Locator
+  readonly saveState: Locator
+  readonly addDialog: Locator
+
+  constructor(page: Page) {
+    super(page)
+    this.scope = this.panel('Запуски циклов')
+    this.launchesTable = this.scope.getByTestId('cycle-launch-table')
+    this.wizard = this.scope.getByTestId('cycle-launch-wizard')
+    this.wizardRows = this.scope.getByTestId('cl-rows')
+    this.excludedRows = this.scope.getByTestId('cl-excluded-rows')
+    this.card = this.scope.getByTestId('cycle-launch-card')
+    this.saveState = this.scope.getByTestId('cl-save-state')
+    this.addDialog = this.page.getByTestId('add-dialog')
+  }
+
+  async open() {
+    await this.gotoSection('/admin/cycle-launch')
+    await this.launchesTable.waitFor()
+  }
+
+  /** Новый мастер: вход создаёт черновик (POST) — адрес сразу называет его. */
+  async openWizard(): Promise<number> {
+    const created = this.draftCreated()
+    await this.gotoSection('/admin/cycle-launch/new')
+    await this.wizard.waitFor()
+    return await created
+  }
+
+  /** Возобновление черновика по адресу — сюда ведут «Продолжить» и уведомление. */
+  async openDraft(draftId: number) {
+    await this.gotoSection(`/admin/cycle-launch/new?draft=${draftId}`)
+    await this.wizard.waitFor()
+  }
+
+  // --- список ---
+
+  /** Строка черновика — по её действию «Продолжить» (у черновика с именем в списке стоит
+   *  имя, а не «Черновик #N»; e2e 20.12: строка переименованного черновика не находилась). */
+  draftRow(draftId: number): Locator {
+    return this.launchesTable.getByRole('row')
+      .filter({ has: this.page.getByTestId(`cycle-launch-continue-${draftId}`) })
+      .first()
+  }
+
+  /** Строка запуска по названию цикла. */
+  launchRow(name: string): Locator {
+    return this.launchesTable.getByRole('row')
+      .filter({ has: this.page.getByText(name, { exact: true }) })
+      .first()
+  }
+
+  rowContinue(draftId: number): Locator {
+    return this.launchesTable.getByTestId(`cycle-launch-continue-${draftId}`)
+  }
+
+  rowDelete(draftId: number): Locator {
+    return this.launchesTable.getByTestId(`cycle-launch-delete-${draftId}`)
+  }
+
+  rowOpen(id: number): Locator {
+    return this.launchesTable.getByTestId(`cycle-launch-open-${id}`)
+  }
+
+  /** Подтверждение «Удалить черновик» — то же имя действия, что у кнопки строки. */
+  async confirmDeleteDraft() {
+    await this.dialog().getByRole('button', { name: 'Удалить черновик', exact: true }).click()
+  }
+
+  // --- мастер: ступень «Состав» ---
+
+  /** Фильтр подразделения — общим деревом (узел = поддерево). */
+  async pickUnit(name: string) {
+    await pickOrgUnit(this.page, this.scope.getByTestId('cl-filter-unit'), name)
+  }
+
+  /** Строка состава по сотруднику: совпадение — по ячейке «Сотрудник». */
+  wizardRow(fullName: string): Locator {
+    return this.wizardRows.getByRole('row')
+      .filter({ has: this.page.getByRole('cell', { name: new RegExp(`^${fullName}`) }) }).first()
+  }
+
+  /** Действия строки состава: «Исключить». */
+  rowExclude(employeeId: number): Locator {
+    return this.scope.getByTestId(`cl-exclude-${employeeId}`)
+  }
+
+  /** Действие строки «Не включены»: «Вернуть». */
+  rowReturn(employeeId: number): Locator {
+    return this.scope.getByTestId(`cl-return-${employeeId}`)
+  }
+
+  /** Подвкладка «Не включены» (адрес вкладки — в адресе страницы). */
+  async openExcludedTab() {
+    await this.scope.getByTestId('cl-tab-excluded').click()
+    await this.excludedRows.waitFor()
+  }
+
+  /** Подвкладка «Состав» — возврат из «Не включены». */
+  async openCompositionTab() {
+    await this.scope.getByTestId('cl-tab-composition').click()
+    await this.wizardRows.waitFor()
+  }
+
+  /** Исключить сотрудника с причиной: подтверждение с полем причины. */
+  async excludeWithReason(employeeId: number, reason: string) {
+    await this.rowExclude(employeeId).click()
+    await this.dialog().waitFor()
+    await this.dialog().getByRole('textbox').fill(reason)
+    await this.dialog().getByRole('button', { name: 'Исключить', exact: true }).click()
+    await this.dialog().waitFor({ state: 'hidden' })
+  }
+
+  /** Добавить сотрудника поимённо из модалки (кандидаты — вне состава). */
+  async addEmployee(fullName: string) {
+    await this.scope.getByTestId('cl-add').click()
+    await this.addDialog.waitFor()
+    const row = this.addDialog.getByRole('row')
+      .filter({ has: this.page.getByRole('cell', { name: fullName, exact: false }) }).first()
+    await row.getByRole('button', { name: 'Добавить', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    await this.addDialog.getByTestId('add-dialog-done').click()
+    await this.addDialog.waitFor({ state: 'hidden' })
+  }
+
+  /** Поиск по ФИО — по таблице состава, состав не меняет. */
+  async searchRow(text: string) {
+    await this.scope.getByTestId('cl-q').fill(text)
+  }
+
+  // --- ступени: переходы называют цель ---
+
+  async toCheck() {
+    await this.scope.getByTestId('cl-to-check').click()
+    await this.scope.getByTestId('cl-step-check').waitFor()
+  }
+
+  async toSettings() {
+    await this.scope.getByTestId('cl-to-settings').click()
+    await this.scope.getByTestId('cl-step-settings').waitFor()
+  }
+
+  async backToComposition() {
+    await this.scope.getByTestId('cl-to-composition').click()
+    await this.scope.getByTestId('cl-step-composition').waitFor()
+  }
+
+  // --- ступень «Настройка» ---
+
+  async setName(name: string) {
+    await this.scope.getByTestId('cl-name').fill(name)
+  }
+
+  /** Даты — вводом ISO (календарь закрывается Escape, как в мастере переоценки). */
+  async setDate(testid: string, iso: string) {
+    const field = this.scope.getByTestId(testid).locator('input')
+    await field.fill(iso)
+    await field.press('Escape')
+    await expect(this.page.locator('.p-datepicker-panel')).toHaveCount(0)
+  }
+
+  async toLaunch() {
+    await this.scope.getByTestId('cl-to-launch').click()
+    await this.scope.getByTestId('cl-step-launch').waitFor()
+  }
+
+  // --- ступень «Запуск» ---
+
+  async openLaunchConfirm() {
+    await this.scope.getByTestId('cl-launch').click()
+    await this.dialog().waitFor()
+  }
+
+  async confirmLaunch() {
+    await this.dialog().getByRole('button', { name: 'Запустить цикл', exact: true }).click()
+  }
+
+  // --- запросы черновика: уходят с дебаунсом — ждём заранее ---
+
+  /** POST создания черновика (вход на /new); возвращает id черновика. */
+  draftCreated(): Promise<number> {
+    return this.page.waitForResponse((r) =>
+      r.url().includes('/cycle-launch/drafts') && r.request().method() === 'POST')
+      .then((r) => (r.json() as Promise<{ id: number }>).then((b) => b.id))
+  }
+
+  /** PUT обновления черновика — правка ушла на сервер (дебаунс 0,6 с). */
+  draftSaved(draftId: number): Promise<void> {
+    return this.page.waitForResponse((r) =>
+      r.url().includes(`/cycle-launch/drafts/${draftId}`) && r.request().method() === 'PUT')
+      .then(() => undefined)
+  }
+
+  /** POST предпросмотра состава — ответ с составом и исключёнными. */
+  previewResponded(): Promise<{ total: number; rows: { employee_id: number; name: string }[];
+                              composition_ids: number[];
+                              excluded_rows: { employee_id: number; reason: string }[] }> {
+    return this.page.waitForResponse((r) =>
+      r.url().includes('/cycle-launch/preview') && r.request().method() === 'POST')
+      .then(async (r) => await r.json())
+  }
+
+  /** POST проверки состава — отчёт с блокирующими и предупреждениями. */
+  checkResponded(): Promise<{ blocking: { code: string; count: number; employee_ids: number[] }[];
+                              warnings: { code: string; count: number }[] }> {
+    return this.page.waitForResponse((r) =>
+      r.url().includes('/cycle-launch/check') && r.request().method() === 'POST')
+      .then(async (r) => await r.json())
+  }
+
+  /** POST запуска черновика — id запуска и созданного цикла (чистка за тестом). */
+  launchResponded(): Promise<{ launch_id: number; cycle_id: number }> {
+    return this.page.waitForResponse((r) =>
+      r.url().includes('/cycle-launch/launch') && r.request().method() === 'POST')
+      .then(async (r) => await r.json())
+  }
+}

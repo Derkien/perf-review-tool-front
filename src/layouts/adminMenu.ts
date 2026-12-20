@@ -12,10 +12,13 @@ export type MenuSection = {
   label: string
   /** право пункта — одно или любое из списка; нет — любому, кто входит в админку */
   perm?: string | string[]
+  /** чтение данных раздела — обязательно каждое: раздел виден тому, кто вправе читать его
+   *  содержимое, а не только действовать в нём (право раньше списка) */
+  reads?: string[]
 }
 
-const section = (key: string, label: string, perm?: string | string[]): MenuSection => ({
-  key, label, perm,
+const section = (key: string, label: string, perm?: string | string[], reads?: string[]): MenuSection => ({
+  key, label, perm, reads,
 })
 
 /** подпись раздела на странице (AdminView); пункты меню — label в группах ниже.
@@ -23,6 +26,7 @@ const section = (key: string, label: string, perm?: string | string[]): MenuSect
  *  (страница машины — с крошкой назад) и мастер запуска */
 export const SECTION_LABELS: Record<string, string> = {
   users: 'Пользователи и роли', rights: 'Права доступа',
+  'cycle-launch': 'Запуски циклов',
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
   'org-scheme': 'Схема оргструктуры', 'org-structure': 'Подразделения',
@@ -51,11 +55,17 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
       section('org-scheme', 'Схема оргструктуры', 'ROLE_U_SETTINGS'),
       section('org-structure', 'Подразделения', 'ROLE_U_SETTINGS'),
       // справочники должностей (change position-dictionaries): внутренние должности
-      // со ставками и должности АМТ — пополняет то же право, что импорт
-      section('positions', 'Должности', 'ROLE_C_IMPORT'),
-      section('amt', 'Должности АМТ', 'ROLE_C_IMPORT')] },
+      // со ставками и должности АМТ — пополняет то же право, что импорт; читаются —
+      // за правом чтения персонала (список должностей, коды и уровни АМТ): нужно оба,
+      // иначе вход в раздел — отказы чтения
+      section('positions', 'Должности', 'ROLE_C_IMPORT', ['ROLE_R_STAFF']),
+      section('amt', 'Должности АМТ', 'ROLE_C_IMPORT', ['ROLE_R_STAFF'])] },
   { key: 'cycle', title: 'Цикл ревью', icon: 'pi pi-cog',
-    sections: [section('settings', 'Настройки цикла', 'ROLE_U_SETTINGS'),
+    sections: [
+      // запуск цикла — вход потока цикла (change cycle-launch): цикл создаётся
+      // только мастером раздела, дашборд ведёт им же созданные циклы
+      section('cycle-launch', 'Запуски циклов', 'ROLE_C_CYCLE'),
+      section('settings', 'Настройки цикла', 'ROLE_U_SETTINGS'),
       section('rules', 'Правила повышений', 'ROLE_U_SETTINGS')] },
   { key: 'competencies', title: 'Компетенции', icon: 'pi pi-briefcase', sections: [
     section('schemas', 'Матрицы компетенций', 'ROLE_U_COMPETENCY_MATRIX'),
@@ -102,16 +112,18 @@ export function useAdminMenu() {
   const route = useRoute()
   const can = (perm: string | string[]) =>
     typeof perm === 'string' ? auth.can(perm) : perm.some((p) => auth.can(p))
+  /** право пункта — любое из своих, права чтения — все */
+  const shown = (s: MenuSection) => (!s.perm || can(s.perm)) && (s.reads ?? []).every((p) => auth.can(p))
   /** ключи доступных разделов (панели админки и fallback «чужой URL → первый доступный») */
   const sections = computed(() => MENU_GROUPS
     .flatMap((g) => g.sections)
-    .filter((s) => !s.perm || can(s.perm))
+    .filter(shown)
     .map((s) => s.key)
     // страницы внутри раздела не разделяют ключ с ним самим — уникальность ключей
     .filter((key, i, all) => all.indexOf(key) === i))
   // группа без доступных пользователю разделов не показывается
   const groups = computed(() => MENU_GROUPS
-    .map((g) => ({ ...g, sections: g.sections.filter((s) => !s.perm || can(s.perm)) }))
+    .map((g) => ({ ...g, sections: g.sections.filter(shown) }))
     .filter((g) => g.sections.length))
   /** активный раздел — параметр пути; недоступный/чужой — первый доступный */
   const sectionKey = computed(() => {
