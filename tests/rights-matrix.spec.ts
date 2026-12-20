@@ -4,15 +4,16 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { defineComponent, h } from 'vue'
 
-// Матрица «право × роль» (change access-rights-matrix): состояния ячеек из
-// base/effective, коды — только в подсказках, поиск и «Только отличия», ссылки
-// «Где действует», черновик и одно сохранение полным словарём. Подтверждение —
+// Матрица «право × роль» (change access-rights-matrix, приёмка 20.12): вкладки-разделы
+// с адресом ?group=…, глобальный поиск по всем разделам с меткой раздела, валидаторы
+// (право без ролей, роль без пользователей, «Только проблемы»), состояния ячеек из
+// base/effective, черновик и одно сохранение полным словарём. Подтверждение —
 // РЕАЛЬНАЯ модалка useAppConfirm; мокается только API-слой.
 
 const CATALOG = {
   roles: [
     { code: 'employee', description: 'Сотрудник: самооценка и задания', users_count: 12 },
-    { code: 'line-manager', description: 'Линейный руководитель: оценки подчинённых', users_count: 3 },
+    { code: 'line-manager', description: 'Линейный руководитель: оценки подчинённых', users_count: 0 },
   ],
   superuser_role: 'admin',
   permissions: [
@@ -32,8 +33,9 @@ const CATALOG = {
   matrix: { employee: { ROLE_V_SALARY_ANY: true }, 'line-manager': { ROLE_R_DASHBOARD: false } },
 }
 
-const { pushMock, replaceMock } = vi.hoisted(() => ({
-  pushMock: vi.fn(), replaceMock: vi.fn(async () => undefined) }))
+const { pushMock, replaceMock, routeState } = vi.hoisted(() => ({
+  pushMock: vi.fn(), replaceMock: vi.fn(async () => undefined),
+  routeState: { query: {} as Record<string, string> } }))
 
 vi.mock('../src/api/endpoints', () => ({
   adminApi: {
@@ -42,16 +44,17 @@ vi.mock('../src/api/endpoints', () => ({
   },
 }))
 // guard-хуки компонента — вне роутера регистрация опускается; адреса ссылок проверяем
-// по RouterLink-стабу
+// по RouterLink-стабу; query — мутабельный стенд: тест «раздел из адреса» кладёт group
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
-  useRoute: () => ({ path: '/admin/rights', params: { section: 'rights' }, query: {} }),
+  useRoute: () => ({ path: '/admin/rights', params: { section: 'rights' }, query: routeState.query }),
   onBeforeRouteUpdate: () => undefined,
   onBeforeRouteLeave: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
-// захват значений v-tooltip: код права и состояния ячейки живут только в подсказках
+// захват значений v-tooltip: код права, состояния ячейки и пояснения проблем живут
+// только в подсказках
 const tips = new Map<Element, unknown>()
 const tooltip = {
   mounted(el: Element, binding: { value: unknown }) { tips.set(el, binding.value) },
@@ -95,10 +98,35 @@ const permRowTitles = (w: ReturnType<typeof mount>) =>
   w.findAll('tbody tr').map((r) => r.find('.perm-title').exists() ? r.find('.perm-title').text() : '')
     .filter((t) => t)
 
-describe('RightsMatrix: состояния ячеек и фильтры', () => {
+/** вкладка раздела: клик по Tab (testid = метка раздела без пробелов) */
+const tabClick = (w: ReturnType<typeof mount>, group: string) =>
+  w.find(`[data-testid="rights-tab-${group.replaceAll(' ', '-')}"]`).trigger('click')
+
+describe('RightsMatrix: вкладки-разделы и адрес', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeState.query = {}
     useAppConfirm().state.value = null
+  })
+
+  it('вкладка — раздел каталога: на вкладке только его права, клик пишет group в адрес', async () => {
+    const w = mountMatrix()
+    await settle()
+    // первая вкладка «Кадры»: права кадров — цикловых нет
+    expect(permRowTitles(w)).toEqual(['Список сотрудников', 'Зарплаты всех сотрудников'])
+    await tabClick(w, 'Цикл')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
+    expect(replaceMock).toHaveBeenCalledWith({ query: { group: 'Цикл' } })
+    await w.unmount()
+  })
+
+  it('раздел из адреса (?group=) открывается при загрузке — рефреш вкладку сохраняет', async () => {
+    routeState.query = { group: 'Цикл' }
+    const w = mountMatrix()
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
+    await w.unmount()
   })
 
   it('три состояния из base/effective: базовое (обычный вид), добавлено и снято — с метками', async () => {
@@ -111,9 +139,112 @@ describe('RightsMatrix: состояния ячеек и фильтры', () => 
     // добавлено: включено сверх базового набора — метка «добавлено»
     expect((switchInput(w, 'employee', 'ROLE_V_SALARY_ANY').element as HTMLInputElement).checked).toBe(true)
     expect(cellBox(w, 'employee', 'ROLE_V_SALARY_ANY').textContent).toContain('добавлено')
-    // снято: базовое право выключено — метка «снято»
+    // снятое базовое — на своей вкладке «Цикл»
+    await tabClick(w, 'Цикл')
+    await settle()
     expect((switchInput(w, 'line-manager', 'ROLE_R_DASHBOARD').element as HTMLInputElement).checked).toBe(false)
     expect(cellBox(w, 'line-manager', 'ROLE_R_DASHBOARD').textContent).toContain('снято')
+    await w.unmount()
+  })
+})
+
+describe('RightsMatrix: глобальный поиск и валидаторы', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.query = {}
+    useAppConfirm().state.value = null
+  })
+
+  it('поиск — по всем разделам: право другой группы найдено с вкладки «Кадры», у строки метка раздела', async () => {
+    const w = mountMatrix()
+    await settle()
+    await w.find('[data-testid="filter-rights-q"]').setValue('дашборд')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
+    // метка раздела у строки + состояния по каждой роли (ячейки живые)
+    const marks = w.findAll('[data-testid="rights-row-group"]')
+    expect(marks.map((m) => m.text())).toContain('Цикл')
+    expect(cell(w, 'line-manager', 'ROLE_R_DASHBOARD').exists()).toBe(true)
+    // вкладка «Результаты поиска» активна, адрес не менялся (group прежней вкладки не тронут)
+    expect(w.find('[data-testid="rights-tab-Цикл"]').exists()).toBe(true)
+    expect(replaceMock).not.toHaveBeenCalled()
+    // очистка — возврат к правам активной вкладки
+    await w.find('[data-testid="filter-rights-q"]').setValue('')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Список сотрудников', 'Зарплаты всех сотрудников'])
+    await w.unmount()
+  })
+
+  it('право без ролей (кроме администратора) — значок с подсказкой; выдача черновиком снимает значок', async () => {
+    const w = mountMatrix()
+    await settle()
+    await tabClick(w, 'Цикл')
+    await settle()
+    const warn = w.find('[data-testid="rights-perm-warn-ROLE_R_DASHBOARD"]')
+    expect(warn.exists()).toBe(true)
+    expect(tipValue(warn.element)).toBe('Кроме администратора этим правом не обладает ни одна роль')
+    // валидатор живой: выдали право черновиком — проблемы нет
+    await switchInput(w, 'line-manager', 'ROLE_R_DASHBOARD').trigger('change')
+    await settle()
+    expect(w.find('[data-testid="rights-perm-warn-ROLE_R_DASHBOARD"]').exists()).toBe(false)
+    await w.unmount()
+  })
+
+  it('право с ролями — без значка', async () => {
+    const w = mountMatrix()
+    await settle()
+    expect(w.find('[data-testid="rights-perm-warn-ROLE_R_STAFF"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rights-perm-warn-ROLE_V_SALARY_ANY"]').exists()).toBe(false)
+    await w.unmount()
+  })
+
+  it('роль без пользователей — значок в заголовке колонки с подсказкой; у роли с людьми значка нет', async () => {
+    const w = mountMatrix()
+    await settle()
+    const warn = w.find('[data-testid="rights-role-warn-line-manager"]')
+    expect(warn.exists()).toBe(true) // users_count: 0
+    expect(tipValue(warn.element)).toBe('Роль ни на ком не висит — не назначена ни одному пользователю')
+    expect(w.find('[data-testid="rights-role-warn-employee"]').exists()).toBe(false)
+    await w.unmount()
+  })
+
+  it('«Только проблемы» оставляет права без ролей; с поиском работает вместе', async () => {
+    const w = mountMatrix()
+    await settle()
+    await w.find('[data-testid="rights-chip-problems"]').trigger('click')
+    await settle()
+    // на «Кадрах» проблемных прав нет
+    expect(permRowTitles(w)).toEqual([])
+    // поиск находит проблемное право из другого раздела — с меткой раздела
+    await w.find('[data-testid="filter-rights-q"]').setValue('дашборд')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
+    expect(w.findAll('[data-testid="rights-row-group"]').map((m) => m.text())).toContain('Цикл')
+    await w.find('[data-testid="rights-chip-problems"]').trigger('click')
+    await w.find('[data-testid="filter-rights-q"]').setValue('')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Список сотрудников', 'Зарплаты всех сотрудников'])
+    await w.unmount()
+  })
+
+  it('поиск сужает права по названию; «Только отличия» — в пределах вкладки, по вкладкам — переходом', async () => {
+    const w = mountMatrix()
+    await settle()
+    await w.find('[data-testid="filter-rights-q"]').setValue('зарплат')
+    expect(permRowTitles(w)).toEqual(['Зарплаты всех сотрудников'])
+    await w.find('[data-testid="filter-rights-q"]').setValue('')
+
+    await w.find('[data-testid="rights-chip-diff"]').trigger('click')
+    await settle()
+    // «Зарплаты…» — добавленное право кадровой вкладки
+    expect(permRowTitles(w)).toEqual(['Зарплаты всех сотрудников'])
+    // отличия цикла — на своей вкладке, плашка переживает смену вкладки
+    await tabClick(w, 'Цикл')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
+    await w.find('[data-testid="rights-chip-diff"]').trigger('click')
+    await settle()
+    expect(permRowTitles(w)).toEqual(['Дашборд цикла'])
     await w.unmount()
   })
 
@@ -141,26 +272,13 @@ describe('RightsMatrix: состояния ячеек и фильтры', () => 
     await w.unmount()
   })
 
-  it('поиск сужает права по названию; «Только отличия» оставляет добавленные и снятые', async () => {
-    const w = mountMatrix()
-    await settle()
-    await w.find('[data-testid="filter-rights-q"]').setValue('зарплат')
-    expect(permRowTitles(w)).toEqual(['Зарплаты всех сотрудников'])
-    await w.find('[data-testid="filter-rights-q"]').setValue('')
-
-    await w.find('[data-testid="rights-chip-diff"]').trigger('click')
-    expect(permRowTitles(w)).toEqual(['Зарплаты всех сотрудников', 'Дашборд цикла'])
-    await w.find('[data-testid="rights-chip-diff"]').trigger('click')
-    expect(permRowTitles(w)).toHaveLength(3)
-    await w.unmount()
-  })
-
   it('колонка роли: название, число пользователей — ссылкой в «Пользователи и роли» с фильтром', async () => {
     const w = mountMatrix()
     await settle()
     const link = w.find('[data-testid="role-users-employee"]')
     expect(link.text()).toBe('12')
     expect(link.attributes('href')).toBe('/admin/users?role=employee')
+    expect(w.find('[data-testid="role-users-line-manager"]').text()).toBe('0')
     expect(w.find('[data-testid="rights-matrix"]').text()).toContain('Список сотрудников')
     // суперпользователь в колонках не участвует
     expect(w.find('[data-testid="role-users-admin"]').exists()).toBe(false)
@@ -191,6 +309,7 @@ describe('RightsMatrix: состояния ячеек и фильтры', () => 
 describe('RightsMatrix: черновик, сохранение и отмена', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeState.query = {}
     useAppConfirm().state.value = null
   })
 

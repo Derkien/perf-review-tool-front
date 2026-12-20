@@ -1,9 +1,14 @@
 <template>
-  <!-- Матрица «право × роль» (change access-rights-matrix): строки — права каталога
-       по областям (группирующая строка области), колонки — роли кроме суперпользователя.
-       Ячейка — ToggleSwitch с тремя состояниями (базовое / добавлено / снято); клик
-       меняет черновик страницы, сохранение — одним PUT полного словаря. Код права —
-       только в подсказке у названия (спека: коды не основной текст) -->
+  <!-- Матрица «право × роль» (change access-rights-matrix, приёмка 20.12): разделы
+       каталога — вкладками, активная — в адресе (?group=…, переживает рефреш).
+       Глобальный поиск — по всем разделам сразу: совпадения показываются вкладкой
+       «Результаты поиска» с меткой раздела у строки. Проблемы: право без ролей —
+       значок у строки, роль без пользователей — значок в заголовке колонки; сводка
+       и фильтр — плашка «Только проблемы». Ячейка — ToggleSwitch с тремя состояниями
+       (базовое / добавлено / снято); клик меняет черновик страницы, сохранение —
+       одним PUT полного словаря. Код права — только в подсказке (коды не основной
+       текст). Одна таблица на все вкладки: фильтры живут в блоке фильтров таблицы,
+       testid не дублируются панелями -->
   <section data-testid="rights-matrix">
     <p v-if="loadError" class="muted small" data-testid="rights-load-error" style="margin:0 0 8px">
       Каталог прав не загрузился — нажмите «Обновить».</p>
@@ -21,20 +26,29 @@
               size="small" class="role-select" input-id="rights-role" data-testid="rights-role-picker" />
     </div>
 
+    <Tabs :value="tabValue" @update:value="onTab">
+      <TabList>
+        <Tab v-if="searching" :value="SEARCH">Результаты поиска</Tab>
+        <Tab v-for="g in groups" :key="g" :value="g" :data-testid="`rights-tab-${slug(g)}`">{{ g }}</Tab>
+      </TabList>
+    </Tabs>
+
     <AppTable :value="rows" size="small" row-key="key" :rows="100" table-testid="rights-matrix-table"
-              :loading="loading" scrollable :row-class="rowClass">
+              :loading="loading" scrollable>
       <template #filters>
         <span class="f-search">
           <i class="pi pi-search" />
-          <InputText v-model="q" placeholder="Поиск: право, описание, код" size="small" class="w100"
+          <InputText v-model="q" placeholder="Поиск по всем разделам: право, описание, код" size="small" class="w100"
                      data-testid="filter-rights-q" />
         </span>
       </template>
       <template #quick>
-        <FilterChips :model-value="onlyDiff ? ['diff'] : []" :multiple="false"
-                     testid="rights-chip" aria-label="Отличия от базовых прав"
-                     :options="[{ value: 'diff', label: 'Только отличия от базовых', count: diffRows.length }]"
-                     @update:model-value="onlyDiff = $event.includes('diff')" />
+        <FilterChips :model-value="quickFilters" testid="rights-chip" aria-label="Фильтры матрицы прав"
+                     :options="[
+                       { value: 'diff', label: 'Только отличия от базовых', count: diffRows.length },
+                       { value: 'problems', label: 'Только проблемы', count: problemRows.length },
+                     ]"
+                     @update:model-value="setQuick" />
       </template>
       <template #actions>
         <Button icon="pi pi-refresh" text rounded size="small" severity="secondary"
@@ -44,10 +58,16 @@
 
       <Column header="Право" frozen :style="narrow ? 'min-width: 0' : 'min-width: 360px'">
         <template #body="{ data: row }">
-          <h3 v-if="row.kind === 'group'" class="group-cell">{{ row.name }}</h3>
-          <div v-else class="perm-cell">
-            <span class="perm-title" v-tooltip.top="row.p.code">{{ row.p.title }}</span>
+          <div class="perm-cell">
+            <div class="perm-head">
+              <span class="perm-title" v-tooltip.top="row.p.code">{{ row.p.title }}</span>
+              <i v-if="isProblem(row.p)" class="pi pi-exclamation-triangle warn-icon"
+                 :data-testid="`rights-perm-warn-${row.p.code}`" aria-label="Право без ролей"
+                 v-tooltip.top="'Кроме администратора этим правом не обладает ни одна роль'" />
+            </div>
             <span class="muted small perm-desc">{{ row.p.description }}</span>
+            <!-- глобальный поиск: у найденной строки назван её раздел -->
+            <Tag v-if="searching" :value="row.p.group" severity="secondary" data-testid="rights-row-group" />
             <span v-if="where(row.p.code).length" class="perm-where">
               <span class="muted small">Где действует:</span>
               <router-link v-for="s in where(row.p.code)" :key="s.to" :to="s.to" class="ulink"
@@ -60,7 +80,12 @@
       <Column v-for="role in visibleRoles" :key="role.code" style="min-width: 130px">
         <template #header>
           <div class="role-head" v-tooltip.top="{ value: role.description, class: 'tip-wide' }">
-            <span>{{ roleLabel(role.code) }}</span>
+            <span class="role-head-name">
+              <span>{{ roleLabel(role.code) }}</span>
+              <i v-if="role.users_count === 0" class="pi pi-exclamation-triangle warn-icon"
+                 :data-testid="`rights-role-warn-${role.code}`" aria-label="Роль ни на ком не висит"
+                 v-tooltip.top="'Роль ни на ком не висит — не назначена ни одному пользователю'" />
+            </span>
             <router-link :to="`/admin/users?role=${role.code}`" class="ulink small"
                          :data-testid="`role-users-${role.code}`"
                          v-tooltip.top="'Пользователи роли — открыть «Пользователи и роли»'">
@@ -69,7 +94,7 @@
           </div>
         </template>
         <template #body="{ data: row }">
-          <div v-if="row.kind === 'perm'" class="cell" :class="`cell-${cellState(role.code, row.p.code)}`"
+          <div class="cell" :class="`cell-${cellState(role.code, row.p.code)}`"
                v-tooltip.top="cellHint(cellState(role.code, row.p.code))">
             <ToggleSwitch :model-value="cellOn(role.code, row.p.code)"
                           :data-testid="`cell-${role.code}-${row.p.code}`"
@@ -100,12 +125,16 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import FilterChips from './FilterChips.vue'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
+import Tab from 'primevue/tab'
+import TabList from 'primevue/tablist'
+import Tabs from 'primevue/tabs'
+import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import AppTable from './AppTable.vue'
 import { adminApi, type PermissionDef, type PermissionsCatalog, type PermissionsRole } from '../api/endpoints'
@@ -118,6 +147,8 @@ import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
 const confirm = useAppConfirm()
+const route = useRoute()
+const router = useRouter()
 
 const catalog = ref<PermissionsCatalog | null>(null)
 const loading = ref(false)
@@ -165,40 +196,65 @@ function toggle(role: string, code: string, value: boolean) {
   draft.value = { ...draft.value, [role]: { ...(draft.value[role] || {}), [code]: value } }
 }
 
-// --- поиск и «Только отличия от базовых»: строки матрицы ---
+// --- вкладки-разделы каталога: активная в адресе (?group=…), рефреш её сохраняет ---
+const SEARCH = '__search__'
+const activeGroup = ref('')
+const groups = computed(() => [...new Set((catalog.value?.permissions || []).map((p) => p.group))])
+/** testid вкладки: кириллица допустима, пробелы — нет */
+const slug = (g: string) => g.replaceAll(' ', '-')
+
+// --- поиск по всем разделам и быстрые фильтры ---
 const q = ref('')
 const onlyDiff = ref(false)
-type Row = { kind: 'group'; key: string; name: string }
-        | { kind: 'perm'; key: string; p: PermissionDef }
+const onlyProblems = ref(false)
+const searching = computed(() => q.value.trim().length > 0)
+const tabValue = computed(() => (searching.value ? SEARCH : activeGroup.value))
+
+function onTab(v: string | number | undefined) {
+  if (v === SEARCH || typeof v !== 'string') return // вкладка результатов активна, пока идёт поиск
+  q.value = '' // клик по вкладке — уход из поиска
+  activeGroup.value = v
+  void router.replace({ query: { ...route.query, group: v } })
+}
+
+/** проблема строки: право не выдано ни одной роли (кроме администратора — вне колонок);
+ *  черновик учитывается — валидатор живой, снятие последней выдачи подсвечивает сразу */
+const isProblem = (p: PermissionDef) => !roleCodes.value.some((r) => cellOn(r, p.code))
+const problemRows = computed(() => (catalog.value?.permissions || []).filter(isProblem))
+
 const matches = (p: PermissionDef): boolean => {
-  const s = q.value.trim().toLowerCase()
+  if (onlyProblems.value && !isProblem(p)) return false
   if (onlyDiff.value && !roleCodes.value.some((r) => {
     const st = cellState(r, p.code)
     return st === 'added' || st === 'removed'
   })) return false
+  const s = q.value.trim().toLowerCase()
   return !s || [p.title, p.description, p.code]
     .some((v) => v && v.toLowerCase().includes(s))
 }
-const rows = computed<Row[]>(() => {
+
+type PermRow = { key: string; p: PermissionDef }
+const rows = computed<PermRow[]>(() => {
   if (!catalog.value) return []
-  const byGroup = new Map<string, PermissionDef[]>()
-  for (const p of catalog.value.permissions) {
-    if (!byGroup.has(p.group)) byGroup.set(p.group, [])
-    byGroup.get(p.group)!.push(p)
-  }
-  const out: Row[] = []
-  for (const [name, perms] of byGroup) {
-    const visible = perms.filter(matches)
-    if (!visible.length) continue
-    out.push({ kind: 'group', key: `group:${name}`, name })
-    for (const p of visible) out.push({ kind: 'perm', key: p.code, p })
-  }
-  return out
+  // поиск — по всем разделам независимо от вкладки; без поиска — права активной вкладки
+  const pool = searching.value
+    ? catalog.value.permissions
+    : catalog.value.permissions.filter((p) => p.group === activeGroup.value)
+  return pool.filter(matches).map((p) => ({ key: p.code, p }))
 })
-/** строки-области — фоном группы (row-class DataTable) */
-const rowClass = (data: object) => ((data as Row).kind === 'group' ? 'rights-group-row' : '')
+
+const quickFilters = computed(() => [
+  ...(onlyDiff.value ? ['diff'] : []),
+  ...(onlyProblems.value ? ['problems'] : []),
+])
+function setQuick(values: string[]) {
+  onlyDiff.value = values.includes('diff')
+  onlyProblems.value = values.includes('problems')
+}
 
 const where = (code: string) => rightSections(code)
+// shortcut: счётчики плашек — по всему каталогу, не под остальными фильтрами;
+// апгрейдить, когда у таблицы появится серверная фасетность (правило 02-TABLES)
 const diffRows = computed(() => (catalog.value?.permissions || []).filter((p) =>
   roleCodes.value.some((r) => ['added', 'removed'].includes(cellState(r, p.code)))))
 
@@ -315,6 +371,11 @@ async function reload() {
   loadError.value = false
   try {
     catalog.value = await adminApi.permissionsCatalog()
+    if (!activeGroup.value || !groups.value.includes(activeGroup.value)) {
+      const wanted = route.query.group
+      const name = Array.isArray(wanted) ? wanted[0] : wanted
+      activeGroup.value = name && groups.value.includes(name) ? name : groups.value[0] || ''
+    }
     if (!narrowRole.value) narrowRole.value = roles.value[0]?.code || ''
   } catch {
     loadError.value = true
@@ -328,9 +389,10 @@ onMounted(reload)
 <style scoped>
 .role-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .role-select { flex: 1; min-width: 0; }
-.group-cell { margin: 6px 0 2px; font-size: 0.92rem; }
 .perm-cell { display: flex; flex-direction: column; gap: 1px; padding: 3px 0; }
+.perm-head { display: flex; gap: 6px; align-items: center; }
 .perm-title { font-weight: 500; }
+.warn-icon { color: var(--t-warn); font-size: 0.82rem; flex-shrink: 0; }
 .perm-desc { max-width: 330px; }
 /* узкий экран: колонка права по содержимому — обе колонки влезают без прокрутки */
 @media (max-width: 800px) {
@@ -344,12 +406,10 @@ onMounted(reload)
 .small { font-size: 0.78rem; }
 .muted { color: var(--t-text-subtle); }
 .role-head { display: flex; flex-direction: column; align-items: center; gap: 1px; }
+.role-head-name { display: flex; gap: 4px; align-items: center; }
 .cell { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .cell-mark { font-size: 0.68rem; color: var(--t-primary); white-space: nowrap; }
 .cell-mark.off { color: var(--t-warn); }
-/* строка области — группирующая: фон и верхний отступ */
-.rights-group-row > td { background: var(--t-surface-alt-2); }
-.rights-group-row > td:first-child { border-top: 1px solid var(--t-border); }
 /* трей черновика — прибит к низу прокручиваемой области страницы */
 .draft-tray { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 16px; align-items: flex-start;
   justify-content: space-between; background: var(--t-surface); border: 1px solid var(--t-border); border-radius: 10px;
