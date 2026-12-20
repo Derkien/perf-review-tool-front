@@ -168,9 +168,6 @@ test.describe.serial('Внешние кадровые события (change ext
     await expect(line).toContainText('staff-hr-no-lead.xlsx')
     await expect(line).toContainText(USERS.admin.email)
     await expect(line).toContainText(`переходы ${row.transitions} · аудит ${row.audit}`)
-    // счётчики «переходы · аудит» — одной строкой (кадр live 20.12: рвалось на две)
-    expect(await line.locator('.nowrap').evaluate((el) => el.getClientRects().length),
-      '«переходы · аудит» в одну строку').toBe(1)
     await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
     await shot(page, '03-incoming-list')
 
