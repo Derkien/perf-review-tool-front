@@ -267,19 +267,22 @@ describe('Импорт данных — проверка черновика', ()
 
   it('вкладка «Данные»: колонки — с подписями с сервера; пропущенная строка и строка с замечанием помечены', async () => {
     const w = await draftScreen(draftOf({
-      preview: [{ row: 2, full_name: 'Лидеров Лид', email: 'lead@itgri.ru', levels: ['Отдел Y', 'Группа X'] },
-        { row: 3, full_name: 'Грейдов Грей', email: 'grade@itgri.ru', levels: ['Отдел Y'] },
-        { row: 4, full_name: 'Менеджеров Мен', email: 'mgr@itgri.ru', levels: [] }],
+      preview: [{ row: 2, full_name: 'Лидеров Лид', email: 'lead@itgri.ru', levels: ['Отдел Y', 'Группа X'],
+        norms: { 'Младший': '3', 'Основной 1': '5' } },
+      { row: 3, full_name: 'Грейдов Грей', email: 'grade@itgri.ru', levels: ['Отдел Y'] },
+      { row: 4, full_name: 'Менеджеров Мен', email: 'mgr@itgri.ru', levels: [] }],
       preview_fields: [{ key: 'row', label: 'Строка' }, { key: 'full_name', label: 'ФИО' },
-        { key: 'email', label: 'Email' }, { key: 'levels', label: 'Подразделение' }],
+        { key: 'email', label: 'Email' }, { key: 'levels', label: 'Подразделение' },
+        { key: 'norms', label: 'Нормы' }],
       conflicts: [{ row: 3, fio: 'Грейдов Грей', email: 'grade@itgri.ru', error: 'неизвестный грейд' },
         { row: 'mgr@itgri.ru', error: 'руководитель не найден: nosuch@example.com' }] }))
     await tab(w, 'Данные').trigger('click')
     await settle()
     const table = w.get('[data-testid="import-rows"]')
     expect(table.findAll('th').map((h) => h.text()))
-      .toEqual(['Строка', 'ФИО', 'Email', 'Подразделение'])
+      .toEqual(['Строка', 'ФИО', 'Email', 'Подразделение', 'Нормы'])
     expect(table.text()).toContain('Отдел Y / Группа X')  // путь подразделения — через « / »
+    expect(table.text()).toContain('Младший: 3 · Основной 1: 5')  // словарь — не сырым JSON
     expect(table.findAll('.row-mark').map((m) => m.text()))
       .toEqual(['пропущена', 'замечание'])  // третья и четвёртая строки файла
   })

@@ -125,11 +125,14 @@ export function draftVerdict(draft: ImportDraft): { severity: 'success' | 'warn'
 }
 
 /** текст ячейки распознанной строки «Данных»: путь подразделения — через « / »,
- *  вложенные значения (нормы, критерии) — компактным JSON */
+ *  словарь (нормы по грейдам, описания по грейдам) — «ключ: значение · …» */
 export function rowCell(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (Array.isArray(value)) return value.map((v) => String(v ?? '')).join(' / ')
-  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${rowCell(v)}`).join(' · ')
+  }
   return String(value)
 }
 

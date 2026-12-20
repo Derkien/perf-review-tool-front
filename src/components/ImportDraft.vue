@@ -43,7 +43,7 @@
       <TabPanels>
         <TabPanel value="check">
           <AppTable v-if="draft.conflicts.length" :value="filteredConflicts" size="small" :rows="20"
-                    table-testid="import-conflicts" empty-text="Ошибок с такими фильтрами нет">
+                    scrollable table-testid="import-conflicts" empty-text="Ошибок с такими фильтрами нет">
             <template #filters>
               <span class="f-search">
                 <i class="pi pi-search" />
@@ -135,8 +135,8 @@
         <TabPanel value="data">
           <!-- распознанные строки: колонки с подписями с сервера; строки, названные
                в проверке, помечены — пропущенная и строка с замечанием -->
-          <AppTable :value="draft.preview" size="small" :rows="20" table-testid="import-rows"
-                    empty-text="Строк не распознано">
+          <AppTable :value="draft.preview" size="small" :rows="20" scrollable
+                    table-testid="import-rows" empty-text="Строк не распознано">
             <Column v-for="(f, i) of draft.preview_fields" :key="f.key" :field="f.key" :header="f.label"
                     :style="i === 0 ? 'width: 150px' : undefined" sortable>
               <template #body="{ data }">
@@ -408,7 +408,9 @@ async function apply() {
 </script>
 
 <style scoped>
-.draft { margin-top: 16px; display: grid; gap: 12px; }
+/* minmax(0, 1fr): трек не распирается до min-content таблицы — иначе широкая таблица
+   «Данных» выносила панель (и страницу) за край, а прокрутка внутри не включалась */
+.draft { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .draft-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .draft-title { margin: 0; font-size: 1.1rem; }
 .draft-meta { margin: 2px 0 0; }
