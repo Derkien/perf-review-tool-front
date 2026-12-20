@@ -183,8 +183,11 @@ test.describe('Справочники должностей', () => {
         ?? candidates.find((c) => bandsOf(c).length > 0) ?? candidates[0]!
       const level = code.levels.find((l) => hasGlossary(l.level_code))!
       const row = glossary.find((g) => g.code === level.level_code)!
-      const hits = codes.filter((c) => c.code.toLowerCase().includes(code.code.toLowerCase())
-        || c.activity.toLowerCase().includes(code.code.toLowerCase()))
+      // поиск покрывает все текстовые колонки (Т2): код, направление, краткое описание
+      const needle = code.code.toLowerCase()
+      const hits = codes.filter((c) => c.code.toLowerCase().includes(needle)
+        || c.activity.toLowerCase().includes(needle)
+        || c.description_short.toLowerCase().includes(needle))
 
       await login(page, USERS.admin)
       const dicts = new JobDictionariesPage(page)
@@ -200,6 +203,11 @@ test.describe('Справочники должностей', () => {
       // у направления есть шаблон (К5): страница «Справочник должностей АМТ» даёт файл
       await page.goto('/#/imports/amt')
       await expect(page.getByTestId('import-staff-template')).toBeVisible()
+      // страница направления открывалась полной навигацией — список справочника смонтирован
+      // заново, поиск вводится снова
+      await dicts.openAmt()
+      await dicts.searchAmt(code.code)
+      await expect(links).toHaveCount(hits.length)
       // «Должностей» — число-ссылка на список должностей с фильтром АМТ (Q2, Т5):
       // селект там предвыбран из адреса, снимается крестиком
       await dicts.openAmt()

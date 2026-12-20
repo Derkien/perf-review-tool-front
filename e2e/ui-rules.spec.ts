@@ -641,12 +641,19 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       const batchRoute = `/imports/staff/${importDraft}`
       await open(page, batchRoute)
       offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Проверка»)`))
-      // ступень мастера открывается, если кнопка перехода есть и доступна. «Ступени нет»
-      // (направление без настроек) и «переход закрыт правилом» (у пакета блокирующие
-      // ошибки — кнопка disabled) — объявленные исходы: записываются в отчёт теста.
-      // Клик по доступной кнопке, который не прошёл, — падение: тихих пропусков нет.
-      const step = async (target: Locator, what: string): Promise<boolean> => {
+      // Ступень мастера открывается, если кнопка перехода есть, видима и доступна.
+      // Объявленные исходы (записываются в отчёт теста): «ступени нет» (направление без
+      // настроек), «переход закрыт правилом» (у пакета блокирующие ошибки — кнопка
+      // disabled), «ступень уже открыта» (черновик помнит пройденное и открыт дальше:
+      // кнопка перехода в DOM, но её панель неактивна — проверяется тем, что следующая
+      // ступень действительно видима). Клик по доступной кнопке, который не прошёл, и
+      // скрытая кнопка при закрытой следующей ступени — падение: тихих пропусков нет.
+      const step = async (target: Locator, what: string, reached: Locator): Promise<boolean> => {
         const attached = await target.waitFor({ state: 'attached', timeout: 10000 }).then(() => true).catch(() => false)
+        if (await reached.isVisible()) {
+          test.info().annotations.push({ type: 'ступень уже открыта', description: what })
+          return true
+        }
         if (!attached) {
           test.info().annotations.push({ type: 'ступени нет', description: what })
           return false
@@ -655,16 +662,20 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
           test.info().annotations.push({ type: 'переход закрыт правилом', description: what })
           return false
         }
+        if (!(await target.isVisible())) {
+          throw new Error(`${what}: кнопка перехода скрыта, а следующая ступень не открыта`)
+        }
         await target.click({ timeout: 15000 })
         return true
       }
+      const confirm = page.getByTestId('import-settings-confirm')
+      const apply = page.getByTestId('import-apply')
       const next = page.getByTestId('import-check-next')
-      if (await step(next, `${batchRoute} (ступень «Настройки»)`)) {
-        const confirm = page.getByTestId('import-settings-confirm')
+      if (await step(next, `${batchRoute} (ступень «Настройки»)`, confirm)) {
         await confirm.waitFor({ timeout: 5000 }).catch(() => {})
         offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Настройки»)`))
-        if (await step(confirm, `${batchRoute} (ступень «Что изменится»)`)) {
-          await page.getByTestId('import-apply').waitFor({ timeout: 10000 }).catch(() => {})
+        if (await step(confirm, `${batchRoute} (ступень «Что изменится»)`, apply)) {
+          await apply.waitFor({ timeout: 10000 }).catch(() => {})
           offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Что изменится»)`))
         }
       }
@@ -673,8 +684,9 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       if (masterRoute) {
         await open(page, masterRoute)
         offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Состав»)`))
-        if (await step(page.getByTestId('cl-to-check'), `${masterRoute} (ступень «Проверка»)`)) {
-          await page.getByTestId('cl-step-check').waitFor({ timeout: 10000 }).catch(() => {})
+        const checkStep = page.getByTestId('cl-step-check')
+        if (await step(page.getByTestId('cl-to-check'), `${masterRoute} (ступень «Проверка»)`, checkStep)) {
+          await checkStep.waitFor({ timeout: 10000 }).catch(() => {})
           offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Проверка»)`))
         }
       }
