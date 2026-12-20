@@ -31,6 +31,10 @@ vi.mock('../src/api/endpoints', () => ({
         org_unit: 'Группа X', manager: 'Лидеров Лид', can_view_profile: true },
     ]),
   },
+  // фильтр ?position= называет должность из справочника (change position-dictionaries)
+  positionsApi: {
+    list: vi.fn(async () => [{ id: 3, name: 'Разработчик бэкенд', employees: 2, rates: 3 }]),
+  },
 }))
 // запрос роутера — состояние адреса (реактивный, как настоящий route): тесты
 // списка по ссылке (?ids=…) меняют его перед монтированием
@@ -38,7 +42,11 @@ const { route, routerReplace, routerPush } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     route: reactive({ path: '/staff', query: {} as Record<string, string> }),
-    routerReplace: vi.fn(async () => undefined),
+    // replace применяется как у настоящего роутера: query страницы меняется
+    routerReplace: vi.fn(async (location?: { query?: Record<string, string> }) => {
+      if (location && 'query' in location) route.query = location.query ?? {}
+      return undefined
+    }),
     routerPush: vi.fn(async () => undefined),
   }
 })
@@ -153,6 +161,80 @@ describe('StaffListView: список по ссылке (?ids=…)', () => {
     expect((w.vm as any).rows.map((e: any) => e.id)).toEqual([1, 2])
     expect(w.find('[data-testid="staff-link-note"]').exists()).toBe(false)
     expect(staffApi.listEmployees).not.toHaveBeenCalled()
+  })
+})
+
+describe('StaffListView: фильтр должности (?position=…, change position-dictionaries)', () => {
+  const wait = () => new Promise((r) => setTimeout(r, 20))
+  beforeEach(() => { vi.clearAllMocks() })
+
+  it('адрес с ?position= — запрос с position_id и пометка «Должность: <название>»', async () => {
+    setAdmin()
+    route.query = { position: '3' }
+    const w = mountPage()
+    await wait()
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ position_id: 3 }))
+    const note = w.find('[data-testid="staff-position-note"]')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toContain('Должность:')
+    expect(note.text()).toContain('Разработчик бэкенд')
+    w.unmount() // autounmount нет: живой сосед слушал бы общий адрес следующего теста
+  })
+
+  it('«Показать всех» снимает фильтр должности из адреса и перечитывает список', async () => {
+    setAdmin()
+    route.query = { position: '3' }
+    const w = mountPage()
+    await wait()
+    ;(staffApi.listEmployees as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="staff-position-clear"]').trigger('click')
+    await wait()
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/staff', query: {} })
+    expect(staffApi.listEmployees).toHaveBeenCalledTimes(1)
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.not.objectContaining({ position_id: 3 }))
+    w.unmount()
+  })
+
+  it('должности нет в справочнике — пометка называет id; без параметра фильтра нет', async () => {
+    setAdmin()
+    route.query = { position: '99' }
+    const w = mountPage()
+    await wait()
+    expect(w.find('[data-testid="staff-position-note"]').text()).toContain('#99')
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.objectContaining({ position_id: 99 }))
+    w.unmount()
+    route.query = {}
+    const w2 = mountPage()
+    await wait()
+    expect(w2.find('[data-testid="staff-position-note"]').exists()).toBe(false)
+    w2.unmount()
+  })
+
+  it('у руководителя по ссылке на должность «мои» не включается (№5): сервер охват игнорирует', async () => {
+    setManager()
+    route.query = { position: '3' }
+    const w = mountPage()
+    await wait()
+    // чекбокс «мои» выключен — иначе он врал бы: с position_id охват не применяется
+    expect((w.vm as any).mineOnly).toBe(false)
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.not.objectContaining({ scope: 'mine' }))
+    // пометка должности на месте
+    expect(w.find('[data-testid="staff-position-note"]').text()).toContain('Разработчик бэкенд')
+    w.unmount()
+  })
+
+  it('мусор в параметре (не число) — фильтра нет, запрос без position_id', async () => {
+    setAdmin()
+    route.query = { position: 'abc' }
+    const w = mountPage()
+    await wait()
+    expect(w.find('[data-testid="staff-position-note"]').exists()).toBe(false)
+    expect(staffApi.listEmployees).toHaveBeenCalledWith(
+      expect.not.objectContaining({ position_id: expect.anything() }))
+    w.unmount()
   })
 })
 

@@ -36,15 +36,25 @@
                 aria-label="Добавить должность" v-tooltip.top="'Добавить должность'"
                 data-testid="positions-add" @click="add" />
       </template>
-      <Column field="name" header="Должность" sortable style="min-width: 260px">
+      <Column field="name" header="Должность" sortable style="width: 45%">
         <template #body="{ data: p }">
-          <!-- название — ссылка на карточку; строка таблицы не кнопка (стандарт таблиц) -->
-          <button type="button" class="ulink" :data-testid="`position-open-${p.id}`"
+          <!-- название — ссылка на карточку; строка таблицы не кнопка (стандарт таблиц).
+               Колонка ≤ 45 % таблицы (приёмка 20.12): длинное название усекается
+               многоточием, полное — в подсказке -->
+          <button type="button" class="ulink name-link" :title="p.name"
+                  :data-testid="`position-open-${p.id}`"
                   @click="open(p.id)">{{ p.name }}</button>
         </template>
       </Column>
-      <Column field="employees" header="Сотрудников" sortable style="width: 140px" />
-      <Column field="rates" header="Ставок" sortable style="width: 110px" />
+      <!-- счётчики — узкие по числу: без width остаток ширины достаётся им, а не «Должности» -->
+      <Column field="employees" header="Сотрудников" sortable style="min-width: 140px">
+        <template #body="{ data: p }">
+          <!-- число — ссылка на отфильтрованный список (ui-rules-guard, П.7) -->
+          <router-link class="ulink" :to="`/staff?position=${p.id}`"
+                       :data-testid="`position-employees-${p.id}`">{{ p.employees }}</router-link>
+        </template>
+      </Column>
+      <Column field="rates" header="Ставок" sortable style="min-width: 110px" />
       <Column v-if="auth.can('ROLE_C_IMPORT')" header="Действия" frozen align-frozen="right" style="width: 96px">
         <template #body="{ data: p }">
           <Button icon="pi pi-pencil" text rounded size="small" severity="secondary"
@@ -174,4 +184,9 @@ onMounted(() => { if (!props.positionId) void load() })
 .ulink { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-align: left;
   color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
+/* компактная колонка «Должность» (≤ 45 % таблицы): типичная таблица на 1280 — около
+   1000 px, из расчёта её и задан потолок названия; длинное имя — многоточием,
+   полное — в подсказке (title) */
+.name-link { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
 </style>

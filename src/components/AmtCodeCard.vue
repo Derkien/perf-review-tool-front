@@ -2,13 +2,11 @@
   <!-- Карточка должности АМТ (/admin/amt/:id, change position-dictionaries): код и
        направление, краткое и полное описание (правятся диалогом), уровни должности —
        по каждой должности свои (лист «Справочник» файла). Расшифровка уровня (тип,
-       комментарий, пример) — общий глоссарий amt_levels: действие только у уровня,
-       для которого строка в глоссарии есть -->
+       комментарий, пример) — общий глоссарий amt_levels: действие есть у каждой строки —
+       «Расшифровка» у уровня со строкой глоссария, «Добавить расшифровку» — без неё
+       (приёмка 20.12). Перекрёстная ссылка (приёмка 20.12): должности со ставками этого
+       кода — по зарплатному праву, сумм вилки в строке нет -->
   <div class="amt-card" data-testid="amt-card">
-    <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-    <Button icon="pi pi-arrow-left" label="К должностям АМТ" text rounded size="small"
-            aria-label="К должностям АМТ" v-tooltip.top="'К должностям АМТ'"
-            data-testid="amt-back" @click="back" />
     <p v-if="loading" class="muted small">Должность загружается…</p>
     <Message v-else-if="failed" severity="error" :closable="false" data-testid="amt-card-error">
       Должность #{{ codeId }} не загрузилась.
@@ -33,6 +31,22 @@
                 v-tooltip.top="'Изменить описание'" data-testid="amt-card-edit" @click="editCode" />
       </div>
 
+      <!-- обратная ссылка из карточки должности АМТ: ставки читаются GET /staff/amt/bands?amt_code=
+           только по зарплатным правам — блок рендерится по праву; вторая таблица
+           запрещена («раздел — одна таблица»), поэтому строкой ссылок -->
+      <p v-if="canSalary" class="bands-note" data-testid="amt-card-bands">
+        <b>Должности со ставками этого кода:</b>
+        <template v-if="bandPositions.length">
+          <span v-for="(p, i) in bandPositions" :key="p.name" class="band-position">
+            <RouterLink v-if="p.id" :to="`/admin/positions/${p.id}`" class="ulink"
+                        :data-testid="`amt-band-position-${p.id}`">{{ p.name }}</RouterLink>
+            <span v-else>{{ p.name }}</span>
+            <span class="muted small"> — грейды {{ p.grades }}</span><span v-if="i < bandPositions.length - 1">;</span>
+          </span>
+        </template>
+        <span v-else data-testid="amt-card-no-bands">Ставок с этим кодом нет</span>
+      </p>
+
       <section class="journal levels">
         <div class="journal-head">
           <div>
@@ -50,18 +64,24 @@
           <Column field="description" header="Описание" style="min-width: 380px" />
           <Column v-if="auth.can('ROLE_C_IMPORT')" header="Действия" frozen align-frozen="right" style="width: 96px">
             <template #body="{ data: l }">
-              <!-- расшифровка — правка глоссария: она есть не у каждого кода уровня -->
+              <!-- расшифровка — правка глоссария: она есть не у каждого кода уровня;
+                   у каждой строки ровно одно действие (приёмка 20.12) -->
               <Button v-if="glossary(l.level_code)" icon="pi pi-pencil" text rounded size="small"
                       severity="secondary" aria-label="Расшифровка"
                       v-tooltip.top="'Расшифровка уровня: тип, комментарий, пример'"
                       :data-testid="`amt-level-edit-${l.id}`" @click="editLevel(l)" />
+              <Button v-else icon="pi pi-plus" text rounded size="small" severity="secondary"
+                      aria-label="Добавить расшифровку"
+                      v-tooltip.top="'Добавить расшифровку уровня: тип, название, комментарий, пример'"
+                      :data-testid="`amt-level-add-${l.id}`" @click="addLevel(l)" />
             </template>
           </Column>
         </AppTable>
       </section>
 
       <AmtCodeDialog v-model:visible="codeDialogVisible" :code="code" @saved="load" />
-      <AmtLevelDialog v-model:visible="levelDialogVisible" :level="editedLevel" @saved="load" />
+      <AmtLevelDialog v-model:visible="levelDialogVisible" :level="editedLevel" :add-code="addedCode"
+                      :kinds="glossaryKinds" @saved="load" />
     </template>
   </div>
 </template>
@@ -74,29 +94,59 @@ import AmtLevelDialog from './AmtLevelDialog.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Message from 'primevue/message'
-import { amtApi, type AmtCodeLevelOut, type AmtCodeOut, type AmtLevelOut } from '../api/endpoints'
-import { useBack } from '../composables/useBack'
+import {
+  amtApi, positionsApi, type AmtCodeLevelOut, type AmtCodeOut, type AmtLevelOut,
+} from '../api/endpoints'
 import { useAuth } from '../stores/auth'
+import { usePageLabel } from '../composables/usePageLabel'
 
 const props = defineProps<{ codeId: number }>()
 
 const auth = useAuth()
-/** «откуда ушёл — туда и пришёл»: из списка — назад по истории, иначе — к списку */
-const back = useBack('/admin/amt')
+const pageLabel = usePageLabel()
 
 const code = ref<AmtCodeOut | null>(null)
 const glossaryLevels = ref<AmtLevelOut[]>([])
 const loading = ref(false)
 const failed = ref(false)
 
+/** ставки этого кода АМТ — запрашиваются только при зарплатном праве (права
+ *  эндпоинта /staff/amt/bands); блок ссылок рендерится по праву, не по исходу запроса */
+const canSalary = computed(() =>
+  auth.canAny('ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE'))
+const codeBands = ref<{ position_name: string; grade: string }[]>([])
+/** внутренние должности: id по названию — для ссылок из строки «Должности со ставками» */
+const positions = ref<{ id: number; name: string }[]>([])
+
 const codeDialogVisible = ref(false)
 const levelDialogVisible = ref(false)
 const editedLevel = ref<AmtLevelOut | null>(null)
+/** код уровня, для которого создаётся расшифровка (режим добавления) */
+const addedCode = ref<string | null>(null)
 
 /** строка общего глоссария по коду уровня — её правит «Расшифровка» */
 function glossary(levelCode: string): AmtLevelOut | null {
   return glossaryLevels.value.find((l) => l.code === levelCode) ?? null
 }
+
+/** типы существующих расшифровок — варианты Select'а в режиме добавления */
+const glossaryKinds = computed(() =>
+  [...new Set(glossaryLevels.value.map((l) => l.kind))])
+
+/** должности со ставками этого кода: название-ссылка и грейды (без сумм вилки) */
+const bandPositions = computed(() => {
+  const byName = new Map<string, Set<string>>()
+  for (const b of codeBands.value) {
+    const grades = byName.get(b.position_name) ?? new Set<string>()
+    grades.add(b.grade)
+    byName.set(b.position_name, grades)
+  }
+  return [...byName].map(([name, grades]) => ({
+    id: positions.value.find((p) => p.name === name)?.id ?? null,
+    name,
+    grades: [...grades].join(', '),
+  })).sort((a, b) => a.name.localeCompare(b.name))
+})
 
 async function load() {
   loading.value = true
@@ -105,11 +155,28 @@ async function load() {
     const [all, levels] = await Promise.all([amtApi.codes(), amtApi.levels()])
     code.value = all.find((c) => c.id === props.codeId) ?? null
     glossaryLevels.value = levels
+    if (code.value) {
+      pageLabel.set(`${code.value.code} — ${code.value.activity}`)
+      await loadBands()
+    }
   } catch {
     failed.value = true
   } finally {
     loading.value = false
   }
+}
+
+/** ставки кода — обратная ссылка; нет зарплатного права — запросов нет (иначе 403-тост
+ *  на каждом входе), блок и не рендерится. Названия должностей переводятся в ссылки
+ *  по справочнику внутренних должностей (он доступен всем аутентифицированным) */
+async function loadBands() {
+  if (!code.value || !canSalary.value) return
+  const [bands, allPositions] = await Promise.all([
+    amtApi.bands(undefined, code.value.code),
+    positionsApi.list(),
+  ])
+  codeBands.value = bands
+  positions.value = allPositions
 }
 
 function editCode() {
@@ -120,8 +187,15 @@ function editLevel(l: AmtCodeLevelOut) {
   const row = glossary(l.level_code)
   if (row) {
     editedLevel.value = row
+    addedCode.value = null
     levelDialogVisible.value = true
   }
+}
+
+function addLevel(l: AmtCodeLevelOut) {
+  editedLevel.value = null
+  addedCode.value = l.level_code
+  levelDialogVisible.value = true
 }
 
 onMounted(load)
@@ -134,6 +208,11 @@ onMounted(load)
 .desc { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; max-width: 860px; }
 .desc .short { margin: 0; }
 .desc p { margin: 0; }
+.bands-note { margin: 0; font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 2px 6px;
+  align-items: baseline; }
+.bands-note .band-position { white-space: nowrap; }
+.ulink { color: var(--t-primary); text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

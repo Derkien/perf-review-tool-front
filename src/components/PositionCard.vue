@@ -6,10 +6,6 @@
        уровень АМТ, порядок считает сервер) — она помечена тегом. Переименование и
        удаление — в шапке -->
   <div class="position-card" data-testid="position-card">
-    <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
-    <Button icon="pi pi-arrow-left" label="К должностям" text rounded size="small"
-            aria-label="К должностям" v-tooltip.top="'К должностям'"
-            data-testid="position-back" @click="back" />
     <p v-if="loading" class="muted small">Должность загружается…</p>
     <Message v-else-if="failed" severity="error" :closable="false" data-testid="position-card-error">
       Должность #{{ positionId }} не загрузилась.
@@ -35,18 +31,22 @@
         <div class="journal-head">
           <div>
             <h3 class="journal-title">Ставки должности</h3>
-            <p class="muted small journal-note">
+            <p v-if="canSalary" class="muted small journal-note">
               <i class="pi pi-info-circle" style="font-size:.9em; margin-right:4px" />
               У пары должность × грейд может быть несколько ставок — по специальности или
               уровню АМТ. Вилку сотрудника даёт первая по порядку (специальность, уровень
               АМТ) — она помечена «Вилка сотрудника».
             </p>
+            <!-- вилки — зарплатные данные: без права честно называем, а не показываем пустую таблицу -->
+            <p v-else class="muted small journal-note" data-testid="position-bands-no-rights">
+              Ставки — зарплатные данные: видны только с правом на зарплатные данные.
+            </p>
           </div>
-          <Button v-if="auth.can('ROLE_C_IMPORT')" icon="pi pi-plus" label="Добавить ставку"
+          <Button v-if="canSalary && auth.can('ROLE_C_IMPORT')" icon="pi pi-plus" label="Добавить ставку"
                   size="small" aria-label="Добавить ставку" v-tooltip.top="'Добавить ставку'"
                   data-testid="band-add" @click="openCreate" />
         </div>
-        <AppTable :value="bands" size="small" row-key="id" :loading="bandsLoading" :rows="50"
+        <AppTable v-if="canSalary" :value="bands" size="small" row-key="id" :loading="bandsLoading" :rows="50"
                   table-testid="position-bands" empty-text="Ставок у должности нет — добавьте первую">
           <Column field="grade" header="Грейд" sortable style="min-width: 140px" />
           <Column field="spec" header="Специальность" sortable style="min-width: 150px">
@@ -58,7 +58,14 @@
                    :severity="SPEC_KIND_SEVERITY[b.spec_kind as SpecKind] || 'secondary'" />
             </template>
           </Column>
-          <Column field="amt_code" header="Код АМТ" sortable style="width: 110px" />
+          <Column field="amt_code" header="Код АМТ" sortable style="width: 110px">
+            <template #body="{ data: b }">
+              <!-- перекрёстная ссылка (приёмка 20.12): код АМТ ведёт в карточку должности АМТ -->
+              <RouterLink v-if="amtCodeId(b.amt_code)" :to="`/admin/amt/${amtCodeId(b.amt_code)}`"
+                          class="ulink" :data-testid="`band-amt-code-${b.id}`">{{ b.amt_code }}</RouterLink>
+              <span v-else>{{ b.amt_code || '—' }}</span>
+            </template>
+          </Column>
           <Column field="amt_grade" header="Грейд АМТ" sortable style="width: 120px" />
           <Column field="qualification" header="Квалификация" style="min-width: 140px">
             <template #body="{ data: b }">{{ b.qualification || '—' }}</template>
@@ -104,7 +111,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AppTable from './AppTable.vue'
 import BandDialog from './BandDialog.vue'
@@ -112,9 +119,9 @@ import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
-import { amtApi, positionsApi, type AmtBandOut, type PositionOut } from '../api/endpoints'
+import { amtApi, positionsApi, type AmtBandOut, type AmtCodeOut, type PositionOut } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
-import { useBack } from '../composables/useBack'
+import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
 
@@ -133,17 +140,28 @@ const router = useRouter()
 const auth = useAuth()
 const { ask } = useAppConfirm()
 const toast = useToast()
-/** «откуда ушёл — туда и пришёл»: из списка — назад по истории, иначе — к списку */
-const back = useBack('/admin/positions')
+const pageLabel = usePageLabel()
 
 const position = ref<PositionOut | null>(null)
 const loading = ref(false)
 const failed = ref(false)
 const bands = ref<AmtBandOut[]>([])
 const bandsLoading = ref(false)
+/** справочник должностей АМТ: id по коду ставки — для перекрёстной ссылки */
+const amtCodes = ref<AmtCodeOut[]>([])
+/** вилки — зарплатные данные (права эндпоинта /staff/amt/bands): право раньше списка */
+const canSalary = computed(() =>
+  auth.canAny('ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE'))
+/** коды АМТ читаются за кадровое чтение — без него сразу текст без запроса */
+const canStaffRead = computed(() => auth.can('ROLE_R_STAFF'))
 
 const bandDialogVisible = ref(false)
 const editedBand = ref<AmtBandOut | null>(null)
+
+/** id должности АМТ по коду; кода нет в справочнике или чтение недоступно — ссылки нет */
+function amtCodeId(code: string): number | null {
+  return amtCodes.value.find((c) => c.code === code)?.id ?? null
+}
 
 function fmt(v: number): string {
   return Math.round(v).toLocaleString('ru-RU')
@@ -158,9 +176,17 @@ async function load() {
   loading.value = true
   failed.value = false
   try {
-    const all = await positionsApi.list()
+    const [all, codes] = await Promise.all([
+      positionsApi.list(),
+      // коды АМТ — только для ссылок; нет права чтения — запроса нет, код остаётся текстом
+      canStaffRead.value ? amtApi.codes() : Promise.resolve([] as AmtCodeOut[]),
+    ])
     position.value = all.find((p) => p.id === props.positionId) ?? null
-    if (position.value) await loadBands()
+    amtCodes.value = codes
+    if (position.value) {
+      pageLabel.set(position.value.name)
+      await loadBands()
+    }
   } catch {
     failed.value = true
   } finally {
@@ -168,14 +194,16 @@ async function load() {
   }
 }
 
-/** ставки — по имени должности (их держит справочник АМТ) */
+/** ставки — по имени должности (их держит справочник АМТ); нет зарплатного права —
+ *  запроса нет (иначе каждый вход в карточку давал бы 403-тост). catch — сбой сервера
+ *  при имеющемся праве, не про допуск: текст уже в глобальном канале */
 async function loadBands() {
-  if (!position.value) return
+  if (!position.value || !canSalary.value) return
   bandsLoading.value = true
   try {
     bands.value = await amtApi.bands(position.value.name)
   } catch {
-    bands.value = [] // ошибка показана глобальным каналом
+    bands.value = []
   } finally {
     bandsLoading.value = false
   }
@@ -251,6 +279,8 @@ onMounted(load)
 .position-card { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .position-card h2 { font-size: 1.3rem; }
 .card-actions { display: flex; gap: 6px; }
+.ulink { color: var(--t-primary); text-decoration: none; }
+.ulink:hover { text-decoration: underline; }
 .bands { width: 100%; }
 .bands .journal-head { align-items: flex-end; }
 .range { font-variant-numeric: tabular-nums; white-space: nowrap; }

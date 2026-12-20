@@ -1,6 +1,6 @@
 <template>
   <Dialog :visible="state !== null" modal :header="state?.header || ''"
-          :style="{ width: state?.details?.length ? '560px' : '460px' }"
+          :style="{ width: state?.details?.length ? '560px' : '460px', maxWidth: '94vw' }"
           :closable="true" @update:visible="() => onCancel()" @show="resetDraft">
     <template #closeicon>
       <i class="pi pi-times" aria-label="Отмена" />

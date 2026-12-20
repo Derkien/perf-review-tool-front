@@ -19,6 +19,14 @@
               @click="clearLinkIds" />
     </p>
 
+    <!-- фильтр должности из таблицы «Должности» (?position=<id>): живёт в адресе —
+         переживает обновление; снимается вместе с «Показать всех» (ui-rules-guard) -->
+    <p v-if="positionId" class="link-note" data-testid="staff-position-note">
+      Должность: <b>{{ positionName || `#${positionId}` }}</b>
+      <Button label="Показать всех" size="small" text data-testid="staff-position-clear"
+              @click="clearPosition" />
+    </p>
+
     <AppTable v-if="view === 'staff'" :value="rows" size="small" row-key="id" table-testid="staff"
                :selected-keys="selectedKeys" scrollable stripedRows
                @toggle-key="toggleKey" @toggle-all="toggleAll">
@@ -210,7 +218,7 @@ import Textarea from 'primevue/textarea'
 import MassActionBar from '../components/MassActionBar.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
 import StaffRowActions from '../components/StaffRowActions.vue'
-import { competenciesApi, reviewsApi, staffApi, trackAction } from '../api/endpoints'
+import { competenciesApi, positionsApi, reviewsApi, staffApi, trackAction } from '../api/endpoints'
 import type { QuestionnaireRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
@@ -237,6 +245,26 @@ const linkIds = computed<Set<number>>(() => new Set(
 function clearLinkIds() {
   const { ids: _dropped, ...query } = route.query
   void router.replace({ path: route.path, query })
+}
+/** Фильтр должности (?position=<id> — из колонки «Сотрудников» таблицы должностей):
+ *  уходит в API параметром position_id; сервер отвечает 422, если должности нет. */
+const positionId = computed(() => {
+  const id = Number(route.query.position)
+  return Number.isInteger(id) && id > 0 ? id : 0
+})
+const positionName = ref('')
+async function loadPositionName() {
+  try {
+    const all = await positionsApi.list()
+    positionName.value = all.find((p) => p.id === positionId.value)?.name ?? ''
+  } catch { positionName.value = '' } // имя может не читаться — пометка назовёт #id
+}
+/** снятие фильтра: адрес без ?position=, затем перечитанный список (уже без параметра) */
+async function clearPosition() {
+  const { position: _dropped, ...query } = route.query
+  await router.replace({ path: route.path, query })
+  positionName.value = ''
+  await load()
 }
 /** Выбор по ключам (AppTable): переживает фильтр поиска/специализации/грейда. */
 const selectedKeys = ref<Set<string>>(new Set())
@@ -341,8 +369,10 @@ let timer: number | undefined
 function debounced() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
 
 onMounted(async () => {
-  // по ссылке — без режима «моих»: иначе связанные сотрудники скрыты фильтром
-  if (auth.me?.has_subordinates && !linkIds.value.size) mineOnly.value = true
+  // по ссылке (ids и должность) — без режима «моих»: иначе связанные сотрудники
+  // скрыты фильтром, а при position_id сервер охват и вовсе игнорирует — чекбокс врал бы
+  if (auth.me?.has_subordinates && !linkIds.value.size && !positionId.value) mineOnly.value = true
+  if (positionId.value) void loadPositionName()
   refreshActiveStage(); loadCycles(); load()
 })
 
@@ -460,6 +490,7 @@ async function load() {
   if (group.value) params.functional_group = group.value
   if (grade.value) params.grade = grade.value
   if (unitId.value) params.org_unit_id = unitId.value
+  if (positionId.value) params.position_id = positionId.value
   if (mineOnly.value) params.scope = 'mine'
   if (startableOnly.value) params.can_start_assessment = true
   baseRows.value = await staffApi.listEmployees(

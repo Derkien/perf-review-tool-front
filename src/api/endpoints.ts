@@ -340,7 +340,7 @@ export const ORG_UNIT_HEAD_SOURCE: Record<OrgUnitHeadSource, string> = {
 }
 
 export const staffApi = {
-  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
+  async listEmployees(params?: { org_unit_id?: number; grade?: string; functional_group?: string; position_id?: number; active?: boolean; q?: string; scope?: 'mine' | 'team' | 'all'; can_start_assessment?: boolean }): Promise<Employee[]> {
     const { data, error } = await client.GET('/staff/employees', { params: { query: params as never } })
     if (error) raise(error, '/staff/employees')
     return data as never
@@ -1710,6 +1710,7 @@ export type PositionOut = components['schemas']['PositionOut']
 export type AmtCodeOut = components['schemas']['AmtCodeOut']
 export type AmtCodeLevelOut = components['schemas']['AmtCodeLevelOut']
 export type AmtLevelOut = components['schemas']['AmtLevelOut']
+export type AmtLevelIn = components['schemas']['AmtLevelIn']
 export type AmtBandOut = components['schemas']['AmtBandOut']
 export type BandIn = components['schemas']['BandIn']
 export type BandPatch = components['schemas']['BandPatch']
@@ -1768,11 +1769,22 @@ export const amtApi = {
     if (error) raise(error, '/staff/amt/levels/{level_id}')
     return data as AmtLevelOut
   },
+  /** новая расшифровка уровня — «Добавить расшифровку» у уровня без неё (приёмка 20.12);
+   *  тип — из типов существующих расшифровок, код уровня обязан быть у должности АМТ */
+  async createLevel(body: AmtLevelIn): Promise<AmtLevelOut> {
+    const { data, error } = await client.POST('/staff/amt/levels', { body: body as never })
+    if (error) raise(error, '/staff/amt/levels')
+    return data as AmtLevelOut
+  },
   /** ставки; у пары (должность, грейд) может быть несколько — in_use помечает ту,
-   *  чью вилку получают сотрудники */
-  async bands(positionName?: string): Promise<AmtBandOut[]> {
+   *  чью вилку получают сотрудники; amt_code — ставки кода АМТ (обратная ссылка
+   *  из карточки должности АМТ) */
+  async bands(positionName?: string, amtCode?: string): Promise<AmtBandOut[]> {
     const { data, error } = await client.GET('/staff/amt/bands', {
-      params: { query: positionName ? { position_name: positionName } : {} },
+      params: { query: {
+        ...(positionName ? { position_name: positionName } : {}),
+        ...(amtCode ? { amt_code: amtCode } : {}),
+      } },
     })
     if (error) raise(error, '/staff/amt/bands')
     return data as AmtBandOut[]
@@ -2297,6 +2309,161 @@ export const reassessmentApi = {
       body: body as never,
     })
     if (error) raise(error, '/admin/competency-reassessment/force-close')
+    return data as never
+  },
+}
+
+// ---- запуск цикла (change cycle-launch): черновик мастера → цикл в подготовке ----
+// Ответы эндпоинтов в контракте не типизированы (unknown) — формы локально,
+// по факту сервиса app/reviews/cycle_launch.py.
+
+/** Фильтры состава: все непустые пересекаются; поимённые employee_ids добавляются
+ *  к пересечению; подразделение — с потомками; без фильтров — все активные. */
+export type CycleLaunchSelection = {
+  org_unit_ids: number[]
+  functional_groups: string[]
+  grades: string[]
+  position_ids: number[]
+  employee_ids: number[]
+}
+/** Исключённый из состава — с причиной; повторное включение причину снимает. */
+export type CycleLaunchExcluded = { employee_id: number; reason: string }
+/** Настройки будущего цикла: имя (пустое — «Черновик №N»), период, дедлайны
+ *  стадий и предыдущий цикл; сервер проверяет при запуске (дубль имени — 409). */
+export type CycleLaunchSettings = {
+  name: string
+  period_start: string | null
+  period_end: string | null
+  stage_deadlines: Record<string, string>
+  prev_cycle_id: number | null
+}
+/** Тело черновика: сохраняется целиком при каждой правке (автосохранение). */
+export type CycleLaunchDraftBody = {
+  selection: CycleLaunchSelection
+  excluded: CycleLaunchExcluded[]
+  settings: CycleLaunchSettings
+}
+/** Ответ сохранения/создания черновика: id и время последней правки. */
+export type CycleLaunchSaved = { id: number; updated_at: string | null }
+
+/** Числа состава (summary запуска и предпросмотр черновика). */
+export type CycleLaunchSummary = { employees: number; out_of_scope: number; excluded: number }
+
+/** Строка списка раздела: черновик и запуск — одна сущность; статус производный. */
+export type CycleLaunchRow = {
+  id: number
+  status: 'draft' | 'active' | 'completed'
+  /** сервер: settings.name или «Черновик №N» — номер сущности на фронте через «#» */
+  name: string
+  author: { id: number; name: string } | null
+  created_at: string | null
+  /** последняя правка черновика — колонка «Дата» («Изменён») у черновика */
+  updated_at: string | null
+  launched_at: string | null
+  cycle_id: number | null
+  /** число сотрудников состава (на черновике считается запросом) */
+  employees: number
+  summary: CycleLaunchSummary | null
+}
+
+/** Строка таблицы состава (POST /preview): роли сотрудника; пустая роль — null. */
+export type CycleLaunchPreviewRow = {
+  employee_id: number
+  name: string
+  org_unit: string | null
+  grade: string | null
+  position: string | null
+  manager: { id: number; name: string } | null
+  functional_manager: { id: number; name: string } | null
+  peer_count: number
+  /** оценивающие по типам компетенций скоупа сотрудника */
+  executors: { type_code: string; executors: { id: number; name: string }[] }[]
+}
+export type CycleLaunchPreview = {
+  total: number
+  rows: CycleLaunchPreviewRow[]
+  /** id всего состава, поиск q его не сужает — «кто уже в составе» на любой странице */
+  composition_ids: number[]
+  /** активных сотрудников вне состава */
+  out_of_scope: number
+  excluded_count: number
+  /** исключённые с причинами — список «Не включены» */
+  excluded_rows: { employee_id: number; reason: string }[]
+}
+
+/** Проблема проверки состава: text — по-русски с числом и списком; путь исправления —
+ *  в тексте и по коду (no_manager — карточка сотрудника, no_executors — реестр). */
+export type CycleLaunchIssue = { code: string; text: string; count: number; employee_ids: number[] }
+export type CycleLaunchCheck = {
+  blocking: CycleLaunchIssue[]
+  warnings: CycleLaunchIssue[]
+  /** сотрудник → его коды проблем */
+  employees: Record<string, string[]>
+}
+
+/** Карточка запуска: строка списка + params, summary, цикл запуска. */
+export type CycleLaunchCard = CycleLaunchRow & {
+  updated_at: string | null
+  params: { selection: CycleLaunchSelection; excluded: CycleLaunchExcluded[]; settings: CycleLaunchSettings }
+  cycle: { id: number; name: string; stage: string
+           period_start: string | null; period_end: string | null
+           stage_deadlines: Record<string, unknown> } | null
+}
+
+/** Ответ запуска: тот же черновик стал запуском; цикл создан в подготовке. */
+export type CycleLaunchSummaryOut = { launch_id: number; cycle_id: number } & CycleLaunchSummary
+
+export const cycleLaunchApi = {
+  async createDraft(body: CycleLaunchDraftBody): Promise<CycleLaunchSaved> {
+    const { data, error } = await client.POST('/admin/cycle-launch/drafts', { body: body as never })
+    if (error) raise(error, '/admin/cycle-launch/drafts')
+    return data as never
+  },
+  async list(): Promise<CycleLaunchRow[]> {
+    const { data, error } = await client.GET('/admin/cycle-launch/drafts')
+    if (error) raise(error, '/admin/cycle-launch/drafts')
+    return data as never
+  },
+  async card(id: number): Promise<CycleLaunchCard> {
+    const { data, error } = await client.GET('/admin/cycle-launch/drafts/{draft_id}', {
+      params: { path: { draft_id: id } },
+    })
+    if (error) raise(error, '/admin/cycle-launch/drafts/{draft_id}')
+    return data as never
+  },
+  /** 409 — черновик уже запущен; 422 — в составе неактивный/несуществующий
+   *  сотрудник (хранимый черновик не меняется); черновики общие */
+  async saveDraft(id: number, body: CycleLaunchDraftBody): Promise<CycleLaunchSaved> {
+    const { data, error } = await client.PUT('/admin/cycle-launch/drafts/{draft_id}', {
+      params: { path: { draft_id: id } }, body: body as never,
+    })
+    if (error) raise(error, '/admin/cycle-launch/drafts/{draft_id}')
+    return data as never
+  },
+  async deleteDraft(id: number): Promise<void> {
+    const { error } = await client.DELETE('/admin/cycle-launch/drafts/{draft_id}', {
+      params: { path: { draft_id: id } },
+    })
+    if (error) raise(error, '/admin/cycle-launch/drafts/{draft_id}')
+  },
+  /** таблица состава постранично; поиск q — по таблице, состав не меняет */
+  async preview(body: { selection: CycleLaunchSelection; excluded: CycleLaunchExcluded[]
+                        q?: string | null; offset: number; limit: number }): Promise<CycleLaunchPreview> {
+    const { data, error } = await client.POST('/admin/cycle-launch/preview', { body: body as never })
+    if (error) raise(error, '/admin/cycle-launch/preview')
+    return data as never
+  },
+  /** отчёт проверки состава — та же функция, что у запуска */
+  async check(body: { selection: CycleLaunchSelection; excluded: CycleLaunchExcluded[] }): Promise<CycleLaunchCheck> {
+    const { data, error } = await client.POST('/admin/cycle-launch/check', { body: body as never })
+    if (error) raise(error, '/admin/cycle-launch/check')
+    return data as never
+  },
+  /** запуск черновика: блокирующие — 409, дубль имени — 409, без имени — 422 */
+  async launch(draftId: number): Promise<CycleLaunchSummaryOut> {
+    const { data, error } = await client.POST('/admin/cycle-launch/launch',
+                                              { body: { draft_id: draftId } as never })
+    if (error) raise(error, '/admin/cycle-launch/launch')
     return data as never
   },
 }
