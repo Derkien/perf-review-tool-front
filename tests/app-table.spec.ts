@@ -3,12 +3,15 @@ import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 
+// у AppTable нет зависимости от сервиса тостов (выгрузка не тостит) — мок не нужен
+
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import { defineComponent, h, ref } from 'vue'
 import Column from 'primevue/column'
 import AppTable from '../src/components/AppTable.vue'
+import { localIsoDate } from '../src/domain/date'
 
 function rows(n: number) {
   return Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `Строка ${i + 1}` }))
@@ -95,10 +98,12 @@ describe('AppTable: системный компонент таблиц', () => {
     })
     expect(quickOnly.findAll('.app-table-row')).toHaveLength(1)
     expect(quickOnly.find('.app-table-count').text()).toBe('строк: 3')
-    // без фильтров блока нет
+    // таблице без фильтров — свой блок из одной строки: счётчик и «Скачать таблицу»
+    // (кнопка выгрузки — у каждой таблицы, ui-rules-guard)
     const bare = mount(AppTable, { props: { value: rows(1), tableTestid: 't4d' },
                                   slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })
-    expect(bare.find('.app-table-filters').exists()).toBe(false)
+    expect(bare.find('.app-table-filters [data-testid="table-export"]').exists()).toBe(true)
+    expect(bare.find('.app-table-count').text()).toBe('строк: 1')
   })
 
   // плавающая шапка (ui-design-system «Шапка таблицы — плавающая»): «текущая» таблица
@@ -143,12 +148,12 @@ describe('AppTable: системный компонент таблиц', () => {
     })
     expect(noQuick.findAll('.app-table-row')).toHaveLength(1)
     expect(noQuick.find('.app-table-row button[aria-label="Обновить"]').exists()).toBe(true)
-    // без слота кнопки нет
+    // без слота кнопки вызова нет (дефолтная «Скачать таблицу» — у каждой таблицы)
     const bare = mount(AppTable, {
       props: { value: rows(2), tableTestid: 'a3' },
       slots: { default: col, filters: () => h('input') },
     })
-    expect(bare.find('.app-table-filters button').exists()).toBe(false)
+    expect(bare.find('.app-table-filters button[aria-label="Обновить"]').exists()).toBe(false)
   })
 
   it('выбор по ключам: чекбокс строки кликом, select-all с indeterminate', async () => {
@@ -177,5 +182,106 @@ describe('AppTable: системный компонент таблиц', () => {
     const w = mount(AppTable, { props: { value: rows(2), tableTestid: 't6' },
       slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })
     expect(w.find('[data-testid="t6-check-1"]').exists()).toBe(false)
+  })
+
+  // таблица не распирает страницу (ui-rules-guard): прокрутка внутри — по умолчанию у
+  // каждой таблицы; в jsdom ширин нет — таблица «вписывается» и течёт (замер ширины — e2e)
+  it('scrollable — по умолчанию у каждой таблицы; :scrollable="false" выключает', () => {
+    const col = () => h(Column, { field: 'name', header: 'N' })
+    const table = (attrs: Record<string, unknown>, testid: string) =>
+      mount(AppTable, { attrs, props: { value: rows(2), tableTestid: testid }, slots: { default: col } })
+    const def = table({}, 's1')
+    expect(def.find('.p-datatable').classes()).toContain('p-datatable-scrollable')
+    expect(def.classes()).toContain('app-table-flow')
+    expect(table({ scrollable: false }, 's2').find('.p-datatable').classes())
+      .not.toContain('p-datatable-scrollable')
+  })
+
+  // «Скачать таблицу» — у каждой таблицы (ui-rules-guard), даже без блока фильтров
+  it('кнопка «Скачать таблицу» есть по умолчанию; :exportable="false" скрывает', () => {
+    const col = () => h(Column, { field: 'name', header: 'N' })
+    const w = mount(AppTable, { props: { value: rows(2), tableTestid: 'e1' }, slots: { default: col } })
+    expect(w.find('[data-testid="table-export"]').exists()).toBe(true)
+    expect(w.find('[data-testid="table-export"]').text()).toContain('Скачать таблицу')
+    // и таблице без фильтров — в своей строке блока
+    expect(w.find('.app-table-filters [data-testid="table-export"]').exists()).toBe(true)
+    const off = mount(AppTable, {
+      props: { value: rows(2), tableTestid: 'e2', exportable: false }, slots: { default: col } })
+    expect(off.find('[data-testid="table-export"]').exists()).toBe(false)
+    expect(off.find('.app-table-filters').exists()).toBe(false)
+  })
+
+  /** клик по «Скачать таблицу» с перехватом сохранения файла (saveBlob: URL + <a download>);
+   *  байты файла: blob.text() в jsdom срезает BOM — декодируем с его сохранением */
+  async function downloadOf(mountFn: () => Promise<void> | void): Promise<{ name: string; content: string }> {
+    // const-переменная: присваивается в коллбеке мока (CFA ts её сузил бы до never)
+    const refs: { blob: Blob | null; name: string } = { blob: null, name: '' }
+    const url = vi.spyOn(URL, 'createObjectURL')
+      .mockImplementation((b: Blob | MediaSource) => { refs.blob = b as Blob; return 'blob:x' })
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) { refs.name = this.download })
+    try {
+      await mountFn()
+    } finally {
+      url.mockRestore(); revoke.mockRestore(); click.mockRestore()
+    }
+    const blob = refs.blob
+    return { name: refs.name,
+      content: blob ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(await blob.arrayBuffer())) : '' }
+  }
+
+  it('CSV: BOM, «;», CRLF, заголовки из колонок, кавычки с удвоением; пустое — пустой ячейкой', async () => {
+    const dl = await downloadOf(async () => {
+      const w = mount(AppTable, {
+        props: { value: [
+          { id: 1, name: 'a;b' },
+          { id: 2, name: 'кот "Мурзик"' },
+          { id: 3, name: null },
+          { id: 4, name: ['Иванов', 'Петров'] },
+          { id: 5, name: { грейд: 'B', норма: 5 } },
+        ], tableTestid: 'e3' },
+        slots: { default: () => [
+          h(Column, { field: 'name', header: 'Имя' }),
+          h(Column, { field: 'id', header: '№' }),
+          // колонка без header (выбор/раскрытие) в выгрузку не попадает
+          h(Column, { field: 'hidden' }),
+        ] } })
+      await w.find('[data-testid="table-export"]').trigger('click')
+    })
+    expect(dl.name).toBe(`e3-${localIsoDate(new Date())}.csv`)
+    expect(dl.content.startsWith('\uFEFF')).toBe(true)
+    const lines = dl.content.slice(1).split('\r\n')
+    expect(lines[0]).toBe('Имя;№')
+    expect(lines[1]).toBe('"a;b";1')
+    expect(lines[2]).toBe('"кот ""Мурзик""";2')
+    expect(lines[3]).toBe(';3')
+    // массив — через « / » (без кавычек: разделитель не внутри), объект — «ключ: значение · …»
+    expect(lines[4]).toBe('Иванов / Петров;4')
+    expect(lines[5]).toBe('грейд: B · норма: 5;5')
+  })
+
+  it('lazy-таблица (total) выгружает всё через loadAll, а не страницу', async () => {
+    const loadAll = vi.fn(async () => [{ id: 9, name: 'строка под фильтром' }])
+    const dl = await downloadOf(async () => {
+      const w = mount(AppTable, {
+        props: { value: rows(2), total: 120, loadAll, tableTestid: 'e4' },
+        slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })
+      await w.find('[data-testid="table-export"]').trigger('click')
+    })
+    expect(loadAll).toHaveBeenCalledOnce()
+    expect(dl.content).toContain('строка под фильтром')
+    expect(dl.name).toBe(`e4-${localIsoDate(new Date())}.csv`) // без «-page»
+  })
+
+  it('lazy-таблица без loadAll выгружает загруженные строки, имя файла с «-page»', async () => {
+    const dl = await downloadOf(async () => {
+      const w = mount(AppTable, {
+        props: { value: rows(2), total: 120, tableTestid: 'e5' },
+        slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })
+      await w.find('[data-testid="table-export"]').trigger('click')
+    })
+    expect(dl.name).toBe(`e5-page-${localIsoDate(new Date())}.csv`)
+    expect(dl.content.split('\r\n')).toHaveLength(3) // заголовок + 2 строки страницы
   })
 })

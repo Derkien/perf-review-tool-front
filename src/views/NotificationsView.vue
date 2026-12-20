@@ -22,7 +22,8 @@
                 table-testid="notifications-table" empty-text="Уведомлений нет"
                 :row-class="(d: NotificationItem) => (d.is_read ? null : 'row-unread')"
                 lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
-                :total-records="total" :total="total" :first="(page - 1) * PAGE_SIZE"
+                :total-records="total" :total="total" :load-all="loadAllRows"
+                :first="(page - 1) * PAGE_SIZE"
                 :selected-keys="selectedKeys" :selectable="unreadRow"
                 @page="onPage($event.page + 1)" @toggle-key="toggleKey" @toggle-all="toggleAll">
         <template #filters>
@@ -56,10 +57,12 @@
         <Column v-if="!narrow" field="created_at" header="Время" style="width: 160px">
           <template #body="{ data: n }">{{ when(n.created_at) }}</template>
         </Column>
-        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст) -->
+        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст);
+             kind-cell держит зазор иконки и названия: перенос строки в шаблоне Vue
+             схлопывает, без flex они клеятся вплотную -->
         <Column v-if="!narrow" header="Вид" style="width: 200px">
           <template #body="{ data: n }">
-            <div v-tooltip.top="`${kindTitle(n.event)} (${n.event})`">
+            <div v-tooltip.top="`${kindTitle(n.event)} (${n.event})`" class="kind-cell">
               <i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" />
               <span class="kind-title">{{ kindTitle(n.event) }}</span>
             </div>
@@ -74,7 +77,7 @@
               <div v-if="n.body" class="muted small n-body">{{ n.body }}</div>
               <div v-if="narrow" class="muted small n-meta" data-testid="notification-meta">
                 {{ when(n.created_at, true) }} ·
-                <i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" /> {{ kindTitle(n.event) }}
+                <span class="kind-cell"><i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" /> {{ kindTitle(n.event) }}</span>
               </div>
             </div>
           </template>
@@ -121,6 +124,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { notificationsApi, type NotificationItem } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useNarrowScreen } from '../composables/useNarrowScreen'
 
 const router = useRouter()
@@ -163,15 +167,20 @@ function when(iso: string | null, short = false): string {
   return `${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** одна страница журнала текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return notificationsApi.mine({
+    unread: unreadOnly.value || undefined,
+    event: fEvent.value || undefined,
+    q: fQ.value.trim() || undefined,
+    page, page_size: PAGE_SIZE,
+  })
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await notificationsApi.mine({
-      unread: unreadOnly.value || undefined,
-      event: fEvent.value || undefined,
-      q: fQ.value.trim() || undefined,
-      page: page.value, page_size: PAGE_SIZE,
-    })
+    const res = await listPage(page.value)
     rows.value = res.items
     total.value = res.total
     unreadTotal.value = res.unread_total
@@ -184,6 +193,9 @@ async function load() {
     loading.value = false
   }
 }
+
+/** «Скачать таблицу»: все уведомления под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
 function reload() {
   page.value = 1
@@ -278,6 +290,9 @@ onMounted(reload)
 
 <style scoped>
 .kind-icon { color: var(--t-primary); }
+/* иконка вида и название — с зазором (inline-flex: и в колонке «Вид», и строкой в
+   телефонной мете, где flex-блок уехал бы на новую строку) */
+.kind-cell { display: inline-flex; align-items: center; gap: 6px; }
 .n-text { min-width: 240px; }
 .n-text-phone { min-width: 0; }
 .n-title { font-weight: 600; overflow-wrap: anywhere; }

@@ -20,7 +20,8 @@
     </p>
     <AppTable :value="items" size="small" row-key="id" :table-testid="`${testid}-table`" :loading="loading"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
-             :total-records="total" :total="total" :first="(page - 1) * PAGE_SIZE"
+             :total-records="total" :total="total" :load-all="loadAllRows"
+             :first="(page - 1) * PAGE_SIZE"
              @page="onPage($event.page + 1)"
              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
              @sort="sort.onSort" empty-text="Переходов с такими фильтрами нет">
@@ -118,6 +119,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { computed, onMounted, ref, watch } from 'vue'
 import { statesApi, type StateTransitionPage, type StateTransitionRow } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { useServerSort } from '../composables/useServerSort'
@@ -202,25 +204,33 @@ function when(iso: string): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** одна страница журнала текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return statesApi.transitions({
+    entity_type: props.entityType || fType.value || undefined,
+    entity_id: props.entityId || undefined,
+    transition: fTransition.value || undefined,
+    to_state: fState.value || undefined,
+    actor: fActor.value || undefined,
+    period_days: fPeriod.value || undefined,
+    q: fQ.value.trim() || undefined,
+    import_batch_id: props.importBatchId || undefined,
+    page, page_size: PAGE_SIZE, ...sort.query(),
+  })
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await statesApi.transitions({
-      entity_type: props.entityType || fType.value || undefined,
-      entity_id: props.entityId || undefined,
-      transition: fTransition.value || undefined,
-      to_state: fState.value || undefined,
-      actor: fActor.value || undefined,
-      period_days: fPeriod.value || undefined,
-      q: fQ.value.trim() || undefined,
-      import_batch_id: props.importBatchId || undefined,
-      page: page.value, page_size: PAGE_SIZE, ...sort.query(),
-    })
+    const res = await listPage(page.value)
     items.value = res.items
     total.value = res.total
     facets.value = res.facets
   } catch { /* raise уже показал ошибку */ } finally { loading.value = false }
 }
+
+/** «Скачать таблицу»: все переходы под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
 function reload() { page.value = 1; void load() }
 function onPage(p: number) { page.value = p; void load() }

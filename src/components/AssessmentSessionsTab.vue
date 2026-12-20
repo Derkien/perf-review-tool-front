@@ -18,6 +18,7 @@
               :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
               @toggle-key="toggleKey" @toggle-all="toggleAll"
               lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
+              :load-all="loadAllRows"
               :first="(page - 1) * pageSize"
               @page="onPage($event.page + 1)"
               removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
@@ -271,6 +272,7 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
 import { useSessionGoals } from '../composables/useSessionGoals'
 import { SESSION_STATUS_LABELS, sessionStatusLabel, sessionStatusSeverity } from '../domain/assessment'
+import { fetchAll } from '../domain/fetchAll'
 import { localIsoDate } from '../domain/date'
 import { timesWord } from '../domain/plural'
 import { useToast } from 'primevue/usetoast'
@@ -424,8 +426,7 @@ async function load() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await adminSessionsApi.list({
-      ...currentFilter(), page: page.value, page_size: pageSize, ...sort.query() })
+    const res = await listPage(page.value)
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
@@ -437,6 +438,15 @@ async function load() {
     if (seq === loadSeq) loading.value = false
   }
 }
+
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return adminSessionsApi.list({
+    ...currentFilter(), page, page_size: pageSize, ...sort.query() })
+}
+
+/** «Скачать таблицу»: все сессии под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, pageSize)
 
 function onPage(p: number) {
   page.value = p

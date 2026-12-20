@@ -75,6 +75,33 @@ test.describe('инвариант: страница без горизонтал�
   })
 })
 
+// «Таблица внутри вёрстки на любом экране» (ui-rules-guard): правило проверяется
+// гонами и на 1024 — широкие журналы (пакеты импорта, сбои доставки) там уже шире
+// панели и обязаны прокручиваться внутри своего блока, не распирая страницу
+test.describe('инвариант: страница без горизонтальной прокрутки на 1024x768', () => {
+  test.use({ viewport: { width: 1024, height: 768 } })
+
+  test('админ: те же маршруты — таблицы шире панели прокручиваются внутри блока', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    const auth = await adminAuth(request)
+    const empId = await employeeId(request, USERS.employee.email)
+    const matrixId = await activeSoftMatrix(request, auth)
+    const launches = await request.get('/api/v1/admin/competency-reassessment/launches',
+      { headers: auth })
+    const launchId = ((await launches.json()) as { id: number }[])[0]?.id
+    const empSessions = await sessions(request, auth, empId)
+    const sessionId = empSessions[0]?.id
+
+    const routes = [...COMMON_ROUTES, ...ADMIN_SECTIONS,
+      `/staff/${empId}`, `/staff/${empId}/comp`,
+      `/admin/schemas/${matrixId}`,
+      launchId ? `/admin/reassessment/${launchId}` : null,
+      sessionId ? `/staff/${empId}?session=${sessionId}` : null,
+    ].filter((r): r is string => r !== null)
+    await expectNoOverflow(page, routes)
+  })
+})
+
 /** открыть маршрут и дать ему загрузиться: смена hash не перезагружает документ,
  *  поэтому сперва даём роутеру смонтировать экран и запустить его запросы */
 async function openRoute(page: import('@playwright/test').Page, route: string) {

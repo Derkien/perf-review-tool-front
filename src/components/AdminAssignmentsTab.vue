@@ -12,6 +12,7 @@
              :selected-keys="selectedKeys" :loading="loading"
              @toggle-key="toggleKey" @toggle-all="toggleAll"
              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
+             :load-all="loadAllRows"
              :first="(page - 1) * pageSize"
              @page="onPage($event.page + 1)" data-testid="assignments-table"
              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
@@ -173,6 +174,7 @@ import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
 import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { staffDetails } from '../domain/confirmDetails'
@@ -312,16 +314,7 @@ async function load() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await adminAssignmentsApi.list({
-      kind: kind.value || undefined, status: status.value || undefined,
-      assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
-      org_unit_id: orgUnitId.value || undefined,
-      q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
-      assignment_id: assignmentId.value || undefined,
-      session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,
-      overdue: overdueOnly.value || undefined, page: page.value, page_size: pageSize,
-      ...sort.query(),
-    })
+    const res = await listPage(page.value)
     if (seq !== loadSeq) return
     items.value = res.items
     total.value = res.total
@@ -332,6 +325,23 @@ async function load() {
     if (seq === loadSeq) loading.value = false
   }
 }
+
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return adminAssignmentsApi.list({
+    kind: kind.value || undefined, status: status.value || undefined,
+    assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
+    org_unit_id: orgUnitId.value || undefined,
+    q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
+    assignment_id: assignmentId.value || undefined,
+    session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,
+    overdue: overdueOnly.value || undefined, page, page_size: pageSize,
+    ...sort.query(),
+  })
+}
+
+/** «Скачать таблицу»: все задания под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, pageSize)
 
 function onPage(p: number) {
   page.value = p

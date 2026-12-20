@@ -81,6 +81,10 @@ describe('NotificationsView: журнал уведомлений', () => {
       .toEqual(['', 'Время', 'Вид', 'Текст', 'Прочитано', 'Действия'])
     // иконка вида — из карты иконок (stage-started — флаг); название из kinds
     expect(table(w).find('.kind-icon').classes()).toContain('pi-flag')
+    // иконка и название — в kind-cell с зазором (перенос в шаблоне Vue схлопывает:
+    // без flex они клеились вплотную)
+    expect(table(w).find('.kind-cell').classes()).toContain('kind-cell')
+    expect(table(w).find('.kind-cell .kind-title').text()).toBe('Стадия цикла началась')
     expect(table(w).text()).toContain('Стадия цикла началась')
     // код вида — только в подсказке у строки вида (как коды прав в матрице), не текстом
     expect(table(w).text()).not.toContain('stage-started')
@@ -271,6 +275,8 @@ describe('NotificationsView: журнал уведомлений', () => {
         .map((m) => m.text().replace(/\s+/g, ' ').trim())
       expect(metas[0]).toMatch(/^\d{2}\.\d{2} \d{2}:\d{2} · Стадия цикла началась$/)
       expect(table(w).find('[data-testid="notification-meta"] .kind-icon').classes()).toContain('pi-flag')
+      // и в телефонной мете иконка вида — в kind-cell с зазором
+      expect(table(w).find('[data-testid="notification-meta"] .kind-cell').exists()).toBe(true)
       // закреплена на любом экране — как в браузере; уплотнение до значков — тем же
       // правилом AppTable в media: css jsdom не считает, геометрия — в e2e (390×844)
       expect(actionsHead(w).classes()).toContain('p-datatable-frozen-column')

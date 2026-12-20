@@ -13,6 +13,7 @@
     </div>
     <AppTable :value="items" size="small" :loading="loading" table-testid="outbox-table"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
+             :load-all="loadAllRows"
              :first="(page - 1) * PAGE_SIZE" @page="onPage($event.page + 1)"
              removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
              @sort="sort.onSort">
@@ -72,6 +73,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { deliveryApi } from '../api/endpoints'
 import type { NotificationKind } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useServerSort } from '../composables/useServerSort'
 
 const CHANNELS = ['inapp', 'log', 'email', 'mattermost']
@@ -110,20 +112,28 @@ function onPage(p: number) {
   load()
 }
 
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return deliveryApi.outbox({ channel: channel.value || undefined,
+                              status: status.value || undefined,
+                              event: event.value || undefined,
+                              page, page_size: PAGE_SIZE,
+                              ...sort.query() })
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await deliveryApi.outbox({ channel: channel.value || undefined,
-                                            status: status.value || undefined,
-                                            event: event.value || undefined,
-                                            page: page.value, page_size: PAGE_SIZE,
-                                            ...sort.query() })
+    const res = await listPage(page.value)
     items.value = res.items
     total.value = res.total
   } finally {
     loading.value = false
   }
 }
+
+/** «Скачать таблицу»: все доставки под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
 // ссылка со статусом (раздел «Журнал ошибок» → «Сбои доставки» /admin/outbox?status=failed):
 // статус берётся из адреса один раз и расходуется — дальше им управляет поле фильтра;

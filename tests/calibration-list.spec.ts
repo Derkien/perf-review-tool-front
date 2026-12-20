@@ -72,8 +72,9 @@ describe('CalibrationListView: единый формат таблиц (02-TABLES
     const filters = w.find('[data-testid="calibration"] .app-table-filters')
     expect(filters.exists()).toBe(true)
     expect(filters.find('[data-testid="calibration-cycle-filter"]').exists()).toBe(true)
-    // форма создания (группа, ведущий, кнопка) — не фильтры, вне блока
-    expect(filters.find('button').exists()).toBe(false)
+    // форма создания (группа, ведущий, кнопка) — не фильтры, вне блока; в блоке —
+    // только дефолтная «Скачать таблицу» (у каждой таблицы, ui-rules-guard)
+    expect(filters.findAll('button').map((b) => b.attributes('data-testid'))).toEqual(['table-export'])
     expect(w.find('.head-actions button').exists()).toBe(true)
   })
 

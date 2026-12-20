@@ -7,15 +7,32 @@
          фильтры (плашки с числом, слот #quick) — вторым; счётчик строк — всегда; действия
          над таблицей (слот #actions, например «Обновить») — рядом со счётчиком: прибиты
          вместе с блоком, а не пропадают при прокрутке (заказчик 17.12) -->
-    <div v-if="$slots.filters || $slots.quick" ref="filtersEl" class="app-table-filters">
+    <!-- exportable: «Скачать таблицу» — у каждой таблицы (ui-rules-guard), даже без
+         блока фильтров — тогда он состоит из одной строки со счётчиком и выгрузкой -->
+    <div v-if="$slots.filters || $slots.quick || exportable" ref="filtersEl" class="app-table-filters">
       <div v-if="$slots.filters" class="app-table-row">
         <slot name="filters" />
-        <span v-if="!$slots.quick" class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
-        <slot v-if="!$slots.quick" name="actions" />
+        <template v-if="!$slots.quick">
+          <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+          <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
+                  severity="secondary" text :loading="exporting" data-testid="table-export"
+                  v-tooltip.top="exportTip" @click="exportCsv" />
+          <slot name="actions" />
+        </template>
       </div>
       <div v-if="$slots.quick" class="app-table-row">
         <slot name="quick" />
         <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+        <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
+                severity="secondary" text :loading="exporting" data-testid="table-export"
+                v-tooltip.top="exportTip" @click="exportCsv" />
+        <slot name="actions" />
+      </div>
+      <div v-if="!$slots.filters && !$slots.quick" class="app-table-row">
+        <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
+        <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
+                severity="secondary" text :loading="exporting" data-testid="table-export"
+                v-tooltip.top="exportTip" @click="exportCsv" />
         <slot name="actions" />
       </div>
     </div>
@@ -23,7 +40,8 @@
     <!-- пагинатор: авто-правило «строк больше rows»; lazy-таблица (страницы грузит
          сервер, total знает он) передаёт paginator явно — явное побеждает, иначе
          полная страница оставалась без пагинатора -->
-    <DataTable ref="dt" v-bind="$attrs" :value="value"
+    <!-- :scrollable после $attrs побеждает атрибут вызова: прокрутка внутри — по умолчанию -->
+    <DataTable ref="dt" v-bind="$attrs" :value="value" :scrollable="scrollableOn"
                :data-key="($attrs['data-key'] as string) || rowKey" :loading="loading"
                :paginator="($attrs.paginator as boolean | undefined) ?? value.length > rows"
                :rows="rows"
@@ -67,16 +85,21 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch } from 'vue'
+import type { VNode } from 'vue'
+import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
+import { localIsoDate } from '../domain/date'
+import { rowCell, saveBlob } from '../domain/importBatch'
 
 /**
  * Единственный системный компонент таблиц (docs/standards/02-TABLES.md).
  * Внутри — готовый PrimeVue DataTable; обёртка фиксирует поведение системы:
  * авто-пагинация (>rows — показ, ≤rows — скрыта), выбор по ключам (переживает
  * фильтр/страницу), блок фильтров со счётчиком (поля — слот #filters, быстрые
- * фильтры плашками — слот #quick), пустое состояние, loading, плавающая шапка.
+ * фильтры плашками — слот #quick), пустое состояние, loading, плавающая шапка,
+ * «Скачать таблицу» (CSV видимого набора; lazy-таблица — через loadAll целиком).
  * Колонки передаются слотом; сортировка —sortable у колонок; прочие пропсы
  * DataTable — через v-bind="$attrs".
  */
@@ -94,14 +117,19 @@ const props = withDefaults(defineProps<{
   selectable?: ((row: object) => boolean) | null
   /** строк под фильтром всего (lazy-таблица грузит страницу); без — число строк в таблице */
   total?: number | null
+  /** все строки под текущими фильтрами — для lazy-таблицы (страницы грузит сервер);
+   *  нет — lazy-таблица выгружает только загруженную страницу (имя файла с «-page») */
+  loadAll?: () => Promise<object[]>
+  /** скрыть дефолтную «Скачать таблицу» (таблица — виджет выбора без данных) */
+  exportable?: boolean
   /** плотные ячейки — для широких таблиц (много колонок в ширине панели на 1440):
    *  отступы ячеек меньше, данные и действия остаются на экране без прокрутки */
   compact?: boolean
   tableTestid?: string
 }>(), {
   rowKey: 'id', rows: 20, pageSizes: () => [20, 50, 100], loading: false,
-  emptyText: 'Нет данных', selectedKeys: null, selectable: null, total: null, compact: false,
-  tableTestid: 'app-table',
+  emptyText: 'Нет данных', selectedKeys: null, selectable: null, total: null,
+  exportable: true, compact: false, tableTestid: 'app-table',
 })
 
 defineEmits<{ (e: 'toggle-key', key: string): void; (e: 'toggle-all', checked: boolean): void }>()
@@ -136,21 +164,22 @@ watch(filtersEl, (el, prev) => {
 }, { flush: 'post' })
 onBeforeUnmount(() => resizeObserve.disconnect())
 
-// --- «течёт» со страницей: шапка прибита к странице. Таблица без своей прокрутки —
-// всегда; объявленная scrollable — пока вписывается в панель (замер: таблица шире
-// контейнера — прокрутка внутри, шапку прибивает уже нечего прибивать к странице);
-// со scroll-height — никогда: у неё свой вертикальный скролл, шапку прибивает PrimeVue ---
+// --- «течёт» со страницей: шапка прибита к странице. Прокрутка внутри — по умолчанию
+// у каждой таблицы (страница не должна распираться вбок): вписывается в панель (замер)
+// — течёт, шире панели — прокрутка внутри (шапку прибивает уже нечего прибивать к
+// странице); со scroll-height — никогда: у неё свой вертикальный скролл, шапку
+// прибивает PrimeVue. Выключение прокрутки — только явным :scrollable="false" ---
 const attrs = useAttrs()
 /** атрибут может прийти кебабом (шаблон) или верблюжьей (h () в тестах) */
 const hasAttr = (kebab: string, camel: string): boolean => kebab in attrs || camel in attrs
-const scrollable = hasAttr('scrollable', 'scrollable')
+const scrollableOn = computed(() => (attrs.scrollable ?? true) !== false)
 const wide = ref(false)
-const flows = computed(() => !hasAttr('scroll-height', 'scrollHeight') && (!scrollable || !wide.value))
+const flows = computed(() => !hasAttr('scroll-height', 'scrollHeight') && (!scrollableOn.value || !wide.value))
 
 const dt = ref<{ $el: HTMLElement | null } | null>(null)
 function measureWide() {
   const c = dt.value?.$el?.querySelector('.p-datatable-table-container')
-  wide.value = !!c && scrollable && c.scrollWidth > c.clientWidth + 1
+  wide.value = !!c && scrollableOn.value && c.scrollWidth > c.clientWidth + 1
 }
 const widthObserve = new ResizeObserver(measureWide)
 // панель меняет ширину — корень; содержимое шире — сама таблица
@@ -165,6 +194,53 @@ onMounted(() => nextTick(() => {
 }))
 watch(() => [props.value, props.loading], () => nextTick(measureWide))
 onBeforeUnmount(() => widthObserve.disconnect())
+
+// --- «Скачать таблицу» (ui-rules-guard): CSV видимого набора строк для Excel ---
+// сбой сборки/сохранения локального файла здесь не тостится: это не API-ошибка,
+// поверхность сбоя — ноль (строки и saveBlob), а тост уводил бы AppTable в зависимость
+// от сервиса тостов (ломает тесты без провайдера). Ошибка loadAll (API) уходит в
+// глобальный канал raise() как обычно
+const exporting = ref(false)
+const exportTip = computed(() => props.total != null && !props.loadAll
+  ? 'Выгрузить строки таблицы в CSV — выгружена только загруженная страница'
+  : 'Выгрузить строки таблицы в CSV')
+/** колонки выгрузки — из определений PrimeVue (dt.columns): колонки без header (выбор,
+ *  раскрытие) не выгружаются; у колонки без field значений нет — пустые ячейки.
+ *  shortcut: составная колонка с одним #body без field в CSV пуста — задавать field,
+ *  когда её содержимое нужно в выгрузке */
+function exportColumns(): { header: string; field: string }[] {
+  const cols: VNode[] = (dt.value as unknown as { columns?: VNode[] } | null)?.columns ?? []
+  const out: { header: string; field: string }[] = []
+  for (const col of cols) {
+    const p = (col.props ?? {}) as Record<string, unknown>
+    if (p.header == null) continue
+    out.push({ header: String(p.header), field: String(p.field ?? p.header) })
+  }
+  return out
+}
+/** ячейка как текст (rowCell — как в картах пакетов: массив « / », объект «ключ: значение»);
+ *  спецсимволы CSV — в кавычках с удвоением кавычек */
+function csvCell(value: unknown): string {
+  const text = rowCell(value)
+  return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+async function exportCsv() {
+  exporting.value = true
+  try {
+    const lazy = props.total != null
+    // lazy-таблица выгружает всё под фильтрами через loadAll
+    const rows = lazy && props.loadAll ? await props.loadAll() : props.value
+    const cols = exportColumns()
+    const csv = '\uFEFF' + [cols.map((c) => c.header),
+      ...rows.map((r) => cols.map((c) => csvCell((r as Record<string, unknown>)[c.field]))),
+    ].map((line) => line.join(';')).join('\r\n')
+    // только загруженная страница (lazy без loadAll) помечена в имени файла
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      `${props.tableTestid}${lazy && !props.loadAll ? '-page' : ''}-${localIsoDate(new Date())}.csv`)
+  } finally {
+    exporting.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -179,6 +255,11 @@ onBeforeUnmount(() => widthObserve.disconnect())
 .app-table-filters { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
   background: var(--t-surface-alt-2); border: 1px solid var(--t-border); border-radius: 10px; padding: 8px 10px;
   position: sticky; top: 0; z-index: 5; }
+/* страховка «таблица не распирает страницу» (ui-rules-guard): пока замер не перевернул
+   широкую таблицу в прокрутку внутри, её край обрезается по границе блока, а не толкает
+   страницу вбок. clip (не hidden) не создаёт скролл-контейнер — прибитые шапки и
+   закреплённые колонки остаются привязаны к странице */
+.app-table-flow { overflow-x: clip; }
 .app-table-flow :deep(.p-datatable > .p-datatable-table-container) { overflow: visible !important; }
 .app-table-flow :deep(.p-datatable-thead) {
   position: sticky; top: var(--filters-h, 0px); z-index: 2; }

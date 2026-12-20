@@ -5,9 +5,10 @@
        сужение состава и строковые/массовые действия — в самой таблице
        (change assessment-launch-linkage, tables-unified-format) -->
   <div class="launch-card" data-testid="launch-card">
-    <!-- «откуда ушёл — туда и пришёл»: из списка запусков — назад по истории, иначе — к списку -->
-    <Button icon="pi pi-arrow-left" text rounded size="small" class="back" aria-label="К запускам"
-            v-tooltip.top="'К запускам'" data-testid="launch-back" @click="back" />
+    <!-- «откуда ушёл — туда и пришёл»: из списка запусков — назад по истории, иначе — к списку;
+         стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
+    <Button icon="pi pi-arrow-left" label="К запускам" text rounded size="small" class="back"
+            aria-label="К запускам" v-tooltip.top="'К запускам'" data-testid="launch-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="launch-error">
       Запуск #{{ launchId }} не загрузился
     </Message>

@@ -8,6 +8,7 @@ import { login, USERS } from './helpers'
  *  - «Раздел — одна таблица»: две таблицы на одной странице — «дикая простыня»;
  *    вторая информация — вкладкой или отдельным разделом;
  *  - «Действия строки — значки»: в колонке «Действия» нет текста;
+ *  - «Скачать таблицу — у каждой таблицы»: у таблицы вне окон есть кнопка выгрузки;
  *  - «Кнопка „наверх“»: длинная страница возвращается к началу одной кнопкой.
  * Обходит маршруты под администратором; таблицы в окнах (диалоги, панели) не в счёт —
  * они телепортируются в body.
@@ -22,6 +23,7 @@ const SHOT_DIR = 'e2e/screenshots/ui-rules'
 const ROUTES = [
   '/dashboard', '/staff', '/notifications', '/errors', '/errors?tab=delivery',
   '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
+  '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
   '/admin/users', '/admin/rights', '/admin/org-scheme', '/admin/org-structure',
   '/admin/settings', '/admin/rules', '/admin/schemas', '/admin/types', '/admin/dictionaries',
   '/admin/schemas-coverage', '/admin/assessors', '/admin/reassessment',
@@ -68,13 +70,31 @@ async function actionTexts(page: Page): Promise<{ table: string; text: string }[
   })
 }
 
+/** таблица без видимой кнопки «Скачать таблицу» — нарушение: выгрузка есть у каждой
+ *  таблицы данных (ui-rules-guard); видимость — как у actionTexts (вкладки соседей) */
+async function missingExport(page: Page): Promise<{ table: string }[]> {
+  return page.evaluate(() => {
+    const out: { table: string }[] = []
+    for (const table of Array.from(document.querySelectorAll<HTMLElement>('main .p-datatable'))) {
+      // скрытая панель раздела (TabPanel соседа живёт в DOM) — не видна, не проверяется
+      if (table.offsetParent === null && getComputedStyle(table).position !== 'fixed') continue
+      const root = table.closest<HTMLElement>('.app-table')
+      if (!root?.querySelector('[data-testid="table-export"]')) {
+        out.push({ table: root?.getAttribute('data-testid') ?? table.className })
+      }
+    }
+    return out
+  })
+}
+
 test.describe('гон правил интерфейса (ui-rules-guard)', () => {
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
-  test('раздел — одна таблица; в колонке «Действия» — значки, не текст', async ({ page }) => {
+  test('раздел — одна таблица; в колонке «Действия» — значки; у каждой таблицы «Скачать таблицу»', async ({ page }) => {
     await login(page, USERS.admin)
     const manyTables: string[] = []
     const actionsText: Offence[] = []
+    const noExport: { route: string; table: string }[] = []
     let checked = 0
     for (const route of ROUTES) {
       await open(page, route)
@@ -83,19 +103,23 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       checked += count
       if (count > 1) manyTables.push(`${route}: ${count}`)
       for (const offence of await actionTexts(page)) actionsText.push({ route, ...offence })
+      for (const miss of await missingExport(page)) noExport.push({ route, ...miss })
     }
     expect(checked, 'гон обошёл таблицы').toBeGreaterThan(10)
     expect(manyTables, 'раздел — одна таблица (вторая информация — вкладкой или отдельным разделом)')
       .toEqual([])
     expect(actionsText, 'в колонке действий — значки, не текст').toEqual([])
+    expect(noExport, 'у каждой таблицы — «Скачать таблицу» (маршрут и таблица в списке)')
+      .toEqual([])
   })
 
   test('карточка пакета: на каждой вкладке одна таблица', async ({ page }) => {
     // маршруты с вкладками: открытая вкладка — одна таблица, остальные не собраны (lazy)
     await login(page, USERS.admin)
     await open(page, '/admin/incoming')
+    // список пакетов всегда непустой (пакеты собирает демо-сид); скип здесь — тихий no-op
     const link = page.locator('[data-testid^="incoming-open-"]').first()
-    test.skip((await link.count()) === 0, 'пакетов импорта нет — карточка не на чем открыть')
+    await link.waitFor()
     await link.click()
     const card = page.getByTestId('incoming-card')
     await card.waitFor()

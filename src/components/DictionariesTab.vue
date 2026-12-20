@@ -11,9 +11,10 @@
         </p>
       </div>
       <div v-else>
-        <Button icon="pi pi-arrow-left" text rounded size="small" aria-label="← Справочники"
-                v-tooltip.top="'Вернуться к списку справочников'" data-testid="dict-back"
-                @click="closeDict" />
+        <!-- стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
+        <Button icon="pi pi-arrow-left" label="К справочникам" text rounded size="small"
+                aria-label="К справочникам" v-tooltip.top="'Вернуться к списку справочников'"
+                data-testid="dict-back" @click="closeDict" />
         <h2 style="margin:2px 0 4px">{{ selected.title }} <Tag class="dict-code-tag" v-if="selected.code_managed" severity="secondary" value="в коде" v-tooltip.top="'Справочник зарегистрирован в коде константой: слаг изменить нельзя'" /></h2>
         <p class="muted small" style="margin:0">
           <code>{{ selected.slug }}</code><span v-if="selected.description"> — {{ selected.description }}</span>

@@ -361,23 +361,60 @@ describe('AppLayout: меню админки — группы в боковой 
     expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
   })
 
-  it('«Назад» — на последний маршрут вне админки (после рефреша — дашборд)', async () => {
+  it('«Назад» — на последний маршрут вне админки (после рефреша — дашборд); подпись называет цель', async () => {
     const w = mountLayout(['ROLE_U_SETTINGS'])
     await settle()
+    // подпись — место, куда ведёт (ui-rules-guard): после рефреша — дашборд
+    expect(w.find('[data-testid="admin-back"]').text()).toContain('На дашборд')
     await w.find('[data-testid="admin-back"]').trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
   })
 
-  it('«Назад» — по истории, если в админку пришли извне (откуда ушёл — туда и пришёл)', async () => {
+  it('«Назад» — по истории, если в админку пришли извне (откуда ушёл — туда и пришёл); подпись — по цели из истории', async () => {
     // цепочка «уведомление → карточка пакета → Назад» вела в список пакетов, а не назад
     // к уведомлению (заказчик 20.12)
     window.history.replaceState({ back: '/notifications' }, '')
     try {
       const w = mountLayout(['ROLE_U_SETTINGS'])
       await settle()
+      // подпись считается из реальной цели перехода (ui-rules-guard)
+      expect(w.find('[data-testid="admin-back"]').text()).toContain('К уведомлениям')
       await w.find('[data-testid="admin-back"]').trigger('click')
       expect(backMock).toHaveBeenCalledOnce()
       expect(pushMock).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '')
+    }
+  })
+
+  it('«Назад» — по истории и из другого раздела админки (журнал уведомлений → карточка пакета); подпись — тот раздел', async () => {
+    // с журналом уведомлений админки «Назад» уводил на дашборд: к журналу, откуда
+    // пришли, вёл только браузер (сцена заказчика 20.12, найдена после снятия скипа e2e)
+    routeState.params = { section: 'incoming' }
+    window.history.replaceState({ back: '/admin/notifications' }, '')
+    try {
+      const w = mountLayout(['ROLE_R_AUDIT', 'ROLE_R_DELIVERY_LOG'])
+      await settle()
+      expect(w.find('[data-testid="admin-back"]').text()).toContain('К журналу уведомлений')
+      await w.find('[data-testid="admin-back"]').trigger('click')
+      expect(backMock).toHaveBeenCalledOnce()
+      expect(pushMock).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '')
+    }
+  })
+
+  it('список → карточка одного раздела: «Назад» — из админки, к последнему маршруту вне её', async () => {
+    // карточке назад в список даёт её собственная кнопка; «Назад» админки — другое место
+    routeState.params = { section: 'incoming' }
+    window.history.replaceState({ back: '/admin/incoming' }, '')
+    try {
+      const w = mountLayout(['ROLE_R_AUDIT'])
+      await settle()
+      expect(w.find('[data-testid="admin-back"]').text()).toContain('На дашборд')
+      await w.find('[data-testid="admin-back"]').trigger('click')
+      expect(backMock).not.toHaveBeenCalled()
+      expect(pushMock).toHaveBeenCalledWith('/dashboard')
     } finally {
       window.history.replaceState({}, '')
     }

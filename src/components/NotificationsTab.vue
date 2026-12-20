@@ -17,6 +17,7 @@
     <AppTable :value="rows" :loading="loading" size="small" stripedRows scrollable
               table-testid="notifications" empty-text="Уведомлений по фильтру нет"
               lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
+              :load-all="loadAllRows"
               :first="(page - 1) * PAGE_SIZE"
               @page="onPage($event.page + 1)"
               removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
@@ -89,6 +90,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { deliveryApi } from '../api/endpoints'
 import type { NotificationRow } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useServerSort } from '../composables/useServerSort'
 
 const router = useRouter()
@@ -129,17 +131,22 @@ function open(n: NotificationRow) {
   if (n.url) void router.push(n.url)
 }
 
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return deliveryApi.notifications({
+    event: fKind.value || undefined,
+    user_id: fUser.value ?? undefined,
+    date_from: isoDate(period.value?.[0]),
+    date_to: isoDate(period.value?.[1]),
+    unread: unreadOnly.value || undefined,
+    page, page_size: PAGE_SIZE, ...sort.query(),
+  })
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await deliveryApi.notifications({
-      event: fKind.value || undefined,
-      user_id: fUser.value ?? undefined,
-      date_from: isoDate(period.value?.[0]),
-      date_to: isoDate(period.value?.[1]),
-      unread: unreadOnly.value || undefined,
-      page: page.value, page_size: PAGE_SIZE, ...sort.query(),
-    })
+    const res = await listPage(page.value)
     rows.value = res.items
     total.value = res.total
     counts.value = res.counts
@@ -147,6 +154,9 @@ async function load() {
     loading.value = false
   }
 }
+
+/** «Скачать таблицу»: все уведомления под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
 function reload() {
   page.value = 1

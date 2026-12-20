@@ -26,6 +26,7 @@ export const SECTION_LABELS: Record<string, string> = {
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
   'org-scheme': 'Схема оргструктуры', 'org-structure': 'Подразделения',
+  positions: 'Должности', amt: 'Должности АМТ',
   'schemas-coverage': 'Покрытие схем', assessors: 'Оценивающие',
   reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
   'state-machines': 'Схемы переходов',
@@ -34,6 +35,34 @@ export const SECTION_LABELS: Record<string, string> = {
   incoming: 'Пакеты импорта', 'hr-decisions': 'Решения по событиям',
   notifications: 'Журнал уведомлений', 'notification-kinds': 'Виды уведомлений',
   outbox: 'Лог рассылки',
+}
+
+/** подпись цели внутри админки для кнопок возврата («К …»; ui-rules-guard «Кнопка
+ *  „назад“ называет место») — дательный падеж вручную: «К » + название не склоняется
+ *  («К журнал уведомлений»). Ключи — те же, что SECTION_LABELS */
+export const SECTION_BACK_LABELS: Record<string, string> = {
+  users: 'К пользователям и ролям', rights: 'К правам доступа',
+  settings: 'К настройкам цикла', rules: 'К правилам повышений',
+  schemas: 'К матрицам компетенций', types: 'К типам компетенций', dictionaries: 'К справочникам',
+  'org-scheme': 'К схеме оргструктуры', 'org-structure': 'К подразделениям',
+  positions: 'К должностям', amt: 'К должностям АМТ',
+  'schemas-coverage': 'К покрытию схем', assessors: 'К оценивающим',
+  reassessment: 'К запускам', 'assessment-sessions': 'К ассесмент-сессиям', assignments: 'К заданиям',
+  'state-machines': 'К схемам переходов',
+  'transitions-journal': 'К журналу переходов',
+  activity: 'К действиям пользователей', audit: 'К аудиту изменений',
+  incoming: 'К пакетам импорта', 'hr-decisions': 'К решениям по событиям',
+  notifications: 'К журналу уведомлений', 'notification-kinds': 'К видам уведомлений',
+  outbox: 'К логу рассылки',
+}
+
+/** раздел админки по адресу — второй сегмент пути (/admin/<section>[/…]) */
+export const adminSectionOf = (path: string) => path.match(/^\/admin\/([^/?#]+)/)?.[1]
+
+/** подпись возврата для адреса внутри админки; адрес вне админки — null */
+export function adminBackLabel(path: string): string | null {
+  const key = adminSectionOf(path)
+  return key ? SECTION_BACK_LABELS[key] ?? null : null
 }
 
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
@@ -45,7 +74,11 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     sections: [section('users', 'Пользователи и роли', 'ROLE_R_USERS'),
       section('rights', 'Права доступа', 'ROLE_U_SETTINGS'),
       section('org-scheme', 'Схема оргструктуры', 'ROLE_U_SETTINGS'),
-      section('org-structure', 'Подразделения', 'ROLE_U_SETTINGS')] },
+      section('org-structure', 'Подразделения', 'ROLE_U_SETTINGS'),
+      // справочники должностей (change position-dictionaries): внутренние должности
+      // со ставками и должности АМТ — пополняет то же право, что импорт
+      section('positions', 'Должности', 'ROLE_C_IMPORT'),
+      section('amt', 'Должности АМТ', 'ROLE_C_IMPORT')] },
   { key: 'cycle', title: 'Цикл ревью', icon: 'pi pi-cog',
     sections: [section('settings', 'Настройки цикла', 'ROLE_U_SETTINGS'),
       section('rules', 'Правила повышений', 'ROLE_U_SETTINGS')] },

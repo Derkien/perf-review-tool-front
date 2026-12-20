@@ -15,6 +15,7 @@
     </div>
     <AppTable :value="items" size="small" :loading="loading" table-testid="assessors-table"
               lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
+              :load-all="loadAllRows"
               :first="(page - 1) * PAGE_SIZE" scrollable empty-text="Назначений нет"
               removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
               @page="onPage($event.page + 1)" @sort="sort.onSort">
@@ -101,6 +102,7 @@ import Column from 'primevue/column'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { adminAssessorsApi, type AssessorAssignmentRow } from '../api/endpoints'
+import { fetchAll } from '../domain/fetchAll'
 import { useServerSort } from '../composables/useServerSort'
 import { roleLabel } from '../domain/roles'
 
@@ -174,17 +176,22 @@ function setOpen(value: boolean) {
   reload()
 }
 
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+function listPage(page: number) {
+  return adminAssessorsApi.registry({
+    employee_id: fEmployee.value || undefined,
+    matrix_id: fMatrix.value || undefined,
+    status: fStatus.value || undefined,
+    open_sessions: fOpen.value || undefined,
+    page, page_size: PAGE_SIZE,
+    ...sort.query(),
+  })
+}
+
 async function load() {
   loading.value = true
   try {
-    const res = await adminAssessorsApi.registry({
-      employee_id: fEmployee.value || undefined,
-      matrix_id: fMatrix.value || undefined,
-      status: fStatus.value || undefined,
-      open_sessions: fOpen.value || undefined,
-      page: page.value, page_size: PAGE_SIZE,
-      ...sort.query(),
-    })
+    const res = await listPage(page.value)
     items.value = res.items
     total.value = res.total
     counts.value = res.counts
@@ -197,6 +204,9 @@ async function load() {
     loading.value = false
   }
 }
+
+/** «Скачать таблицу»: все назначения под фильтрами, страница за страницей */
+const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
 /** действие строки — реестр этой версии на нужном типе: карточка матрицы открывает
  *  диалог ответственных по ?registry=<версия>&type=<тип> и расходует параметры */

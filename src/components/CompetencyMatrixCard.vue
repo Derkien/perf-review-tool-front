@@ -4,9 +4,10 @@
        аналогии с запусками). Версии пары — таблицей (активная первой); пункты
        версии и реестр ответственных — действиями, строка кнопкой не является -->
   <div class="matrix-card" data-testid="matrix-card">
-    <!-- «откуда ушёл — туда и пришёл»: из реестра — назад по истории, иначе — к реестру -->
-    <Button icon="pi pi-arrow-left" text rounded size="small" class="back" aria-label="К матрицам"
-            v-tooltip.top="'К матрицам'" data-testid="matrix-back" @click="back" />
+    <!-- «откуда ушёл — туда и пришёл»: из реестра — назад по истории, иначе — к реестру;
+         стрелка с подписью (openspec ui-rules-guard): возврат называет место, куда ведёт -->
+    <Button icon="pi pi-arrow-left" label="К матрицам" text rounded size="small" class="back"
+            aria-label="К матрицам" v-tooltip.top="'К матрицам'" data-testid="matrix-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="matrix-error">
       Матрица #{{ matrixId }} не найдена — вернитесь к реестру матриц.
     </Message>

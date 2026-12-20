@@ -32,8 +32,12 @@ tr.row-attention > td { background: var(--t-warn-tint); }
 /* журнал — единый паттерн (02-TABLES §«Журналы»): панель с шапкой — название слева,
    действие справа в том же ряду, описание под названием; ниже — таблица */
 .journal + .journal { margin-top: 18px; }
-.journal-head { display: flex; align-items: flex-start; justify-content: space-between;
+.journal-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
   gap: 12px; margin-bottom: 8px; }
+/* действие справа — одним рядом: сжимается длинное описание, а не подпись кнопки
+   (кадр e2e 20.12: «Добавить / ставку» в две строки); на узком экране действие —
+   следующей строкой */
+.journal-head > :not(:first-child) { flex-shrink: 0; white-space: nowrap; }
 .journal-title { margin: 0; }
 .journal-note { margin: 2px 0 0; }
 /* попап у значка схем стейт-машин (схема цикла, графики машин): попап свой,

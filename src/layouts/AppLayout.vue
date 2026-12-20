@@ -8,7 +8,7 @@
            настроек Jira / Ant Design Pro: группы раскрываются, текущий пункт подсвечен) -->
       <nav v-if="inAdmin" ref="adminNav" class="menu admin-menu" data-testid="admin-menu" aria-label="Разделы админки">
         <button type="button" class="menu-back" data-testid="admin-back" @click="leaveAdmin">
-          <i class="pi pi-arrow-left" /> Назад
+          <i class="pi pi-arrow-left" /> {{ backLabel }}
         </button>
         <div class="menu-caption">Админ</div>
         <PanelMenu :model="adminMenu" v-model:expanded-keys="adminExpanded" class="admin-nav" />
@@ -86,8 +86,9 @@ import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
 import ScrollTop from 'primevue/scrolltop'
 import { useAuth } from '../stores/auth'
-import { useAdminMenu } from './adminMenu'
+import { adminBackLabel, adminSectionOf, SECTION_LABELS, useAdminMenu } from './adminMenu'
 import { menuCounters, visibleMenu } from './mainMenu'
+import { backLabelForPath, titleForPath } from './routeTitles'
 import { getErrorLog } from '../api/errors'
 import { notificationsApi } from '../api/endpoints'
 import AppConfirmDialog from '../components/AppConfirmDialog.vue'
@@ -176,17 +177,42 @@ watch(adminSection, async (sec) => {
   adminNav.value?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
 }, { immediate: true })
 const adminNav = ref<HTMLElement | null>(null)
-// «Назад» — по истории, если в админку пришли из раздела вне её (уведомление, карточка
-// сотрудника): возвращаемся туда, откуда ушли. Внутри админки истории под ней нет —
-// последний маршрут вне админки (после рефреша — дашборд)
-let lastMainPath = '/dashboard'
-watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath = p })
+// «Назад» — по истории, если в раздел пришли из другого места (откуда ушёл — туда и
+// пришёл): вне админки (уведомление, карточка сотрудника) или другой раздел админки
+// (журнал уведомлений → карточка пакета). Предыдущая запись — тот же раздел (список →
+// карточка) или истории нет (прямая ссылка, рефреш) — последний маршрут вне админки
+// (после рефреша — дашборд)
+const lastMainPath = ref('/dashboard')
+watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath.value = p })
+/** предыдущая запись истории — другое место, откуда пришли в текущий раздел */
+function cameFromElsewhere(back: string) {
+  if (!back) return false
+  const section = adminSectionOf(back)
+  return section === undefined || section !== route.params.section
+}
 function leaveAdmin() {
   closeMenu()
-  const back = String(window.history.state?.back ?? '')
-  if (back && !back.startsWith('/admin')) router.back()
-  else void router.push(lastMainPath)
+  if (cameFromElsewhere(String(window.history.state?.back ?? ''))) router.back()
+  else void router.push(lastMainPath.value)
 }
+// подпись «Назад» называет место, куда ведёт (openspec ui-rules-guard): цель — та же,
+// что выберет leaveAdmin — запись истории (раздел вне админки или раздел админки своим
+// названием) или последний маршрут вне её
+const backLabel = computed(() => {
+  // зависит и от раздела: при переходе между разделами админки цель из истории меняется
+  void route.params.section
+  const back = String(window.history.state?.back ?? '')
+  const target = cameFromElsewhere(back) ? back : lastMainPath.value
+  return backLabelForPath(target) ?? adminBackLabel(target) ?? 'На дашборд'
+})
+// заголовок вкладки браузера называет раздел — дешёвая ориентация во вкладках;
+// админка — названием своего раздела
+watch(() => route.path, (p) => {
+  const title = p.startsWith('/admin')
+    ? SECTION_LABELS[adminSection.value] ?? 'Админ'
+    : titleForPath(p)
+  document.title = title ? `${title} — Perf Review Tool` : 'Perf Review Tool'
+}, { immediate: true })
 
 async function refreshUnread() {
   if (!auth.isAuthed) return
