@@ -144,7 +144,9 @@ vi.mock('../src/api/endpoints', () => ({
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
   },
   reassessmentApi: { launches: vi.fn(async () => []) },
-  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),
+    orgLevels: vi.fn(async () => []) },
+  hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },
   // раздел «Уведомления» и фильтр вида журнала (notifications-admin-registry)
   deliveryApi: {
     outbox: vi.fn(async () => ({ total: 0, items: [] })),
@@ -249,7 +251,8 @@ describe('меню: шестая группа «Стейт-машины» — д
     const w = mountLayout(ALL_PERMS)
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
-    expect(titles).toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
+    expect(titles).toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль',
+                            'Уведомления'])
     const items = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
     const from = items.indexOf('Журнал переходов')
     // журнал — отдельной страницей, схемы — отдельной (заказчик 17.12); машин в меню нет

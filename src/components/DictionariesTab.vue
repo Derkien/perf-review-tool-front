@@ -47,67 +47,59 @@
       </FileControls>
     </div>
 
-    <!-- список справочников; поиск — в блоке фильтров таблицы, глобально —
-         по значениям всех справочников -->
+    <!-- список справочников; поиск — в блоке фильтров таблицы. С запросом та же таблица
+         показывает совпадения и по справочникам, и по значениям всех справочников
+         (колонка «Тип») — один раздел, одна таблица (заказчик 20.12) -->
     <template v-if="!selected">
-      <AppTable :value="filteredDictionaries" size="small" data-testid="dict-list-table"
-                style="max-width: 860px">
+      <AppTable :value="listRows" size="small" row-key="key" data-testid="dict-list-table"
+                style="max-width: 860px" :empty-text="searching ? 'Ничего не найдено' : 'Нет данных'">
         <template #filters>
           <span class="f-search">
             <i class="pi pi-search" />
             <InputText v-model="search" size="small" class="w100" data-testid="dict-search-input"
                        placeholder="Поиск по справочникам и всем значениям (название / слаг)" />
           </span>
-          <span v-if="globalMatches.length" class="muted small">
+          <span v-if="searching && globalMatches.length" class="muted small">
             Найдено значений во всех справочниках: {{ globalMatches.length }}
           </span>
         </template>
-        <Column field="slug" header="Слаг" sortable sort-field="slug">
-          <template #body="{ data: d }"><code>{{ d.slug }}</code></template>
+        <Column v-if="searching" field="kind" header="Тип" style="width: 130px">
+          <template #body="{ data: r }">
+            <Tag :value="r.kind === 'dict' ? 'Справочник' : 'Значение'"
+                 :severity="r.kind === 'dict' ? 'secondary' : 'info'"
+                 :data-testid="`dict-row-${r.kind}`" />
+          </template>
         </Column>
         <!-- «в коде» — влита в название: безымянных колонок нет -->
-        <Column field="title" header="Название" sortable sort-field="title">
-          <template #body="{ data: d }">
-            {{ d.title }}
-            <Tag v-if="d.code_managed" severity="secondary" value="в коде"
+        <Column field="name" header="Название" sortable>
+          <template #body="{ data: r }">
+            <b>{{ r.name }}</b>
+            <Tag v-if="r.codeManaged" severity="secondary" value="в коде"
                  v-tooltip.top="'Слаг справочника и слаги значений используются системой — изменение недоступно'" />
           </template>
         </Column>
-        <Column field="items_count" header="Значений" sortable />
+        <Column field="slug" header="Слаг" sortable>
+          <template #body="{ data: r }"><code>{{ r.slug }}</code></template>
+        </Column>
+        <Column v-if="!searching" field="count" header="Значений" sortable />
+        <Column v-else field="where" header="Где" sortable />
         <Column header="Действия">
-          <template #body="{ data: d }">
-            <Button icon="pi pi-list" text rounded size="small" aria-label="Значения"
-                    v-tooltip.top="'Открыть значения справочника'"
-                    :data-testid="`dict-open-${d.slug}`" @click.stop="openDict({ data: d })" />
-            <Button icon="pi pi-pencil" text rounded size="small" aria-label="Править"
-                    v-tooltip.top="'Править справочник'"
-                    :data-testid="`dict-edit-${d.slug}`" @click.stop="openDictEdit(d)" />
+          <template #body="{ data: r }">
+            <template v-if="r.kind === 'dict'">
+              <Button icon="pi pi-list" text rounded size="small" aria-label="Значения"
+                      v-tooltip.top="'Открыть значения справочника'"
+                      :data-testid="`dict-open-${r.slug}`" @click.stop="openDict({ data: r.dict })" />
+              <Button icon="pi pi-pencil" text rounded size="small" aria-label="Править"
+                      v-tooltip.top="'Править справочник'"
+                      :data-testid="`dict-edit-${r.slug}`" @click.stop="openDictEdit(r.dict)" />
+            </template>
+            <Button v-else icon="pi pi-arrow-up-left" text rounded size="small"
+                    aria-label="К справочнику"
+                    v-tooltip.top="`Открыть справочник «${r.dictSlug}»`"
+                    :data-testid="`dict-goto-${r.slug}`" @click.stop="gotoDict(r.dictSlug)" />
           </template>
         </Column>
       </AppTable>
-
-      <!-- глобальный поиск по значениям всех справочников -->
-      <template v-if="search.trim() && globalMatches.length">
-        <h4 style="margin:16px 0 4px">Значения всех справочников</h4>
-        <AppTable :value="globalMatches" size="small" data-testid="dict-global-results"
-                  style="max-width: 860px">
-          <Column field="value" header="Значение" sortable sort-field="value">
-            <template #body="{ data: it }"><b>{{ it.value }}</b></template>
-          </Column>
-          <Column field="slug" header="Слаг" sortable sort-field="slug">
-            <template #body="{ data: it }"><code>{{ it.slug }}</code></template>
-          </Column>
-          <Column field="dictTitle" header="Справочник" sortable />
-          <Column header="Действия">
-            <template #body="{ data: it }">
-              <Button icon="pi pi-arrow-up-left" text rounded size="small"
-                      aria-label="К справочнику"
-                      v-tooltip.top="`Открыть справочник «${it.dictSlug}»`"
-                      :data-testid="`dict-goto-${it.slug}`" @click.stop="gotoDict(it.dictSlug)" />
-            </template>
-          </Column>
-        </AppTable>
-      </template>
       <p class="muted small">
         Справочники только растут: переименование значения и удаление недоступны — история
         версий схем и разметки ссылается на строки. Слаги могут использоваться в коде:
@@ -359,6 +351,24 @@ const globalMatches = computed(() => {
   return globalItems.value.filter((it) =>
     it.value.toLowerCase().includes(q) || it.slug.toLowerCase().includes(q)
     || it.title.toLowerCase().includes(q)).slice(0, 50)
+})
+
+/** строка списка: справочник — всегда; с поисковым запросом к нему добавляются
+ *  совпадения по значениям всех справочников (одна таблица вместо второй с результатами) */
+type ListRow =
+  | { key: string; kind: 'dict'; name: string; slug: string; codeManaged: boolean; count: number; where: string; dict: DictionaryRow }
+  | { key: string; kind: 'value'; name: string; slug: string; codeManaged: boolean; count: number; where: string; dictSlug: string }
+const searching = computed(() => !!search.value.trim())
+const listRows = computed<ListRow[]>(() => {
+  const dicts: ListRow[] = filteredDictionaries.value.map((d) => ({
+    key: `dict:${d.slug}`, kind: 'dict', name: d.title, slug: d.slug, codeManaged: d.code_managed,
+    count: d.items_count, where: '', dict: d,
+  }))
+  if (!searching.value) return dicts
+  return [...dicts, ...globalMatches.value.map((it): ListRow => ({
+    key: `value:${it.dictSlug}:${it.id}`, kind: 'value', name: it.value, slug: it.slug,
+    codeManaged: false, count: 0, where: it.dictTitle, dictSlug: it.dictSlug,
+  }))]
 })
 
 function dictTitle(slug: string): string {

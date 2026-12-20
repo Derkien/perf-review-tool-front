@@ -5,7 +5,9 @@
        сужение состава и строковые/массовые действия — в самой таблице
        (change assessment-launch-linkage, tables-unified-format) -->
   <div class="launch-card" data-testid="launch-card">
-    <router-link to="/admin/reassessment" class="ulink back" data-testid="launch-back">← К запускам</router-link>
+    <!-- «откуда ушёл — туда и пришёл»: из списка запусков — назад по истории, иначе — к списку -->
+    <Button icon="pi pi-arrow-left" text rounded size="small" class="back" aria-label="К запускам"
+            v-tooltip.top="'К запускам'" data-testid="launch-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="launch-error">
       Запуск #{{ launchId }} не загрузился
     </Message>
@@ -79,6 +81,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useBack } from '../composables/useBack'
 import { staffDetails } from '../domain/confirmDetails'
 import { useAuth } from '../stores/auth'
 import {
@@ -88,6 +91,7 @@ import {
 const props = defineProps<{ launchId: number }>()
 
 const router = useRouter()
+const back = useBack('/admin/reassessment')
 const toast = useToast()
 const confirmDialog = useAppConfirm()
 const auth = useAuth()

@@ -39,6 +39,31 @@ export class AdminRightsPage extends AdminPage {
     await this.rightsPanel.getByTestId('filter-rights-q').fill(text)
   }
 
+  /** Вкладка раздела каталога (метка группы; пробелы в testid — дефисы). */
+  tab(group: string): Locator {
+    return this.rightsPanel.getByTestId(`rights-tab-${group.replaceAll(' ', '-')}`)
+  }
+
+  /** Метки раздела у строк глобального поиска. */
+  rowGroups(): Locator {
+    return this.rightsPanel.getByTestId('rights-row-group')
+  }
+
+  /** Значок «право без ролей» у строки. */
+  permWarn(code: string): Locator {
+    return this.rightsPanel.getByTestId(`rights-perm-warn-${code}`)
+  }
+
+  /** Значок «роль без пользователей» в заголовке колонки. */
+  roleWarn(role: string): Locator {
+    return this.rightsPanel.getByTestId(`rights-role-warn-${role}`)
+  }
+
+  /** Плашка «Только проблемы» (сводка числом и фильтр). */
+  problemsChip(): Locator {
+    return this.rightsPanel.getByTestId('rights-chip-problems')
+  }
+
   /** Черновой трей (виден только при изменениях). */
   tray(): Locator {
     return this.rightsPanel.getByTestId('rights-tray')

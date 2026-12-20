@@ -126,7 +126,10 @@ vi.mock('../src/api/endpoints', () => ({
       { id: 6, full_name: 'Сидоров С.С.', functional_group: 'frontend' },
     ]),
     orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Платформа', kind: 'dept', path: 'Платформа' }]),
+    orgLevels: vi.fn(async () => []),
   },
+  // режимы мест смонтированы вместе со страницей (настройки)
+  hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },
   adminApi: {
     users: vi.fn(async () => []),
     settings: vi.fn(async () => ({ org_levels: ['Отдел', 'Команда'],

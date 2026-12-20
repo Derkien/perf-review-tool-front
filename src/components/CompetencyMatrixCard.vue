@@ -4,7 +4,9 @@
        аналогии с запусками). Версии пары — таблицей (активная первой); пункты
        версии и реестр ответственных — действиями, строка кнопкой не является -->
   <div class="matrix-card" data-testid="matrix-card">
-    <router-link to="/admin/schemas" class="ulink back" data-testid="matrix-back">← К матрицам</router-link>
+    <!-- «откуда ушёл — туда и пришёл»: из реестра — назад по истории, иначе — к реестру -->
+    <Button icon="pi pi-arrow-left" text rounded size="small" class="back" aria-label="К матрицам"
+            v-tooltip.top="'К матрицам'" data-testid="matrix-back" @click="back" />
     <Message v-if="failed" severity="error" :closable="false" data-testid="matrix-error">
       Матрица #{{ matrixId }} не найдена — вернитесь к реестру матриц.
     </Message>
@@ -377,10 +379,11 @@
                    способному: деактивированному и без права восстановление
                    недоступно (409) — неприменимое действие не показываем -->
               <Button v-if="!assessorsReadonly && a.restorable && !a.needs_replacement && !a.no_right"
-                      :label="`Вернуть подтверждения · ${a.restorable}`" text rounded size="small"
-                      severity="help" :disabled="assessorsBusy"
+                      icon="pi pi-undo" text rounded size="small" severity="help"
+                      :disabled="assessorsBusy"
+                      :aria-label="`Вернуть подтверждения: ${a.restorable}`"
                       :data-testid="`assessor-restore-${a.employee_id}`"
-                      v-tooltip.top="'Его исключали из оценки: стороны, которые с тех пор никто не менял, снова будут подтверждены им — с прежней датой'"
+                      v-tooltip.top="`Вернуть подтверждения · ${a.restorable}: его исключали из оценки — стороны, которые с тех пор никто не менял, снова будут подтверждены им (с прежней датой)`"
                       @click="restoreAssessorRow(a)" />
             </template>
           </Column>
@@ -425,6 +428,7 @@ import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { roleLabel } from '../domain/roles'
 import { useAppConfirm, type ConfirmOptions } from '../composables/useAppConfirm'
+import { useBack } from '../composables/useBack'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { useAuth } from '../stores/auth'
 import { sessionsWord, sidesWord } from '../domain/plural'
@@ -438,6 +442,7 @@ const confirmDialog = useAppConfirm()
 const { open: openTransitions } = useEntityTransitions()
 const route = useRoute()
 const router = useRouter()
+const back = useBack('/admin/schemas')
 const auth = useAuth()
 
 const CHECK_LABELS: Record<string, string> = {

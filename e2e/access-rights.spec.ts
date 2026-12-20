@@ -5,9 +5,11 @@ import { AdminRightsPage } from './pages/AdminRightsPage'
 
 /**
  * Права доступа и смена роли (change access-rights-matrix):
- * 1. Матрица «право × роль» — названия вместо кодов; снятие базового права
- *    сотруднику с одним сохранением полным словарём; сотрудник теряет «Сотрудников»
- *    (403 на кадровый справочник), возврат права — 200.
+ * 1. Матрица «право × роль» — названия вместо кодов; вкладки-разделы с адресом
+ *    ?group=… (переживает рефреш), глобальный поиск по всем разделам с меткой
+ *    раздела, сводка «Только проблемы»; снятие базового права сотруднику с одним
+ *    сохранением полным словарём; сотрудник теряет «Сотрудников» (403 на кадровый
+ *    справочник), возврат права — 200.
  * 2. «Пользователи и роли» — смена роли через окно последствий: остатки на человеке
  *    до применения, после — «Что осталось решить»; мир — сидовый реестр без правок,
  *    роли возвращаются в finally.
@@ -18,7 +20,7 @@ const SHOTS = 'e2e/screenshots/access-rights'
 type Catalog = {
   roles: { code: string; users_count: number }[]
   superuser_role: string
-  permissions: { code: string; title: string; base: Record<string, boolean>;
+  permissions: { code: string; title: string; group: string; base: Record<string, boolean>;
                  effective: Record<string, boolean> }[]
   matrix: Record<string, Record<string, boolean>>
 }
@@ -38,6 +40,27 @@ test('матрица прав: снятие базового права — PUT 
   await expect(rights.matrix).toContainText('Список сотрудников')
   await expect(rights.matrix).not.toContainText('ROLE_R_')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-matrix.png`, fullPage: true })
+
+  // валидатор на виду: сводка-плашка «Только проблемы» с числом
+  await expect(rights.problemsChip()).toBeVisible()
+
+  // вкладки-разделы: клик — раздел в адресе; рефреш вкладку сохраняет
+  const firstGroup = staffPermission.group
+  const other = catalog.permissions.find((p) => p.group !== firstGroup)!
+  expect(other, 'в каталоге прав не одна группа').toBeTruthy()
+  await rights.tab(other.group).click()
+  await expect(page).toHaveURL(/group=/)
+  await expect(rights.matrix).toContainText(other.title)
+  await page.reload()
+  await expect(rights.matrix).toContainText(other.title)
+  await rights.tab(firstGroup).click()
+  await expect(rights.matrix).toContainText('Список сотрудников')
+
+  // глобальный поиск: право другого раздела найдено с этой вкладки — с меткой раздела
+  await rights.search(other.title)
+  await expect(rights.rowGroups().filter({ hasText: other.group })).toBeVisible()
+  await expect(rights.matrix).toContainText(other.title)
+  await rights.search('')
 
   // у роли «Сотрудник» выключить базовое «Список сотрудников» → трей «Изменения: 1»
   await rights.cell('employee', 'ROLE_R_STAFF').click()

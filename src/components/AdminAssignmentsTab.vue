@@ -130,10 +130,11 @@
         <AssignmentRowActions :assignment="a" @cancel="cancelOne(a)" @remind="remindOne(a)"
                               @force-close="(m) => forceClose(a, m)" />
         <!-- история задания — окном переходов, реестр не уводит (D20); за правом ROLE_R_AUDIT.
-             Колонка узкая (ширина таблицей не применяется): ссылка — своей строкой, без переносов -->
-        <EntityTransitionsLink class="row-transitions" label="· Переходы →"
-                               :testid="`assignment-transitions-link-${a.id}`"
-                               :to="{ entityType: 'assignment', entityId: a.id }" />
+             Действие строки — значком (заказчик 20.12) -->
+        <Button v-if="auth.can('ROLE_R_AUDIT')" icon="pi pi-share-alt" text rounded size="small"
+                severity="secondary" aria-label="Переходы" v-tooltip.top="'История задания — переходы'"
+                :data-testid="`assignment-transitions-link-${a.id}`"
+                @click="openTransitions({ entityType: 'assignment', entityId: a.id })" />
       </template>
     </Column>
   </AppTable>
@@ -170,13 +171,14 @@ import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from './AssignmentGuide.vue'
 import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
-import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useEntityTransitions } from '../composables/useEntityTransitions'
 import { staffDetails } from '../domain/confirmDetails'
 import { useServerSort } from '../composables/useServerSort'
 import { LAUNCH_KIND_LABELS } from '../domain/assessment'
+import { useAuth } from '../stores/auth'
 
 /** В карточке запуска таблица встроена составом запуска оценки коллег: запуск
  *  задаёт карточка, заголовки называют «кто кого оценивает» (change assessment-launch-linkage) */
@@ -186,6 +188,8 @@ const router = useRouter()
 const route = useRoute()
 const toast = useToast()
 const confirmDialog = useAppConfirm()
+const auth = useAuth()
+const { open: openTransitions } = useEntityTransitions()
 
 const KIND_OPTIONS = [
   { label: 'Самооценка компетенций', value: 'competency-self' },
@@ -485,5 +489,4 @@ onMounted(() => {
 .mass-note { font-size: 0.8rem; opacity: 0.85; margin-right: 4px; }
 .ulink { color: var(--t-primary); cursor: pointer; }
 .ulink:hover { text-decoration: underline; }
-.row-transitions { display: block; white-space: nowrap; margin-top: 2px; }
 </style>

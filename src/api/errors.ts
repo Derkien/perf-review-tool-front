@@ -1,4 +1,4 @@
-/** Ошибки API и журнал ошибок сессии (для кнопки «Копировать всё» в топбаре).
+/** Ошибки API и журнал ошибок (кнопка «Журнал ошибок» в шапке → раздел /errors).
  *  Работает и с контрактным клиентом (ApiError), и с нативными ошибками fetch. */
 
 export class ApiError extends Error {
@@ -19,7 +19,9 @@ export class ApiError extends Error {
   }
 }
 
-// Журнал ошибок сессии: с контекстом (для копирования в поддержку/дебаг)
+// Журнал ошибок: с контекстом (для копирования в поддержку/дебаг).
+// PII-правило: путь, статус, код, сообщение — токены и персональные данные не пишутся
+// (токен живёт в заголовке запроса, сюда не попадает; user_id — обезличенный идентификатор).
 export interface ErrorEntry {
   at: string
   kind: 'api' | 'render' | 'unhandled'
@@ -32,25 +34,92 @@ export interface ErrorEntry {
   route?: string
   context?: Record<string, unknown>
 }
-const errorLog: ErrorEntry[] = []
+
+/** Хранение — localStorage (change error-journal, приёмка 20.12): записи переживают
+ *  обновление страницы, живут 48 часов, не больше 500 последних, ключ — по пользователю
+ *  (localStorage['me'].id): журнал одного пользователя не виден другому. Недоступный
+ *  localStorage приложение не роняет — записи живут только в памяти до обновления. */
+const MAX_ENTRIES = 500
+const TTL_MS = 48 * 60 * 60 * 1000
+
+/** идентификатор пользователя из хранилища входа; недоступный localStorage не бросает */
+function currentUserId(): number | undefined {
+  try {
+    return JSON.parse(localStorage.getItem('me') || 'null')?.id
+  } catch { return undefined }
+}
+
+function storageKey(): string {
+  const id = currentUserId()
+  return id === undefined || id === null ? 'prtool:error-log' : `prtool:error-log:${id}`
+}
+
+/** протухшие (старше 48 часов) и записи сверх 500 последних — долой */
+function purge(entries: ErrorEntry[]): ErrorEntry[] {
+  const staleBefore = Date.now() - TTL_MS
+  return entries
+    .filter((e) => Date.parse(e.at) > staleBefore)
+    .slice(0, MAX_ENTRIES)
+}
+
+function readStorage(): ErrorEntry[] {
+  try {
+    const raw = localStorage.getItem(storageKey())
+    return raw ? JSON.parse(raw) as ErrorEntry[] : []
+  } catch { /* недоступный localStorage или битый JSON — журнал пуст */ return [] }
+}
+
+function writeStorage(entries: ErrorEntry[]) {
+  try {
+    localStorage.setItem(storageKey(), JSON.stringify(entries))
+  } catch { /* недоступный localStorage — не пишем, не роняем */ }
+}
+
+let errorLog: ErrorEntry[] = readStorage()
+let loadedKey = storageKey()
+
+/** вход под другим пользователем без перезагрузки страницы — журнал другого не показываем */
+function ensureUser() {
+  const key = storageKey()
+  if (key !== loadedKey) {
+    loadedKey = key
+    errorLog = readStorage()
+  }
+}
 
 export function logError(entry: Omit<ErrorEntry, 'at'>) {
-  const me = localStorage.getItem('me')
+  ensureUser()
   const full: ErrorEntry = {
     at: new Date().toISOString(),
-    user_id: me ? JSON.parse(me)?.id : undefined,
+    user_id: currentUserId(),
     route: location.hash,
     ...entry,
   }
-  errorLog.unshift(full)
-  if (errorLog.length > 50) errorLog.pop()
+  errorLog = purge([full, ...errorLog])
+  writeStorage(errorLog)
   window.dispatchEvent(new CustomEvent('prtool:error-logged', { detail: full }))
   // контекст в консоль — корсмы для кибаны/сентри при подключении
   console.error('[prtool-error]', JSON.stringify(full))
 }
 
 export function getErrorLog(): ErrorEntry[] {
+  ensureUser()
+  const fresh = purge(errorLog)
+  if (fresh.length !== errorLog.length) {
+    errorLog = fresh
+    writeStorage(fresh) // протухшие вычищаются и из хранилища, не только с экрана
+  }
   return errorLog
+}
+
+export function clearErrorLog() {
+  ensureUser()
+  errorLog = []
+  try {
+    localStorage.removeItem(storageKey())
+  } catch { /* недоступный localStorage */ }
+  // счётчик шапки и раздел слушают то же событие, что при новой записи
+  window.dispatchEvent(new CustomEvent('prtool:error-logged'))
 }
 
 export function notifyApiError(message: string, url?: string, status?: number) {

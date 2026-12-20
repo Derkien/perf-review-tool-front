@@ -25,24 +25,27 @@ export const SECTION_LABELS: Record<string, string> = {
   users: 'Пользователи и роли', rights: 'Права доступа',
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
-  'org-structure': 'Оргструктура',
+  'org-scheme': 'Схема оргструктуры', 'org-structure': 'Подразделения',
   'schemas-coverage': 'Покрытие схем', assessors: 'Оценивающие',
   reassessment: 'Запуски', 'assessment-sessions': 'Ассесмент-сессии', assignments: 'Задания',
   'state-machines': 'Схемы переходов',
   'transitions-journal': 'Журнал переходов',
-  activity: 'Активность и аудит', notifications: 'Уведомления', outbox: 'Лог рассылки',
-  incoming: 'Входящие изменения',
+  activity: 'Действия пользователей', audit: 'Аудит изменений',
+  incoming: 'Пакеты импорта', 'hr-decisions': 'Решения по событиям',
+  notifications: 'Журнал уведомлений', 'notification-kinds': 'Виды уведомлений',
+  outbox: 'Лог рассылки',
 }
 
 // группы меню по цели (03-UI-DESIGN §7); порядок разделов — по группам
 export const MENU_GROUPS: { key: string; title: string; icon: string; sections: MenuSection[] }[] = [
   { key: 'access', title: 'Доступ', icon: 'pi pi-user-edit',
     // раздел видит тот, кто вправе читать его данные (право раньше списка): пользователи —
-    // право чтения пользователей; права, настройки и правила — право настроек
-    // (уровни оргструктуры правятся через общие настройки)
+    // право чтения пользователей; права, схема и подразделения, настройки и правила —
+    // право настроек (уровни — справочник в разделе «Схема оргструктуры»)
     sections: [section('users', 'Пользователи и роли', 'ROLE_R_USERS'),
       section('rights', 'Права доступа', 'ROLE_U_SETTINGS'),
-      section('org-structure', 'Оргструктура', 'ROLE_U_SETTINGS')] },
+      section('org-scheme', 'Схема оргструктуры', 'ROLE_U_SETTINGS'),
+      section('org-structure', 'Подразделения', 'ROLE_U_SETTINGS')] },
   { key: 'cycle', title: 'Цикл ревью', icon: 'pi pi-cog',
     sections: [section('settings', 'Настройки цикла', 'ROLE_U_SETTINGS'),
       section('rules', 'Правила повышений', 'ROLE_U_SETTINGS')] },
@@ -65,16 +68,20 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
   { key: 'state-machines', title: 'Стейт-машины', icon: 'pi pi-share-alt', sections: [
     section('transitions-journal', 'Журнал переходов', 'ROLE_R_AUDIT'),
     section('state-machines', 'Схемы переходов')] },
-  { key: 'control', title: 'Контроль', icon: 'pi pi-history',
-    // уведомления: что и кому отправляет система (каталог видов, реестр) — за правом
-    // журнала рассылки, как и сам журнал
-    // активность и аудит — два журнала за двумя правами: раздел виден с любым из них
-    // входящие изменения (кадровые пакеты: события, решения, режимы мест; карточка
-    // пакета собирает журнал и аудит) — за правом чтения аудита
-    sections: [section('activity', 'Активность и аудит', ['ROLE_R_ACTIVITY', 'ROLE_R_AUDIT']),
-      section('incoming', 'Входящие изменения', 'ROLE_R_AUDIT'),
-      section('notifications', 'Уведомления', 'ROLE_R_DELIVERY_LOG'),
-      section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
+  // «Один раздел — одна информация» (заказчик 20.12; ui-design-system «Раздел — одна
+  // таблица»): бывшие «Активность и аудит» — два журнала за двумя правами, два раздела;
+  // кадровые пакеты — список, ждущие решения — отдельный раздел за правом настроек
+  { key: 'control', title: 'Контроль', icon: 'pi pi-history', sections: [
+    section('activity', 'Действия пользователей', 'ROLE_R_ACTIVITY'),
+    section('audit', 'Аудит изменений', 'ROLE_R_AUDIT'),
+    section('incoming', 'Пакеты импорта', 'ROLE_R_AUDIT'),
+    section('hr-decisions', 'Решения по событиям', 'ROLE_U_SETTINGS')] },
+  // уведомления: что и кому отправляет система (каталог видов, реестр, журнал рассылки)
+  // — за правом журнала рассылки; каталог и реестр — два раздела
+  { key: 'notifications', title: 'Уведомления', icon: 'pi pi-bell', sections: [
+    section('notifications', 'Журнал уведомлений', 'ROLE_R_DELIVERY_LOG'),
+    section('notification-kinds', 'Виды уведомлений', 'ROLE_R_DELIVERY_LOG'),
+    section('outbox', 'Лог рассылки', 'ROLE_R_DELIVERY_LOG')] },
 ]
 
 /** Вход в админку — любое право разделов (пункт меню и роут берут список отсюда,

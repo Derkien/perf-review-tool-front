@@ -220,6 +220,11 @@ onBeforeUnmount(() => widthObserve.disconnect())
   .app-table :deep(.p-datatable) { overflow-x: auto; }
   .app-table-flow :deep(.p-datatable) { overflow: auto; max-height: calc(100dvh - 220px); }
   .app-table-flow :deep(.p-datatable-thead) { top: 0; }
+  /* закреплённая колонка (обычно «Действия») остаётся закреплённой и на узком экране
+     (заказчик 20.12; ui-design-system «Таблицы не распирают страницу») и уплотняется до
+     значков: отступы — как у компактной плотности, меньше ширины съедает из телефона */
+  .app-table :deep(.p-datatable-tbody > tr > td.p-datatable-frozen-column),
+  .app-table :deep(.p-datatable-thead > tr > th.p-datatable-frozen-column) { padding-left: .3rem; padding-right: .3rem; }
   /* поля фильтров переносятся и занимают доступную ширину, за край не выходят */
   .app-table-filters :deep(.f-field) { width: min(100%, 180px); min-width: 0; }
   .app-table-filters :deep(.f-field.wide),

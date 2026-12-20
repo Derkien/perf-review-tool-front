@@ -189,6 +189,10 @@
               <InputNumber v-model="cr.reminders.max_per_assignment" @update:model-value="saveReassessment" />
             </label>
           </div>
+
+          <!-- режимы мест внешних кадровых событий (change external-hr-events): таблица
+               режимов живёт в настройках системы; сама настройка — hr_event_modes -->
+          <HrModesTable />
         </TabPanel>
         <!-- сущность: реестр (/admin/schemas) → карточка матрицы (…/:id — id любой
              версии пары); реестр живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
@@ -204,7 +208,12 @@
         <TabPanel v-if="open('dictionaries')" value="dictionaries" aria-label="Справочники">
           <DictionariesTab />
         </TabPanel>
-        <TabPanel v-if="open('org-structure')" value="org-structure" aria-label="Оргструктура">
+        <!-- уровни оргструктуры — справочник со своей схемой; подразделения — отдельный
+             раздел (один раздел — одна таблица, заказчик 20.12) -->
+        <TabPanel v-if="open('org-scheme')" value="org-scheme" aria-label="Схема оргструктуры">
+          <OrgSchemeTab />
+        </TabPanel>
+        <TabPanel v-if="open('org-structure')" value="org-structure" aria-label="Подразделения">
           <OrgStructureTab />
         </TabPanel>
       <TabPanel v-if="open('schemas-coverage')" value="schemas-coverage" aria-label="Покрытие схем">
@@ -240,13 +249,15 @@
         <TabPanel v-if="open('transitions-journal')" value="transitions-journal" aria-label="Журнал переходов">
           <TransitionsJournalSection />
         </TabPanel>
-        <TabPanel v-if="open('activity')" value="activity" aria-label="Активность и аудит">
-          <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы своя шапка —
-               название и описание; «Обновить» — в прибитом блоке фильтров таблицы -->
-          <section v-if="auth.can('ROLE_R_ACTIVITY')" class="journal">
+        <!-- журналы — единый паттерн (02-TABLES §«Журналы»): у каждой таблицы своя шапка —
+             название и описание; «Обновить» — в прибитом блоке фильтров таблицы.
+             Один раздел — одна таблица (заказчик 20.12): бывший раздел «Активность и аудит»
+             разведён на два журнала за двумя правами -->
+        <TabPanel v-if="open('activity')" value="activity" aria-label="Действия пользователей">
+          <section class="journal">
             <div class="journal-head">
               <div>
-                <h2 class="journal-title">Действия пользователей (навигация)</h2>
+                <h2 class="journal-title">Действия пользователей</h2>
                 <p class="muted small journal-note">
                   Переходы пользователей по разделам: время, кто, раздел, тип, детали.
                 </p>
@@ -295,10 +306,12 @@
             </Column>
           </AppTable>
           </section>
-          <section v-if="auth.can('ROLE_R_AUDIT')" class="journal">
+        </TabPanel>
+        <TabPanel v-if="open('audit')" value="audit" aria-label="Аудит изменений">
+          <section class="journal">
             <div class="journal-head">
               <div>
-                <h2 class="journal-title">Аудит изменений (с diff)</h2>
+                <h2 class="journal-title">Аудит изменений</h2>
                 <p class="muted small journal-note">
                   Правки сущностей администрирования: время, кто, сущность, действие, diff.
                 </p>
@@ -347,19 +360,29 @@
           </AppTable>
           </section>
         </TabPanel>
-        <TabPanel v-if="open('notifications')" value="notifications" aria-label="Уведомления">
+        <!-- уведомления — три раздела одной группы (заказчик 20.12): реестр, каталог видов,
+             журнал рассылки; один раздел — одна таблица -->
+        <TabPanel v-if="open('notifications')" value="notifications" aria-label="Журнал уведомлений">
           <NotificationsTab />
+        </TabPanel>
+        <TabPanel v-if="open('notification-kinds')" value="notification-kinds" aria-label="Виды уведомлений">
+          <NotificationKindsTab />
         </TabPanel>
         <TabPanel v-if="open('outbox')" value="outbox" aria-label="Лог рассылки">
           <OutboxLogTab />
         </TabPanel>
-        <!-- «Входящие изменения» — сущность: список (/admin/incoming), карточка пакета
+        <!-- «Пакеты импорта» — сущность: список (/admin/incoming), карточка пакета
              (…/:id). Список живёт в KeepAlive — возврат из карточки сохраняет фильтры -->
-        <TabPanel v-if="open('incoming')" value="incoming" aria-label="Входящие изменения">
+        <TabPanel v-if="open('incoming')" value="incoming" aria-label="Пакеты импорта">
           <KeepAlive include="IncomingTab">
             <IncomingBatchCard v-if="incomingId" :key="incomingId" :batch-id="incomingId" />
             <IncomingTab v-else />
           </KeepAlive>
+        </TabPanel>
+        <!-- «Решения по событиям»: очередь ручного привода кадровых событий — отдельный
+             раздел (заказчик 20.12), одна таблица -->
+        <TabPanel v-if="open('hr-decisions')" value="hr-decisions" aria-label="Решения по событиям">
+          <HrDecisionsTab />
         </TabPanel>
         <!-- матрица «право × роль» (change access-rights-matrix): каталог, черновик
              и сохранение — целиком в RightsMatrix -->
@@ -409,6 +432,7 @@ import CompetencyTypesTab from '../components/CompetencyTypesTab.vue'
 import CompetencyMatrixCard from '../components/CompetencyMatrixCard.vue'
 import DictionariesTab from '../components/DictionariesTab.vue'
 import OrgStructureTab from '../components/OrgStructureTab.vue'
+import OrgSchemeTab from '../components/OrgSchemeTab.vue'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
 import SchemasCoverageTab from '../components/SchemasCoverageTab.vue'
 import ReassessmentTab from '../components/ReassessmentTab.vue'
@@ -419,6 +443,9 @@ import AdminAssignmentsTab from '../components/AdminAssignmentsTab.vue'
 import OutboxLogTab from '../components/OutboxLogTab.vue'
 import AssessorsTab from '../components/AssessorsTab.vue'
 import NotificationsTab from '../components/NotificationsTab.vue'
+import NotificationKindsTab from '../components/NotificationKindsTab.vue'
+import HrDecisionsTab from '../components/HrDecisionsTab.vue'
+import HrModesTable from '../components/HrModesTable.vue'
 import IncomingTab from '../components/IncomingTab.vue'
 import IncomingBatchCard from '../components/IncomingBatchCard.vue'
 import { adminApi } from '../api/endpoints'

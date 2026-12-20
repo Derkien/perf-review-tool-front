@@ -1,4 +1,6 @@
 // Мок localStorage для jsdom-окружения (node без --localstorage-file его не даёт)
+import { afterAll } from 'vitest'
+
 const store = new Map<string, string>()
 
 Object.defineProperty(globalThis, 'localStorage', {
@@ -25,6 +27,12 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
     }),
   })
 }
+
+// PrimeVue TabList обновляет полосу активной вкладки таймером на 150 мс и при
+// размонтировании его не снимает: таймер, назначенный последним тестом файла, срабатывал
+// уже после сноса jsdom — «HTMLElement is not defined» ронял прогон (флака гейта 20.12).
+// Даём таймерам файла дойти до конца, пока окружение живо: один раз на файл
+afterAll(async () => { await new Promise((resolve) => setTimeout(resolve, 160)) })
 
 // jsdom не даёт ResizeObserver (TabList/Select PrimeVue) — минимальный стаб
 if (typeof globalThis.ResizeObserver === 'undefined') {

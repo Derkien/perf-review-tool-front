@@ -113,6 +113,7 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
   const staffMock = {
     orgUnits: vi.fn(async () => [{ id: 1, parent_id: null, name: 'Backend', kind: 'dept', path: 'Backend',
                                   level: 1, employees: 0, employees_total: 4 }]),
+    orgLevels: vi.fn(async () => []),
     listEmployees: vi.fn(async () => []),
   }
   const assignmentsMock = { mine: vi.fn(async () => []) }
@@ -144,6 +145,8 @@ vi.mock('../src/api/endpoints', () => ({
   adminSessionsApi: adminSessionsMock,
   competenciesApi: competenciesMock,
   staffApi: staffMock,
+  // режимы мест смонтированы вместе со страницей (настройки)
+  hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },
   assignmentsApi: assignmentsMock,
   adminApi: adminMock,
   adminAssignmentsApi: {
@@ -257,31 +260,37 @@ describe('вкладка админки (2.1)', () => {
     routeMock.params = {}
   })
 
-  it('журналы «Активность и аудит» — единая шапка (название, описание); «Обновить» каждой таблицы — в прибитом блоке фильтров', async () => {
+  it('журналы «Действия пользователей» и «Аудит изменений» — два раздела по одной таблице; шапка (название, описание); «Обновить» — в прибитом блоке фильтров', async () => {
+    // один раздел — одна таблица (заказчик 20.12): бывшие два журнала на одной странице
+    // разведены по разделам; неактивные TabPanel тоже рендерятся — скоуп на панель раздела
     routeMock.params = { section: 'activity' }
     setAuth('admin', ['ROLE_R_ACTIVITY', 'ROLE_R_AUDIT'])
     const w = mount(AdminView, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()
-    expect(w.find('h1').text()).toBe('Активность и аудит')
-    // неактивные TabPanel тоже рендерятся — скоуп на панель раздела
-    const panel = w.find('[aria-label="Активность и аудит"]')
-    const journals = panel.findAll('.journal')
-    expect(journals.map((j) => j.find('.journal-head h2').text()))
-      .toEqual(['Действия пользователей (навигация)', 'Аудит изменений (с diff)'])
-    // у каждой таблицы свой «Обновить» (иконка pi-refresh) — в прибитом блоке фильтров;
-    // в шапке кнопок нет: там она пропадала при прокрутке (заказчик 17.12)
-    for (const j of journals) {
-      expect(j.find('.journal-head button').exists()).toBe(false)
-      expect(j.find('.journal-note').text()).not.toBe('')
-      const btn = j.find('.app-table-filters button[aria-label="Обновить"]')
-      expect(btn.exists()).toBe(true)
-      expect(btn.find('.pi-refresh').exists()).toBe(true)
+    expect(w.find('h1').text()).toBe('Действия пользователей')
+    const journals = (label: string) => {
+      const panel = w.find(`[aria-label="${label}"]`)
+      const js = panel.findAll('.journal')
+      expect(js.map((j) => j.find('.journal-head h2').text()), label).toEqual([label])
+      // у каждой таблицы свой «Обновить» (иконка pi-refresh) — в прибитом блоке фильтров;
+      // в шапке кнопок нет: там она пропадала при прокрутке (заказчик 17.12)
+      for (const j of js) {
+        expect(j.find('.journal-head button').exists()).toBe(false)
+        expect(j.find('.journal-note').text()).not.toBe('')
+        const btn = j.find('.app-table-filters button[aria-label="Обновить"]')
+        expect(btn.exists(), label).toBe(true)
+        expect(btn.find('.pi-refresh').exists()).toBe(true)
+      }
+      expect(panel.findAll('h2').length, label).toBe(1)
+      expect(panel.findAll('.p-datatable').length, label).toBe(1)
+      return js
     }
-    expect(panel.findAll('h2').length).toBe(2)
+    journals('Действия пользователей')
+    const audit = journals('Аудит изменений')
     // «Обновить» панели перечитывает только свой журнал
     ;(adminApi.activity as ReturnType<typeof vi.fn>).mockClear()
     ;(adminApi.audit as ReturnType<typeof vi.fn>).mockClear()
-    await journals[1]!.find('.app-table-filters button[aria-label="Обновить"]').trigger('click')
+    await audit[0]!.find('.app-table-filters button[aria-label="Обновить"]').trigger('click')
     await settle()
     expect(adminApi.audit).toHaveBeenCalledTimes(1)
     expect(adminApi.activity).not.toHaveBeenCalled()

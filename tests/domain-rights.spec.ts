@@ -13,25 +13,29 @@ describe('domain/rights: перечень «Где действует» по м�
   })
 
   it('право админского раздела — «Админ → <label>» с адресом /admin/<key>', () => {
-    // «Права доступа», «Оргструктура», «Настройки цикла», «Правила повышений» — одно право
+    // «Права доступа», «Схема оргструктуры», «Подразделения», «Настройки цикла», «Правила
+    // повышений», «Решения по событиям» — одно право; порядок — по группам меню
     expect(rightSections('ROLE_U_SETTINGS')).toEqual([
       { to: '/admin/rights', label: 'Админ → Права доступа' },
-      { to: '/admin/org-structure', label: 'Админ → Оргструктура' },
+      { to: '/admin/org-scheme', label: 'Админ → Схема оргструктуры' },
+      { to: '/admin/org-structure', label: 'Админ → Подразделения' },
       { to: '/admin/settings', label: 'Админ → Настройки цикла' },
       { to: '/admin/rules', label: 'Админ → Правила повышений' },
+      { to: '/admin/hr-decisions', label: 'Админ → Решения по событиям' },
     ])
   })
 
-  it('perm-массив: право входит в перечень раздела за «любое из списка»', () => {
-    // «Активность и аудит» — любой из ROLE_R_ACTIVITY / ROLE_R_AUDIT
-    const where = rightSections('ROLE_R_ACTIVITY')
-    expect(where).toContainEqual({ to: '/admin/activity', label: 'Админ → Активность и аудит' })
-    // ROLE_R_AUDIT — ещё журнал переходов и входящие изменения
+  it('журналы — каждый за своим правом, отдельным разделом', () => {
+    // бывшие «Активность и аудит» — два журнала за двумя правами (заказчик 20.12)
+    expect(rightSections('ROLE_R_ACTIVITY')).toEqual([
+      { to: '/admin/activity', label: 'Админ → Действия пользователей' }])
+    // ROLE_R_AUDIT — аудит изменений, журнал переходов, пакеты импорта
     expect(rightSections('ROLE_R_AUDIT')).toEqual(expect.arrayContaining([
       { to: '/admin/transitions-journal', label: 'Админ → Журнал переходов' },
-      { to: '/admin/activity', label: 'Админ → Активность и аудит' },
-      { to: '/admin/incoming', label: 'Админ → Входящие изменения' },
+      { to: '/admin/audit', label: 'Админ → Аудит изменений' },
+      { to: '/admin/incoming', label: 'Админ → Пакеты импорта' },
     ]))
+    expect(rightSections('ROLE_R_AUDIT').some((s) => s.to === '/admin/activity')).toBe(false)
   })
 
   it('право без раздела — пустой перечень (в матрице — «своего раздела нет»)', () => {
@@ -48,8 +52,9 @@ describe('domain/rights: перечень «Где действует» по м�
 
   it('sectionsForCodes: объединение перечней без повторов (окна воздействия)', () => {
     const out = sectionsForCodes(['ROLE_R_STAFF', 'ROLE_U_SETTINGS', 'ROLE_R_STAFF'])
-    // сотрудники + четыре админских; дубликат кода и повтор раздела не размножают записи
-    expect(out.map((s) => s.to)).toEqual(['/staff', '/admin/rights', '/admin/org-structure',
-                                         '/admin/settings', '/admin/rules'])
+    // сотрудники + шесть админских; дубликат кода и повтор раздела не размножают записи
+    expect(out.map((s) => s.to)).toEqual(['/staff', '/admin/rights', '/admin/org-scheme',
+                                         '/admin/org-structure', '/admin/settings', '/admin/rules',
+                                         '/admin/hr-decisions'])
   })
 })

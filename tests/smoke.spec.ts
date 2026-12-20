@@ -59,7 +59,11 @@ describe('SPA smoke (прод-сценарий: реальный main.ts в jsdo
     localStorage.setItem('me', JSON.stringify({ id: 1, email: 'a@b.c', full_name: 'A', role: 'admin' }))
     location.hash = '#/dashboard'
     await import('../src/main')
-    await new Promise((r) => setTimeout(r, 100))
+    // готовность роутера, а не фиксированный таймаут — как в тесте выше: под нагрузкой
+    // экран догружался после сноса окружения, и vitest падал на unhandled error
+    const { default: router } = await import('../src/router')
+    await router.isReady()
+    await new Promise((r) => setTimeout(r, 20))
     const html = document.getElementById('app')!.innerHTML
     expect(html.length, '#app не должен быть пуст (белый экран)').toBeGreaterThan(0)
   })

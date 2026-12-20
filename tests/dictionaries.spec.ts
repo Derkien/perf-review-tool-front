@@ -77,7 +77,9 @@ vi.mock('../src/api/endpoints', () => ({
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
   },
   reassessmentApi: { launches: vi.fn(async () => []) },
-  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),
+    orgLevels: vi.fn(async () => []) },
+  hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))

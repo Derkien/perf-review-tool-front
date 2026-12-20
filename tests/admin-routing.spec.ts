@@ -6,15 +6,21 @@ import { createPinia, setActivePinia } from 'pinia'
 
 const pushMock = vi.hoisted(() => vi.fn())
 const replaceMock = vi.hoisted(() => vi.fn())
+const backMock = vi.hoisted(() => vi.fn())
 // без reactive: тесты меняют params ДО mount — чтения в computed хватает
 const routeState = vi.hoisted(() => ({
-  path: '/admin', params: {} as Record<string, string>, query: {} as Record<string, string> }))
+  path: '/admin', params: {} as Record<string, string>, query: {} as Record<string, string>,
+  fullPath: '/admin/users' }))
 
 vi.mock('vue-router', () => ({
   useRoute: () => routeState,
   // resolve — ссылки «изучить» диалога аннулирования сессии (строятся при монтировании);
   // guard-хуки матрицы прав вне роутера регистрация опускается
-  useRouter: () => ({ push: pushMock, replace: replaceMock, resolve: vi.fn(() => ({ href: '#' })) }),
+  useRouter: () => ({
+    push: pushMock, replace: replaceMock, back: backMock,
+    currentRoute: { get value() { return { fullPath: routeState.fullPath } } },
+    resolve: vi.fn(() => ({ href: '#' })),
+  }),
   onBeforeRouteUpdate: () => undefined,
   onBeforeRouteLeave: () => undefined,
 }))
@@ -70,7 +76,8 @@ vi.mock('../src/api/endpoints', () => ({
     launchCard: vi.fn(async () => ({ id: 3, kind: 'competency-reassessment', source: 'manual',
       cycle_id: null, created_at: null, due_date: null, cancelled_at: null, created_by: '',
       status: 'draft', counts: {}, skipped: [] })) },
-  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),
+    orgLevels: vi.fn(async () => []) },
   // раздел «Входящие изменения» (change external-hr-events) монтируется вместе со страницей;
   // карточка пакета — полный ответ (карточка читает все поля контракта IncomingCardOut)
   incomingApi: {
@@ -143,26 +150,26 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
   })
 
   // сценарий change external-hr-events («Без права раздел не показывается и не монтируется»):
-  // «Входящие изменения» — за правом чтения аудита (карточка пакета собирает журналы)
-  it('«Входящие изменения» без права чтения аудита: панель не монтируется и не спрашивает запретное', async () => {
+  // «Пакеты импорта» — за правом чтения аудита (карточка пакета собирает журналы)
+  it('«Пакеты импорта» без права чтения аудита: панель не монтируется и не спрашивает запретное', async () => {
     const { incomingApi, hrEventsApi } = await import('../src/api/endpoints')
-    setAuth(['ROLE_R_ACTIVITY'])
+    setAuth(['ROLE_R_USERS'])
     routeState.params = { section: 'incoming' }
     const w = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(w.find('[aria-label="Входящие изменения"]').exists()).toBe(false)
+    expect(w.find('[aria-label="Пакеты импорта"]').exists()).toBe(false)
     expect(incomingApi.list).not.toHaveBeenCalled()
     expect(hrEventsApi.decisions).not.toHaveBeenCalled()
   })
 
-  it('/admin/incoming — список пакетов; /admin/incoming/12 — карточка пакета с запросом его id', async () => {
+  it('/admin/incoming — список пакетов; /admin/incoming/12 — карточка пакета с запросом ее id', async () => {
     const { incomingApi } = await import('../src/api/endpoints')
     setAuth(['ROLE_R_AUDIT'])
     routeState.params = { section: 'incoming' }
     const list = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(list.find('h1').text()).toBe('Входящие изменения')
-    expect(list.find('[data-testid="incoming-tab"]').exists()).toBe(true)
+    expect(list.find('h1').text()).toBe('Пакеты импорта')
+    expect(list.find('[data-testid="incoming-batches"]').exists()).toBe(true)
     expect(incomingApi.list).toHaveBeenCalledTimes(1)
     expect(incomingApi.card).not.toHaveBeenCalled()
     list.unmount()
@@ -170,10 +177,10 @@ describe('AdminView: подразделы — URL-роуты (приёмка 16.
     routeState.params = { section: 'incoming', id: '12' }
     const card = mount(AdminView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(card.find('h1').text()).toBe('Входящие изменения')
+    expect(card.find('h1').text()).toBe('Пакеты импорта')
     expect(incomingApi.card).toHaveBeenCalledWith(12)
     expect(card.find('[data-testid="incoming-back"]').exists()).toBe(true)
-    expect(card.find('[data-testid="incoming-tab"]').exists()).toBe(false)
+    expect(card.find('[data-testid="incoming-batches"]').exists()).toBe(false)
     // адрес карточки честный — раздел тот же, замены адреса нет
     expect(replaceMock).not.toHaveBeenCalledWith('/admin/incoming')
   })
@@ -231,17 +238,20 @@ describe('AppLayout: меню админки — группы в боковой 
   const section = (w: ReturnType<typeof mountLayout>, label: string) =>
     w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
 
-  it('в админке вместо общего меню — шесть групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
+  it('в админке вместо общего меню — семь групп с разделами; клик по разделу ведёт на /admin/<section>', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
-      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль'])
+      .toEqual(['Доступ', 'Цикл ревью', 'Компетенции', 'Оценки', 'Стейт-машины', 'Контроль', 'Уведомления'])
+    // один раздел — одна информация (заказчик 20.12): журналы, пакеты, решения, реестр
+    // и каталог уведомлений — отдельные пункты
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
-      .toEqual(['Пользователи и роли', 'Права доступа', 'Оргструктура', 'Настройки цикла', 'Правила повышений',
+      .toEqual(['Пользователи и роли', 'Права доступа', 'Схема оргструктуры', 'Подразделения', 'Настройки цикла', 'Правила повышений',
                 'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем',
                 'Оценивающие', 'Запуски',
-                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Активность и аудит',
-                'Входящие изменения', 'Уведомления', 'Лог рассылки'])
+                'Ассесмент-сессии', 'Задания', 'Журнал переходов', 'Схемы переходов', 'Действия пользователей',
+                'Аудит изменений', 'Пакеты импорта', 'Решения по событиям',
+                'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки'])
     expect(w.find('[data-testid="admin-back"]').exists()).toBe(true)
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
@@ -266,42 +276,53 @@ describe('AppLayout: меню админки — группы в боковой 
     }
   })
 
-  it('«Оргструктура» — за правом настроек: без права пункта в меню нет', async () => {
+  it('«Схема оргструктуры» и «Подразделения» — за правом настроек: без права пунктов в меню нет', async () => {
     // уровни правятся через общие настройки — раздел видит управляющий настройками
     const w = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_U_SETTINGS'))
     await settle()
     const labels = w.findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(labels).not.toContain('Оргструктура')
+    expect(labels).not.toContain('Схема оргструктуры')
+    expect(labels).not.toContain('Подразделения')
     expect(labels).toContain('Пользователи и роли')
   })
 
-  it('«Уведомления» и «Лог рассылки» — за правом журнала рассылки: без права пунктов нет, одним правом — оба', async () => {
+  it('разделы уведомлений и «Лог рассылки» — за правом журнала рассылки: без права пунктов нет, одним правом — все', async () => {
     // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право
     const noRight = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_DELIVERY_LOG'))
     await settle()
     const labels = noRight.findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(labels).not.toContain('Уведомления')
-    expect(labels).not.toContain('Лог рассылки')
+    for (const label of ['Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']) {
+      expect(labels).not.toContain(label)
+    }
+    // группа без доступных разделов не показывается
+    expect(noRight.findAll('.p-panelmenu-header-label').map((t) => t.text())).not.toContain('Уведомления')
     // раздел видит тот, кто вправе читать его данные: разделы без права в меню нет
     const only = mountLayout(['ROLE_R_DELIVERY_LOG']).findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(only).toEqual(['Схемы переходов', 'Уведомления', 'Лог рассылки'])
+    expect(only).toEqual(['Схемы переходов', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки'])
   })
 
-  it('разделы «Пользователи и роли» и «Активность и аудит» — за правом чтения их данных', async () => {
-    // пользователи — ROLE_R_USERS; журналы — любой из двух; настройки — право настроек
+  it('журналы и решения — каждый за своим правом', async () => {
     const labels = (perms: string[]) =>
       mountLayout(perms).findAll('.p-panelmenu-item-label').map((t) => t.text())
     const settingsOnly = labels(['ROLE_U_SETTINGS'])
     expect(settingsOnly).not.toContain('Пользователи и роли')
-    expect(settingsOnly).not.toContain('Активность и аудит')
+    expect(settingsOnly).not.toContain('Действия пользователей')
+    expect(settingsOnly).not.toContain('Аудит изменений')
     expect(settingsOnly).toContain('Права доступа')
     expect(settingsOnly).toContain('Настройки цикла')
+    // «Решения по событиям» — действие управляющего настройками
+    expect(settingsOnly).toContain('Решения по событиям')
     const auditOnly = labels(['ROLE_R_AUDIT'])
-    expect(auditOnly).toContain('Активность и аудит')
-    expect(auditOnly).toContain('Входящие изменения')
-    expect(labels(['ROLE_R_ACTIVITY'])).not.toContain('Входящие изменения')
+    expect(auditOnly).toContain('Аудит изменений')
+    expect(auditOnly).toContain('Пакеты импорта')
+    // бывший общий раздел «Активность и аудит» разведён: аудит — не активность
+    expect(auditOnly).not.toContain('Действия пользователей')
+    expect(auditOnly).not.toContain('Решения по событиям')
     expect(auditOnly).not.toContain('Пользователи и роли')
-    expect(labels(['ROLE_R_ACTIVITY'])).toContain('Активность и аудит')
+    const activityOnly = labels(['ROLE_R_ACTIVITY'])
+    expect(activityOnly).toContain('Действия пользователей')
+    expect(activityOnly).not.toContain('Аудит изменений')
+    expect(activityOnly).not.toContain('Пакеты импорта')
     expect(labels(['ROLE_R_USERS'])).toContain('Пользователи и роли')
   })
 
@@ -334,8 +355,9 @@ describe('AppLayout: меню админки — группы в боковой 
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
     expect(titles).not.toContain('Компетенции')
-    // журналы — за своими правами: группы без доступного раздела не показываются
-    expect(titles).not.toContain('Контроль')
+    // журналы и уведомления — за своими правами: группы без доступного раздела не показываются
+    expect(titles).not.toContain('Оценки')
+    expect(titles).not.toContain('Уведомления')
     expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
   })
 
@@ -344,6 +366,21 @@ describe('AppLayout: меню админки — группы в боковой 
     await settle()
     await w.find('[data-testid="admin-back"]').trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/dashboard')
+  })
+
+  it('«Назад» — по истории, если в админку пришли извне (откуда ушёл — туда и пришёл)', async () => {
+    // цепочка «уведомление → карточка пакета → Назад» вела в список пакетов, а не назад
+    // к уведомлению (заказчик 20.12)
+    window.history.replaceState({ back: '/notifications' }, '')
+    try {
+      const w = mountLayout(['ROLE_U_SETTINGS'])
+      await settle()
+      await w.find('[data-testid="admin-back"]').trigger('click')
+      expect(backMock).toHaveBeenCalledOnce()
+      expect(pushMock).not.toHaveBeenCalled()
+    } finally {
+      window.history.replaceState({}, '')
+    }
   })
 
   it('вне админки — общее меню с пунктом «Админ», меню разделов не показывается', async () => {

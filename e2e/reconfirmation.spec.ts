@@ -201,7 +201,8 @@ test('снятие → повторное подтверждение → воз�
     expect((await assigning).status(), 'назначение').toBe(200)
     await choice.waitFor({ state: 'hidden' })
     const restore = schemas.restoreAction(KOVALEV)
-    await expect(restore).toHaveText('Вернуть подтверждения · 1')
+    // действие строки — значком: число вернённых — в доступном имени
+    await expect(restore).toHaveAttribute('aria-label', 'Вернуть подтверждения: 1')
     await shot('07-row-action')
 
     // 6. «Вернуть подтверждения · 1»: сторона снова подтверждена им с прежней датой
@@ -267,8 +268,17 @@ test('снятие → повторное подтверждение → воз�
     // строка «нет права» в реестре — подсвечена фактически: диалог телепортирован в body,
     // подсветку даёт глобальное правило (scoped-стиль карточки его не доставал)
     const rowCell = schemas.assessorRow(KOVALEV).locator('td').first()
+    // подсветку даёт токен темы (--t-warn-tint): ожидание — из корня, а не hardcoded-цвет
+    const tint = await rowCell.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.background = 'var(--t-warn-tint)'
+      el.appendChild(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    })
     await expect.poll(() => rowCell.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .toBe('rgb(255, 247, 237)')
+      .toBe(tint)
     await shot('13-card-attention')
   } finally {
     // мир обратно: роли сида, запасной в реестре, сессия убрана

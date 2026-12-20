@@ -1,5 +1,5 @@
 <template>
-  <div class="layout">
+  <div class="layout" :class="{ 'menu-open': menuOpen }">
     <!-- затемнение под выдвижным меню на узком экране: клик по нему закрывает панель -->
     <div v-if="menuOpen" class="menu-overlay" data-testid="menu-overlay" @click="closeMenu" />
     <aside class="sidebar" :class="{ 'in-admin': inAdmin, open: menuOpen }">
@@ -67,6 +67,10 @@
       </header>
       <router-view />
     </main>
+    <!-- «наверх» (заказчик 20.12): длинная таблица прокручена — круглая кнопка справа внизу
+         возвращает к началу страницы; появляется после 400 px прокрутки. aria-label и
+         testid — через button-props: атрибуты самого ScrollTop никуда не пробрасываются -->
+    <ScrollTop :button-props="{ 'aria-label': 'Наверх', title: 'Наверх', 'data-testid': 'scroll-top' }" />
     <!-- глобальная модалка подтверждений действий (fixes9) -->
     <AppConfirmDialog />
     <!-- окно переходов сущности: ссылка «Переходы» в карточках открывает его, не страницу -->
@@ -80,6 +84,7 @@ import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Badge from 'primevue/badge'
 import PanelMenu from 'primevue/panelmenu'
+import ScrollTop from 'primevue/scrolltop'
 import { useAuth } from '../stores/auth'
 import { useAdminMenu } from './adminMenu'
 import { menuCounters, visibleMenu } from './mainMenu'
@@ -171,12 +176,16 @@ watch(adminSection, async (sec) => {
   adminNav.value?.querySelector('.is-current')?.scrollIntoView({ block: 'nearest' })
 }, { immediate: true })
 const adminNav = ref<HTMLElement | null>(null)
-// «Назад» — последний маршрут вне админки (после рефреша — дашборд)
+// «Назад» — по истории, если в админку пришли из раздела вне её (уведомление, карточка
+// сотрудника): возвращаемся туда, откуда ушли. Внутри админки истории под ней нет —
+// последний маршрут вне админки (после рефреша — дашборд)
 let lastMainPath = '/dashboard'
 watch(() => route.path, (p) => { if (!p.startsWith('/admin')) lastMainPath = p })
 function leaveAdmin() {
   closeMenu()
-  void router.push(lastMainPath)
+  const back = String(window.history.state?.back ?? '')
+  if (back && !back.startsWith('/admin')) router.back()
+  else void router.push(lastMainPath)
 }
 
 async function refreshUnread() {
@@ -322,5 +331,7 @@ async function goProfile() {
   }
   .sidebar.open { transform: translateX(0); box-shadow: 0 8px 24px rgba(var(--t-shadow-rgb), .3); }
   .menu-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(var(--t-shadow-rgb), .45); }
+  /* «наверх» живёт на слое окон и оказался бы поверх затемнения открытого меню */
+  .menu-open :deep(.p-scrolltop) { visibility: hidden; }
 }
 </style>

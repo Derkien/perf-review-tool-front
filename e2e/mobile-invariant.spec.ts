@@ -14,12 +14,13 @@ const COMMON_ROUTES = [
 ]
 
 const ADMIN_SECTIONS = [
-  '/admin/users', '/admin/rights', '/admin/org-structure', '/admin/settings',
+  '/admin/users', '/admin/rights', '/admin/org-scheme', '/admin/org-structure', '/admin/settings',
   '/admin/rules', '/admin/schemas', '/admin/types', '/admin/dictionaries',
   '/admin/schemas-coverage', '/admin/assessors', '/admin/reassessment',
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
   '/admin/state-machines', '/admin/state-machines/review_cycle',
-  '/admin/activity', '/admin/incoming', '/admin/notifications', '/admin/outbox',
+  '/admin/activity', '/admin/audit', '/admin/incoming', '/admin/hr-decisions',
+  '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
 ]
 
 /** замер переполнения страницы: documentElement.scrollWidth - innerWidth */
@@ -57,6 +58,8 @@ test.describe('инвариант: страница без горизонтал�
       ['/assessments', '04-assessments'],
       ['/admin/transitions-journal', '05-transitions-journal'],
       [`/admin/schemas/${matrixId}`, '06-matrix-card'],
+      ['/admin/org-scheme', '07-org-scheme'],
+      ['/notifications', '08-notifications'],
     ]
     for (const [route, name] of shots) {
       await openRoute(page, route)
