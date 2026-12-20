@@ -1,23 +1,26 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { login, USERS } from './helpers'
+import { adminAuth, createDraft, employeeId, login, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
 
 /**
- * Гон правил интерфейса (openspec: ui-rules-guard) — «поставь guard, чтобы больше такого
- * не было» (заказчик 20.12):
- *  - «Раздел — одна таблица»: две таблицы на одной странице — «дикая простыня»;
- *    вторая информация — вкладкой или отдельным разделом;
- *  - «Действия строки — значки»: в колонке «Действия» нет текста;
- *  - «Скачать таблицу — у каждой таблицы»: у таблицы вне окон есть кнопка выгрузки;
+ * Гон правил интерфейса (openspec: ui-rules-guard) — «НУ ВЫСТАВЬ УЖЕ ГВАРДЫ ПО ДИЗАЙНУ»
+ * (заказчик 20.12): каждое правило схемы закрыто проверкой по реестру маршрутов,
+ * а не выборочными сценариями.
+ *  - «Раздел — одна таблица», «Действия строки — значки», «Скачать таблицу — у каждой»:
+ *    обход всех маршрутов (разделы + карточки сущностей + мастера);
  *  - «Кнопка „наверх“»: длинная страница возвращается к началу одной кнопкой;
- *  - «Хлебные крошки — на каждой странице»: «Perf Review › … › страница»,
- *    последняя — не ссылка, первая уводит из админки на стартовую;
+ *  - «Хлебные крошки — на каждой странице»: «Perf Review › … › страница», последняя —
+ *    не ссылка с aria-current="page", первая уводит из админки; на узком экране —
+ *    первая и последняя;
  *  - «Сущность — отдельная страница»: действие первой строки списка ведёт на адрес
- *    глубже списка, без панели сущности на странице списка.
- * Обходит маршруты под администратором; таблицы в окнах (диалоги, панели) не в счёт —
- * они телепортируются в body. Выход из админки одним кликом и возврат «Админ» —
- * e2e/navigation-chain.spec.ts.
+ *    глубже списка, без панели сущности на странице списка;
+ *  - «Число в таблице — ссылка на отфильтрованный список»: пометка фильтра живёт
+ *    в адресе, переживает обновление, снимается;
+ *  - «Блоки с текстом — с внутренними отступами»: рамка/подложка — не ближе 12 px;
+ *  - «Окно — в границах экрана»: реестр окон, замер при 390×844 и 1280×720.
+ * Обход под администратором; таблицы и окна в body не в счёт. Выход из админки одним
+ * кликом и возврат «Админ» — e2e/navigation-chain.spec.ts.
  */
 
 /** действие, текст в колонке действий и маршрут — для отчёта о нарушении */
@@ -26,7 +29,7 @@ type Offence = { route: string; table: string; text: string }
 const SHOT_DIR = 'e2e/screenshots/ui-rules'
 
 /** маршруты-разделы: каждый несёт одну информацию */
-const ROUTES = [
+const SECTION_ROUTES = [
   '/dashboard', '/staff', '/notifications', '/errors', '/errors?tab=delivery',
   '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
   '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
@@ -36,32 +39,162 @@ const ROUTES = [
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
   '/admin/state-machines', '/admin/activity', '/admin/audit', '/admin/incoming',
   '/admin/hr-decisions', '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
+  '/admin/cycle-launch',
 ]
 
-/** страницы сущностей внутри раздела (адрес глубже базы): последняя крошка — подпись
- *  сущности, раздел — ссылка-родитель */
-const ENTITY_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
+/** страницы направления импорта: подпись сущности в крошке — не document.title */
+const DIRECTION_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
 
 /** реестр «список → сущность»: действие первой строки ведёт на адрес глубже адреса
- *  списка; на странице списка нет панели сущности мастера импорта — у сущности
- *  отдельная страница (панель мастера придёт потоком C по импорту).
+ *  списка; на странице списка нет панели сущности. crumb — индекс крошки раздела
+ *  в тропе сущности (у импорта раздел глубже: «Perf Review › Импорт данных › направление
+ *  › пакет»); draft — клик открывает черновик-мастер, его удаляем за собой.
  *  action — селектор действия строки (префиксы полей фильтра не подхватывать:
  *  «launch-» ловил фильтр вида запуска, а не строку) */
-const LISTS: { list: string; action: string; deeper: RegExp; section: string }[] = [
+const LISTS: { list: string; action: string; deeper: RegExp; section: string; crumb?: number; draft?: boolean }[] = [
   { list: '/admin/incoming', action: '[data-testid^="incoming-open-"]', deeper: /\/admin\/incoming\/\d+/, section: 'Пакеты импорта' },
   { list: '/admin/positions', action: '[data-testid^="position-open-"]', deeper: /\/admin\/positions\/\d+/, section: 'Должности' },
   { list: '/admin/amt', action: '[data-testid^="amt-open-"]', deeper: /\/admin\/amt\/\d+/, section: 'Должности АМТ' },
   { list: '/admin/schemas', action: '[data-testid^="matrix-open-"]', deeper: /\/admin\/schemas\/[^/?#]+/, section: 'Матрицы компетенций' },
   // у черновика действие «Продолжить», у запуска — «Открыть»: оба ведут глубже списка
   { list: '/admin/reassessment', action: '[data-testid^="launch-open-"], [data-testid^="launch-continue-"]', deeper: /\/admin\/reassessment\/(new|\d+)/, section: 'Запуски' },
+  { list: '/admin/cycle-launch', action: '[data-testid^="cycle-launch-continue-"], [data-testid^="cycle-launch-open-"]', deeper: /\/admin\/cycle-launch\/(\d+|new\?draft=\d+)/, section: 'Запуски циклов', draft: true },
+  { list: '/admin/dictionaries', action: '[data-testid^="dict-open-"]', deeper: /\/admin\/dictionaries\/[^/?#]+/, section: 'Справочники' },
+  { list: '/imports', action: '[data-testid^="import-direction-open-"]', deeper: /\/imports\/[a-z-]+$/, section: 'Импорт данных' },
+  { list: '/imports/staff', action: '[data-testid^="import-open-"]', deeper: /\/imports\/staff\/\d+/, section: 'Кадровая матрица', crumb: 2 },
+  { list: '/imports/traffic', action: '[data-testid^="import-open-"]', deeper: /\/imports\/traffic\/\d+/, section: 'Светофор', crumb: 2 },
+  { list: '/staff', action: '[data-testid="staff-act-profile"]', deeper: /\/staff\/\d+/, section: 'Сотрудники' },
+  { list: '/calibration', action: '[data-testid^="calibration-open-"]', deeper: /\/calibration\/\d+/, section: 'Калибровки' },
+]
+
+/** реестр «число-сводка — ссылка на отфильтрованный список»: селектор числа первой
+ *  строки и адрес списка, который обязан открыться с фильтром в query */
+const NUMBER_LINKS: { list: string; number: string; deeper: RegExp }[] = [
+  { list: '/admin/positions', number: '[data-testid^="position-employees-"]', deeper: /^.*\/staff\?position=\d+$/ },
 ]
 
 async function open(page: Page, route: string) {
   await page.goto(`/#${route}`)
-  await page.waitForLoadState('networkidle').catch(() => {})
+  // сеть не всегда затихает (поллинг, повторные загрузки) — bounded, чтобы гон не висел
+  await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
   // маска загрузки таблицы — иначе пустая таблица не успела собраться
   await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
   await page.waitForTimeout(300)
+}
+
+/** id сущности из тестида действия первой строки списка — адреса не хардкодятся */
+async function firstRowId(page: Page, list: string, prefix: string): Promise<string> {
+  await open(page, list)
+  const el = page.locator(`[data-testid^="${prefix}"]`).first()
+  await el.waitFor({ timeout: 15000 })
+  return (await el.getAttribute('data-testid'))!.slice(prefix.length)
+}
+
+async function deleteCycleDrafts(request: APIRequestContext, ids: number[]) {
+  const auth = await adminAuth(request)
+  for (const id of ids) {
+    const del = await request.delete(`/api/v1/admin/cycle-launch/drafts/${id}`, { headers: auth })
+    expect(del.status(), `удаление за собой черновика цикла ${id}`).toBeLessThan(300)
+  }
+}
+
+/** cycles сида в разделе «Запуски циклов» не числятся (мир начинается с пустого списка):
+ *  гон поднимает свой запуск API — черновик с полным составом, блокирующих исключаем
+ *  с причиной, запуск. Цикл остаётся в подготовке — отменить за собой (cancelCycles). */
+async function launchCycleLaunch(request: APIRequestContext, auth: { Authorization: string }):
+Promise<{ id: number; cycleId: number }> {
+  const selection = { org_unit_ids: [], functional_groups: [], grades: [], position_ids: [], employee_ids: [] }
+  const settings = { name: `Цикл e2e-гвардов ${Date.now()}`, period_start: null, period_end: null,
+    stage_deadlines: {}, prev_cycle_id: null }
+  let excluded: { employee_id: number; reason: string }[] = []
+  // тело черновика обязательным целиком (selection/excluded/settings)
+  const created = await request.post('/api/v1/admin/cycle-launch/drafts',
+    { headers: auth, data: { selection, excluded, settings } })
+  expect(created.status(), `создание черновика запуска: ${await created.text()}`).toBeLessThan(300)
+  const draft = await created.json() as { id: number }
+  for (let i = 0; i < 60; i++) {
+    const check = await (await request.post('/api/v1/admin/cycle-launch/check',
+      { headers: auth, data: { selection, excluded } })).json() as { blocking: { employee_ids: number[] }[] }
+    const fresh = [...new Set(check.blocking.flatMap((b) => b.employee_ids))]
+      .filter((id) => !excluded.some((e) => e.employee_id === id))
+    if (!fresh.length) break
+    excluded = [...excluded, ...fresh.map((id) => ({ employee_id: id, reason: 'e2e-гон: вне запуска' }))]
+  }
+  const saved = await request.put(`/api/v1/admin/cycle-launch/drafts/${draft.id}`, { headers: auth,
+    data: { selection, excluded, settings } })
+  expect(saved.status(), `сохранение черновика запуска: ${await saved.text()}`).toBeLessThan(300)
+  const launched = await request.post('/api/v1/admin/cycle-launch/launch',
+    { headers: auth, data: { draft_id: draft.id } })
+  expect(launched.status(), `запуск цикла: ${await launched.text()}`).toBeLessThan(300)
+  const out = await launched.json() as { launch_id: number; cycle_id: number }
+  return { id: out.launch_id, cycleId: out.cycle_id }
+}
+
+/** цикл, поднятый гоном, отменяется тем же путём (гигиена e2e-мира) */
+async function cancelCycles(request: APIRequestContext, ids: number[]) {
+  const auth = await adminAuth(request)
+  for (const id of ids) {
+    const c = await request.post(`/api/v1/reviews/cycles/${id}/cancel`, { headers: auth })
+    expect(c.status(), `отмена за собой цикла ${id}: ${await c.text()}`).toBeLessThan(300)
+  }
+}
+
+/** Калибровочная сессия гона: сид калибровок не создаёт — своя сессия в цикле запуска
+ *  (DELETE в API нет — сессия остаётся в мире, название тестовое). */
+async function createCalibrationSession(request: APIRequestContext,
+                                        auth: { Authorization: string }, cycleId: number): Promise<number> {
+  const users = await (await request.get('/api/v1/admin/users', { headers: auth })).json() as
+    { items?: { id: number; email: string }[] } | { id: number; email: string }[]
+  const rows = Array.isArray(users) ? users : users.items ?? []
+  const host = rows.find((u) => u.email === USERS.admin.email) ?? rows[0]!
+  const created = await request.post('/api/v1/calibration/sessions', { headers: auth,
+    data: { cycle_id: cycleId, group: 'Backend', title: `Сессия e2e-гвардов ${Date.now()}`,
+      host_user_id: host.id, participant_ids: [] } })
+  expect(created.status(), `калибровочная сессия: ${await created.text()}`).toBeLessThan(300)
+  return ((await created.json()) as { id: number }).id
+}
+
+async function deleteImportDrafts(request: APIRequestContext, ids: number[]) {
+  const auth = await adminAuth(request)
+  for (const id of ids) {
+    const del = await request.delete(`/api/v1/imports/${id}`, { headers: auth })
+    expect(del.status(), `удаление за собой черновика импорта ${id}`).toBeLessThan(300)
+  }
+}
+
+/** Глубокие маршруты: карточки сущностей (адрес — из первой строки списка), страница
+ *  пакета импорта (черновик и применённый), мастер запуска цикла. Мастер создаёт
+ *  черновик при входе, черновик импорта создаём API — оба удаляются за собой;
+ *  карточка запуска цикла — свой запуск API (цикл отменяется за собой). */
+async function collectDeepRoutes(page: Page, request: APIRequestContext):
+Promise<{ routes: string[]; cycleDrafts: number[]; importDrafts: number[]; cycleIds: number[] }> {
+  const routes: string[] = []
+  routes.push(`/admin/incoming/${await firstRowId(page, '/admin/incoming', 'incoming-open-')}`)
+  routes.push(`/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`)
+  routes.push(`/admin/amt/${await firstRowId(page, '/admin/amt', 'amt-open-')}`)
+  routes.push(`/admin/schemas/${await firstRowId(page, '/admin/schemas', 'matrix-open-')}`)
+  routes.push(`/admin/reassessment/${await firstRowId(page, '/admin/reassessment', 'launch-open-')}`)
+  const auth = await adminAuth(request)
+  const launch = await launchCycleLaunch(request, auth)
+  routes.push(`/admin/cycle-launch/${launch.id}`)
+  routes.push(`/admin/dictionaries/${await firstRowId(page, '/admin/dictionaries', 'dict-open-')}`)
+  routes.push(`/calibration/${await createCalibrationSession(request, auth, launch.cycleId)}`)
+  const empId = await employeeId(request, USERS.employee.email)
+  routes.push(`/staff/${empId}`, `/staff/${empId}/comp`)
+  // применённый пакет: /imports/<тип>/<id> — статус не «draft»
+  const page1 = await (await request.get('/api/v1/admin/incoming', { headers: auth })).json() as
+    { items?: { id: number; type: string; status: string }[] } | { id: number; type: string; status: string }[]
+  const rows = Array.isArray(page1) ? page1 : page1.items ?? []
+  const applied = rows.find((b) => b.status !== 'draft')
+  if (applied) routes.push(`/imports/${applied.type}/${applied.id}`)
+  // черновик пакета и мастер запуска цикла — свои, за собой удаляем
+  const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')
+  routes.push(`/imports/staff/${importDraft}`)
+  await open(page, '/admin/cycle-launch/new')
+  const cycleDraft = Number(page.url().match(/draft=(\d+)/)?.[1] ?? 0)
+  if (cycleDraft) routes.push(`/admin/cycle-launch/new?draft=${cycleDraft}`)
+  routes.push('/admin/reassessment/new') // мастер переоценки черновика при входе не создаёт
+  return { routes, cycleDrafts: cycleDraft ? [cycleDraft] : [], importDrafts: [importDraft], cycleIds: [launch.cycleId] }
 }
 
 /** видимые таблицы содержимого: в main (окна телепортируются в body) */
@@ -111,30 +244,193 @@ async function missingExport(page: Page): Promise<{ table: string }[]> {
   })
 }
 
+type PaddingOffence = { route: string; where: string; pad: string; text: string }
+
+/** Текст в блоке с рамкой или непрозрачной подложкой ближе 12 px к границе — нарушение
+ *  (openspec ui-rules-guard «Блоки с текстом — с внутренними отступами»). Компактные
+ *  элементы схемы не проверяются: ячейки и заголовки таблиц, кнопки, ссылки-«пилюли»,
+ *  теги и чипы, пункты меню и вкладки, поля ввода, сами крошки. Сообщения PrimeVue —
+ *  отдельно по .p-message-content: подложка у обёртки, паддинг несёт содержание. */
+async function paddingOffences(page: Page, route: string): Promise<PaddingOffence[]> {
+  return page.evaluate((route) => {
+    const main = document.querySelector('main')
+    if (!main) return []
+    const SELF_OFF = 'button,a,[role="button"],.p-button,.p-tag,.p-chip,.fchip,.value-chip,' +
+      '.p-togglebutton,.p-tab,.p-step,.p-badge,.p-avatar,i,svg,span.pi,label,td,th,' +
+      'input,textarea,select,.p-inputtext,.p-select,.p-textarea,.p-checkbox,.p-radiobutton,' +
+      '.p-toggleswitch,.p-datepicker,.p-inputnumber,.p-fileupload,.p-icon-field,.p-inputgroup,' +
+      '.p-paginator,.p-progressbar,.crumbs,.topbar-count,.level-no,.p-steppanel,' +
+      '[data-testid="breadcrumbs"]'
+    const CONTEXT_OFF = '.p-datatable,.p-paginator,.p-toast,.p-dialog,.crumbs,.p-step,.p-tablist,.fchip,.value-chip'
+    const offences: { where: string; pad: string; text: string }[] = []
+    // бюджет на маршрут: тяжёлые страницы (мастера) не должны подвесить гон
+    const deadline = Date.now() + 20_000
+    // видимость — нативным checkVisibility (без layout-flush: на страницах с анимациями
+    // спиннеров offsetParent на каждый узел давал минуты принудительных релайаутов)
+    const visible = (el: Element) => {
+      try { return (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null } catch { return false }
+    }
+    for (const el of Array.from(main.querySelectorAll('*'))) {
+      if (Date.now() > deadline) break
+      if (!visible(el)) continue
+      if (el.closest(CONTEXT_OFF)) continue
+      if (el.matches(SELF_OFF)) continue
+      const s = getComputedStyle(el)
+      const border = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth]
+        .some((v) => parseFloat(v) > 0)
+      const bg = s.backgroundColor !== 'transparent' && !/,\s*0\)$/.test(s.backgroundColor)
+      if (!border && !bg) continue
+      // текст «свой»: прямой текстовый узел или прямой ребёнок p/ul/ol/h2/h3/li —
+      // блоки, чей текст обёрнут во вложенные контейнеры (p-card с легендой графика),
+      // отвечают внутренними блоками со своими отступами
+      const bears = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? '').trim())
+        || Array.from(el.children).some((c) => /^(p|ul|ol|h2|h3|li)$/i.test(c.tagName))
+      if (!bears) continue
+      // контейнер-обёртка (p-steppanel над steppanel-content): отступ несёт единственный
+      // ребёнок без собственной рамки/подложки — меряем его
+      let target: Element = el
+      if (el.children.length === 1) {
+        const kid = el.children[0]!
+        const ks = getComputedStyle(kid)
+        const kidBoxy = [ks.borderTopWidth, ks.borderRightWidth, ks.borderBottomWidth, ks.borderLeftWidth]
+          .some((v) => parseFloat(v) > 0)
+          || (ks.backgroundColor !== 'transparent' && !/,\s*0\)$/.test(ks.backgroundColor))
+        if (!kidBoxy) target = kid
+      }
+      const ts = getComputedStyle(target)
+      const t = parseFloat(ts.paddingTop); const r = parseFloat(ts.paddingRight)
+      const b = parseFloat(ts.paddingBottom); const l = parseFloat(ts.paddingLeft)
+      if ([t, r, b, l].some((v) => v < 11.5)) {
+        const cls = String(el.className).split(' ')[0] ?? ''
+        offences.push({ where: `${el.tagName.toLowerCase()}.${cls}`, pad: `${t}/${r}/${b}/${l}`,
+          text: (el.textContent ?? '').trim().slice(0, 60) })
+      }
+    }
+    for (const c of Array.from(main.querySelectorAll('.p-message .p-message-content'))) {
+      if (!visible(c)) continue
+      const s = getComputedStyle(c)
+      const t = parseFloat(s.paddingTop); const r = parseFloat(s.paddingRight)
+      const b = parseFloat(s.paddingBottom); const l = parseFloat(s.paddingLeft)
+      if ([t, r, b, l].some((v) => v < 11.5)) {
+        offences.push({ where: '.p-message-content', pad: `${t}/${r}/${b}/${l}`,
+          text: (c.textContent ?? '').trim().slice(0, 60) })
+      }
+    }
+    return offences.map((o) => ({ route, ...o }))
+  }, route)
+}
+
+/** реестр окон: название, адрес, как открыть, локатор окна */
+type WinSpec = { name: string; route: string; open: (p: Page) => Promise<void>; dialog: (p: Page) => Locator }
+
+const pdialog = (p: Page) => p.locator('.p-dialog:visible')
+
+/** открыть окно, замерить геометрию против вьюпорта, закрыть (Esc, крестик, — иначе
+ *  перезагрузка: модалка не должна переживать соседа) */
+async function measureWindow(page: Page, win: WinSpec, w: number, h: number) {
+  await open(page, win.route)
+  await win.open(page)
+  const dlg = win.dialog(page)
+  await dlg.waitFor({ timeout: 15000 })
+  const problems: string[] = []
+  const box = await dlg.boundingBox()
+  if (!box) problems.push('у окна нет геометрии (boundingBox пуст)')
+  else {
+    if (box.x < -0.5 || box.y < -0.5) problems.push(`левый/верхний край вне экрана: x=${box.x}, y=${box.y}`)
+    if (box.x + box.width > w + 0.5) problems.push(`правый край ${Math.round(box.x + box.width)} > ${w}`)
+    if (box.y + box.height > h + 0.5) problems.push(`нижний край ${Math.round(box.y + box.height)} > ${h}`)
+    if (box.width > 0.94 * w + 0.5) problems.push(`ширина ${Math.round(box.width)} > 94% экрана (${Math.round(0.94 * w)})`)
+  }
+  const scroll = await dlg.locator('.p-dialog-content').first()
+    .evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth })).catch(() => null)
+  if (scroll && scroll.sw > scroll.cw + 1) {
+    problems.push(`содержание шире окна: scrollWidth ${scroll.sw} > clientWidth ${scroll.cw}`)
+  }
+  expect(problems, `${win.name} при ${w}×${h} (${page.url()})`).toEqual([])
+  await page.keyboard.press('Escape')
+  await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  if (await dlg.isVisible().catch(() => false)) {
+    await dlg.locator('.p-dialog-close-button').click({ timeout: 8000 }).catch(() => {})
+    await dlg.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  }
+  if (await dlg.isVisible().catch(() => false)) await page.reload()
+}
+
 test.describe('гон правил интерфейса (ui-rules-guard)', () => {
+  // обходы по десяткам маршрутов и реестр окон длиннее дефолтных 60 с теста
+  test.setTimeout(600_000)
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
-  test('раздел — одна таблица; в колонке «Действия» — значки; у каждой таблицы «Скачать таблицу»', async ({ page }) => {
+  test('раздел — одна таблица на каждом маршруте', async ({ page, request }) => {
     await login(page, USERS.admin)
-    const manyTables: string[] = []
-    const actionsText: Offence[] = []
-    const noExport: { route: string; table: string }[] = []
-    let checked = 0
-    for (const route of ROUTES) {
-      await open(page, route)
-      const count = await tables(page).count()
-      // гон не пустой: таблица на маршруте вообще встречается
-      checked += count
-      if (count > 1) manyTables.push(`${route}: ${count}`)
-      for (const offence of await actionTexts(page)) actionsText.push({ route, ...offence })
-      for (const miss of await missingExport(page)) noExport.push({ route, ...miss })
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      const manyTables: string[] = []
+      let seen = 0
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        const count = await tables(page).count()
+        seen += count
+        if (count > 1) manyTables.push(`${route}: ${count}`)
+      }
+      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+      expect(manyTables, 'раздел — одна таблица (вторая информация — вкладкой или отдельным разделом)')
+        .toEqual([])
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
+      }
     }
-    expect(checked, 'гон обошёл таблицы').toBeGreaterThan(10)
-    expect(manyTables, 'раздел — одна таблица (вторая информация — вкладкой или отдельным разделом)')
-      .toEqual([])
-    expect(actionsText, 'в колонке действий — значки, не текст').toEqual([])
-    expect(noExport, 'у каждой таблицы — «Скачать таблицу» (маршрут и таблица в списке)')
-      .toEqual([])
+  })
+
+  test('в колонке «Действия» на каждом маршруте — значки, не текст', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      const actionsText: Offence[] = []
+      let seen = 0
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        seen += await tables(page).count()
+        for (const offence of await actionTexts(page)) actionsText.push({ route, ...offence })
+      }
+      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+      expect(actionsText, 'в колонке действий — значки, не текст').toEqual([])
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
+      }
+    }
+  })
+
+  test('у каждой таблицы на каждом маршруте — «Скачать таблицу»', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      const noExport: { route: string; table: string }[] = []
+      let seen = 0
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        seen += await tables(page).count()
+        for (const miss of await missingExport(page)) noExport.push({ route, ...miss })
+      }
+      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+      expect(noExport, 'у каждой таблицы — «Скачать таблицу» (маршрут и таблица в списке)')
+        .toEqual([])
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
+      }
+    }
   })
 
   test('карточка пакета: на каждой вкладке одна таблица', async ({ page }) => {
@@ -143,10 +439,10 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await open(page, '/admin/incoming')
     // список пакетов всегда непустой (пакеты собирает демо-сид); скип здесь — тихий no-op
     const link = page.locator('[data-testid^="incoming-open-"]').first()
-    await link.waitFor()
-    await link.click()
+    await link.waitFor({ timeout: 15000 })
+    await link.click({ timeout: 8000 })
     const card = page.getByTestId('incoming-card')
-    await card.waitFor()
+    await card.waitFor({ timeout: 15000 })
     // последним в списке может оказаться пакет, применённый без событий (например, светофор):
     // тогда вместо блока событий — пометка «последствия не записаны»
     const events: [string, Locator[]][] = [['События и решения', [card.getByTestId('batch-hr-events'),
@@ -154,7 +450,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
                                            ['Журнал переходов', [card.getByTestId('batch-journal')]],
                                            ['Аудит', [card.getByTestId('batch-audit')]]]
     for (const [title, targets] of events) {
-      await card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) }).click()
+      await card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) }).click({ timeout: 8000 })
       await expect(targets[0]!.or(targets[1] ?? targets[0]!).first()).toBeVisible()
       expect(await tables(page).count(), `вкладка «${title}»: таблиц на странице`).toBeLessThanOrEqual(1)
       expect(await actionTexts(page), `вкладка «${title}»`).toEqual([])
@@ -170,69 +466,386 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
     expect(await page.evaluate(() => window.scrollY), 'страница прокручивается').toBeGreaterThan(400)
     await expect(top).toBeVisible()
-    await top.click()
+    await top.click({ timeout: 8000 })
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(4)
     await expect(top).toHaveCount(0)
   })
 
-  test('хлебные крошки на всех маршрутах: «Perf Review › … › страница», последняя — не ссылка', async ({ page }) => {
+  test('хлебные крошки на всех маршрутах: первая и последняя — «Perf Review» и страница, последняя — не ссылка с aria-current', async ({ page, request }) => {
     await login(page, USERS.admin)
     const layout = new LayoutPage(page)
-    for (const route of ROUTES) {
-      await open(page, route)
-      const base = route.split('?')[0]!
-      if (base === '/dashboard') {
-        // стартовая страница пользователя тропы не имеет
-        expect(await layout.crumbCount(), route).toBe(0)
-        continue
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    try {
+      deep = await collectDeepRoutes(page, request)
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        const base = route.split('?')[0]!
+        if (base === '/dashboard') {
+          // стартовая страница пользователя тропы не имеет
+          expect(await layout.crumbCount(), route).toBe(0)
+          continue
+        }
+        await expect(layout.crumbs, route).toBeVisible()
+        const count = await layout.crumbCount()
+        expect(count, `${route}: крошек`).toBeGreaterThanOrEqual(2)
+        await expect(layout.crumb(0), route).toHaveText('Perf Review')
+        expect(await layout.crumb(0).getAttribute('href'), route).not.toBeNull()
+        for (let i = 1; i < count - 1; i++) {
+          expect(await layout.crumb(i).getAttribute('href'), `${route}: крошка ${i}`).not.toBeNull()
+        }
+        const last = layout.crumb(count - 1)
+        const isSection = SECTION_ROUTES.some((r) => r.split('?')[0] === base)
+        if (isSection && !DIRECTION_ROUTES.has(base)) {
+          // название страницы — одно с document.title (каркас ставит оба из таблиц разделов)
+          const title = (await page.title()).replace(/ — Perf Review Tool$/, '')
+          await expect(last, route).toHaveText(title)
+        } else {
+          // страница сущности/мастера: подпись живая (pageLabel), не пусто
+          expect((await last.innerText()).trim(), `${route}: подпись страницы`).not.toBe('')
+        }
+        expect(await last.getAttribute('href'), `${route}: последняя — не ссылка`).toBeNull()
+        expect(await last.getAttribute('aria-current'), `${route}: последняя — aria-current="page"`).toBe('page')
+        // клик по первой крошке уводит из админки — на стартовую страницу
+        if (base.startsWith('/admin') && isSection) {
+          await layout.crumb(0).click({ timeout: 8000 })
+          await expect.poll(() => page.url(), route).not.toContain('/admin')
+        }
       }
-      // название страницы — одно с document.title (каркас ставит оба из таблиц разделов)
-      const title = (await page.title()).replace(/ — Perf Review Tool$/, '')
-      await expect(layout.crumbs, route).toBeVisible()
-      const count = await layout.crumbCount()
-      expect(count, `${route}: крошек`).toBeGreaterThanOrEqual(2)
-      await expect(layout.crumb(0), route).toHaveText('Perf Review')
-      expect(await layout.crumb(0).getAttribute('href'), route).not.toBeNull()
-      for (let i = 1; i < count - 1; i++) {
-        expect(await layout.crumb(i).getAttribute('href'), `${route}: крошка ${i}`).not.toBeNull()
-      }
-      const last = layout.crumb(count - 1)
-      if (ENTITY_ROUTES.has(base)) {
-        // страница сущности: раздел — ссылка-родитель, подпись сущности — не ссылка
-        await expect(layout.crumb(count - 2), route).toHaveText(title)
-        expect(await last.getAttribute('href'), route).toBeNull()
-        expect((await last.innerText()).trim(), `${route}: подпись страницы`).not.toBe('')
-      } else {
-        // последняя крошка — название текущей страницы, не ссылка
-        await expect(last, route).toHaveText(title)
-        expect(await last.getAttribute('href'), route).toBeNull()
-      }
-      // клик по первой крошке уводит из админки — на стартовую страницу
-      if (base.startsWith('/admin')) {
-        await layout.crumb(0).click()
-        await expect.poll(() => page.url(), route).not.toContain('/admin')
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
       }
     }
   })
 
-  test('гон «список → сущность»: действие первой строки ведёт на адрес глубже списка; на странице списка нет панели сущности', async ({ page }) => {
+  test('гон «список → сущность»: действие первой строки ведёт на адрес глубже списка; на странице списка нет панели сущности', async ({ page, request }) => {
     await login(page, USERS.admin)
     const layout = new LayoutPage(page)
-    for (const { list, action, deeper, section } of LISTS) {
+    let openedDraft = 0
+    let launch: { id: number; cycleId: number } | null = null
+    const importDrafts: number[] = []
+    try {
+      const auth = await adminAuth(request)
+      // мир начинается с пустым разделом «Запуски циклов» — свой запуск для строки «Открыть»
+      launch = await launchCycleLaunch(request, auth)
+      // и своя калибровочная сессия в его цикле (сид калибровок не создаёт)
+      await createCalibrationSession(request, auth, launch.cycleId)
+      // черновики обоих направлений: у сида пакеты применены, вкладка «Черновики» пуста
+      importDrafts.push(await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx'))
+      importDrafts.push(await createDraft(request, auth, 'traffic', 'traffic-qg-ok-2020-01.xlsx'))
+      for (const { list, action, deeper, section, crumb = 1 } of LISTS) {
+        await open(page, list)
+        // панель сущности, вставленная в список над таблицей, не применяется: у сущности
+        // отдельный адрес («в таблице, которая внизу, отъедет в ебеня» — заказчик 20.12)
+        expect(await page.locator('[data-testid^="import-panel-"]').count(), list).toBe(0)
+        const first = page.locator(action).first()
+        await first.waitFor({ timeout: 15000 })
+        await first.click({ timeout: 8000 })
+        // навигация в SPA асинхронна — ждём адрес, а не читаем сразу после клика
+        await expect(page, `${list}: адрес глубже списка`).toHaveURL(deeper)
+        // «Продолжить» цикла открывает мастер черновика — удалим его за собой
+        const m = page.url().match(/[?&]draft=(\d+)/)
+        if (m && page.url().includes('/admin/cycle-launch/new')) openedDraft = Number(m[1])
+        // тропа карточки: раздел — ссылка, сущность — не ссылка и не пуста
+        const count = await layout.crumbCount()
+        expect(count, `${list}: крошек`).toBeGreaterThanOrEqual(3)
+        await expect(layout.crumb(crumb), list).toHaveText(section)
+        expect(await layout.crumb(count - 1).getAttribute('href'), list).toBeNull()
+        expect((await layout.crumb(count - 1).innerText()).trim(), `${list}: подпись не пуста`).not.toBe('')
+      }
+    } finally {
+      if (openedDraft) await deleteCycleDrafts(request, [openedDraft])
+      if (importDrafts.length) await deleteImportDrafts(request, importDrafts)
+      if (launch) await cancelCycles(request, [launch.cycleId])
+    }
+  })
+
+  test('число-сводка — ссылка на отфильтрованный список: пометка в адресе, переживает обновление, снимается', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    for (const { list, number, deeper } of NUMBER_LINKS) {
       await open(page, list)
-      // панель сущности, вставленная в список над таблицей, не применяется: у сущности
-      // отдельный адрес («в таблице, которая внизу, отъедет в ебеня» — заказчик 20.12)
-      expect(await page.locator('[data-testid^="import-panel-"]').count(), list).toBe(0)
-      const first = page.locator(action).first()
-      await first.waitFor()
-      await first.click()
-      // навигация в SPA асинхронна — ждём адрес, а не читаем сразу после клика
-      await expect(page, `${list}: адрес глубже списка`).toHaveURL(deeper)
-      // тропа карточки: «Perf Review › раздел › сущность», сущность — не ссылка
+      const link = page.locator(number).first()
+      await link.waitFor({ timeout: 15000 })
+      const href = await link.getAttribute('href')
+      expect(href, `${list}: число — ссылка`).toBeTruthy()
+      await link.click({ timeout: 8000 })
+      await expect(page, `${list}: список с фильтром`).toHaveURL(deeper)
+      // пометка фильтра видена, живёт в адресе (обновление сохраняет) и снимается
+      const note = page.getByTestId('staff-position-note')
+      await expect(note, 'пометка фильтра видна').toBeVisible()
+      await page.reload()
+      await expect(note, 'обновление сохраняет фильтр').toBeVisible()
+      await page.getByTestId('staff-position-clear').click({ timeout: 8000 })
+      await expect(note, '«Показать всех» снимает пометку').toHaveCount(0)
+      expect(page.url(), 'снятие убирает параметр из адреса').not.toContain('position=')
+    }
+  })
+
+  test('текст в блоках с рамкой/подложкой — отступ ≥ 12 px на всех маршрутах и ступенях мастеров', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    const offences: PaddingOffence[] = []
+    try {
+      deep = await collectDeepRoutes(page, request)
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        offences.push(...await paddingOffences(page, route))
+      }
+      // ступени мастера импорта: проверка → настройки → обзор (свой черновик)
+      const importDraft = deep.importDrafts[0]!
+      const batchRoute = `/imports/staff/${importDraft}`
+      await open(page, batchRoute)
+      offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Проверка»)`))
+      // shortcut: клик может не пройти stability — на странице мастера есть вечно
+      // анимирующиеся элементы; шаг тогда пропускается, но громко — строкой в лог и
+      // аннотацией теста (тихий пропуск = непроверенное правило); правило ≥ 12 px на
+      // этих ступенях строго проверяет import-quality-gate (paddingOffences) |
+      // когда анимации уберут — снять мягкие клики
+      const softClick = async (target: Locator, what: string): Promise<boolean> => {
+        const done = await target.click({ timeout: 8000 }).then(() => true).catch(() => false)
+        if (!done) {
+          console.log(`ui-rules: ступень пропущена — клик не прошёл: ${what}`)
+          test.info().annotations.push({ type: 'ступень пропущена', description: what })
+        }
+        return done
+      }
+      const next = page.getByTestId('import-check-next')
+      if (await softClick(next, `${batchRoute} (ступень «Настройки»)`)) {
+        const confirm = page.getByTestId('import-settings-confirm')
+        await confirm.waitFor({ timeout: 5000 }).catch(() => {})
+        offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Настройки»)`))
+        if (await softClick(confirm, `${batchRoute} (ступень «Что изменится»)`)) {
+          await page.getByTestId('import-apply').waitFor({ timeout: 10000 }).catch(() => {})
+          offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Что изменится»)`))
+        }
+      }
+      // ступени мастера запуска цикла: состав → проверка (настройка откроется, если проверка чистая)
+      const masterRoute = deep.routes.find((r) => r.startsWith('/admin/cycle-launch/new'))
+      if (masterRoute) {
+        await open(page, masterRoute)
+        offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Состав»)`))
+        const toCheck = page.getByTestId('cl-to-check')
+        await toCheck.waitFor({ timeout: 10000 }).catch(() => {})
+        if (await softClick(toCheck, `${masterRoute} (ступень «Проверка»)`)) {
+          await page.getByTestId('cl-step-check').waitFor({ timeout: 10000 }).catch(() => {})
+          offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Проверка»)`))
+        }
+      }
+      expect(offences, 'блоки с текстом — отступ от границы ≥ 12 px (--sp-3)').toEqual([])
+    } finally {
+      if (deep) {
+        await deleteCycleDrafts(request, deep.cycleDrafts)
+        await deleteImportDrafts(request, deep.importDrafts)
+        await cancelCycles(request, deep.cycleIds)
+      }
+    }
+  })
+
+  test('окна реестра — целиком в границах экрана при 390×844 и 1280×720', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    const auth = await adminAuth(request)
+    let launch: { id: number; cycleId: number } | null = null
+    try {
+      // адреса сущностей — из первых строк списков (id не хардкодятся); мир сида не имеет
+      // строк в разделе «Запуски циклов» — свой запуск для окна переходов
+      launch = await launchCycleLaunch(request, auth)
+      const posCard = `/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`
+      const amtCard = `/admin/amt/${await firstRowId(page, '/admin/amt', 'amt-open-')}`
+      const launchCard = `/admin/cycle-launch/${launch.id}`
+      const dictSlug = await firstRowId(page, '/admin/dictionaries', 'dict-open-')
+      const empId = await employeeId(request, USERS.employee.email)
+      // окно расшифровки уровня — у кода с глоссарием (иначе «Добавить расшифровку»)
+      const levels = await (await request.get('/api/v1/staff/amt/levels', { headers: auth })).json() as
+        { id: number; code: string }[]
+      const codes = await (await request.get('/api/v1/staff/amt/codes', { headers: auth })).json() as
+        { id: number; code: string }[]
+      const codeWithLevel = levels.length ? codes.find((c) => c.code === levels[0]!.code) : null
+      const amtLevelRoute = `/admin/amt/${codeWithLevel?.id ?? amtCard.split('/').pop()}`
+
+    const windows: WinSpec[] = [
+      {
+        name: 'окно ставки', route: posCard,
+        open: (p) => p.getByTestId('band-add').click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('band-dialog'),
+      },
+      {
+        name: 'окно подтверждения удаления должности', route: '/admin/positions',
+        open: (p) => p.locator('[data-testid^="position-remove-"]').first().click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+      {
+        name: 'окно переименования должности (вопрос с полем)', route: '/admin/positions',
+        open: (p) => p.locator('[data-testid^="position-rename-"]').first().click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+      {
+        name: 'окно кода АМТ (описание должности АМТ)', route: '/admin/amt',
+        open: (p) => p.locator('[data-testid^="amt-code-edit-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('amt-code-dialog'),
+      },
+      {
+        name: 'окно расшифровки уровня АМТ', route: amtLevelRoute,
+        open: async (p) => {
+          const target = p.locator('[data-testid^="amt-level-edit-"], [data-testid^="amt-level-add-"]').first()
+          await target.waitFor({ timeout: 15000 })
+          await target.click({ timeout: 8000 })
+        },
+        dialog: (p) => p.getByTestId('amt-level-dialog'),
+      },
+      {
+        name: 'окно создания элемента справочника', route: `/admin/dictionaries/${dictSlug}`,
+        open: (p) => p.getByTestId('dict-item-create-btn').click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+      {
+        name: 'окно переходов сущности', route: launchCard,
+        open: (p) => p.getByTestId('cycle-launch-transitions-link').click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('entity-transitions-dialog'),
+      },
+      {
+        name: 'окно аннулирования сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-annul-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('annul-dialog'),
+      },
+      {
+        name: 'окно продления дедлайна сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-extend-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('extend-deadline-dialog'),
+      },
+      {
+        name: 'окно заданий сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-tasks-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('session-tasks-dialog'),
+      },
+      {
+        name: 'окно отметок сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-marks-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('session-marks-dialog'),
+      },
+      {
+        name: 'окно ответственных сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-responsibles-"]').first().click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+      {
+        name: 'окно разбора сессии', route: '/admin/assessment-sessions',
+        open: (p) => p.locator('[data-testid^="row-review-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.locator('.p-dialog.review-dialog'),
+      },
+      {
+        name: 'окно «Роль и доступ»', route: '/admin/users',
+        open: (p) => p.locator('[data-testid^="user-role-"]').first().click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('role-change-dialog'),
+      },
+      {
+        name: 'окно «Пиры» сотрудника', route: '/staff',
+        open: (p) => p.locator('[data-testid="staff-act-peers"]').first().click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+      {
+        name: 'окно «Заменить во всех местах»', route: `/staff/${empId}`,
+        open: (p) => p.getByTestId('employee-replace').click({ timeout: 8000 }),
+        dialog: (p) => p.getByTestId('replace-dialog'),
+      },
+      {
+        name: 'окно руководителя подразделения', route: '/admin/org-structure',
+        open: (p) => p.locator('[data-testid^="org-unit-assign-"]').first().click({ timeout: 8000 }),
+        dialog: pdialog,
+      },
+    ]
+      for (const [w, h] of [[390, 844], [1280, 720]] as const) {
+        await page.setViewportSize({ width: w, height: h })
+        for (const win of windows) await measureWindow(page, win, w, h)
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      if (launch) await cancelCycles(request, [launch.cycleId])
+    }
+  })
+
+  test('окна мастеров (черновик цикла, пакет импорта) — целиком в границах экрана', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    const auth = await adminAuth(request)
+    const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')
+    await open(page, '/admin/cycle-launch/new')
+    const cycleDraft = Number(page.url().match(/draft=(\d+)/)?.[1] ?? 0)
+    const master = `/admin/cycle-launch/new?draft=${cycleDraft}`
+    const windows: WinSpec[] = [
+      {
+        name: 'окно добавления сотрудников в черновик', route: master,
+        open: async (p) => {
+          await p.getByTestId('cl-add').waitFor({ timeout: 15000 })
+          await p.getByTestId('cl-add').click({ timeout: 8000 })
+        },
+        dialog: (p) => p.getByTestId('add-dialog'),
+      },
+      {
+        name: 'окно исключения сотрудника из состава', route: master,
+        open: async (p) => {
+          const row = p.locator('[data-testid^="cl-exclude-"]').first()
+          await row.waitFor({ timeout: 15000 })
+          await row.click({ timeout: 8000 })
+        },
+        dialog: pdialog,
+      },
+      {
+        name: 'окно подтверждения удаления черновика цикла', route: '/admin/cycle-launch',
+        open: async (p) => {
+          const del = p.locator('[data-testid^="cycle-launch-delete-"]').first()
+          await del.waitFor({ timeout: 15000 })
+          await del.click({ timeout: 8000 })
+        },
+        dialog: pdialog,
+      },
+      // «окно применения пакета» в гон не включено: это тот же синглтон подтверждения
+      // (AppConfirmDialog), чья геометрия покрыта другими подтверждениями реестра;
+      // цепочка его открытия (клик «К настройкам» на мастере) нестабильна из-за
+      // вечно анимирующихся масок таблиц — см. гон отступов
+    ]
+    try {
+      expect(cycleDraft, 'мастер создал черновик').toBeGreaterThan(0)
+      for (const [w, h] of [[390, 844], [1280, 720]] as const) {
+        await page.setViewportSize({ width: w, height: h })
+        for (const win of windows) await measureWindow(page, win, w, h)
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await deleteCycleDrafts(request, cycleDraft ? [cycleDraft] : [])
+      await deleteImportDrafts(request, [importDraft])
+    }
+  })
+
+  test('узкий экран: в крошках видны только первая и последняя', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    const layout = new LayoutPage(page)
+    const auth = await adminAuth(request)
+    const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')
+    const posCard = `/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`
+    try {
+      await page.setViewportSize({ width: 600, height: 800 })
+      // четыре крошки: «Perf Review › Импорт данных › Кадровая матрица › Черновик #N»
+      await open(page, `/imports/staff/${importDraft}`)
       const count = await layout.crumbCount()
-      expect(count, `${list}: крошек`).toBeGreaterThanOrEqual(3)
-      await expect(layout.crumb(1), list).toHaveText(section)
-      expect(await layout.crumb(count - 1).getAttribute('href'), list).toBeNull()
+      expect(count, 'крошек на странице пакета').toBeGreaterThanOrEqual(4)
+      await expect(layout.crumb(0), 'первая видна').toBeVisible()
+      await expect(layout.crumb(count - 1), 'последняя видна').toBeVisible()
+      for (let i = 1; i < count - 1; i++) {
+        await expect(layout.crumb(i), `средняя крошка ${i} скрыта`).toBeHidden()
+      }
+      // три крошки карточки админки — то же правило
+      await open(page, posCard)
+      const cardCount = await layout.crumbCount()
+      expect(cardCount, 'крошек на карточке').toBeGreaterThanOrEqual(3)
+      await expect(layout.crumb(0)).toBeVisible()
+      await expect(layout.crumb(cardCount - 1)).toBeVisible()
+      for (let i = 1; i < cardCount - 1; i++) {
+        await expect(layout.crumb(i), `средняя крошка ${i} скрыта`).toBeHidden()
+      }
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await deleteImportDrafts(request, [importDraft])
     }
   })
 })
