@@ -52,14 +52,17 @@
         <template #body="{ data: b }"><ImportRowsCell :batch="b" /></template>
       </Column>
       <Column field="events" header="События" sortable style="width: 100px" />
-      <Column field="pending" header="Ждёт решений" sortable style="width: 150px">
+      <Column field="pending" header="Ждёт решений" sortable style="width: 168px">
         <template #body="{ data: b }">
           <Tag v-if="b.pending" :value="b.pending" severity="warn" :data-testid="`incoming-pending-${b.id}`" />
           <span v-else class="muted">—</span>
         </template>
       </Column>
-      <Column header="Изменения" style="width: 200px">
-        <template #body="{ data: b }">переходы {{ b.transitions }} · аудит {{ b.audit }}</template>
+      <!-- счётчики — одной строкой (кадр live 20.12: «переходы / · аудит 1» рвалось) -->
+      <Column header="Изменения" style="width: 225px">
+        <template #body="{ data: b }">
+          <span class="nowrap">переходы {{ b.transitions }} · аудит {{ b.audit }}</span>
+        </template>
       </Column>
       <Column header="Действия" frozen align-frozen="right" style="width: 64px">
         <template #body="{ data: b }">
@@ -135,4 +138,5 @@ onMounted(load)
 
 <style scoped>
 .muted { color: var(--t-text-subtle); }
+.nowrap { white-space: nowrap; }
 </style>
