@@ -1,15 +1,17 @@
 <template>
   <!-- Режимы мест внешних кадровых событий (change external-hr-events): место → что
        делает процедура → режим. Переключаются только места, где бывает неоднозначность,
-       и только с правом настроек; смена — подтверждением, пишется в аудит настроек.
-       Панель — единый вид журналов (02-TABLES §«Журналы»): шапка, затем таблица -->
+       и только с правом настроек; режим — выбор из двух названных вариантов (заказчик
+       20.12: тумблер «включён/выключен» читался неверно), смена — подтверждением,
+       пишется в аудит настроек. Таблица живёт в настройках системы; панель — единый
+       вид журналов (02-TABLES §«Журналы») -->
   <section class="journal" data-testid="hr-modes">
     <div class="journal-head">
       <div>
-        <h2 class="journal-title">Режимы мест</h2>
+        <h2 class="journal-title">Кадровые события: режимы мест</h2>
         <p class="muted small journal-note">
-          Автоматика — кадровый пакет выполняет последствие сам. Ручной привод —
-          последствие не выполняется и ждёт вашего решения в «Входящих изменениях».
+          «Автоматика» — кадровый пакет выполняет последствие сам. «На утверждении» —
+          последствие не выполняется и ждёт решения в разделе «Решения по событиям».
         </p>
       </div>
     </div>
@@ -20,18 +22,16 @@
               table-testid="hr-modes-table" empty-text="Мест нет">
       <Column field="title" header="Место" sortable style="min-width: 210px" />
       <Column field="does" header="Что делает процедура" style="min-width: 440px" />
-      <Column field="mode" header="Режим" sortable style="width: 230px">
+      <Column field="mode" header="Режим" sortable style="width: 270px" frozen align-frozen="right">
         <template #body="{ data: p }">
-          <!-- PrimeVue переключает собственное состояние в момент клика — до подтверждения;
-               пересборка по askTick сразу возвращает переключателю истинное состояние -->
-          <ToggleSwitch v-if="p.switchable && canEdit" :key="`${p.code}:${askTick}`"
-                        :model-value="p.mode === 'manual'" :disabled="busy"
-                        :aria-label="`Место «${p.title}»: ${MODE_LABELS[p.mode]}`"
+          <SelectButton v-if="p.switchable && canEdit" :key="`${p.code}:${askTick}`"
+                        :model-value="p.mode" :options="MODE_OPTIONS" option-label="label" option-value="value"
+                        :allow-empty="false" size="small" :disabled="busy"
+                        :aria-label="`Место «${p.title}»: ${MODE_LABELS[p.mode] ?? p.mode}`"
                         :data-testid="`hr-mode-${p.code}`"
-                        @update:model-value="(v: boolean) => switchMode(p, v ? 'manual' : 'auto')" />
-          <Tag v-else-if="!p.switchable" value="автоматика" severity="secondary"
-               v-tooltip.top="'Не переключается'" :data-testid="`hr-mode-${p.code}`" />
-          <Tag v-else :value="MODE_LABELS[p.mode]" :severity="p.mode === 'manual' ? 'warn' : 'success'"
+                        @update:model-value="(m: string) => switchMode(p, m === 'manual' ? 'manual' : 'auto')" />
+          <Tag v-else :value="MODE_LABELS[p.mode] ?? p.mode" :severity="p.mode === 'manual' ? 'warn' : 'success'"
+               v-tooltip.top="p.switchable ? undefined : 'Не переключается: правило однозначное'"
                :data-testid="`hr-mode-${p.code}`" />
         </template>
       </Column>
@@ -43,8 +43,8 @@
 import { onMounted, ref } from 'vue'
 import AppTable from './AppTable.vue'
 import Column from 'primevue/column'
+import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
-import ToggleSwitch from 'primevue/toggleswitch'
 import { useToast } from 'primevue/usetoast'
 import { adminApi, hrEventsApi, type HrPlace } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -60,11 +60,14 @@ const failed = ref(false)
 const busy = ref(false)
 /** смена режима — право настроек (то же, что у общих настроек) */
 const canEdit = auth.can('ROLE_U_SETTINGS')
-/** метка пересборки переключателей: PrimeVue ToggleSwitch меняет собственное состояние
- *  до подтверждения — после клика компонент собирается заново с состоянием каталога */
+/** пересборка выбора после клика: вариант отмечен по состоянию каталога, а не по клику
+ *  до подтверждения */
 const askTick = ref(0)
 
-const MODE_LABELS: Record<string, string> = { auto: 'автоматика', manual: 'ручной привод' }
+type HrMode = 'auto' | 'manual'
+const MODE_LABELS: Record<string, string> = { auto: 'Автоматика', manual: 'На утверждении' }
+const MODE_OPTIONS = (Object.keys(MODE_LABELS) as HrMode[])
+  .map((value) => ({ value, label: MODE_LABELS[value]! }))
 
 async function load() {
   loading.value = true
@@ -78,16 +81,17 @@ async function load() {
   }
 }
 
-async function switchMode(p: HrPlace, mode: 'auto' | 'manual') {
+async function switchMode(p: HrPlace, mode: HrMode) {
+  if (mode === p.mode) return
   askTick.value++
   const toManual = mode === 'manual'
   const ok = await confirmDialog.ask({
-    header: toManual ? 'Включить ручной привод?' : 'Вернуть автоматику?',
+    header: toManual ? '«На утверждении»?' : '«Автоматика»?',
     message: toManual
       ? `Место: ${p.title}\n\nПакет перестанет выполнять это последствие сам: оно будет `
-        + 'ждать вашего решения в «Входящих изменениях».'
-      : `Место: ${p.title}\n\nПакет снова будет выполнять это последствие сам.`,
-    okLabel: toManual ? 'Включить ручной привод' : 'Вернуть автоматику',
+        + 'ждать решения в разделе «Решения по событиям».'
+      : `Место: ${p.title}\n\nПакет будет выполнять это последствие сам, без решения.`,
+    okLabel: toManual ? 'Оставить на утверждении' : 'Включить автоматику',
     danger: toManual,
   })
   // ОК без инпута возвращает пустую строку, отмена — null (контракт useAppConfirm)
@@ -99,7 +103,8 @@ async function switchMode(p: HrPlace, mode: 'auto' | 'manual') {
   try {
     await adminApi.putSettings({ hr_event_modes: modes })
     await load()
-    toast.add({ severity: 'success', life: 4000, summary: toManual ? 'Ручной привод включён' : 'Автоматика включена',
+    toast.add({ severity: 'success', life: 4000,
+      summary: toManual ? 'Место оставлено на утверждении' : 'Автоматика включена',
       detail: p.title })
   } catch { /* raise уже показал */ } finally { busy.value = false }
 }

@@ -132,7 +132,18 @@ const forceUpload = ref(false)
 async function onFileSelected(file: File) {
   busy.value = true
   try {
-    uploadPreview.value = await competenciesApi.previewSchemaImport(file)
+    const preview = await competenciesApi.previewSchemaImport(file)
+    // гейт импорта (change external-hr-events, Д.2): ошибки строк не роняют запрос —
+    // сервер создаёт неготовый черновик. Схемы принимаются только целиком: черновик с
+    // ошибками ни к чему — показать ошибки и убрать его, файл загружают заново
+    if (preview.ready === false) {
+      importErrors.value = { message: 'файл не принят целиком — исправьте ошибки и загрузите заново',
+                             errors: preview.conflicts as ImportErrorRow[] }
+      importErrorsVisible.value = true
+      competenciesApi.discardSchemaImport(preview.batch_id).catch(() => undefined)
+      return
+    }
+    uploadPreview.value = preview
     forceUpload.value = false
     previewVisible.value = true
   } catch (e) {

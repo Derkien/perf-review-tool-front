@@ -1,38 +1,39 @@
 import { expect, Locator, Page } from '@playwright/test'
 
 /**
- * Раздел «Контроль → Входящие изменения» (change external-hr-events): очередь
- * решений ручного привода, режимы мест и список кадровых пакетов — чем обернулся
- * каждый. Пакет — сущность: список → карточка (/admin/incoming/:id).
+ * Разделы «Контроль → Пакеты импорта» (change external-hr-events: список кадровых
+ * пакетов — чем обернулся каждый; пакет — сущность: список → карточка /admin/incoming/:id
+ * с вкладками «События и решения / Журнал переходов / Аудит») и «Контроль → Решения по
+ * событиям» (очередь ручного привода). Один раздел — одна таблица (заказчик 20.12).
  */
 export class IncomingPage {
   readonly page: Page
-  readonly tab: Locator
-  /** очередь «Ждут решения» — только пока есть ждущие последствия мест в ручном приводе */
-  readonly pending: Locator
-  readonly pendingDecisions: Locator
   readonly batches: Locator
   readonly card: Locator
-  /** «Кадровые события» карточки пакета — «что сделано» по каждому месту */
-  readonly cardEvents: Locator
+  /** раздел «Решения по событиям» */
+  readonly decisions: Locator
+  readonly pendingDecisions: Locator
 
   constructor(page: Page) {
     this.page = page
-    this.tab = page.getByTestId('incoming-tab')
-    this.pending = page.getByTestId('incoming-pending')
-    this.pendingDecisions = page.getByTestId('pending-decisions')
     this.batches = page.getByTestId('incoming-batches')
     this.card = page.getByTestId('incoming-card')
-    this.cardEvents = page.getByTestId('batch-hr-events')
+    this.decisions = page.getByTestId('hr-decisions')
+    this.pendingDecisions = page.getByTestId('pending-decisions')
   }
 
   async open() {
     await this.page.goto('/#/admin/incoming')
-    await this.tab.waitFor()
-    await expect(this.batches).toBeVisible()
+    await this.batches.waitFor()
   }
 
-  /** ссылка «тип · файл» строки пакета — ведёт на карточку */
+  /** очередь ждущих решений — отдельный раздел */
+  async openDecisions() {
+    await this.page.goto('/#/admin/hr-decisions')
+    await this.decisions.waitFor()
+  }
+
+  /** действие-значок «Карточка пакета» строки — ведёт на карточку (текст строки — в batchRow) */
   batchLink(batchId: number): Locator {
     return this.page.getByTestId(`incoming-open-${batchId}`)
   }
@@ -42,13 +43,13 @@ export class IncomingPage {
     return this.batchLink(batchId).locator('xpath=ancestor::tr')
   }
 
-  /** очередь ждущих решений — заголовок с числом (текст ассертит спек) */
+  /** очередь ждущих решений — заголовок с числом; пустая — таблица с пустым состоянием */
   async expectPending(n: number) {
     if (n === 0) {
-      await expect(this.pending).toHaveCount(0)
+      await expect(this.decisions.getByTestId('pending-decisions-empty')).toBeVisible()
       return
     }
-    await expect(this.pending).toContainText(`Ждут решения: ${n}`)
+    await expect(this.decisions.locator('.journal-title')).toHaveText(`Ждут решения: ${n}`)
   }
 
   async openCard(batchId: number) {
@@ -56,9 +57,19 @@ export class IncomingPage {
     await this.card.waitFor()
   }
 
+  /** вкладка карточки — по началу подписи («Журнал переходов», «Аудит») */
+  tab(title: string): Locator {
+    return this.card.getByRole('tab').filter({ hasText: new RegExp(`^${title}`) })
+  }
+
+  /** «Кадровые события» карточки пакета — «что сделано» по каждому месту (вкладка «События и решения») */
+  get cardEvents(): Locator {
+    return this.page.getByTestId('batch-hr-events')
+  }
+
   /** «Применить» решение — подтверждение модалкой; запрос уходит с id решения.
-   *  where — таблица решений: очередь списка (по умолчанию) или карточка пакета;
-   *  список живёт в KeepAlive и в режиме карточки остаётся в DOM скрытым. */
+   *  where — таблица решений: очередь раздела «Решения по событиям» (по умолчанию) или
+   *  вкладка «События и решения» карточки пакета. */
   async applyDecision(decisionId: number, where: Locator | Page = this.page) {
     const sending = this.page.waitForRequest((r) => r.method() === 'POST'
       && r.url().includes(`/hr-events/decisions/${decisionId}/apply`))

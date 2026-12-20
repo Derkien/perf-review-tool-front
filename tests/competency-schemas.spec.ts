@@ -79,6 +79,7 @@ vi.mock('../src/api/endpoints', () => ({
       warnings: [{ type_code: 'hard', specialty: 'nosql-ops', warning: 'роль не найдена среди сотрудников (проверьте написание)' }],
     })),
     applySchemaImport: vi.fn(async () => ({ ok: true })),
+    discardSchemaImport: vi.fn(async () => undefined),
     radar: vi.fn(async () => ({
       axis: ['Пункт A'], self: [3], manager: [4], norm: [5], norm_grade: 'Основной 1',
       gaps: [],
@@ -145,7 +146,9 @@ vi.mock('../src/api/endpoints', () => ({
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
   },
   reassessmentApi: { launches: vi.fn(async () => []) },
-  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },
+  staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),
+    orgLevels: vi.fn(async () => []) },
+  hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 
@@ -385,6 +388,25 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     // ошибки можно скачать файлом — кнопка в модалке
     expect(w.find('[data-testid="import-errors-download"]').exists()).toBe(true)
   })
+
+  it('ошибки строк приходят черновиком с готовностью false (гейт импорта) — та же модалка; неготовый черновик убирается',
+    async () => {
+      ;(competenciesApi.previewSchemaImport as any).mockResolvedValueOnce({
+        batch_id: 9, type: 'competency-schema', rows_total: 2, ready: false, month: null, preview: [],
+        warnings: [], conflicts: [
+          { sheet: 'Матрица', row: 2, reason: 'пункт «Python» отсутствует в справочнике пунктов' }] })
+      const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+      await settle()
+      const upload = w.findComponent(SchemaUpload)
+      await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
+      await settle()
+      expect((upload.vm as any).importErrorsVisible).toBe(true)
+      expect(w.text()).toContain('файл не принят целиком')
+      expect(w.text()).toContain('отсутствует в справочнике пунктов')
+      // схемы принимаются только целиком: черновик с ошибками убран, применять нечего
+      expect(competenciesApi.discardSchemaImport).toHaveBeenCalledWith(9)
+      expect((upload.vm as any).previewVisible).toBe(false)
+    })
 })
 
 describe('CompetencyMatrixCard: демо-предпросмотр черновика (5.4)', () => {

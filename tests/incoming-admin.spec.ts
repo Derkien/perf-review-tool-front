@@ -6,26 +6,25 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
+import SelectButton from 'primevue/selectbutton'
 import ToggleSwitch from 'primevue/toggleswitch'
 import type { HrDecision, HrEffect, HrEvent, HrEvents, HrPlace, IncomingBatch,
   IncomingCard } from '../src/api/endpoints'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
-// Раздел «Входящие изменения» (change external-hr-events): список пакетов → карточка
-// пакета (события с последствиями, решения, переходы и аудит по ссылке на пакет),
-// очередь решений ручного привода, таблица режимов мест; блок кадровых событий в
-// предпросмотре импорта; «Заменить во всех местах» из карточки сотрудника.
+// Разделы «Пакеты импорта» (список → карточка пакета: события с последствиями, решения,
+// переходы и аудит по вкладкам), «Решения по событиям» (очередь ручного привода) и
+// таблица режимов мест в настройках (change external-hr-events); блок кадровых событий в
+// «Заменить во всех местах» из карточки сотрудника (экран импорта — imports.spec.ts).
 // Мокается только API-слой и модалка подтверждения; действия проверяются
 // «клик → уходящий запрос с конкретными аргументами».
-const { ask, api } = vi.hoisted(() => ({
+const { ask, api, pushMock, replaceMock, backMock } = vi.hoisted(() => ({
   ask: vi.fn<(options: ConfirmOptions) => Promise<string | null>>(async () => ''),
+  pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(),
   api: {
     list: vi.fn(), card: vi.fn(), decisions: vi.fn(), decide: vi.fn(), places: vi.fn(),
     putSettings: vi.fn(), replacePreview: vi.fn(), replace: vi.fn(), audit: vi.fn(),
-    transitions: vi.fn(), importsPreview: vi.fn(async () => ({
-      batch_id: 5, type: 'staff', rows_total: 6, conflicts: [], preview: [],
-      to_deactivate: [] as { id: number; full_name: string }[], hr_events: null as HrEvents | null })),
-    importsList: vi.fn(async () => []),
+    transitions: vi.fn(),
   },
 }))
 
@@ -35,7 +34,6 @@ vi.mock('../src/api/endpoints', () => ({
     replacePreview: api.replacePreview, replace: api.replace },
   adminApi: { putSettings: api.putSettings, audit: api.audit },
   statesApi: { catalog: vi.fn(async () => ({ types: [] })), transitions: api.transitions },
-  importsApi: { list: api.importsList, preview: api.importsPreview, apply: vi.fn() },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
   ORG_UNIT_HEAD_SOURCE: { package: 'из книги', derived: 'выведен', manual: 'назначен у нас' },
 }))
@@ -43,6 +41,12 @@ vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask }),
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+// роутер — мок навигации (адрес — через provide ниже); остальное от настоящего модуля
+vi.mock('vue-router', async (original) => ({
+  ...await original<typeof import('vue-router')>(),
+  useRouter: () => ({ push: pushMock, replace: replaceMock, back: backMock,
+    currentRoute: { value: route } }),
+}))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -50,23 +54,25 @@ config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 import IncomingTab from '../src/components/IncomingTab.vue'
 import IncomingBatchCard from '../src/components/IncomingBatchCard.vue'
 import HrEventsBlock from '../src/components/HrEventsBlock.vue'
+import HrDecisionsTab from '../src/components/HrDecisionsTab.vue'
 import HrDecisionsTable from '../src/components/HrDecisionsTable.vue'
 import HrModesTable from '../src/components/HrModesTable.vue'
 import EmployeeReplaceDialog from '../src/components/EmployeeReplaceDialog.vue'
 import TransitionsJournal from '../src/components/TransitionsJournal.vue'
-import FileControls from '../src/components/FileControls.vue'
 import Select from 'primevue/select'
-import Checkbox from 'primevue/checkbox'
-import ImportsView from '../src/views/ImportsView.vue'
 import { useAuth } from '../src/stores/auth'
 
 const AT = '2026-12-19T10:00:00Z'
 const BATCHES: IncomingBatch[] = [
-  { id: 12, type: 'staff', filename: 'staff.xlsx', status: 'applied', author_email: 'admin@itgri.ru',
-    rows_total: 6, rows_ok: 6, conflicts_count: 0, created_at: AT, applied_at: AT,
+  { id: 12, type: 'staff', filename: 'staff.xlsx', status: 'applied', status_label: 'Применён',
+    author_email: 'admin@itgri.ru',
+    rows_total: 6, rows_ok: 6, rows_skipped: 0, conflicts_count: 0,
+    created_at: AT, applied_at: AT,
     events: 2, pending: 1, transitions: 4, audit: 3 },
-  { id: 11, type: 'amt', filename: 'amt.xlsx', status: 'preview', author_email: 'importer@itgri.ru',
-    rows_total: 40, rows_ok: 0, conflicts_count: 1, created_at: AT, applied_at: null,
+  // одна строка пропускается, одна — применяется с замечанием
+  { id: 11, type: 'amt', filename: 'amt.xlsx', status: 'draft', status_label: 'Черновик',
+    author_email: 'importer@itgri.ru', rows_total: 40, rows_ok: 39, rows_skipped: 1,
+    conflicts_count: 2, created_at: AT, applied_at: null,
     events: 0, pending: 0, transitions: 0, audit: 0 },
 ]
 const ref = (entity_id: number, employee_id: number, title: string) =>
@@ -164,6 +170,7 @@ enableAutoUnmount(afterEach)
 beforeEach(() => {
   vi.clearAllMocks()
   route.path = '/admin/incoming'
+  route.query = {}
   ask.mockResolvedValue('')
   api.list.mockResolvedValue(BATCHES)
   api.card.mockResolvedValue(CARD)
@@ -175,48 +182,51 @@ beforeEach(() => {
   api.transitions.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 50, facets: {} })
   api.replacePreview.mockResolvedValue(HR)
   api.replace.mockResolvedValue(HR)
+  // замена адреса (вкладка в query) — как настоящий роутер меняет адрес страницы
+  replaceMock.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
   signIn(['ROLE_R_AUDIT', 'ROLE_U_SETTINGS', 'ROLE_V_EMPLOYEE_ANY'])
 })
 
-describe('«Входящие изменения» — список пакетов', () => {
-  it('последние пакеты: источник, автор, статус, строки, события, ждёт решений, изменения; пакет — ссылкой в карточку',
+describe('«Пакеты импорта» — список пакетов', () => {
+  it('последние пакеты: источник, автор, статус словами, строки, события, ждёт решений, изменения; карточка — действием-значком',
     async () => {
       const w = mount(IncomingTab, MOUNT)
       await settle()
       expect(api.list).toHaveBeenCalledTimes(1)
-      expect(w.find('[data-testid="incoming-open-12"]').attributes('data-to')).toBe('/admin/incoming/12')
-      expect(w.find('[data-testid="incoming-open-11"]').attributes('data-to')).toBe('/admin/incoming/11')
+      // строка — не кнопка (стандарт таблиц): карточка открывается значком, навигация — по id
+      await w.find('[data-testid="incoming-open-11"]').trigger('click')
+      expect(pushMock).toHaveBeenCalledWith('/admin/incoming/11')
       const table = w.find('[data-testid="incoming-batches-table"]').text()
       for (const text of ['Кадровая матрица · staff.xlsx', 'АМТ-справочник · amt.xlsx',
-        'admin@itgri.ru', 'importer@itgri.ru', 'applied', 'preview', '6/6', '0/40',
-        'конфликтов 1', 'переходы 4 · аудит 3']) {
+        'admin@itgri.ru', 'importer@itgri.ru', 'Применён', 'Черновик', '6/6', '39/40',
+        'будет пропущено 1', 'замечания 1', 'переходы 4 · аудит 3']) {
         expect(table).toContain(text)
       }
       // ждущих — числом; где их нет — прочерк
       expect(w.find('[data-testid="incoming-pending-12"]').text()).toBe('1')
       expect(w.find('[data-testid="incoming-pending-11"]').exists()).toBe(false)
+      // один раздел — одна таблица (заказчик 20.12): очередь решений и режимы мест —
+      // другие разделы, здесь их таблиц нет
+      expect(w.findAll('.p-datatable')).toHaveLength(1)
+      expect(api.decisions).not.toHaveBeenCalled()
+      expect(api.places).not.toHaveBeenCalled()
     })
 
-  it('вкладка живёт в KeepAlive: возврат из карточки на свой адрес перечитывает очередь и список, фильтры — на месте',
+  it('вкладка живёт в KeepAlive: возврат из карточки на свой адрес перечитывает список, фильтры — на месте',
     async () => {
-      // найдено на live 19.12: очередь «Ждут решения» не появлялась у того, у кого вкладка
-      // уже была открыта; в карточке тем временем закрыли решение — список стоял старый
+      // найдено на live 19.12: в карточке тем временем закрыли решение — список стоял старый
       const w = mount(IncomingTab, MOUNT)
       await settle()
-      expect(api.decisions).toHaveBeenCalledTimes(1)
-      expect(w.find('[data-testid="incoming-pending"]').exists()).toBe(true)
+      expect(api.list).toHaveBeenCalledTimes(1)
       await w.find('input[data-testid="filter-incoming-q"]').setValue('staff')
       // ушли в карточку пакета — адрес другой, перезагрузки нет
       route.path = '/admin/incoming/12'
       await settle()
-      expect(api.decisions).toHaveBeenCalledTimes(1)
-      // вернулись — очередь и список перечитаны, фильтр не сброшен
-      api.decisions.mockResolvedValue([])
+      expect(api.list).toHaveBeenCalledTimes(1)
+      // вернулись — список перечитан, фильтр не сброшен
       route.path = '/admin/incoming'
       await settle()
       expect(api.list).toHaveBeenCalledTimes(2)
-      expect(api.decisions).toHaveBeenCalledTimes(2)
-      expect(w.find('[data-testid="incoming-pending"]').exists()).toBe(false)
       expect((w.find('input[data-testid="filter-incoming-q"]').element as HTMLInputElement).value)
         .toBe('staff')
     })
@@ -224,23 +234,26 @@ describe('«Входящие изменения» — список пакето�
   it('поиск и фильтры — на клиенте: по файлу и автору, по типу и статусу', async () => {
     const w = mount(IncomingTab, MOUNT)
     await settle()
-    const rows = () => w.findAll('[data-testid^="incoming-open-"]').map((x) => x.attributes('data-to'))
-    expect(rows()).toEqual(['/admin/incoming/12', '/admin/incoming/11'])
+    const rows = () => w.findAll('[data-testid^="incoming-open-"]').map((x) => x.attributes('data-testid'))
+    expect(rows()).toEqual(['incoming-open-12', 'incoming-open-11'])
     // Select — по подписи фильтра: первый — тип, второй — статус
     await w.find('input[data-testid="filter-incoming-q"]').setValue('IMPORTER')
-    expect(rows()).toEqual(['/admin/incoming/11'])
+    expect(rows()).toEqual(['incoming-open-11'])
     await w.find('input[data-testid="filter-incoming-q"]').setValue('')
     await w.find('input[data-testid="filter-incoming-q"]').setValue('staff')
-    expect(rows()).toEqual(['/admin/incoming/12'])
+    expect(rows()).toEqual(['incoming-open-12'])
     await w.find('input[data-testid="filter-incoming-q"]').setValue('')
     const selects = w.findAllComponents(Select)
     selects[1]!.vm.$emit('update:modelValue', 'applied')
     await settle()
-    expect(rows()).toEqual(['/admin/incoming/12'])
+    expect(rows()).toEqual(['incoming-open-12'])
+    selects[1]!.vm.$emit('update:modelValue', 'draft')
+    await settle()
+    expect(rows()).toEqual(['incoming-open-11'])
     selects[1]!.vm.$emit('update:modelValue', null)
     selects[0]!.vm.$emit('update:modelValue', 'amt')
     await settle()
-    expect(rows()).toEqual(['/admin/incoming/11'])
+    expect(rows()).toEqual(['incoming-open-11'])
   })
 
   it('ошибка загрузки — понятное состояние с «обновить», повторный клик перечитывает', async () => {
@@ -256,26 +269,33 @@ describe('«Входящие изменения» — список пакето�
   })
 })
 
-describe('«Входящие изменения» — очередь решений и режимы', () => {
-  it('ждущие решения — сверху с числом; «Применить» — модалка → запрос с id решения → состав перечитан',
+describe('«Решения по событиям» — очередь ручного привода', () => {
+  it('ждущие решения — с числом; «Применить» — модалка → запрос с id решения → очередь перечитана',
     async () => {
-      const w = mount(IncomingTab, MOUNT)
+      route.path = '/admin/hr-decisions'
+      const w = mount(HrDecisionsTab, MOUNT)
       await settle()
-      expect(w.find('[data-testid="incoming-pending"]').text()).toContain('Ждут решения: 1')
+      expect(w.find('[data-testid="hr-decisions"]').text()).toContain('Ждут решения: 1')
       expect(w.find('[data-testid="hr-decision-batch"]').attributes('data-to')).toBe('/admin/incoming/12')
-      expect(api.list).toHaveBeenCalledTimes(1)
-      await w.find('[data-testid="hr-decision-apply-5"]').trigger('click')
+      // действия строки — значки: в колонке действий нет текста
+      const actions = () => w.find('[data-testid="pending-decisions"] thead th:last-child')
+      const apply = w.find('[data-testid="hr-decision-apply-5"]')
+      expect(apply.text()).toBe('')
+      expect(apply.attributes('aria-label')).toBe('Применить')
+      expect(actions().text()).toBe('Действия')
+      await apply.trigger('click')
       await settle()
       expect(ask).toHaveBeenCalledTimes(1)
       expect(ask.mock.calls[0]![0].header).toBe('Применить решение?')
       expect(api.decide).toHaveBeenCalledWith(5, 'apply')
-      // после решения очередь и список (число ждущих у пакета) перечитываются
+      // после решения очередь перечитана
       expect(api.decisions).toHaveBeenCalledTimes(2)
-      expect(api.list).toHaveBeenCalledTimes(2)
+      expect(replaceMock).not.toHaveBeenCalled()
     })
 
   it('«Пропустить» — запрос skip с id; отмена в модалке — без запроса', async () => {
-    const w = mount(IncomingTab, MOUNT)
+    route.path = '/admin/hr-decisions'
+    const w = mount(HrDecisionsTab, MOUNT)
     await settle()
     ask.mockResolvedValueOnce(null)
     await w.find('[data-testid="hr-decision-apply-5"]').trigger('click')
@@ -287,77 +307,162 @@ describe('«Входящие изменения» — очередь решен�
     expect(api.decide).toHaveBeenCalledWith(5, 'skip')
   })
 
-  it('решения нет в очереди — блока «Ждут решения» нет', async () => {
+  it('решений нет — таблица с пустым состоянием; возврат на раздел перечитывает очередь', async () => {
     api.decisions.mockResolvedValue([])
-    const w = mount(IncomingTab, MOUNT)
+    route.path = '/admin/hr-decisions'
+    const w = mount(HrDecisionsTab, MOUNT)
     await settle()
-    expect(w.find('[data-testid="incoming-pending"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pending-decisions-empty"]').text()).toBe('Нет решений, ждущих применения')
+    // вкладки админки не перемонтируются: очередь перечитывается по возврату на раздел
+    route.path = '/admin/audit'
+    await settle()
+    expect(api.decisions).toHaveBeenCalledTimes(1)
+    api.decisions.mockResolvedValue([DECISION])
+    route.path = '/admin/hr-decisions'
+    await settle()
+    expect(api.decisions).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-testid="hr-decisions"]').text()).toContain('Ждут решения: 1')
   })
+})
 
-  it('таблица режимов: место → что делает процедура → режим; переключатели — только у переключаемых мест',
+describe('режимы мест — таблица в настройках', () => {
+  const mode = (w: ReturnType<typeof mount>, code: string) =>
+    w.find(`[data-testid="hr-mode-${code}"]`)
+  const chooser = (w: ReturnType<typeof mount>, code: string) =>
+    w.findAllComponents(SelectButton).find((c) => c.attributes('data-testid') === `hr-mode-${code}`)!
+
+  it('место → что делает процедура → режим названным вариантом; выбор — только у переключаемых мест',
     async () => {
       const w = mount(HrModesTable, MOUNT)
       await settle()
-      expect(w.findAllComponents(ToggleSwitch)).toHaveLength(2)
-      expect(w.find('[data-testid="hr-mode-registry"]').text()).toBe('автоматика')
+      expect(w.findAll('.p-datatable')).toHaveLength(1)
+      expect(w.findAllComponents(SelectButton)).toHaveLength(2)
+      // режим читается как выбранный из двух названных вариантов, не как «включён/выключен»
+      expect(chooser(w, 'approver').props('modelValue')).toBe('auto')
+      expect(chooser(w, 'approver').props('options'))
+        .toEqual([{ value: 'auto', label: 'Автоматика' }, { value: 'manual', label: 'На утверждении' }])
+      expect(mode(w, 'approver').text()).toContain('Автоматика')
+      expect(mode(w, 'approver').text()).toContain('На утверждении')
+      expect(chooser(w, 'subject_sessions').props('modelValue')).toBe('manual')
+      // непереключаемое место — подписью, выбора нет
+      expect(w.find('[data-testid="hr-mode-registry"]').text()).toBe('Автоматика')
       expect(w.find('[data-testid="hr-modes-table"]').text()).toContain('Строка реестра остаётся «требует замены»')
     })
 
-  it('смена режима — модалка → запрос настройки со всеми режимами; отмена — без запроса, переключатель на месте',
+  it('смена режима — модалка → запрос настройки со всеми режимами; отмена — без запроса, выбор на месте',
     async () => {
       const w = mount(HrModesTable, MOUNT)
       await settle()
       ask.mockResolvedValueOnce(null)
-      w.findAllComponents(ToggleSwitch)[0]!.vm.$emit('update:modelValue', true)
+      chooser(w, 'approver').vm.$emit('update:modelValue', 'manual')
       await settle()
       expect(api.putSettings).not.toHaveBeenCalled()
-      // после отмены переключатель собран заново с состоянием каталога: автоматика
-      expect(w.findAllComponents(ToggleSwitch)[0]!.props('modelValue')).toBe(false)
-      w.findAllComponents(ToggleSwitch)[0]!.vm.$emit('update:modelValue', true)
+      // после отмены выбор собран заново с состоянием каталога: автоматика
+      expect(chooser(w, 'approver').props('modelValue')).toBe('auto')
+      chooser(w, 'approver').vm.$emit('update:modelValue', 'manual')
       await settle()
-      expect(ask.mock.calls[1]![0].header).toBe('Включить ручной привод?')
+      expect(ask.mock.calls[1]![0].header).toBe('«На утверждении»?')
+      expect(ask.mock.calls[1]![0].message).toContain('Решения по событиям')
       expect(api.putSettings).toHaveBeenCalledWith({ hr_event_modes: {
         approver: 'manual', subject_sessions: 'manual' } })
       expect(api.places).toHaveBeenCalledTimes(2) // первая загрузка и после сохранения
+      // тот же вариант повторно — без модалки и запроса
+      chooser(w, 'subject_sessions').vm.$emit('update:modelValue', 'manual')
+      await settle()
+      expect(ask).toHaveBeenCalledTimes(2)
     })
 
-  it('без права настроек режимы — только чтение: переключателей нет', async () => {
+  it('без права настроек режимы — только чтение: выбора нет', async () => {
     signIn(['ROLE_R_AUDIT'])
     const w = mount(HrModesTable, MOUNT)
     await settle()
-    expect(w.findAllComponents(ToggleSwitch)).toHaveLength(0)
-    expect(w.find('[data-testid="hr-mode-approver"]').text()).toBe('автоматика')
-    expect(w.find('[data-testid="hr-mode-subject_sessions"]').text()).toBe('ручной привод')
+    expect(w.findAllComponents(SelectButton)).toHaveLength(0)
+    expect(w.find('[data-testid="hr-mode-approver"]').text()).toBe('Автоматика')
+    expect(w.find('[data-testid="hr-mode-subject_sessions"]').text()).toBe('На утверждении')
   })
 })
 
 describe('карточка пакета', () => {
-  it('пакет, события с последствиями, решения; журналы — фильтром по пакету; сущности — ссылками', async () => {
+  /** вкладка карточки по подписи */
+  const tab = (w: ReturnType<typeof mount>, title: string) =>
+    w.findAll('[role="tab"]').find((t) => t.text().trim().startsWith(title))!
+
+  it('пакет, события с последствиями, решения — на вкладке «События и решения»; журналы грузятся своими вкладками',
+    async () => {
+      const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+      await settle()
+      expect(api.card).toHaveBeenCalledWith(12)
+      expect(w.find('[data-testid="incoming-card-title"]').text()).toContain('Пакет #12 — Кадровая матрица')
+      const meta = w.find('[data-testid="incoming-card-meta"]').text()
+      expect(meta).toContain('staff.xlsx')
+      expect(meta).toContain('admin@itgri.ru')
+      expect(meta).toContain('переходы 4, аудит 3')
+      expect(w.find('[data-testid="incoming-card-summary"]').text()).toContain('upsert 6')
+      expect(w.find('[data-testid="incoming-card-pending"]').text()).toContain('ждёт решений: 1')
+      // событие названо, места — с итогом; ждущее решение — своим статусом
+      expect(w.find('[data-testid="batch-hr-events"]').text()).toContain('Смена руководителя')
+      expect(w.find('[data-testid="hr-effect-approver-status"]').text()).toBe('выполнено')
+      expect(w.find('[data-testid="hr-effect-subject_sessions-status"]').text()).toBe('ждёт решения')
+      expect(w.find('[data-testid="hr-decision-apply-5"]').exists()).toBe(true)
+      // сессии — ссылками (в карточку сотрудника с открытой сессией): по числу ссылок в последствиях
+      const links = w.find('[data-testid="batch-hr-events"]').findAll('a')
+      expect(links).toHaveLength(4)
+      expect(links[0]!.text()).toBe('Дзюба Антон — сессия #7')
+      expect(links[0]!.attributes('data-to')).toContain('/staff/3')
+      expect(links[0]!.attributes('data-to')).toContain('session')
+      // одна таблица на вкладке; журналы не спрашивались, пока не открыты
+      expect(w.findAll('.p-datatable')).toHaveLength(1)
+      expect(api.audit).not.toHaveBeenCalled()
+      expect(api.transitions).not.toHaveBeenCalled()
+
+      // вкладки называют объём: переходы и аудит — числом
+      expect(tab(w, 'Журнал переходов').text()).toContain('4')
+      expect(tab(w, 'Аудит').text()).toContain('3')
+      await tab(w, 'Журнал переходов').trigger('click')
+      await settle()
+      expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'journal' } })
+      expect(api.transitions).toHaveBeenCalledWith(expect.objectContaining({ import_batch_id: 12 }))
+      expect(w.find('[data-testid="batch-journal"]').isVisible()).toBe(true)
+      // lazy: открыта одна вкладка — в DOM одна таблица, остальные не собраны
+      expect(w.find('[data-testid="batch-hr-events"]').exists()).toBe(false)
+      await tab(w, 'Аудит').trigger('click')
+      await settle()
+      expect(replaceMock).toHaveBeenLastCalledWith({ query: { tab: 'audit' } })
+      expect(api.audit).toHaveBeenCalledWith({ import_batch_id: 12, page_size: 200 })
+      expect(w.find('[data-testid="batch-audit"]').isVisible()).toBe(true)
+      expect(w.find('[data-testid="batch-journal"]').exists()).toBe(false)
+      expect(w.findAll('.p-datatable')).toHaveLength(1)
+    })
+
+  it('вкладка из адреса открывается сразу: ?tab=audit грузит аудит, непрошенное не спрашивает', async () => {
+    route.query = { tab: 'audit' }
     const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
     await settle()
-    expect(api.card).toHaveBeenCalledWith(12)
     expect(api.audit).toHaveBeenCalledWith({ import_batch_id: 12, page_size: 200 })
-    expect(api.transitions).toHaveBeenCalledWith(expect.objectContaining({ import_batch_id: 12 }))
-    expect(w.find('[data-testid="incoming-back"]').attributes('data-to')).toBe('/admin/incoming')
-    expect(w.find('[data-testid="incoming-card-title"]').text()).toContain('Пакет #12 — Кадровая матрица')
-    const meta = w.find('[data-testid="incoming-card-meta"]').text()
-    expect(meta).toContain('staff.xlsx')
-    expect(meta).toContain('admin@itgri.ru')
-    expect(meta).toContain('переходы 4, аудит 3')
-    expect(w.find('[data-testid="incoming-card-summary"]').text()).toContain('upsert 6')
-    expect(w.find('[data-testid="incoming-card-pending"]').text()).toContain('ждёт решений: 1')
-    // событие названо, места — с итогом; ждущее решение — своим статусом
-    expect(w.find('[data-testid="batch-hr-events"]').text()).toContain('Смена руководителя')
-    expect(w.find('[data-testid="hr-effect-approver-status"]').text()).toBe('выполнено')
-    expect(w.find('[data-testid="hr-effect-subject_sessions-status"]').text()).toBe('ждёт решения')
-    expect(w.find('[data-testid="hr-decision-apply-5"]').exists()).toBe(true)
-    // сессии — ссылками (в карточку сотрудника с открытой сессией): по числу ссылок в последствиях
-    const links = w.find('[data-testid="batch-hr-events"]').findAll('a')
-    expect(links).toHaveLength(4)
-    expect(links[0]!.text()).toBe('Дзюба Антон — сессия #7')
-    expect(links[0]!.attributes('data-to')).toContain('/staff/3')
-    expect(links[0]!.attributes('data-to')).toContain('session')
+    expect(api.transitions).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="batch-audit"]').isVisible()).toBe(true)
+    expect(w.find('[data-testid="batch-hr-events"]').exists()).toBe(false)
+    expect(tab(w, 'Аудит').attributes('data-p-active')).toBe('true')
   })
+
+  it('«К пакетам импорта»: из списка — назад по истории; по прямой ссылке (уведомление) — к списку',
+    async () => {
+      route.query = {}
+      const cameFromList = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+      await settle()
+      window.history.replaceState({ back: '/admin/incoming?type=staff' }, '')
+      await cameFromList.find('[data-testid="incoming-back"]').trigger('click')
+      expect(backMock).toHaveBeenCalledOnce()
+      expect(pushMock).not.toHaveBeenCalled()
+
+      window.history.replaceState({ back: '/notifications' }, '')
+      const byLink = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
+      await settle()
+      await byLink.find('[data-testid="incoming-back"]').trigger('click')
+      expect(pushMock).toHaveBeenCalledWith('/admin/incoming')
+      expect(backMock).toHaveBeenCalledTimes(1)
+      window.history.replaceState({}, '')
+    })
 
   it('решение из карточки — запрос с id, карточка перечитана', async () => {
     const w = mount(IncomingBatchCard, { props: { batchId: 12 }, ...MOUNT })
@@ -392,12 +497,15 @@ describe('карточка пакета', () => {
     expect(w.find('[data-testid="incoming-card-error"]').text()).toContain('Пакет #99 не загрузился')
   })
 
-  it('пакет до отслеживания — сказано прямо, журналы всё равно по ссылке', async () => {
+  it('пакет до отслеживания — сказано прямо, журналы всё равно во вкладках', async () => {
     api.card.mockResolvedValue({ ...CARD, hr_events: null, decisions: [], events: 0, pending: 0 })
     const w = mount(IncomingBatchCard, { props: { batchId: 3 }, ...MOUNT })
     await settle()
     expect(w.find('[data-testid="incoming-card-untracked"]').text()).toContain('до отслеживания')
     expect(w.find('[data-testid="incoming-card-decisions"]').exists()).toBe(false)
+    expect(w.findComponent(TransitionsJournal).exists()).toBe(false)
+    await tab(w, 'Журнал переходов').trigger('click')
+    await settle()
     expect(w.findComponent(TransitionsJournal).exists()).toBe(true)
   })
 })
@@ -430,48 +538,6 @@ describe('блок кадровых событий — статусы по ме�
     const w = mount(HrEventsBlock, { props: { events: EVENTS }, ...MOUNT })
     expect(w.findAll('a')).toHaveLength(0)
     expect(w.text()).toContain('Дзюба Антон — сессия #7')
-  })
-})
-
-describe('предпросмотр импорта — блок «Кадровые события»', () => {
-  async function screen(hr: HrEvents | null) {
-    api.importsPreview.mockResolvedValue({ batch_id: 5, type: 'staff', rows_total: 6,
-      conflicts: [], preview: [], to_deactivate: hr ? [{ id: 4, full_name: 'Ковалёв Тимур' }] : [],
-      hr_events: hr })
-    const w = mount(ImportsView, MOUNT)
-    w.findComponent(Select).vm.$emit('update:modelValue', 'staff')
-    await settle()
-    w.findComponent(FileControls).vm.$emit('select', new File(['x'], 'staff.xlsx'))
-    await settle()
-    await w.findAll('button').find((b) => b.text().includes('Предпросмотр'))!.trigger('click')
-    await settle(40)
-    return w
-  }
-
-  it('пакет без событий — блока нет', async () => {
-    const w = await screen(null)
-    expect(w.find('[data-testid="hr-preview"]').exists()).toBe(false)
-  })
-
-  it('смена руководителя — всегда; деактивация — только когда пакет пойдёт с деактивацией отсутствующих',
-    async () => {
-      const w = await screen(HR)
-      const block = () => w.find('[data-testid="hr-preview"]')
-      expect(block().text()).toContain('Дзюба Антон')
-      expect(w.find('[data-testid="hr-event-deactivated"]').exists()).toBe(false)
-      expect(w.find('[data-testid="hr-events-pending"]').exists()).toBe(false)
-      w.findComponent(Checkbox).vm.$emit('update:modelValue', true)
-      await settle()
-      expect(w.find('[data-testid="hr-event-deactivated"]').text()).toContain('Ковалёв Тимур')
-      expect(w.find('[data-testid="hr-events-pending"]').text()).toContain('ждёт решений: 1')
-      expect(w.find('[data-testid="hr-incoming-link"]').attributes('data-to')).toBe('/admin/incoming')
-    })
-
-  it('ссылка на раздел — только тому, кто его видит', async () => {
-    signIn(['ROLE_C_IMPORT'])
-    const w = await screen(HR)
-    expect(w.find('[data-testid="hr-preview"]').exists()).toBe(true)
-    expect(w.find('[data-testid="hr-incoming-link"]').exists()).toBe(false)
   })
 })
 

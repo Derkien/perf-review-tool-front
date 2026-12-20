@@ -3,6 +3,7 @@
  *  Все обёртки бросают ApiError при ошибке ответа — видам остаётся catch + errMsg.
  *  Этот слой самодостаточен: при переносе в общую админку копируется целиком. */
 import type { components } from './types'
+import type { ImportBatchRow, ImportDraft } from '../domain/importBatch'
 import { client } from './client'
 import { ApiError, notifyApiError } from './errors'
 
@@ -130,7 +131,9 @@ export type SchemaDiffPair = {
 }
 export type SchemaPreview = {
   batch_id: number; type: string; rows_total: number
-  conflicts: { row?: number; error?: string }[]
+  /** quality gate импорта: false — ошибки строк блокируют файл целиком (схемы) */
+  ready?: boolean
+  conflicts: { row?: number; error?: string; sheet?: string; reason?: string }[]
   month: string | null
   preview: Record<string, unknown>[]
   pairs?: SchemaDiffPair[]
@@ -259,7 +262,10 @@ function raise<ErrorShape extends object>(error: ErrorShape, url: string): never
   const detail = (error as { detail?: unknown }).detail
   let message = 'ошибка запроса'
   if (typeof detail === 'string') message = detail
-  else if (Array.isArray(detail)) {
+  else if (detail && typeof detail === 'object' && typeof (detail as { message?: unknown }).message === 'string') {
+    // отказ файла: {message, errors} — пользователю нужна причина словами сервера
+    message = (detail as { message: string }).message
+  } else if (Array.isArray(detail)) {
     message = detail.map((d: { loc?: unknown[]; msg?: string }) =>
       `${(d.loc || []).join('.')}: ${d.msg}`).join('; ')
   }
@@ -310,6 +316,11 @@ export type OrgUnit = {
 
 export type OrgUnitHead = Pick<OrgUnit, 'id' | 'head_employee_id' | 'head_name' | 'head_source'>
 
+/** Уровень оргструктуры — запись справочника-цепочки (change org-structure-configurable):
+ *  первый без родителя, порядок — по цепочке; units — подразделений на уровне
+ *  (уровень подразделения — его глубина в дереве) */
+export type OrgLevel = { id: number; name: string; parent_id: number | null; units: number }
+
 /** Последствия кадрового пакета для руководителей подразделений — предпросмотр
  *  (только изменения; невыведенные называются всегда) */
 export type UnitHeadsPreview = {
@@ -345,6 +356,40 @@ export const staffApi = {
     })
     if (error) raise(error, '/staff/org-units/{unit_id}/head')
     return data as never
+  },
+  // --- уровни оргструктуры — справочник (правки — право настроек; каждое изменение — аудит)
+  async orgLevels(): Promise<OrgLevel[]> {
+    const { data, error } = await client.GET('/staff/org-levels')
+    if (error) raise(error, '/staff/org-levels')
+    return data as OrgLevel[]
+  },
+  /** новый уровень — в конец цепочки */
+  async addOrgLevel(name: string): Promise<OrgLevel> {
+    const { data, error } = await client.POST('/staff/org-levels', { body: { name } })
+    if (error) raise(error, '/staff/org-levels')
+    return data as OrgLevel
+  },
+  async renameOrgLevel(id: number, name: string): Promise<OrgLevel> {
+    const { data, error } = await client.PATCH('/staff/org-levels/{level_id}', {
+      params: { path: { level_id: id } }, body: { name },
+    })
+    if (error) raise(error, '/staff/org-levels/{level_id}')
+    return data as OrgLevel
+  },
+  /** на одну позицию по цепочке; ответ — вся цепочка в новом порядке */
+  async moveOrgLevel(id: number, direction: 'up' | 'down'): Promise<OrgLevel[]> {
+    const { data, error } = await client.POST('/staff/org-levels/{level_id}/move', {
+      params: { path: { level_id: id } }, body: { direction },
+    })
+    if (error) raise(error, '/staff/org-levels/{level_id}/move')
+    return data as OrgLevel[]
+  },
+  /** только пустой и только последний в цепочке — иначе сервер отвечает 409 с причиной */
+  async deleteOrgLevel(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/org-levels/{level_id}', {
+      params: { path: { level_id: id } },
+    })
+    if (error) raise(error, '/staff/org-levels/{level_id}')
   },
   async card(id: number | string): Promise<EmployeeCard> {
     const { data, error } = await client.GET('/staff/employees/{employee_id}', {
@@ -1118,6 +1163,8 @@ export const competenciesApi = {
   async applySchemaImport(batchId: number, force = false): Promise<Record<string, unknown>> {
     return importsApi.apply(batchId, force ? { force: true } : {})
   },
+  /** неготовый черновик схемы (ошибки строк) убрать: файл не принят целиком */
+  async discardSchemaImport(batchId: number): Promise<void> { return importsApi.remove(batchId) },
 }
 
 /** Управление реестром типов — админка (ROLE_U_COMPETENCY_MATRIX). */
@@ -1551,15 +1598,39 @@ export const notificationsApi = {
     if (error) raise(error, '/notifications/read-all')
     return data as never
   },
+  /** массовая отметка одним запросом; updated — сколько из переданных были непрочитанными
+   *  (только свои: чужие сервер молча пропускает) */
+  async read(ids: number[]): Promise<{ updated: number }> {
+    const { data, error } = await client.POST('/notifications/read', { body: { ids } })
+    if (error) raise(error, '/notifications/read')
+    return data as never
+  },
 }
 
+/** импорт как quality gate (change external-hr-events, Доработка 20.12): загрузка
+ *  всегда создаёт черновик; применение — только готового черновика, с барьером;
+ *  параметры применения (месяц, деактивация отсутствующих, force схем) — при apply */
+export type ImportApplyParams = { month?: string; deactivate_missing?: boolean; force?: boolean }
+
 export const importsApi = {
-  async list(): Promise<Record<string, unknown>[]> {
+  async list(): Promise<ImportBatchRow[]> {
     const { data, error } = await client.GET('/imports')
     if (error) raise(error, '/imports')
-    return data as Record<string, unknown>[]
+    return data as ImportBatchRow[]
   },
-  async preview(importType: string, file: File, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /** пакет по id — повторное чтение черновика: проверка, последствия, распознанные строки */
+  async get(batchId: number): Promise<ImportDraft> {
+    const { data, error } = await client.GET('/imports/{batch_id}', {
+      params: { path: { batch_id: batchId } },
+    })
+    if (error) raise(error, '/imports/{batch_id}')
+    return data as ImportDraft
+  },
+  /** загрузка файла: черновик создаётся всегда, когда файл разобран; неразобранный —
+   *  422 с причиной (пакета нет); replace_of — этим файлом заменяется черновик.
+   *  Форма ответа зависит от типа пакета (схемы матриц — дифф пар), открытый черновик
+   *  читается get(); обязательный ключ один — id созданного пакета */
+  async preview(importType: string, file: File, params: { month?: string; replace_of?: number } = {}): Promise<Record<string, unknown> & { batch_id: number }> {
     const fd = new FormData()
     fd.append('file', file)
     const { data, error } = await client.POST('/imports/{import_type}/preview', {
@@ -1567,14 +1638,35 @@ export const importsApi = {
       body: fd as never,
     })
     if (error) raise(error, '/imports/{import_type}/preview')
-    return data as Record<string, unknown>
+    return data as Record<string, unknown> & { batch_id: number }
   },
-  async apply(batchId: number, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async apply(batchId: number, params: ImportApplyParams = {}): Promise<Record<string, unknown>> {
     const { data, error } = await client.POST('/imports/{batch_id}/apply', {
       params: { path: { batch_id: batchId }, query: params as never },
     })
     if (error) raise(error, '/imports/{batch_id}/apply')
     return data as Record<string, unknown>
+  },
+  /** удалить черновик (автор или администратор; применённый — 409) */
+  async remove(batchId: number): Promise<void> {
+    const { error } = await client.DELETE('/imports/{batch_id}', {
+      params: { path: { batch_id: batchId } },
+    })
+    if (error) raise(error, '/imports/{batch_id}')
+  },
+  /** xlsx проблемных строк черновика: исходные значения и причина — на каждую ошибку */
+  async errorsFile(batchId: number): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/{batch_id}/errors', {
+      params: { path: { batch_id: batchId } }, parseAs: 'blob',
+    })
+    if (error) raise(error, '/imports/{batch_id}/errors')
+    return data as Blob
+  },
+  /** шаблон кадровой книги: колонки уровней названы именами уровней схемы оргструктуры */
+  async staffTemplate(): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/staff/template', { parseAs: 'blob' })
+    if (error) raise(error, '/imports/staff/template')
+    return data as Blob
   },
 }
 

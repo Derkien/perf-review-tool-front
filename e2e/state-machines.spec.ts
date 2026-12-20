@@ -95,12 +95,13 @@ test('схемы: переключатель машин на одной стра
   const sm = new StateMachinesPage(page)
   await sm.open()
   // без машины в адресе открыта первая машина каталога, она же выбрана в переключателе;
-  // машин — четырнадцать (решение ручного привода кадровых событий — change
-  // external-hr-events); журнала на страницах схем нет
-  await expect(page.locator('.sm-type')).toHaveCount(14)
+  // машин — пятнадцать (решение ручного привода кадровых событий и машина пакета
+  // импорта — change external-hr-events), первая — пакет импорта: каталог идёт по ходу
+  // жизни цикла, а цикл начинается с кадрового пакета; журнала на страницах схем нет
+  await expect(page.locator('.sm-type')).toHaveCount(15)
   await expect(sm.journal).toHaveCount(0)
-  await expect(sm.title).toHaveText('Цикл ревью')
-  await expect(sm.typeCard('review_cycle')).toHaveAttribute('aria-selected', 'true')
+  await expect(sm.title).toHaveText('Пакет импорта')
+  await expect(sm.typeCard('import_batch')).toHaveAttribute('aria-selected', 'true')
 
   // машина сменяется на месте: документ не перезагружается, адрес меняется заменой
   await page.evaluate(() => { (window as unknown as { smMark: number }).smMark = 1 })

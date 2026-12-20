@@ -146,14 +146,14 @@ test.describe.serial('Внешние кадровые события (change ext
     await shot(page, '02-preview-with-deactivation')
 
     const batch = await imports.applyDeactivation()
-    await expect(toast(page)).toContainText('Применено')
+    await expect(toast(page)).toContainText('Пакет применён')
     // утверждающий обеих сессий — вышестоящий (участник сессии видит то же самое)
     for (const [emp, sid] of [[world.emp1, world.s1], [world.emp2, world.s2]]) {
       expect((await sessions(request, auth, emp)).find((s) => s.id === sid)?.approver?.full_name,
         `утверждающий сессии ${sid}`).toBe(BOSS_NAME)
     }
 
-    // список «Входящих изменений»: строка пакета — счётчики событий и записей со ссылкой на пакет
+    // список «Пакетов импорта»: строка пакета — счётчики событий и записей со ссылкой на пакет
     const row = await incomingRow(request, auth, batch)
     expect(row.events).toBe(2)
     expect(row.pending).toBe(0)
@@ -161,30 +161,37 @@ test.describe.serial('Внешние кадровые события (change ext
     const incoming = new IncomingPage(page)
     await incoming.open()
     const line = incoming.batchRow(batch)
-    await expect(incoming.batchLink(batch)).toContainText('staff-hr-no-lead.xlsx')
+    await expect(line).toContainText('staff-hr-no-lead.xlsx')
     await expect(line).toContainText(USERS.admin.email)
     await expect(line).toContainText(`переходы ${row.transitions} · аудит ${row.audit}`)
     await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
     await shot(page, '03-incoming-list')
 
-    // карточка пакета: «что сделано» по каждому месту + аудит переименования утверждающего
+    // карточка пакета: «что сделано» по каждому месту (вкладка «События и решения») + аудит
+    // переименования утверждающего (вкладка «Аудит» — грузится при открытии)
     await incoming.openCard(batch)
     await expect(incoming.card).toContainText(`Пакет #${batch} — Кадровая матрица`)
     await expect(incoming.cardEvents.getByTestId('hr-event-deactivated')).toContainText('Хрлид Лид')
     await expect(incoming.cardEvents.getByTestId('hr-effect-approver-status').first()).toHaveText('выполнено')
     await expect(incoming.cardEvents.getByTestId('hr-events-pending')).toHaveCount(0)
+    await expect(incoming.card.getByTestId('batch-decisions')).toHaveCount(0)
+    await expect(page.getByTestId('batch-audit')).toHaveCount(0)
+    await shot(page, '04-batch-card')
+    await incoming.tab('Аудит').click()
+    await expect(page).toHaveURL(/\/admin\/incoming\/\d+\?tab=audit/)
     await expect(page.getByTestId('batch-audit').locator('tbody tr').filter({ hasText: 'reassign-approver' }))
       .toHaveCount(2)
-    await expect(page.getByTestId('batch-decisions')).toHaveCount(0)
+    // на вкладке одна таблица: событий и решений здесь нет
+    await expect(incoming.cardEvents).toHaveCount(0)
+    await shot(page, '04b-batch-card-audit')
     // карточка пакета не грузит чужое: панели разделов живут в DOM одновременно, и id
     // из адреса когда-то заводил скрытой панели «Запуски» запрос чужого запуска (live 19.12)
     await expect(page.getByTestId('incoming-card')).toContainText(`Пакет #${batch} — Кадровая матрица`)
     await page.waitForLoadState('networkidle')
     await expect(toast(page).locator('.p-toast-message-error')).toHaveCount(0)
-    await shot(page, '04-batch-card')
   })
 
-  test('ручной привод: последствие места уходит в «Ждут решения», исполняется из карточки пакета; назад — список перечитан', async ({ page, request }) => {
+  test('ручной привод: последствие места уходит в «Решения по событиям», исполняется из карточки пакета; назад — список перечитан', async ({ page, request }) => {
     // деактивация сотрудника с открытой сессией: место «Сессии деактивированного» — ручной привод
     await setModes(request, auth, { approver: 'auto', subject_sessions: 'manual' })
     let batch: number
@@ -198,15 +205,20 @@ test.describe.serial('Внешние кадровые события (change ext
 
       await login(page, USERS.admin)
       const incoming = new IncomingPage(page)
-      await incoming.open()
+      // очередь — свой раздел, одна таблица; действия строки — значки
+      await incoming.openDecisions()
       await incoming.expectPending(1)
       const pending = incoming.pendingDecisions.locator('tbody tr').filter({ hasText: 'Хрпетров Пётр' })
       await expect(pending).toContainText('Сессии деактивированного')
       await expect(pending).toContainText('Аннулированы причиной «Сотрудник деактивирован»: 1 сессия')
+      await expect(incoming.pendingDecisions.locator('thead th').last()).toHaveText('Действия')
+      await expect(incoming.pendingDecisions.locator(`[data-testid="hr-decision-apply-${decision.id}"]`)).toHaveText('')
       await shot(page, '05-pending-decision')
 
-      // карточка пакета: «Решения по пакету» — применить оттуда; последствие закрыто
-      await incoming.openCard(batch)
+      // из очереди — в карточку пакета (ссылка на пакет): «Решения по пакету» на вкладке
+      // «События и решения» — применить оттуда; последствие закрыто
+      await incoming.pendingDecisions.getByTestId('hr-decision-batch').click()
+      await incoming.card.waitFor()
       await expect(incoming.card.getByTestId('batch-decisions')).toContainText('Хрпетров Пётр')
       await incoming.applyDecision(decision.id, incoming.card)
       await expect(toast(page)).toContainText('Решение применено')
@@ -220,12 +232,54 @@ test.describe.serial('Внешние кадровые события (change ext
       expect((await sessions(request, auth, world.emp2)).find((s) => s.id === world.s2)?.status,
         'сессия деактивированного').toBe('annulled')
 
-      // назад в список (вкладка живёт в KeepAlive): очередь и строка пакета перечитаны
-      // — найдено на live 19.12: список стоял старый
+      // назад — к пакетам (кнопка пришла не из списка — открывает список; вкладка живёт в
+      // KeepAlive): строка пакета перечитана — найдено на live 19.12: список стоял старый
       await page.getByTestId('incoming-back').click()
       await expect(page).toHaveURL(/\/admin\/incoming$/)
-      await incoming.expectPending(0)
+      await expect(incoming.batches).toBeVisible()
       await expect(incoming.batchRow(batch).locator('[data-testid^="incoming-pending-"]')).toHaveCount(0)
+      await incoming.openDecisions()
+      await incoming.expectPending(0)
+    } finally {
+      await setModes(request, auth, AUTO)
+    }
+  })
+
+  test('режимы мест — в настройках, выбор из названных вариантов: «Автоматика» / «На утверждении»', async ({ page, request }) => {
+    // заказчик 20.12: тумблер читался как «выключено — можно включить»; теперь — два
+    // названных варианта, выбранный виден сразу
+    await login(page, USERS.admin)
+    let saves = 0
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().includes('/admin/settings')) saves++
+    })
+    await page.goto('/#/admin/settings')
+    const modes = page.getByTestId('hr-modes-table')
+    const approver = modes.getByTestId('hr-mode-approver')
+    /** выбранный вариант — нажатая кнопка группы */
+    const chosen = () => approver.locator('[aria-pressed="true"]')
+    try {
+      await expect(approver).toHaveText(/Автоматика/)
+      await expect(approver).toHaveText(/На утверждении/)
+      await expect(chosen()).toHaveText('Автоматика')
+
+      await approver.getByText('На утверждении', { exact: true }).click()
+      const confirm = page.getByRole('dialog').filter({ hasText: '«На утверждении»?' })
+      await expect(confirm).toContainText('Решения по событиям')
+      await confirm.getByRole('button', { name: 'Оставить на утверждении' }).click()
+      await expect(chosen()).toHaveText('На утверждении')
+      expect(saves, 'запрос настройки').toBe(1)
+      // непереключаемое место — подписью, без выбора
+      await expect(modes.getByTestId('hr-mode-registry')).toHaveText('Автоматика')
+      await shot(page, '07-hr-modes')
+
+      // отмена — настройка не тронута, выбранный вариант на месте
+      await approver.getByText('Автоматика', { exact: true }).click()
+      const cancel = page.getByRole('dialog').filter({ hasText: '«Автоматика»?' })
+      await cancel.getByRole('button', { name: 'Отмена' }).click()
+      await expect(cancel).toHaveCount(0)
+      await expect(chosen()).toHaveText('На утверждении')
+      expect(saves, 'после отмены новых запросов нет').toBe(1)
     } finally {
       await setModes(request, auth, AUTO)
     }

@@ -1,7 +1,7 @@
 <template>
   <!-- Решения ручного привода внешних кадровых событий (change external-hr-events):
-       очередь «Ждут решений» раздела «Входящие изменения» и решения карточки пакета.
-       «Применить» / «Пропустить» — только у ждущих и только с подтверждением модалкой;
+       очередь раздела «Решения по событиям» и решения карточки пакета. «Применить» /
+       «Пропустить» — значками, только у ждущих и только с подтверждением модалкой;
        результат — тем же запросом с id решения, состав перечитывает вызвавший -->
   <AppTable :value="decisions" size="small" row-key="id" :table-testid="testid"
             :empty-text="emptyText">
@@ -27,12 +27,15 @@
         <div v-if="d.decided_by" class="muted small">{{ d.decided_by }} · {{ when(d.decided_at) }}</div>
       </template>
     </Column>
-    <Column v-if="closable" header="Действия" style="width: 240px">
+    <!-- действия — только у ждущих; закреплены справа -->
+    <Column header="Действия" style="width: 96px" frozen align-frozen="right">
       <template #body="{ data: d }">
         <div v-if="d.status === 'pending'" class="row-actions">
-          <Button label="Применить" size="small" severity="success" outlined
+          <Button icon="pi pi-check" text rounded size="small" severity="success"
+                  aria-label="Применить" v-tooltip.top="'Применить'"
                   :data-testid="`hr-decision-apply-${d.id}`" @click="decide(d, 'apply')" />
-          <Button label="Пропустить" size="small" severity="secondary" text
+          <Button icon="pi pi-forward" text rounded size="small" severity="secondary"
+                  aria-label="Пропустить" v-tooltip.top="'Пропустить'"
                   :data-testid="`hr-decision-skip-${d.id}`" @click="decide(d, 'skip')" />
         </div>
       </template>
@@ -52,13 +55,11 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 
 withDefaults(defineProps<{
   decisions: HrDecision[]
-  /** очередь: у ждущих — «Применить» / «Пропустить» (действие администратора) */
-  closable?: boolean
   /** колонка пакета — в общей очереди; в карточке пакета все решения его */
   showBatch?: boolean
   emptyText?: string
   testid?: string
-}>(), { closable: false, showBatch: true, emptyText: 'Решений нет', testid: 'hr-decisions' })
+}>(), { showBatch: true, emptyText: 'Решений нет', testid: 'hr-decisions' })
 
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
