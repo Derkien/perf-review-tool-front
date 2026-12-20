@@ -250,7 +250,7 @@ describe('NotificationsView: журнал уведомлений', () => {
     expect(lastMine()).toMatchObject({ event: 'stage-started', page: 1 })
   })
 
-  it('телефон: колонка действий остаётся прибитой (заказчик 20.12), «Прочитано» — под скрытие, действия на месте', async () => {
+  it('телефон: список — время и вид строкой под текстом, колонки «Время», «Вид» и «Прочитано» скрыты, действия — на месте в прибитой колонке (заказчик 20.12)', async () => {
     const media = window.matchMedia
     window.matchMedia = ((q: string) => ({
       matches: q === '(max-width: 800px)', media: q, onchange: null,
@@ -261,10 +261,19 @@ describe('NotificationsView: журнал уведомлений', () => {
     try {
       const w = mountView()
       await settle()
+      // на 390 px отдельные колонки времени и вида прятали текст за горизонтальной
+      // прокруткой — журнал читается списком: мета-строка «дд.мм чч:мм · вид» под текстом
+      expect(table(w).findAll('th').map((th) => th.text().trim())).toEqual(['', 'Текст', 'Действия'])
+      expect(table(w).findAll('.col-read')).toHaveLength(0)
+      expect(table(w).find('.n-title').text()).toBe('Стадия началась')
+      expect(table(w).text()).toContain('Цикл «Осень»')
+      const metas = table(w).findAll('[data-testid="notification-meta"]')
+        .map((m) => m.text().replace(/\s+/g, ' ').trim())
+      expect(metas[0]).toMatch(/^\d{2}\.\d{2} \d{2}:\d{2} · Стадия цикла началась$/)
+      expect(table(w).find('[data-testid="notification-meta"] .kind-icon').classes()).toContain('pi-flag')
       // закреплена на любом экране — как в браузере; уплотнение до значков — тем же
       // правилом AppTable в media: css jsdom не считает, геометрия — в e2e (390×844)
       expect(actionsHead(w).classes()).toContain('p-datatable-frozen-column')
-      expect(table(w).findAll('.col-read').length).toBeGreaterThan(0)
       expect(table(w).find('[data-testid="notification-open-7"]').exists()).toBe(true)
       expect(table(w).find('[data-testid="notification-mark-7"]').exists()).toBe(true)
       await w.unmount()

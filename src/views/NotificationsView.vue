@@ -50,13 +50,14 @@
                   aria-label="Обновить" data-testid="notifications-refresh"
                   v-tooltip.top="'Обновить'" @click="reload" />
         </template>
-        <Column field="created_at" header="Время" style="width: 160px"
-                 header-class="col-time" body-class="col-time">
-          <template #body="{ data: n }">{{ when(n.created_at, narrow) }}</template>
+        <!-- телефон: время и вид — строкой под текстом (список уведомлений, как в почтовых
+             и мобильных приложениях); отдельные колонки скрыты: на 390 px они прятали текст
+             за горизонтальной прокруткой (заказчик 20.12: «журнал читаем») -->
+        <Column v-if="!narrow" field="created_at" header="Время" style="width: 160px">
+          <template #body="{ data: n }">{{ when(n.created_at) }}</template>
         </Column>
-        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст);
-             на телефоне вид — одной иконкой, название — в подсказке -->
-        <Column header="Вид" style="width: 200px" header-class="col-kind" body-class="col-kind">
+        <!-- код вида — только в подсказке (как коды прав в матрице: код — не основной текст) -->
+        <Column v-if="!narrow" header="Вид" style="width: 200px">
           <template #body="{ data: n }">
             <div v-tooltip.top="`${kindTitle(n.event)} (${n.event})`">
               <i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" />
@@ -68,13 +69,17 @@
           <template #body="{ data: n }">
             <!-- блок держит текст не уже 240 px: min-width на ячейке таблица игнорирует,
                  на телефоне текст сжимался до четырёх слов в строке -->
-            <div class="n-text">
+            <div class="n-text" :class="{ 'n-text-phone': narrow }">
               <div class="n-title">{{ n.title }}</div>
               <div v-if="n.body" class="muted small n-body">{{ n.body }}</div>
+              <div v-if="narrow" class="muted small n-meta" data-testid="notification-meta">
+                {{ when(n.created_at, true) }} ·
+                <i :class="icons[n.event] || 'pi pi-bell'" class="kind-icon" /> {{ kindTitle(n.event) }}
+              </div>
             </div>
           </template>
         </Column>
-        <Column header="Прочитано" style="width: 120px" header-class="col-read" body-class="col-read">
+        <Column v-if="!narrow" header="Прочитано" style="width: 120px" header-class="col-read" body-class="col-read">
           <template #body="{ data: n }">
             <Tag :value="n.is_read ? 'прочитано' : 'не прочитано'" style="white-space: nowrap"
                  :severity="n.is_read ? 'secondary' : 'warn'"
@@ -274,19 +279,16 @@ onMounted(reload)
 <style scoped>
 .kind-icon { color: var(--t-primary); }
 .n-text { min-width: 240px; }
+.n-text-phone { min-width: 0; }
 .n-title { font-weight: 600; overflow-wrap: anywhere; }
 .n-body { overflow-wrap: anywhere; }
 /* непрочитанная строка выделяется, как выделялась в карточках (голубой фон) */
 :deep(tr.row-unread > td) { background: var(--t-primary-tint); }
 @media (max-width: 800px) {
-  /* телефон: колонка «Прочитано» скрыта — непрочитанное видно подсветкой строки
-     и плашкой «Непрочитанные»; остальное прокручивается внутри блока.
-     Колонка действий прибита всегда (заказчик 20.12) — чтобы текст был виден сразу,
-     а не за горизонтальной прокруткой, время короткое, вид — одной иконкой */
-  :deep(.col-read) { display: none; }
-  :deep(.col-time) { width: 92px !important; min-width: 92px !important; white-space: nowrap; }
-  :deep(.col-kind) { width: 44px !important; min-width: 44px !important; }
-  :deep(.col-kind) .kind-title { display: none; }
+  /* телефон: время и вид — строкой под текстом, колонки «Время», «Вид» и «Прочитано»
+     скрыты (узкий экран — композабл; непрочитанное видно подсветкой строки и плашкой
+     «Непрочитанные»); текст занимает остаток ширины без прокрутки; колонка действий —
+     значками, прибита всегда (заказчик 20.12) */
   :deep(.col-actions) { width: 76px !important; min-width: 76px !important; }
 }
 </style>

@@ -74,13 +74,14 @@ test('«Прочитать все» обнуляет счётчик колоко
 })
 
 // телефон (openspec: adaptive-layout): юнит-тесты не считают media-правила — геометрия
-// журнала на 390×844 проверяется здесь: текст не сжат до нескольких слов, «Прочитано»
-// скрыт (непрочитанное видно подсветкой строки), колонка действий прибита справа, как в
-// браузере (заказчик 20.12), и уплотнена до значков; остальное прокручивается внутри блока
+// журнала на 390×844 проверяется здесь: список уведомлений — время и вид строкой под
+// текстом, отдельные колонки «Время», «Вид» и «Прочитано» скрыты (непрочитанное видно
+// подсветкой строки), текст целиком на экране без горизонтальной прокрутки, колонка
+// действий — значками, прибита справа, как в браузере (заказчик 20.12)
 test.describe('журнал на телефоне (390×844)', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('текст держит ширину, «Прочитано» скрыт, действия — значками в прибитой колонке', async ({ page, request }) => {
+  test('список: время и вид — под текстом, текст целиком на экране, действия — значками в прибитой колонке', async ({ page, request }) => {
     mkdirSync(SHOT_DIR, { recursive: true })
     await login(page, await freshUser(request, 'inbox-e2e-3'))
     const inbox = new NotificationsPage(page)
@@ -98,23 +99,29 @@ test.describe('журнал на телефоне (390×844)', () => {
         .find((el) => el.scrollWidth > el.clientWidth)
       const actions = head('Действия')
       return {
-        readHidden: head('Прочитано') ? getComputedStyle(head('Прочитано')!).display === 'none' : null,
+        heads: [...table.querySelectorAll('th')].map((th) => th.textContent?.trim()),
+        meta: table.querySelector('.n-meta')?.textContent?.replace(/\s+/g, ' ').trim(),
         actionsFrozen: actions?.classList.contains('p-datatable-frozen-column') ?? false,
         actionsBox: box(actions ?? null),
         actionsPadding: actions ? parseFloat(getComputedStyle(actions).paddingLeft) : 99,
-        textWidth: box(table.querySelector('.n-text'))?.width ?? 0,
+        textBox: box(table.querySelector('.n-text')),
         scrollsInside: !!scroller,
         pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
       }
     })
-    expect(geometry.readHidden, '«Прочитано» на телефоне скрыт').toBe(true)
+    expect(geometry.heads, 'колонки телефона').toEqual(['', 'Текст', 'Действия'])
+    // время без года и название вида — строкой под текстом
+    expect(geometry.meta).toMatch(/^\d{2}\.\d{2} \d{2}:\d{2} · \S/)
     expect(geometry.actionsFrozen, 'колонка действий прибита').toBe(true)
     // прибитая колонка целиком на экране и плотная (сжата до значков)
     expect(geometry.actionsBox!.x, 'колонка действий на экране').toBeGreaterThanOrEqual(0)
     expect(geometry.actionsBox!.right, 'колонка действий не за краем').toBeLessThanOrEqual(390)
     expect(geometry.actionsPadding, 'отступ ячейки уплотнён').toBeLessThanOrEqual(5)
-    expect(geometry.textWidth, 'текст не уже 240 px').toBeGreaterThanOrEqual(240)
-    expect(geometry.scrollsInside, 'таблица прокручивается внутри блока').toBe(true)
+    // текст целиком на экране: не за краем и не под прибитой колонкой — читать без прокрутки
+    expect(geometry.textBox!.x, 'текст на экране').toBeGreaterThanOrEqual(0)
+    expect(geometry.textBox!.right, 'текст не за колонкой действий')
+      .toBeLessThanOrEqual(geometry.actionsBox!.x)
+    expect(geometry.scrollsInside, 'таблица не прокручивается по горизонтали').toBe(false)
     expect(geometry.pageOverflow, 'страница не распирается').toBeLessThanOrEqual(0)
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-phone.png` })
 
