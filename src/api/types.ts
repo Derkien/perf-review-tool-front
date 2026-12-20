@@ -517,6 +517,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/cycle-launch/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cycle Launch Check
+         * @description Отчёт проверки состава (design §4): блокирующие и предупреждения —
+         *     та же функция, что у запуска; ничего не пишет.
+         */
+        post: operations["cycle_launch_check_api_v1_admin_cycle_launch_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycle-launch/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cycle Launch Drafts
+         * @description Список черновиков и запусков цикла (D7-образец): производный статус,
+         *     автор, название, число состава — новые сверху. Статус производный, поэтому
+         *     отбирается после прочих данных.
+         *     shortcut: строки считаются по всем запускам — при тысячах статус уйти в SQL.
+         */
+        get: operations["cycle_launch_drafts_api_v1_admin_cycle_launch_drafts_get"];
+        put?: never;
+        /**
+         * Create Cycle Launch Draft
+         * @description Новый черновик запуска цикла (журнал: create); поимённые вне активных — 422.
+         */
+        post: operations["create_cycle_launch_draft_api_v1_admin_cycle_launch_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycle-launch/drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cycle Launch Card
+         * @description Карточка запуска: params (состав и настройки), summary, цикл запуска.
+         */
+        get: operations["cycle_launch_card_api_v1_admin_cycle_launch_drafts__draft_id__get"];
+        /**
+         * Update Cycle Launch Draft
+         * @description Пересохранить черновик (автосохранение мастера): состав проверяется ДО
+         *     записи — неактивный или несуществующий сотрудник — 422 «ФИО — причина»;
+         *     запущенный — 409. Без записи в аудит: автосохранение уходит после каждого
+         *     изменения и заливало бы журнал — события: создание, удаление, запуск.
+         */
+        put: operations["update_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__put"];
+        post?: never;
+        /**
+         * Delete Cycle Launch Draft
+         * @description Удалить черновик (запущенный — 409): журнал cancel и аудит.
+         */
+        delete: operations["delete_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycle-launch/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cycle Launch Launch
+         * @description Запуск черновика: сервер повторяет проверку состава (блокирующие — 409
+         *     с перечнем, цикл не создаётся), создаёт цикл в «подготовке», применяет
+         *     состав и уведомляет участников; повторный запуск — 409.
+         */
+        post: operations["cycle_launch_launch_api_v1_admin_cycle_launch_launch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cycle-launch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cycle Launch Preview
+         * @description Таблица состава без записи: строки постранично с ролями, всего, число
+         *     вне состава и число исключённых.
+         */
+        post: operations["cycle_launch_preview_api_v1_admin_cycle_launch_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/cycles/{cycle_id}/competency-preflight": {
         parameters: {
             query?: never;
@@ -3579,7 +3701,13 @@ export interface paths {
         /** Amt Levels */
         get: operations["amt_levels_api_v1_staff_amt_levels_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Amt Level
+         * @description Новая расшифровка уровня (тип, название, описание, комментарий, пример) —
+         *     «Добавить расшифровку» у уровня без неё (change position-dictionaries,
+         *     приёмка 20.12). Код уровня обязан быть хотя бы у одной должности АМТ.
+         */
+        post: operations["create_amt_level_api_v1_staff_amt_levels_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3995,6 +4123,37 @@ export interface components {
             /** Id */
             id: number;
         };
+        /**
+         * AmtLevelIn
+         * @description Новая расшифровка уровня АМТ (приёмка 20.12): длина — по колонкам модели;
+         *     код уровня обязан быть хотя бы у одной должности АМТ (проверяет router).
+         */
+        AmtLevelIn: {
+            /** Code */
+            code: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Example
+             * @default
+             */
+            example: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /** AmtLevelOut */
         AmtLevelOut: {
             /** Code */
@@ -4064,6 +4223,8 @@ export interface components {
         /**
          * BandIn
          * @description Ставка должности (внутренняя должность × грейд): соответствие АМТ, вилка, премия.
+         *     Ограничения — по колонкам модели; справочники, вилка и дубль проверяет сервер
+         *     (router._band_errors) по состоянию после правки.
          */
         BandIn: {
             /**
@@ -4187,6 +4348,10 @@ export interface components {
         CycleIn: {
             /** Name */
             name: string;
+            /** Period End */
+            period_end?: string | null;
+            /** Period Start */
+            period_start?: string | null;
             /** Prev Cycle Id */
             prev_cycle_id?: number | null;
             /**
@@ -4194,6 +4359,118 @@ export interface components {
              * @default preparation
              */
             stage: string;
+            /**
+             * Stage Deadlines
+             * @default {}
+             */
+            stage_deadlines: {
+                [key: string]: unknown;
+            };
+        };
+        /** CycleLaunchCheckIn */
+        CycleLaunchCheckIn: {
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["CycleLaunchExcludedIn"][];
+            selection: components["schemas"]["CycleLaunchSelectionIn"];
+        };
+        /** CycleLaunchDraftIn */
+        CycleLaunchDraftIn: {
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["CycleLaunchExcludedIn"][];
+            selection: components["schemas"]["CycleLaunchSelectionIn"];
+            settings?: components["schemas"]["CycleLaunchSettingsIn"];
+        };
+        /** CycleLaunchExcludedIn */
+        CycleLaunchExcludedIn: {
+            /** Employee Id */
+            employee_id: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** CycleLaunchLaunchIn */
+        CycleLaunchLaunchIn: {
+            /** Draft Id */
+            draft_id: number;
+        };
+        /** CycleLaunchPreviewIn */
+        CycleLaunchPreviewIn: {
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["CycleLaunchExcludedIn"][];
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Q */
+            q?: string | null;
+            selection: components["schemas"]["CycleLaunchSelectionIn"];
+        };
+        /**
+         * CycleLaunchSelectionIn
+         * @description Фильтры состава (design §1): все непустые пересекаются; поимённые
+         *     employee_ids добавляются к пересечению. Подразделения — с потомками.
+         */
+        CycleLaunchSelectionIn: {
+            /**
+             * Employee Ids
+             * @default []
+             */
+            employee_ids: number[];
+            /**
+             * Functional Groups
+             * @default []
+             */
+            functional_groups: string[];
+            /**
+             * Grades
+             * @default []
+             */
+            grades: string[];
+            /**
+             * Org Unit Ids
+             * @default []
+             */
+            org_unit_ids: number[];
+            /**
+             * Position Ids
+             * @default []
+             */
+            position_ids: number[];
+        };
+        /**
+         * CycleLaunchSettingsIn
+         * @description Настройки будущего цикла: имя (пока пусто — «Черновик №N»), период,
+         *     дедлайны стадий и предыдущий цикл; проверяются при запуске.
+         */
+        CycleLaunchSettingsIn: {
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Period End */
+            period_end?: string | null;
+            /** Period Start */
+            period_start?: string | null;
+            /** Prev Cycle Id */
+            prev_cycle_id?: number | null;
             /**
              * Stage Deadlines
              * @default {}
@@ -6344,6 +6621,266 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ResponsibleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_check_api_v1_admin_cycle_launch_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleLaunchCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_drafts_api_v1_admin_cycle_launch_drafts_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_cycle_launch_draft_api_v1_admin_cycle_launch_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleLaunchDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_card_api_v1_admin_cycle_launch_drafts__draft_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleLaunchDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_cycle_launch_draft_api_v1_admin_cycle_launch_drafts__draft_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_launch_api_v1_admin_cycle_launch_launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleLaunchLaunchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_launch_preview_api_v1_admin_cycle_launch_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CycleLaunchPreviewIn"];
             };
         };
         responses: {
@@ -11262,6 +11799,7 @@ export interface operations {
             query?: {
                 position_name?: string | null;
                 grade?: string | null;
+                amt_code?: string | null;
             };
             header?: never;
             path?: never;
@@ -11483,6 +12021,39 @@ export interface operations {
             };
         };
     };
+    create_amt_level_api_v1_staff_amt_levels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmtLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmtLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_amt_level_api_v1_staff_amt_levels__level_id__patch: {
         parameters: {
             query?: never;
@@ -11524,6 +12095,8 @@ export interface operations {
                 org_unit_id?: number | null;
                 grade?: string | null;
                 functional_group?: string | null;
+                /** @description Фильтр по должности справочника (change position-dictionaries): из колонки «Сотрудников» таблицы должностей */
+                position_id?: number | null;
                 active?: boolean;
                 q?: string | null;
                 scope?: string | null;
