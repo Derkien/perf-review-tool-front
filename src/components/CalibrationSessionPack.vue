@@ -90,14 +90,14 @@ const compNames: Record<string, string> = {
 
 <style scoped>
 .insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-.ins-card { border: 1px solid var(--t-border); border-radius: 8px; padding: 10px; }
+.ins-card { border: 1px solid var(--t-border); border-radius: 8px; padding: 12px; }
 .big-letter { font-size: 2.2rem; font-weight: 800; }
 .comp { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 0.8rem; }
 .comp > span:first-child { width: 100px; }
 .comp-bar { flex: 1; height: 8px; background: var(--t-surface-alt); border-radius: 4px; }
 .comp-bar > div { height: 100%; background: var(--t-primary-soft); border-radius: 4px; }
 .kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.ach { border-left: 3px solid var(--t-border-strong); padding: 4px 10px; margin: 8px 0; }
+.ach { border-left: 3px solid var(--t-border-strong); padding: 4px 12px; margin: 8px 0; }
 .ach p { margin: 4px 0; }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: .82rem; }

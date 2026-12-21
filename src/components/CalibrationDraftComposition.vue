@@ -71,7 +71,8 @@
             </template>
           </Column>
           <Column field="zone" header="Зона" sortable style="width: 140px" />
-          <Column header="Бакет" style="min-width: 200px">
+          <!-- колонка = фильтр (Select выше) + сортировка (Т2) -->
+          <Column header="Бакет" sortable sort-field="bucketTitle" style="min-width: 200px">
             <template #body="{ data: r }">
               <Select :model-value="r.bucketKey" :options="bucketOptions" option-label="title"
                       option-value="key" size="small" class="w100"
@@ -103,7 +104,8 @@
       </TabPanel>
 
       <TabPanel value="participants">
-        <AppTable :value="participantRows" size="small" row-key="rowKey"
+        <!-- фильтры — в блоке таблицы (Т3), строки приходят уже отфильтрованными -->
+        <AppTable :value="shownParticipants" size="small" row-key="rowKey"
                   table-testid="draft-participants" striped-rows
                   empty-text="Участников нет — добавьте оценивающих (только с учётной записью)">
           <template #filters>
@@ -115,6 +117,10 @@
             <Select v-model="fPartBucket" :options="bucketOptions" option-label="title"
                     option-value="key" placeholder="Бакет" size="small" show-clear class="f-field"
                     data-testid="draft-part-bucket" />
+            <!-- перечислимое — выбором (Ф3/Т2): предложен системой / добавлен -->
+            <Select v-model="fPartSource" :options="sourceOptions" option-label="label"
+                    option-value="value" placeholder="Источник" size="small" show-clear
+                    class="f-field" data-testid="draft-part-source" />
           </template>
           <template #actions>
             <!-- окно добавления — только с учётками (Ф2): право на список пользователей -->
@@ -139,7 +145,7 @@
                    :data-testid="`draft-part-source-${r.userId}-${r.bucketKey}`" />
             </template>
           </Column>
-          <Column header="Бакет" style="min-width: 200px">
+          <Column header="Бакет" sortable sort-field="bucketTitle" style="min-width: 200px">
             <template #body="{ data: r }">
               <Select :model-value="r.bucketKey" :options="bucketOptions" option-label="title"
                       option-value="key" size="small" class="w100"
@@ -302,7 +308,7 @@ const gradeOptions = computed(() =>
   [...new Set(employeeRows.value.map((r) => r.grade).filter(Boolean))].sort())
 
 type EmpRow = { employee_id: number; name: string; grade: string; zone: string
-                bucketKey: string; rowKey: string }
+                bucketKey: string; bucketTitle: string; rowKey: string }
 
 const employeeRows = computed<EmpRow[]>(() => {
   const rows: EmpRow[] = []
@@ -311,6 +317,7 @@ const employeeRows = computed<EmpRow[]>(() => {
       const emp = empById.value.get(eid)
       rows.push({ employee_id: eid, name: nameOf(eid), grade: emp?.grade || '',
                   zone: b.zone || emp?.functional_group || '', bucketKey: b.key,
+                  bucketTitle: b.title,
                   // сотрудник-дубль в двух бакетах — валидная строка до правки (блокер),
                   // ключ составной
                   rowKey: `${b.key}:${eid}` })
@@ -491,9 +498,12 @@ function applyMerge() {
 // --- участники: participants[{user_id, source}] — источник виден колонкой ---
 const fParticipant = ref('')
 const fPartBucket = ref<string | null>(null)
+const fPartSource = ref<string | null>(null)
+const sourceOptions = Object.entries(PARTICIPANT_SOURCE_LABELS)
+  .map(([value, label]) => ({ value, label }))
 
 type PartRow = { userId: number; name: string; employeeId: number | null; source: string;
-                 bucketKey: string; rowKey: string }
+                 bucketKey: string; bucketTitle: string; rowKey: string }
 
 const participantRows = computed<PartRow[]>(() => {
   const rows: PartRow[] = []
@@ -505,7 +515,7 @@ const participantRows = computed<PartRow[]>(() => {
       seen.add(rowKey)
       rows.push({ userId: p.user_id, name: userName(p.user_id),
                   employeeId: p.employee_id ?? null, source: p.source,
-                  bucketKey: b.key, rowKey })
+                  bucketKey: b.key, bucketTitle: b.title, rowKey })
     }
   }
   return rows
@@ -515,7 +525,8 @@ const shownParticipants = computed(() => {
   const q = fParticipant.value.trim().toLowerCase()
   return participantRows.value.filter((r) =>
     (!q || r.name.toLowerCase().includes(q))
-    && (!fPartBucket.value || r.bucketKey === fPartBucket.value))
+    && (!fPartBucket.value || r.bucketKey === fPartBucket.value)
+    && (!fPartSource.value || r.source === fPartSource.value))
 })
 
 function moveParticipant(r: PartRow, targetKey: string) {

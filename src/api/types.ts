@@ -1555,7 +1555,8 @@ export interface paths {
         /**
          * List Sessions
          * @description Одна таблица черновиков и сессий: фильтры по статусу, циклу, ведущему,
-         *     поиск, сортировка, серверная пагинация; по умолчанию черновики сверху.
+         *     горизонту даты (week|month|later — запланированные), поиск, сортировка,
+         *     серверная пагинация; по умолчанию черновики сверху.
          */
         get: operations["list_sessions_api_v1_calibration_sessions_get"];
         put?: never;
@@ -5201,6 +5202,10 @@ export interface components {
         };
         /** CalibrationSessionPageOut */
         CalibrationSessionPageOut: {
+            /** Date Facets */
+            date_facets: {
+                [key: string]: number;
+            };
             /** Facets */
             facets: {
                 [key: string]: number;
@@ -9254,6 +9259,7 @@ export interface operations {
                 cycle_id?: number | null;
                 q?: string | null;
                 host_user_id?: number | null;
+                date?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;

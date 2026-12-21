@@ -12,9 +12,10 @@
             data-testid="draft-save-state">{{ saveLabel }}</span>
     </div>
 
-    <!-- тропа этапов: пройденный кликабелен (возврат назад — явное действие),
-         непройденный — вперёд только кнопками-подтверждениями (К.1) -->
-    <ol class="steps" data-testid="draft-steps">
+    <!-- тропа этапов — только у загруженного черновика: пройденный кликабелен
+         (возврат назад — явное действие), непройденный — вперёд только
+         кнопками-подтверждениями (К.1) -->
+    <ol v-if="draft" class="steps" data-testid="draft-steps">
       <li v-for="(s, i) in CALIB_STEPS" :key="s"
           :class="{ current: step === s, done: stepIndex(step) > i }"
           :data-testid="`draft-step-${s}`">
@@ -28,6 +29,12 @@
     </ol>
 
     <div v-if="loading" class="muted" data-testid="draft-loading">Загрузка черновика…</div>
+    <!-- черновик не найден или недоступен: причина уже в общем канале ошибок,
+         здесь — выход (К5: пустое состояние называет действие) -->
+    <Message v-else-if="!draft" severity="warn" :closable="false" data-testid="draft-missing">
+      Черновик не найден или у вас нет права калибровок на него.
+      <RouterLink to="/calibration" class="ulink">К списку калибровок</RouterLink>
+    </Message>
     <template v-else-if="draft">
       <!-- запущенный черновик правки не принимает: ступень «Запуск» показывает сессии -->
       <CalibrationDraftComposition v-if="step === 'composition' && !draft.launched_at"

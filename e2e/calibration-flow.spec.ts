@@ -34,6 +34,25 @@ type DraftCard = { id: number; confirmed_step: string; buckets: Bucket[];
 const CTO = { email: 'cto_v@itgri.ru', role: 'cto' }
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
 
+/** Метка своих сессий: названия бакетов тест несёт с ней — запущенные сессии
+ *  узнаваемы, тест убирает их за собой (незакрытые — отменяет). Без этого
+ *  повторный прогон на том же мире ловит своих же сотрудников как занятых. */
+const MARK = 'E2E '
+
+async function cancelMarkedSessions(r: import('@playwright/test').APIRequestContext,
+                                    auth: { Authorization: string>) {
+  const page = (await (await r.get('/api/v1/calibration/sessions',
+    { headers: auth, params: { page_size: 200 } })).json()) as
+    { items: { kind: string; id: number; title: string; status: string }[] }
+  for (const s of page.items) {
+    if (s.kind === 'session' && s.title.startsWith(MARK)
+        && ['scheduled', 'in_progress', 'finalizing'].includes(s.status)) {
+      const res = await r.post(`/api/v1/calibration/sessions/${s.id}/cancel`, { headers: auth })
+      expect(res.status(), `отмена своей сессии #${s.id}: ${await res.text()}`).toBeLessThan(300)
+    }
+  }
+}
+
 /** Цикл стадии calibration (сид: «Тестовый цикл · calibration»). */
 async function calibrationCycle(r: import('@playwright/test').APIRequestContext,
                                 auth: { Authorization: string }): Promise<Cycle> {
@@ -98,8 +117,16 @@ async function apiFix(r: import('@playwright/test').APIRequestContext,
 }
 
 test.describe('Калибровки: полный путь (tasks 5.1)', () => {
+  test.afterEach(async ({ request }) => {
+    // за собой: незакрытые сессии теста отменяются — мир сида остаётся как был
+    await cancelMarkedSessions(request, await adminAuth(request))
+  })
+
   test('черновик → правки → проверка → запуск → автооткрытие → голоса → итоги → финалы в решениях',
     async ({ page, request }) => {
+      // автооткрытие сессии — джоба раз в минуту (ждём до 90 секунд): дефолтных 60
+      // секунд на весь тест не хватает, лотерея по фазе тика
+      test.setTimeout(240_000)
       const auth = await adminAuth(request)
       // браузер должен быть залогинен: без этого router guard ведёт на /login
       await login(page, USERS.admin)
@@ -107,9 +134,17 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       const wizard = new CalibrationDraftPage(page)
       const sessionPage = new CalibrationSessionPage(page)
 
-      // --- мир: цикл стадии calibration, черновик с предложением по зонам ---
+      // --- мир: цикл стадии calibration, черновик с предложением по зонам; свои
+      //     незакрытые сессии прежнего прогона — отменить, названия бакетов — с меткой ---
       const cycle = await calibrationCycle(request, auth)
+      await cancelMarkedSessions(request, auth)
       const draftId = await createDraft(request, auth, cycle.id)
+      const stamp = Date.now()
+      const proposed = await draftCard(request, auth, draftId)
+      const renamed = await request.patch(`/api/v1/calibration/drafts/${draftId}`,
+        { headers: auth, data: { buckets: proposed.buckets.map((b) =>
+          ({ ...b, title: `${MARK}${b.title} ${stamp}` })) } })
+      expect(renamed.status(), `названия бакетов: ${await renamed.text()}`).toBeLessThan(300)
       const card = await draftCard(request, auth, draftId)
       // мир сида: backend уже в открытой сессии «Калибровка Backend» — её бакет
       // уйдёт с «Проверки», драма — на android (тимлид Ковалёв — line-руководитель)
@@ -161,12 +196,12 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       }
 
       // --- параметры: ведущий admin (email = full_name у dev-пользователя), дата
-      //     на минуту раньше — джоба откроет сессию сама ---
+      //     на минуту раньше — джоба откроет сессию сама; формат поля — «yy-mm-dd HH:mm» ---
       await wizard.nextParams()
       const fresh = await draftCard(request, auth, draftId)
       const soon = new Date(Date.now() - 60_000)
       const pad = (n: number) => String(n).padStart(2, '0')
-      const dateIso = `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T` +
+      const dateIso = `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())} ` +
         `${pad(soon.getHours())}:${pad(soon.getMinutes())}`
       for (const b of fresh.buckets) {
         await wizard.setBucketParams(b.key, { dateIso, host: USERS.admin.email })
@@ -185,7 +220,11 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       await wizard.reloadCheck()
       const afterExclude = await draftCard(request, auth, draftId)
       const emptyKeys = afterExclude.buckets.filter((b) => !b.employee_ids.length).map((b) => b.key)
-      if (emptyKeys.length) await wizard.removeEmptyBuckets(emptyKeys)
+      if (emptyKeys.length) {
+        await wizard.removeEmptyBuckets(emptyKeys)
+        // правка параметров закрывает «Проверку»: к запуску — снова через неё
+        await wizard.nextCheck()
+      }
 
       const tLaunch = Date.now()
       await wizard.launch()

@@ -140,4 +140,70 @@ test.describe('возврат по цепочке входа', () => {
       await page.goBack()
       await expect(page).not.toHaveURL(new RegExp(`/imports/staff/${draftId}`))
     })
+
+  // калибровки (change calibration-session-management, tasks 4.4): те же правила
+  // возврата — «Perf Review › Калибровки › страница», родитель — пункт меню (Н5/Н6)
+  test('калибровки: список → мастер черновика → возврат крошкой «Калибровки»; по прямой ссылке родительская крошка открывает список',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const cycles = (await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
+        { id: number; stage: string }[]
+      const cycle = cycles.find((c) => c.stage === 'calibration')
+      expect(cycle, 'цикл стадии calibration в мире сида').toBeTruthy()
+      const made = await request.post('/api/v1/calibration/drafts',
+        { headers: auth, data: { cycle_id: cycle!.id } })
+      expect(made.status(), `черновик: ${await made.text()}`).toBeLessThan(300)
+      const draftId = ((await made.json()) as { id: number }).id
+      const layout = new LayoutPage(page)
+      const wizardUrl = new RegExp(`/calibration/drafts/${draftId}`)
+
+      await page.goto('/#/calibration')
+      await page.getByTestId(`calibration-resume-${draftId}`).click()
+      await expect(page).toHaveURL(wizardUrl)
+      await page.getByTestId('calibration-draft-wizard').waitFor()
+      // тропа мастера — иерархия раздела, не история: последняя крошка — без ссылки
+      await expect(layout.crumb(1)).toHaveText('Калибровки')
+      expect(await layout.crumbCount()).toBe(3)
+      expect(await layout.crumb(2).getAttribute('href'), 'последняя крошка — не ссылка').toBeNull()
+      await layout.goBackToParent()
+      await expect(page).toHaveURL(/\/calibration$/)
+      await page.getByTestId('calibration').waitFor()
+      // записи «список → мастер → список» не стало: браузерный «назад» уходит из списка
+      await page.goBack()
+      await expect(page).not.toHaveURL(wizardUrl)
+
+      // прямая ссылка на мастер (истории под ним нет): родительская крошка открывает список
+      await page.goto('about:blank')
+      await page.goto(`/#/calibration/drafts/${draftId}`)
+      await page.getByTestId('calibration-draft-wizard').waitFor()
+      await layout.goBackToParent()
+      await expect(page).toHaveURL(/\/calibration$/)
+      // за собой: черновик удаляется, мир сида — как был
+      const removed = await request.delete(`/api/v1/calibration/drafts/${draftId}`, { headers: auth })
+      expect(removed.status(), 'удаление черновика за собой').toBeLessThan(300)
+    })
+
+  test('калибровки: список → карточка сессии → возврат крошкой «Калибровки»; браузерный «назад» из списка не возвращает в карточку',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const list = (await (await request.get('/api/v1/calibration/sessions', { headers: auth })).json()) as
+        { items: { id: number; kind: string }[] }
+      const session = list.items.find((r) => r.kind === 'session')
+      expect(session, 'сессия в мире сида («Калибровка Backend»)').toBeTruthy()
+      const layout = new LayoutPage(page)
+      const cardUrl = new RegExp(`/calibration/${session!.id}$`)
+
+      await page.goto('/#/calibration')
+      await page.getByTestId(`calibration-open-${session!.id}`).click()
+      await expect(page).toHaveURL(cardUrl)
+      await page.getByTestId('calibration-session-status').waitFor()
+      await expect(layout.crumb(1)).toHaveText('Калибровки')
+      expect(await layout.crumbCount()).toBe(3)
+      expect(await layout.crumb(2).getAttribute('href'), 'последняя крошка — не ссылка').toBeNull()
+      await layout.goBackToParent()
+      await expect(page).toHaveURL(/\/calibration$/)
+      await page.getByTestId('calibration').waitFor()
+      await page.goBack()
+      await expect(page).not.toHaveURL(cardUrl)
+    })
 })

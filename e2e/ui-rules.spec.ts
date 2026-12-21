@@ -175,7 +175,8 @@ async function cancelCycles(request: APIRequestContext, ids: number[]) {
 type CalBucket = { zone: string; employee_ids: number[]; participant_ids: number[];
   host_user_id: number | null; scheduled_at: string | null }
 async function createCalibrationSession(request: APIRequestContext,
-                                        auth: { Authorization: string }, cycleId: number): Promise<number> {
+                                        auth: { Authorization: string }, cycleId: number,
+                                        past = false): Promise<number> {
   const created = await request.post('/api/v1/calibration/drafts', { headers: auth, data: { cycle_id: cycleId } })
   expect(created.status(), `черновик калибровки: ${await created.text()}`).toBeLessThan(300)
   const draft = (await created.json()) as { id: number; buckets: CalBucket[] }
@@ -183,9 +184,10 @@ async function createCalibrationSession(request: APIRequestContext,
   const bucket = draft.buckets.find((b) => b.employee_ids.length > 0 && b.host_user_id)
   if (!bucket) throw new Error('в черновике калибровки нет бакета с калибруемыми и ведущим')
   // ведущий — предложенный зоной; администратор гона — второй участник (без него запуск
-  // отклоняется: «нет участников помимо ведущего»); дата — через час
+  // отклоняется: «нет участников помимо ведущего»); дата — через час, past — минуту назад
+  // (джоба откроет сессию сама, до минуты)
   const ready: CalBucket = { ...bucket, participant_ids: [...new Set([...bucket.participant_ids, me.id])],
-    scheduled_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() }
+    scheduled_at: new Date(Date.now() + (past ? -60_000 : 3_600_000)).toISOString() }
   const saved = await request.patch(`/api/v1/calibration/drafts/${draft.id}`, { headers: auth,
     data: { buckets: [ready], confirmed_step: 'check' } })
   expect(saved.status(), `бакет черновика калибровки: ${await saved.text()}`).toBeLessThan(300)
@@ -903,6 +905,70 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       await deleteImportDrafts(request, [importDraft])
     }
   })
+
+  test('[G10] окна калибровок (объединение бакетов, добавление участников, фиксация финала) — целиком в границах экрана',
+    async ({ page, request }) => {
+      // сессия «Идёт» приходит джобой (раз в минуту), «Итоги» — её действием:
+      // дефолтных 60 секунд на весь тест может не хватить
+      test.setTimeout(180_000)
+      await login(page, USERS.admin)
+      const auth = await adminAuth(request)
+      let launch: { id: number; cycleId: number } | null = null
+      let calDraft = 0
+      try {
+        launch = await launchCycleLaunch(request, auth)
+        // мастер черновика — свой (удаляется за собой); сессия — из другого черновика
+        // того же цикла, временем в прошлом
+        const made = await request.post('/api/v1/calibration/drafts',
+          { headers: auth, data: { cycle_id: launch.cycleId } })
+        expect(made.status(), `черновик калибровки: ${await made.text()}`).toBeLessThan(300)
+        calDraft = ((await made.json()) as { id: number }).id
+        const sid = await createCalibrationSession(request, auth, launch.cycleId, true)
+        let status = ''
+        for (let i = 0; i < 30 && status !== 'in_progress'; i++) {
+          status = ((await (await request.get(`/api/v1/calibration/sessions/${sid}`, { headers: auth }))
+            .json()) as { status: string }).status
+          if (status !== 'in_progress') await page.waitForTimeout(3000)
+        }
+        expect(status, 'джоба открыла сессию с прошедшим временем').toBe('in_progress')
+        const ended = await request.post(`/api/v1/calibration/sessions/${sid}/end-discussion`,
+          { headers: auth })
+        expect(ended.status(), `«Завершить обсуждение»: ${await ended.text()}`).toBeLessThan(300)
+        const clickWhenReady = async (p: Page, testid: string) => {
+          const target = p.getByTestId(testid)
+          await target.waitFor({ timeout: 15000 })
+          await target.click({ timeout: 8000 })
+        }
+        const wizard = `/calibration/drafts/${calDraft}/composition`
+        const windows: WinSpec[] = [
+          {
+            name: 'окно объединения бакетов калибровки', route: wizard,
+            open: (p) => clickWhenReady(p, 'draft-merge'),
+            dialog: (p) => p.getByTestId('draft-merge-dialog'),
+          },
+          {
+            name: 'окно добавления участников калибровки', route: `${wizard}?tab=participants`,
+            open: (p) => clickWhenReady(p, 'draft-add-participants'),
+            dialog: (p) => p.getByTestId('draft-add-participants-dialog'),
+          },
+          {
+            // пакет первого сотрудника мастер карточки открывает сам; админ — держатель
+            // права фиксации: действие «Зафиксировать финал» на месте (Ф2)
+            name: 'окно фиксации финала калибровки', route: `/calibration/${sid}`,
+            open: (p) => clickWhenReady(p, 'calibration-fix-open'),
+            dialog: (p) => p.getByTestId('calibration-fix-dialog'),
+          },
+        ]
+        for (const [w, h] of [[390, 844], [1280, 720]] as const) {
+          await page.setViewportSize({ width: w, height: h })
+          for (const win of windows) await measureWindow(page, win, w, h)
+        }
+      } finally {
+        await page.setViewportSize({ width: 1280, height: 720 })
+        await deleteCalibrationDrafts(request, calDraft ? [calDraft] : [])
+        if (launch) await cancelCycles(request, [launch.cycleId])
+      }
+    })
 
   test('[G12] узкий экран: в крошках видны только первая и последняя', async ({ page, request }) => {
     await login(page, USERS.admin)

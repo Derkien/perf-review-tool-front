@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
+import Select from 'primevue/select'
 import { createPinia, setActivePinia } from 'pinia'
 
 const { routerPush, routerReplace, confirmAsk } = await vi.hoisted(() => ({
@@ -103,6 +104,7 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CalibrationSessionView from '../src/views/CalibrationSessionView.vue'
+import { letterWithFlag } from '../src/domain/calibration'
 import { calibrationApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 import { useEntityTransitions } from '../src/composables/useEntityTransitions'
@@ -298,6 +300,43 @@ describe('CalibrationSessionView: «Результаты» (4.3)', () => {
     // фиксация с именем фиксатора
     expect(table.text()).toContain('Хостов Хост')
     expect(table.text()).toContain('согласен')
+    // метка уже называет букву («B-»): вторая буква не печатается — не «BB-»
+    expect(table.text()).not.toContain('BB-')
+    expect(table.text()).toContain('B-')
+  })
+
+  it('история итоговой оценки: предложение, фиксация и корректировка — с кем, когда и почему', async () => {
+    // спека «Результаты и корректировки»: журнал предложений виден ведущему/админу
+    // в результатах, не только в «Журнале переходов» за правом аудита
+    vi.mocked(calibrationApi.results).mockResolvedValueOnce({
+      session_id: 5,
+      items: [{ item_id: 11, employee_id: 6, employee: 'Дзюба Владимир', grade: 'C1',
+        status: 'fixed', votes: [],
+        proposal: { letter: 'B', flag: 'B-', comment: 'крепкий сеньор' },
+        fix: { letter: 'C', flag: null, comment: '', at: '2026-12-21T09:00:00',
+               by_user_id: 99, by: 'Лидеров Лид' },
+        history: [
+          { transition: 'finalize', at: '2026-12-21T08:00:00', actor_user_id: 99,
+            actor: 'Хостов Хост', context: { final_letter: 'B', borderline_flag: 'B-' },
+            reason: 'крепкий сеньор' },
+          { transition: 'fix', at: '2026-12-21T09:00:00', actor_user_id: 7,
+            actor: 'Лидеров Лид', context: { letter: 'B', borderline_flag: 'B-' }, reason: null },
+          { transition: 'correct', at: '2026-12-21T09:30:00', actor_user_id: 7,
+            actor: 'Лидеров Лид', context: { letter: 'C', borderline_flag: null },
+            reason: 'по итогам обсуждения с CTO' },
+        ] }],
+    } as Awaited<ReturnType<typeof calibrationApi.results>>)
+    const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_HOST_ANY'])
+    await settle()
+    const lines = w.findAll('[data-testid^="calibration-history-11-"]').map((n) => n.text())
+    expect(lines).toHaveLength(3)
+    expect(lines[0]).toContain('предложение: B-')
+    expect(lines[0]).toContain('Хостов Хост')
+    expect(lines[0]).toContain('крепкий сеньор')
+    expect(lines[1]).toContain('фиксация: B-')
+    expect(lines[1]).toContain('Лидеров Лид')
+    expect(lines[2]).toContain('корректировка: C')
+    expect(lines[2]).toContain('по итогам обсуждения с CTO')
   })
 
   it('без права и не ведущий — вкладки «Результаты» нет', async () => {
@@ -340,5 +379,66 @@ describe('CalibrationSessionView: «Запланирована» — полли�
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('CalibrationSessionView: битая или чужая ссылка (К5)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '777' }
+    routeMock.query = {}
+  })
+
+  it('пустое состояние называет выход — к списку калибровок; причина — только в общем канале', async () => {
+    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('404'))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    const missing = w.find('[data-testid="calibration-session-missing"]')
+    expect(missing.exists()).toBe(true)
+    expect(missing.text()).toContain('К списку калибровок')
+    expect(w.find('[data-testid="calibration-session-status"]').exists()).toBe(false)
+  })
+})
+
+describe('CalibrationSessionView: очередь — «Мой голос» (Т2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+  })
+
+  it('фильтр выбором сужает очередь, колонка сортируемая', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    const rows = () => w.findAll('[data-testid="calibration-queue"] tbody tr')
+    expect(rows()).toHaveLength(2)
+    const sortable = w.findAll('[data-testid="calibration-queue"] th[data-p-sortable-column="true"]')
+      .map((c) => c.text().trim())
+    expect(sortable).toContain('Мой голос')
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'calibration-queue-my-vote')
+    expect(sel).toBeTruthy()
+    sel!.vm.$emit('update:modelValue', 'none')
+    await settle()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].text()).toContain('Дзюба Владимир')
+    sel!.vm.$emit('update:modelValue', 'B')
+    await settle()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].text()).toContain('Пиров Пир')
+  })
+})
+
+describe('letterWithFlag — буква с пограничной меткой', () => {
+  it('метка с буквой («B-», «C+») не удваивает букву; без метки — одна буква', () => {
+    expect(letterWithFlag('B', 'B-')).toBe('B-')
+    expect(letterWithFlag('C', 'C+')).toBe('C+')
+    expect(letterWithFlag('B', '-')).toBe('B-')
+    expect(letterWithFlag('A', null)).toBe('A')
+    expect(letterWithFlag('A', '')).toBe('A')
+  })
+  it('свободная метка — рядом в скобках; без буквы — одна метка', () => {
+    expect(letterWithFlag('B', 'на границе')).toBe('B (на границе)')
+    expect(letterWithFlag(null, 'B-')).toBe('B-')
   })
 })

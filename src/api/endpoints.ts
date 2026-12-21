@@ -1300,7 +1300,7 @@ export const calibrationApi = {
    *  серверная сортировка/пагинация; по умолчанию черновики сверху; facets —
    *  счётчики статусов сервером под остальными фильтрами (Т9). */
   async sessions(params: { status?: string; cycle_id?: number; q?: string;
-                           host_user_id?: number;
+                           host_user_id?: number; date?: string;
                            page?: number; page_size?: number } & SortQuery = {}):
     Promise<CalibPage> {
     const { data, error } = await client.GET('/calibration/sessions', {

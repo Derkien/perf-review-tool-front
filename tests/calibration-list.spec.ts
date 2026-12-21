@@ -43,6 +43,7 @@ vi.mock('../src/api/endpoints', () => ({
       ],
       total: 5,
       facets: { draft: 4, scheduled: 1, in_progress: 1, finalizing: 0, closed: 2, cancelled: 0 },
+      date_facets: { week: 1, month: 0, later: 0 },
       hosts: [{ user_id: 2, name: 'Лидеров Лид' }, { user_id: 9, name: 'Чужой Чуж' }],
     })),
     createDraft: vi.fn(async () => ({ id: 9, cycle_id: 3, title: 'Черновик #9',
@@ -176,6 +177,21 @@ describe('CalibrationListView: одна таблица черновиков и �
     await settle()
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
       expect.objectContaining({ status: undefined }))
+  })
+
+  it('дата — плашки по смыслу из date_facets сервера; «Сотрудников» — сортируемая колонка (Т2/Т9)', async () => {
+    const w = mountPage()
+    await settle()
+    const chips = w.findAll('[data-testid^="calibration-date-chip-"]').map((c) => c.text())
+    expect(chips).toEqual(['Ближайшие 7 дней · 1', 'До месяца · 0', 'Дальше · 0'])
+    const sortable = w.findAll('[data-testid="calibration"] th[data-p-sortable-column="true"]')
+      .map((c) => c.text().trim())
+    expect(sortable).toContain('Сотрудников')
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
+    await w.find('[data-testid="calibration-date-chip-week"]').trigger('click')
+    await settle()
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ date: 'week', page: 1 }))
   })
 
   it('фильтры — в блоке фильтров таблицы: цикл перечитывает список (Т2/Т3)', async () => {

@@ -106,6 +106,27 @@ export const PARTICIPANT_SOURCE_LABELS: Record<string, string> = {
   added: 'добавлен',
 }
 
+/** Плашки даты списка калибровок (колонка «Дата и время» — быстрая плашка по
+ *  смыслу): когда откроется запланированная сессия; ключи — значения фильтра API. */
+export const CALIB_DATE_BUCKETS: { value: string; label: string }[] = [
+  { value: 'week', label: 'Ближайшие 7 дней' },
+  { value: 'month', label: 'До месяца' },
+  { value: 'later', label: 'Дальше' },
+]
+
+/** Итоговая буква с пограничной меткой — для показа. Метка приходит уже с буквой
+ *  («B-», «C+»: так её формирует система и так предлагает поле ввода), поэтому
+ *  вторая буква не печатается — «B-», а не «BB-». Метка в свободной форме —
+ *  рядом в скобках: «B (на границе)». */
+export function letterWithFlag(letter: string | null | undefined,
+                               flag: string | null | undefined): string {
+  const text = (flag || '').trim()
+  if (!letter) return text
+  if (!text) return letter
+  const sign = /^[A-Ea-e]?\s*([+-]+)$/.exec(text)
+  return sign ? letter + sign[1] : `${letter} (${text})`
+}
+
 /** Сотрудники находки — в схеме это индексные ключи (unknown): один разбор. */
 export function problemEmployees(p: CalibProblem): number[] {
   const raw = (p as Record<string, unknown>).employee_ids

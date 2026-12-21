@@ -268,6 +268,29 @@ describe('CalibrationDraftWizard: шаг «Состав»', () => {
       { user_id: number; source: string }[] }[] }).buckets.find((b) => b.key === 'backend')
     expect(backend?.participants).toContainEqual({ user_id: 5, source: 'added' })
   })
+
+  it('фильтры вкладки «Участники» фильтруют таблицу: источник, поиск, бакет (Т2)', async () => {
+    // регресс: фильтры в блоке были, а таблица получала неотфильтрованные строки
+    routeMock.query = { tab: 'participants' }
+    const w = mountWizard()
+    await flushSave()
+    const rows = () => w.findAll('[data-testid="draft-participants"] tbody tr')
+    expect(rows()).toHaveLength(3)  // backend: 2 и 3; frontend: 4
+    // источник — выбором: «добавлен» оставляет только добавленного администратором
+    await pick(w, 'draft-part-source', 'added')
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].text()).toContain('Лидеров Лид')
+    await pick(w, 'draft-part-source', null)
+    expect(rows()).toHaveLength(3)
+    // поиск по имени
+    await w.find('[data-testid="draft-part-q"]').setValue('Лидеров Лид')
+    expect(rows()).toHaveLength(1)
+    await w.find('[data-testid="draft-part-q"]').setValue('')
+    // бакет
+    await pick(w, 'draft-part-bucket', 'frontend')
+    expect(rows()).toHaveLength(1)
+    expect(w.find('[data-testid="draft-part-source-4-frontend"]').exists()).toBe(true)
+  })
 })
 
 describe('CalibrationDraftWizard: К.1 — подтверждённый этап', () => {
@@ -427,5 +450,23 @@ describe('CalibrationDraftWizard: ступень «Запуск»', () => {
     // запущенный правке не подлежит: кнопок подтверждения этапов нет
     expect(w.find('[data-testid="draft-launch-btn"]').exists()).toBe(false)
     expect(w.find('[data-testid="draft-to-list"]').exists()).toBe(true)
+  })
+})
+
+describe('CalibrationDraftWizard: черновик недоступен (К5)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '777', step: 'composition' }
+    routeMock.query = {}
+  })
+
+  it('пустое состояние называет выход — к списку калибровок; причина — только в общем канале', async () => {
+    ;(calibrationApi.draft as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('404'))
+    const w = mountWizard()
+    await flushSave()
+    const missing = w.find('[data-testid="draft-missing"]')
+    expect(missing.exists()).toBe(true)
+    expect(missing.text()).toContain('К списку калибровок')
+    expect(w.find('[data-testid="draft-steps"]').exists()).toBe(false)
   })
 })

@@ -25,10 +25,11 @@
           {{ b.participant_ids.length }} участн.</div>
       </template>
     </Column>
-    <!-- дата обязательна (К.4): пустая — подсветка, вперёд не пустим -->
+    <!-- дата обязательна (К.4): пустая — подсветка, вперёд не пустим. В поле —
+         дата и время: сессия открывается по времени, одна дата скрывала бы его -->
     <Column header="Дата и время" style="width: 230px">
       <template #body="{ data: b }">
-        <DatePicker :model-value="dateOf(b)" date-format="yy-mm-dd" show-time hour-format="24"
+        <DatePicker :model-value="dateOf(b)" date-format="yy-mm-dd HH:mm" show-time hour-format="24"
                     show-icon :invalid="!b.scheduled_at" placeholder="дата и время сессии"
                     :data-testid="`draft-params-date-${b.key}`"
                     @update:model-value="(d: Date | Date[] | (Date | null)[] | null | undefined) => setDate(b, d)" />

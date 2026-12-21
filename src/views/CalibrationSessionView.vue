@@ -2,6 +2,12 @@
   <div class="page">
     <div v-if="!session && loading" class="muted" data-testid="calibration-session-loading">
       Загрузка сессии…</div>
+    <!-- битая или чужая ссылка (404/403): причина уже в общем канале ошибок, здесь —
+         что делать дальше (К5: пустое состояние называет выход) -->
+    <Message v-else-if="!session" severity="warn" :closable="false" data-testid="calibration-session-missing">
+      Сессия не найдена или вы не её участник.
+      <RouterLink to="/calibration" class="ulink">К списку калибровок</RouterLink>
+    </Message>
     <template v-if="session">
       <!-- шапка: статус, дата, ведущий, состав; «Переходы» — окном за правом аудита -->
       <div class="head">
@@ -103,6 +109,10 @@
                         <InputText v-model="fEmployee" placeholder="Поиск: сотрудник" size="small"
                                    class="w100" data-testid="calibration-queue-q" />
                       </span>
+                      <!-- перечислимое A–E — выбором (Т2/Ф3): мой голос по пункту -->
+                      <Select v-model="fMyVote" :options="myVoteOptions" option-label="label"
+                              option-value="value" placeholder="Мой голос" size="small" show-clear
+                              class="f-field" data-testid="calibration-queue-my-vote" />
                     </template>
                     <template #quick>
                       <!-- «Итоги»: незафиксированные — плашкой с числом (Т9) -->
@@ -116,7 +126,7 @@
                       </template>
                     </Column>
                     <Column field="grade" header="Грейд" sortable style="width: 110px" />
-                    <Column header="Мой голос" style="width: 90px">
+                    <Column field="my_vote" header="Мой голос" sortable style="width: 110px">
                       <template #body="{ data: it }">
                         <b v-if="it.my_vote" :style="{ color: letterColor(it.my_vote) }">{{ it.my_vote }}</b>
                         <span v-else class="muted">—</span>
@@ -204,12 +214,12 @@
                       </Message>
                       <Message v-else-if="currentItem?.status === 'final'" severity="success">
                         Предложение ведущего:
-                        <b>{{ currentItem.final_letter }}{{ currentItem.borderline_flag || '' }}</b>
+                        <b>{{ letterWithFlag(currentItem.final_letter, currentItem.borderline_flag) }}</b>
                         — {{ currentItem.comment }}
                       </Message>
                       <Message v-else-if="currentItem?.status === 'fixed'" severity="success"
                                data-testid="calibration-fixed-note">
-                        Финал зафиксирован: <b>{{ currentItem.fixed_letter }}{{ currentItem.fixed_flag || '' }}</b>
+                        Финал зафиксирован: <b>{{ letterWithFlag(currentItem.fixed_letter, currentItem.fixed_flag) }}</b>
                         <template v-if="currentItem.fixed_by"> — {{ currentItem.fixed_by }}</template>
                         <template v-if="currentItem.fixed_comment"> — {{ currentItem.fixed_comment }}</template>
                       </Message>
@@ -276,7 +286,7 @@
               <Column header="Предложение ведущего" style="width: 170px">
                 <template #body="{ data: r }">
                   <template v-if="r.proposal.letter">
-                    <b :style="{ color: letterColor(r.proposal.letter) }">{{ r.proposal.letter }}{{ r.proposal.flag || '' }}</b>
+                    <b :style="{ color: letterColor(r.proposal.letter) }">{{ letterWithFlag(r.proposal.letter, r.proposal.flag) }}</b>
                     <div class="muted small wrap">{{ r.proposal.comment }}</div>
                   </template>
                   <span v-else class="muted">—</span>
@@ -304,11 +314,26 @@
               <Column header="Фиксация" style="min-width: 200px">
                 <template #body="{ data: r }">
                   <template v-if="r.fix.letter">
-                    <b :style="{ color: letterColor(r.fix.letter) }">{{ r.fix.letter }}{{ r.fix.flag || '' }}</b>
+                    <b :style="{ color: letterColor(r.fix.letter) }">{{ letterWithFlag(r.fix.letter, r.fix.flag) }}</b>
                     <div class="muted small">{{ r.fix.by }} · {{ when(r.fix.at) }}</div>
                     <div class="muted small wrap">{{ r.fix.comment }}</div>
                   </template>
                   <span v-else class="muted">—</span>
+                </template>
+              </Column>
+              <!-- история итоговой оценки (спека «Результаты и корректировки»):
+                   предложения финала, фиксации и корректировки с причинами — из журнала
+                   переходов; составная колонка — без фильтра и сортировки (матрица Т2) -->
+              <Column header="История финала" style="min-width: 260px">
+                <template #body="{ data: r }">
+                  <div v-for="(h, i) in historyOf(r)" :key="h.key" class="votes-line wrap"
+                       :data-testid="`calibration-history-${r.item_id}-${i}`">
+                    {{ h.label }}:
+                    <b :style="{ color: letterColor(h.letter) }">{{ h.letter }}</b>
+                    {{ h.actor }}
+                    <span class="muted small">· {{ when(h.at) }}<template v-if="h.reason"> · {{ h.reason }}</template></span>
+                  </div>
+                  <span v-if="!historyOf(r).length" class="muted">—</span>
                 </template>
               </Column>
             </AppTable>
@@ -362,7 +387,7 @@
             :style="{ width: '460px', maxWidth: '94vw' }" data-testid="calibration-fix-dialog">
       <p v-if="currentItem" class="muted small" style="margin-top:0">
         {{ currentItem.employee }} · предложение ведущего:
-        {{ currentItem.final_letter || '—' }}{{ currentItem.borderline_flag || '' }}</p>
+        {{ letterWithFlag(currentItem.final_letter || '—', currentItem.borderline_flag) }}</p>
       <div class="fix-form">
         <label class="field">
           <span class="field-label">Итоговая буква</span>
@@ -418,7 +443,7 @@ import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { letterColor } from '../domain/gradeColors'
 import { CALIB_ITEM_STATUS_LABELS, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
-         packView, scheduledAtLabel, staffHref } from '../domain/calibration'
+         letterWithFlag, packView, scheduledAtLabel, staffHref } from '../domain/calibration'
 import type { CalibAnalytics, CalibItemRow, CalibPackView, CalibProgress, CalibResults,
                CalibResultRow, CalibSessionDetail, CalibVoterStat } from '../domain/calibration'
 
@@ -484,11 +509,18 @@ const participantOptions = computed(() =>
 
 // --- очередь ---
 const fEmployee = ref('')
+const fMyVote = ref<string | null>(null)
 const queueChips = ref<string[]>([])
+/** «Мой голос» — перечислимое: буква или «ещё не голосовал» (None → 'none') */
+const myVoteOptions = [
+  ...LETTERS.map((letter) => ({ value: letter, label: letter })),
+  { value: 'none', label: 'Ещё не голосовал' },
+]
 const queueRows = computed(() => {
   const q = fEmployee.value.trim().toLowerCase()
   return (session.value?.items || [])
     .filter((it) => (!q || it.employee.toLowerCase().includes(q))
+      && (!fMyVote.value || (it.my_vote || 'none') === fMyVote.value)
       && (!queueChips.value.includes('unfixed') || it.status !== 'fixed'))
 })
 const unfixed = computed(() =>
@@ -543,6 +575,10 @@ async function load() {
     if (first && session.value.status !== 'scheduled') await openPack(first)
     if (session.value.status === 'scheduled') startScheduledPoll()
     else stopScheduledPoll()
+  } catch {
+    // ошибка уже показана общим каналом (404 «не найдена» / 403 «не участник»);
+    // прежней сессии на странице не оставляем — показываем выход к списку
+    session.value = null
   } finally {
     loading.value = false
   }
@@ -720,6 +756,26 @@ function when(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('ru')
+}
+
+const HISTORY_LABELS: Record<string, string> =
+  { finalize: 'предложение', fix: 'фиксация', correct: 'корректировка' }
+
+/** история итоговой оценки пункта: строки журнала переходов → буква, кто, когда, причина */
+function historyOf(r: CalibResultRow) {
+  return (r.history || []).map((h) => {
+    const ctx = (h.context || {}) as Record<string, unknown>
+    const letter = ctx.final_letter ?? ctx.letter
+    const flag = ctx.borderline_flag
+    return {
+      key: h.at,
+      transition: h.transition,
+      label: HISTORY_LABELS[h.transition] || h.transition,
+      letter: letterWithFlag(typeof letter === 'string' ? letter : null,
+                             typeof flag === 'string' ? flag : null),
+      actor: h.actor, at: h.at, reason: h.reason || '',
+    }
+  })
 }
 
 // вкладки с правом: запрос уходит только при праве (Ф2 — раньше списка)

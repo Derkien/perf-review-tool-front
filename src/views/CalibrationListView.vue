@@ -57,6 +57,9 @@
              под остальными фильтрами (facets), статус один — multiple=false -->
         <FilterChips v-model="statusChips" :options="statusChipOptions" :multiple="false"
                      aria-label="Быстрый фильтр по статусам" testid="calibration-status-chip" />
+        <!-- дата — плашка по смыслу (матрица Т2): когда откроется запланированная -->
+        <FilterChips v-model="dateChips" :options="dateChipOptions" :multiple="false"
+                     aria-label="Быстрый фильтр по дате" testid="calibration-date-chip" />
       </template>
 
       <Column field="title" header="Калибровка" sortable style="min-width: 220px">
@@ -74,8 +77,8 @@
         </template>
       </Column>
       <!-- число-состава — ссылка на список (Т5): черновик — шаг «Состав» мастера,
-           сессия — очередь карточки -->
-      <Column header="Сотрудников" style="width: 120px">
+           сессия — очередь карточки; сортировка — сервером (счётчик: только сортировка) -->
+      <Column field="employees" header="Сотрудников" sortable style="width: 120px">
         <template #body="{ data: r }">
           <RouterLink :to="r.kind === 'draft'
             ? `/calibration/drafts/${r.id}/composition` : `/calibration/${r.id}`"
@@ -92,7 +95,7 @@
         </template>
       </Column>
       <Column field="host" header="Ведущий" sortable style="width: 180px" />
-      <!-- сервер поддерживает сортировку только по id/title/scheduled_at/status -->
+      <!-- серверная сортировка: id/title/scheduled_at/status/host/employees -->
       <Column field="scheduled_at" header="Дата и время" sortable style="width: 170px">
         <template #body="{ data: r }">{{ scheduledAtLabel(r.scheduled_at) }}</template>
       </Column>
@@ -143,8 +146,8 @@ import { useToast } from 'primevue/usetoast'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
 import { fetchAll } from '../domain/fetchAll'
-import { CALIB_STATUSES, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY, confirmedStep,
-         scheduledAtLabel } from '../domain/calibration'
+import { CALIB_DATE_BUCKETS, CALIB_STATUSES, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
+         confirmedStep, scheduledAtLabel } from '../domain/calibration'
 import type { CalibListRow } from '../domain/calibration'
 import type { Cycle } from '../api/endpoints'
 
@@ -158,6 +161,9 @@ const cycles = ref<Cycle[]>([])
 /** статусы — плашки-счётчики (Т9): модель FilterChips; один статус или ни одного */
 const statusChips = ref<string[]>([])
 const facets = ref<Record<string, number>>({})
+/** дата — плашки по смыслу (неделя / до месяца / дальше): одна или ни одной */
+const dateChips = ref<string[]>([])
+const dateFacets = ref<Record<string, number>>({})
 const hosts = ref<{ user_id: number; name: string }[]>([])
 const hostUserId = ref<number | null>(null)
 const cycleId = ref<number | null>(null)
@@ -172,8 +178,12 @@ const total = ref(0)
 const statusChipOptions = computed(() => CALIB_STATUSES.map((value) => ({
   value, label: CALIB_STATUS_LABELS[value], count: facets.value[value] ?? 0,
 })))
+const dateChipOptions = computed(() => CALIB_DATE_BUCKETS.map((b) => ({
+  ...b, count: dateFacets.value[b.value] ?? 0,
+})))
 
 watch(statusChips, () => reload())
+watch(dateChips, () => reload())
 
 let debounce: ReturnType<typeof setTimeout> | undefined
 function debounced() {
@@ -198,6 +208,7 @@ async function load() {
       status: statusChips.value[0] || undefined,
       cycle_id: cycleId.value || undefined,
       host_user_id: hostUserId.value || undefined,
+      date: dateChips.value[0] || undefined,
       q: q.value.trim() || undefined,
       page: page.value, page_size: pageSize,
       ...sort.query(),
@@ -206,6 +217,7 @@ async function load() {
     rows.value = res.items
     total.value = res.total
     facets.value = res.facets || {}
+    dateFacets.value = res.date_facets || {}
     hosts.value = res.hosts || []
   } finally {
     if (seq === loadSeq) loading.value = false
@@ -218,6 +230,7 @@ function listPage(p: number) {
     status: statusChips.value[0] || undefined,
     cycle_id: cycleId.value || undefined,
     host_user_id: hostUserId.value || undefined,
+    date: dateChips.value[0] || undefined,
     q: q.value.trim() || undefined,
     page: p, page_size: pageSize,
     ...sort.query(),
