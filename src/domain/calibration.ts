@@ -153,13 +153,24 @@ export function staffHref(router: { resolve: (to: string) => { href: string } },
  *  но операции /competencies/types* в схеме не типизированы — разбор на границе). */
 export type CalibTypeOption = { id: number; title: string }
 
+/** Локальные дата-время → ISO со сдвигом пояса. Сессию открывает джоба сервера,
+ *  сравнивая время с UTC: наивное «T10:00» она поняла бы как 10:00 UTC — сессия
+ *  открылась бы на три часа позже выбранного. */
+export function localIso(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const off = -d.getTimezoneOffset()
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    `T${pad(d.getHours())}:${pad(d.getMinutes())}:00` +
+    `${off >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`
+}
+
 /** Дефолт даты сессии (К.4: «есть дефолтные значения — выставь их»): завтра в 10:00
- *  по локальному времени, в формате datetime-local. */
+ *  по локальному времени, ISO со сдвигом пояса. */
 export function defaultScheduledAt(): string {
   const d = new Date()
   d.setDate(d.getDate() + 1)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T10:00`
+  d.setHours(10, 0, 0, 0)
+  return localIso(d)
 }
 
 /** Дата/время сессии для людей («21.12.2026 10:00») или — если не назначена. */

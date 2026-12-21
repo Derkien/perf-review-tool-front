@@ -89,7 +89,7 @@ import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import { computed, ref } from 'vue'
 import type { CalibBucket, CalibTypeOption, CalibUser } from '../domain/calibration'
-import { defaultScheduledAt } from '../domain/calibration'
+import { defaultScheduledAt, localIso } from '../domain/calibration'
 
 defineProps<{
   users: CalibUser[]
@@ -128,9 +128,7 @@ function dateOf(b: CalibBucket): Date | null {
 function setDate(b: CalibBucket, value: Date | Date[] | (Date | null)[] | null | undefined) {
   const d = Array.isArray(value) ? (value[0] as Date | null) : value ?? null
   if (!d) { b.scheduled_at = null; return }
-  const pad = (n: number) => String(n).padStart(2, '0')
-  b.scheduled_at = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T` +
-    `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  b.scheduled_at = localIso(d)
 }
 
 /** Ввод с клавиатуры в поле даты-времени: PrimeVue 4.5.5 при hourFormat="24"
@@ -147,7 +145,7 @@ function onDateType(b: CalibBucket, ev: Event) {
   if (Number(h) > 23 || Number(mi) > 59) return
   const date = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi))
   if (date.getMonth() !== Number(mo) - 1 || date.getDate() !== Number(d)) return // 31 февраля
-  b.scheduled_at = `${y}-${mo}-${d}T${h}:${mi}`
+  b.scheduled_at = localIso(date)
 }
 
 function removeBucket(b: CalibBucket) {

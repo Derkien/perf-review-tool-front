@@ -347,9 +347,10 @@ describe('CalibrationDraftWizard: шаг «Параметры» (К.4)', () => {
     ;(calibrationApi.draft as ReturnType<typeof vi.fn>).mockResolvedValue(card)
     const w = mountWizard()
     await flushSave()
-    // дефолт применён на входе: завтра в 10:00
+    // дефолт применён на входе: завтра в 10:00 — локальное время со сдвигом пояса
+    // (джоба сервера сравнивает с UTC: наивное «10:00» открыло бы сессию на пояс позже)
     for (const b of (w.vm as any).buckets as { scheduled_at: string }[]) {
-      expect(b.scheduled_at?.endsWith('T10:00')).toBe(true)
+      expect(b.scheduled_at).toMatch(/T10:00:00[+-]\d{2}:\d{2}$/)
     }
     // снять дату — «К проверке» не уходит (валидация на клиенте, подсветка на месте)
     ;(calibrationApi.patchDraft as ReturnType<typeof vi.fn>).mockClear()
@@ -373,18 +374,19 @@ describe('CalibrationDraftWizard: шаг «Параметры» (К.4)', () => {
     const input = w.find(`[data-testid="draft-params-date-${bucket.key}"] input`)
     await input.setValue('2026-12-21 04:17')
     await settle(30)
-    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    const typed = /^2026-12-21T04:17:00[+-]\d{2}:\d{2}$/
+    expect(bucket.scheduled_at).toMatch(typed)
     await input.setValue('2026-12-21 04:')
     await settle(30)
-    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    expect(bucket.scheduled_at).toMatch(typed)
     await input.setValue('2026-02-31 04:17')
     await settle(30)
-    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    expect(bucket.scheduled_at).toMatch(typed)
     // автосохранение несёт введённую дату
     await flushSave()
     const call = (calibrationApi.patchDraft as ReturnType<typeof vi.fn>).mock.calls.at(-1)
     expect((call?.[1] as { buckets: { scheduled_at: string | null }[] }).buckets[0].scheduled_at)
-      .toBe('2026-12-21T04:17')
+      .toMatch(typed)
   })
 })
 
