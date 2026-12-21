@@ -102,8 +102,10 @@ describe('CalibrationListView: одна таблица черновиков и �
     const w = mountPage()
     await settle()
     expect(w.findAll('[data-testid="calibration"] tbody tr')).toHaveLength(5)
-    expect(w.find('[data-testid="calibration-status-3"]').text()).toBe('Черновик')
-    expect(w.find('[data-testid="calibration-status-5"]').text()).toBe('Идёт')
+    // testid плашки — с типом строки: у черновиков и сессий отдельные нумерации,
+    // «черновик №3» и «сессия №3» живут в одной таблице
+    expect(w.find('[data-testid="calibration-status-draft-3"]').text()).toBe('Черновик')
+    expect(w.find('[data-testid="calibration-status-session-5"]').text()).toBe('Идёт')
   })
 
   it('строка — не кнопка; «Продолжить» открывает мастер на подтверждённом этапе (К.1)', async () => {
@@ -209,8 +211,8 @@ describe('CalibrationListView: одна таблица черновиков и �
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
       expect.objectContaining({ cycle_id: undefined }))
     // черновики разных циклов видны сразу
-    expect(w.find('[data-testid="calibration-status-3"]').exists()).toBe(true)
-    expect(w.find('[data-testid="calibration-status-7"]').exists()).toBe(true)
+    expect(w.find('[data-testid="calibration-status-draft-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="calibration-status-draft-7"]').exists()).toBe(true)
     // после выбора цикла — запрос с cycle_id
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
     await pick(w, 'calibration-cycle-filter', 4)

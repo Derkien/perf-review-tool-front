@@ -163,7 +163,7 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       await list.table.waitFor()
       const listRenderMs = Date.now() - t0
       expect(listRenderMs, 'П1: список рендерится заметно быстрее секунды').toBeLessThan(1000)
-      await expect(list.statusOf(draftId)).toHaveText('Черновик')
+      await expect(list.statusOf('draft', draftId)).toHaveText('Черновик')
       await page.getByTestId(`calibration-resume-${draftId}`).click()
       await wizard.wizard.waitFor()
       await wizard.expectOpenedAtStep('composition')
@@ -247,11 +247,11 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       const chosenName = await employeeName(request, auth, item.employee_id)
       await apiVote(request, USERS.lineManager, sessionId, item.item_id, 'B', 'ровно по матрице')
       await apiVote(request, CTO, sessionId, item.item_id, 'B', 'согласен с руклем')
-      await sessionPage.openPack(item.employee_id)
+      await sessionPage.openPack(item)
       await sessionPage.vote('B', 'по пакету согласен')
 
       // --- вскрытие ведущим и флип с причиной (история сохраняется) ---
-      await sessionPage.reveal()
+      await sessionPage.reveal(item.item_id)
       await apiVote(request, CTO, sessionId, item.item_id, 'C',
         'увидел лучше', true)
 
@@ -265,15 +265,16 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
         { headers: auth })).json()) as { status: string; items: { item_id: number; employee_id: number;
         status: string; final_letter: string | null }[] }
       const rest = afterFix.items.filter((i) => i.status !== 'fixed')
-      for (const r of rest.slice(1)) {
+      expect(rest.length, 'в сессии есть пункты для фиксации правом').toBeGreaterThan(0)
+      // правом (админ) — все, кроме последнего: последний — через окно фиксации,
+      // он же завершает сессию
+      for (const r of rest.slice(0, -1)) {
         await apiFix(request, USERS.admin, sessionId, r.item_id, r.final_letter || 'B',
                      'право фиксации: админ')
       }
-      if (rest.length) {
-        const last = rest.at(-1)!
-        await sessionPage.openPack(last.employee_id)
-        await sessionPage.fixFinal(last.final_letter || 'B', '', 'право фиксации: админ')
-      }
+      const last = rest.at(-1)!
+      await sessionPage.openPack(last)
+      await sessionPage.fixFinal(last.final_letter || 'B', '', 'право фиксации: админ')
       await sessionPage.expectStatus('Завершена')
 
       // --- результаты: голоса с именами и сменами, фиксации с именем (4.3) ---

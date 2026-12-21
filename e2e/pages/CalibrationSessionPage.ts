@@ -29,19 +29,26 @@ export class CalibrationSessionPage extends AdminPage {
     await expect(this.status).toHaveText(label, { timeout })
   }
 
-  /** Открыть пакет сотрудника действием из очереди; пакет — по testid сотрудника. */
-  async openPack(employeeId: number) {
-    await this.queue.getByTestId(`calibration-open-pack-${employeeId}`).click()
-    await this.page.getByTestId(`calibration-pack-${employeeId}`).waitFor()
+  /** Открыть пакет сотрудника действием из очереди: кнопка — по testid пункта
+   *  (item_id), сам пакет — по testid сотрудника (employee_id); это разные id. */
+  async openPack(it: { item_id: number; employee_id: number }) {
+    await this.queue.getByTestId(`calibration-open-pack-${it.item_id}`).click()
+    await this.page.getByTestId(`calibration-pack-${it.employee_id}`).waitFor()
   }
 
   async nextEmployee() {
     await this.page.getByTestId('calibration-pack-next').click()
   }
 
+  /** Кнопка буквы в своей группе A–E: у ведущего на пакете несколько таких групп
+   *  (мой голос, смена голоса, предложение финала) — выбираем по testid группы. */
+  private letterButton(groupTestId: string, letter: string): Locator {
+    return this.page.getByTestId(groupTestId).getByRole('button', { name: letter, exact: true })
+  }
+
   /** Голос участника: буква и комментарий → «Проголосовать». */
   async vote(letter: string, comment: string) {
-    await this.voteCard.getByRole('button', { name: letter, exact: true }).click()
+    await this.letterButton('calibration-vote-letter', letter).click()
     if (comment) await this.page.getByTestId('calibration-vote-comment').fill(comment)
     await this.page.getByTestId('calibration-vote').click()
     await this.page.locator('.p-toast', { hasText: 'Голос принят' }).waitFor()
@@ -49,21 +56,21 @@ export class CalibrationSessionPage extends AdminPage {
 
   /** Смена голоса после вскрытия — с причиной (обязательна). */
   async revote(letter: string, reason: string) {
-    await this.voteCard.getByRole('button', { name: letter, exact: true }).click()
+    await this.letterButton('calibration-revote-letter', letter).click()
     await this.page.getByTestId('calibration-revote-comment').fill(reason)
     await this.page.getByTestId('calibration-revote').click()
     await this.page.locator('.p-toast', { hasText: 'Голос изменён' }).waitFor()
   }
 
-  /** Ведущий: вскрыть голоса текущего пункта. */
-  async reveal() {
+  /** Ведущий: вскрыть голоса текущего пункта. Тоста нет — ждём плашку пункта «вскрыт». */
+  async reveal(itemId: number) {
     await this.page.getByTestId('calibration-reveal').click()
-    await this.page.locator('.p-toast').waitFor()
+    await expect(this.queue.getByTestId(`calibration-item-status-${itemId}`)).toHaveText('вскрыт')
   }
 
   /** Ведущий: предложить финал (буква, погран. метка, комментарий). */
   async proposeFinal(letter: string, flag: string, comment: string) {
-    await this.voteCard.getByRole('button', { name: letter, exact: true }).click()
+    await this.letterButton('calibration-final-letter', letter).click()
     await this.page.getByTestId('calibration-final-borderline').fill(flag)
     await this.page.getByTestId('calibration-final-comment').fill(comment)
     await this.page.getByTestId('calibration-finalize').click()

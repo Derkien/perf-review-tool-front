@@ -71,9 +71,11 @@
       </Column>
       <Column field="status" header="Статус" sortable style="width: 150px">
         <template #body="{ data: r }">
+          <!-- у черновиков и сессий отдельные нумерации: testid — с типом строки,
+               иначе черновик №3 и сессия №3 дают два элемента с одним testid -->
           <Tag :value="CALIB_STATUS_LABELS[r.status] || r.status"
                :severity="CALIB_STATUS_SEVERITY[r.status] || 'secondary'"
-               :data-testid="`calibration-status-${r.id}`" />
+               :data-testid="`calibration-status-${r.kind}-${r.id}`" />
         </template>
       </Column>
       <!-- число-состава — ссылка на список (Т5): черновик — шаг «Состав» мастера,
@@ -82,7 +84,7 @@
         <template #body="{ data: r }">
           <RouterLink :to="r.kind === 'draft'
             ? `/calibration/drafts/${r.id}/composition` : `/calibration/${r.id}`"
-                      class="ulink" :data-testid="`calibration-employees-${r.id}`">
+                      class="ulink" :data-testid="`calibration-employees-${r.kind}-${r.id}`">
             {{ r.employees }}
           </RouterLink>
         </template>

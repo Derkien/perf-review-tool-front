@@ -97,7 +97,9 @@ function status(x: HrEffect): { label: string; severity: 'success' | 'info' | 'w
 .hr-events { margin: 10px 0 14px; font-size: 0.9rem; }
 .hr-heading { margin: 0 0 2px; display: flex; gap: 8px; align-items: center; }
 .hr-note { margin: 0 0 8px; }
-.hr-event { border-top: 1px solid var(--t-border); padding: 8px 0 4px; }
+/* событие — карточка на подложке: текст не ближе 12 px к границе (К2) */
+.hr-event { background: var(--t-surface-alt-2); border-radius: 8px; padding: 12px; }
+.hr-event + .hr-event { margin-top: 8px; }
 .hr-event-title { margin: 0 0 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hr-effects { margin: 0; padding-left: 4px; list-style: none; }
 .hr-effects li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; padding: 3px 0; }

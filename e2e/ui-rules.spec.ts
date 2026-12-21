@@ -229,10 +229,13 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
   routes.push(`/calibration/drafts/${calibrationDraft}`)
   const empId = await employeeId(request, USERS.employee.email)
   routes.push(`/staff/${empId}`, `/staff/${empId}/comp`)
-  // применённый пакет: /imports/<тип>/<id> — статус не «draft»
+  // применённый пакет: /imports/<тип>/<id> — статус не «draft». Из нескольких — с кадровыми
+  // событиями: карточки событий (HrEventsBlock) открываются только у такого пакета; первый
+  // попавшийся применённый (список — по убыванию номера) мог оказаться без них — К2 не проверял
   const rows = await (await request.get('/api/v1/imports', { headers: auth })).json() as
-    { id: number; type: string; status: string }[]
-  const applied = rows.find((b) => b.status !== 'draft')
+    { id: number; type: string; status: string; events: number }[]
+  const done = rows.filter((b) => b.status !== 'draft')
+  const applied = done.find((b) => b.events > 0) ?? done[0]
   if (applied) routes.push(`/imports/${applied.type}/${applied.id}`)
   // черновик пакета и мастер запуска цикла — свои, за собой удаляем
   const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')

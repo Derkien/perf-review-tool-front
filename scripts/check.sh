@@ -1,6 +1,6 @@
 #!/bin/sh
 # Гейт перед коммитом (openspec: backend-ci-baseline + openapi-contract-codegen):
-# codegen-дрейф типов → тайпчек → компонентные тесты.
+# codegen-дрейф типов → тайпчек → e2e-спеки загружаются → компонентные тесты.
 set -e
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,11 @@ git diff --exit-code src/api/types.ts \
 
 echo "== vue-tsc =="
 node_modules/.bin/vue-tsc --noEmit
+
+# e2e/ вне tsconfig (нужен @types/node): спека с синтаксической ошибкой доходила
+# до коммита и падала только на живом прогоне. Список тестов загружает каждый файл
+echo "== e2e: спеки загружаются =="
+node_modules/.bin/playwright test --list > /dev/null
 
 echo "== vitest =="
 node_modules/.bin/vitest run

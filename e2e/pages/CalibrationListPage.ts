@@ -21,10 +21,10 @@ export class CalibrationListPage extends AdminPage {
     await this.table.waitFor()
   }
 
-  /** Статус строки по id (калибровки и черновики нумеруются одним рядом? нет —
-   *  у каждого свой id; testid плашки содержит id сущности). */
-  statusOf(id: number): Locator {
-    return this.table.getByTestId(`calibration-status-${id}`)
+  /** Статус строки: у черновиков и сессий отдельные нумерации — testid плашки
+   *  содержит и тип строки, и id сущности. */
+  statusOf(kind: 'draft' | 'session', id: number): Locator {
+    return this.table.getByTestId(`calibration-status-${kind}-${id}`)
   }
 
   row(id: number): Locator {

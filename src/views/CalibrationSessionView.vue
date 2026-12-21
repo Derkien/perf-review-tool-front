@@ -186,7 +186,8 @@
                     <template #content>
                       <!-- голосование — только в идущей сессии (сервер 409 на остальное) -->
                       <div v-if="canVoteNow" class="vote-row">
-                        <SelectButton v-model="myVote" :options="LETTERS" :allow-empty="false" />
+                        <SelectButton v-model="myVote" :options="LETTERS" :allow-empty="false"
+                                      data-testid="calibration-vote-letter" />
                         <InputText v-model="myComment" placeholder="Комментарий (опционально)" size="small"
                                    data-testid="calibration-vote-comment" />
                         <Button label="Проголосовать" :disabled="!myVote" :loading="busy"
@@ -204,7 +205,8 @@
                         <p v-else class="muted small" style="margin:0">Голоса вскрыты ведущим.</p>
                         <div v-if="session.status === 'in_progress' && isParticipant" class="revote-row">
                           <span class="muted">Передумали после вскрытия?</span>
-                          <SelectButton v-model="revoteLetter" :options="LETTERS" :allow-empty="false" />
+                          <SelectButton v-model="revoteLetter" :options="LETTERS" :allow-empty="false"
+                                        data-testid="calibration-revote-letter" />
                           <InputText v-model="revoteComment" placeholder="Почему меняете решение (обязательно)"
                                      size="small" data-testid="calibration-revote-comment" />
                           <Button label="Изменить голос" size="small" severity="warn"
@@ -232,7 +234,8 @@
                                 label="Вскрыть голоса" severity="warn" size="small" :loading="busy"
                                 data-testid="calibration-reveal" @click="reveal()" />
                         <template v-if="currentItem && currentItem.status !== 'fixed'">
-                          <SelectButton v-model="finalLetter" :options="LETTERS" :allow-empty="false" />
+                          <SelectButton v-model="finalLetter" :options="LETTERS" :allow-empty="false"
+                                        data-testid="calibration-final-letter" />
                           <InputText v-model="finalBorderline" placeholder="Погран. метка: B-, C+…" size="small"
                                      data-testid="calibration-final-borderline" />
                           <InputText v-model="finalComment" placeholder="Комментарий калибровки" size="small"
