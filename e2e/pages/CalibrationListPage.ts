@@ -32,15 +32,24 @@ export class CalibrationListPage extends AdminPage {
       .or(this.page.getByTestId(`calibration-resume-${id}`)) })
   }
 
-  /** Фильтр статуса (Select): выбор значения или сброс (null). */
-  async filterStatus(value: string | null) {
-    const select = this.table.getByTestId('calibration-status-filter')
-    if (value === null) {
-      await select.getByRole('button', { name: /Clear/i }).click()
-    } else {
-      await select.click()
-      await this.page.getByRole('option', { name: value, exact: true }).click()
-    }
+  /** Плашка статуса — быстрый фильтр (Т9): клик оставляет в таблице строки только
+   *  этого статуса. Подпись на ответ ставится до клика; ответ — страница сессий. */
+  async clickStatusChip(value: 'draft' | 'closed'): Promise<{ total: number }> {
+    const listed = this.page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'GET' && url.pathname.endsWith('/calibration/sessions')
+        && url.searchParams.get('status') === value
+    })
+    await this.table.getByTestId(`calibration-status-chip-${value}`).click()
+    const res = await listed
+    expect(res.ok(), `список под плашкой «${value}»`).toBe(true)
+    return await res.json() as Promise<{ total: number }>
+  }
+
+  /** Подписи плашек статуса в строках, которые показывает таблица. */
+  rowStatusLabels(): Promise<string[]> {
+    return this.table.locator('[data-testid^="calibration-status-draft-"], '
+      + '[data-testid^="calibration-status-session-"]').allInnerTexts()
   }
 
   /** «Создать сессию» — цикл уже выбран фильтром (активный по умолчанию):

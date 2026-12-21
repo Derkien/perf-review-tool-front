@@ -290,5 +290,28 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       const own = rows.find((d) => d.employee_id === item.employee_id)
       expect(own, 'финал сотрудника перенесён в решения').toBeTruthy()
       expect(own!.final_rating.startsWith('C'), 'фиксация лидера C — в решении').toBe(true)
+
+      // --- список: плашка статуса — фильтр (Т9): под «Завершена» — только завершённые,
+      //     число плашки = число строк; под «Черновик» — только черновики (баг 21.12:
+      //     фильтр лишь прятал черновики, под любой плашкой шли все сессии подряд).
+      //     Ассерты — под toPass: ответ пришёл раньше перерисовки таблицы ---
+      await list.open()
+      const closedPage = await list.clickStatusChip('closed')
+      await expect(async () => {
+        const labels = await list.rowStatusLabels()
+        expect(labels.length, 'под плашкой «Завершена» есть строки').toBeGreaterThan(0)
+        expect([...new Set(labels)], 'под плашкой — строки только её статуса').toEqual(['Завершена'])
+        expect(labels.length, 'число плашки = число строк').toBe(closedPage.total)
+      }).toPass({ timeout: 10_000 })
+      const listDraft = await createDraft(request, auth, cycle.id)
+      await list.clickStatusChip('draft')
+      await expect(async () => {
+        const labels = await list.rowStatusLabels()
+        expect(labels.length, 'под «Черновик» виден свой черновик').toBeGreaterThan(0)
+        expect(labels.every((l) => l === 'Черновик'), 'под «Черновик» сессий нет').toBe(true)
+      }).toPass({ timeout: 10_000 })
+      await expect(list.statusOf('draft', listDraft)).toHaveText('Черновик')
+      expect((await request.delete(`/api/v1/calibration/drafts/${listDraft}`, { headers: auth })).status(),
+        'уборка своего черновика').toBeLessThan(300)
     })
 })
