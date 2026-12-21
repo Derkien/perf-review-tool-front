@@ -40,7 +40,7 @@ const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }
 const MARK = 'E2E '
 
 async function cancelMarkedSessions(r: import('@playwright/test').APIRequestContext,
-                                    auth: { Authorization: string>) {
+                                    auth: { Authorization: string }) {
   const page = (await (await r.get('/api/v1/calibration/sessions',
     { headers: auth, params: { page_size: 200 } })).json()) as
     { items: { kind: string; id: number; title: string; status: string }[] }

@@ -360,6 +360,32 @@ describe('CalibrationDraftWizard: шаг «Параметры» (К.4)', () => {
     expect(routerPush).not.toHaveBeenCalled()
     expect(calibrationApi.patchDraft).not.toHaveBeenCalled()
   })
+
+  it('дата-время вводится с клавиатуры: «yyyy-mm-dd ЧЧ:ММ» применяется к бакету', async () => {
+    // PrimeVue 4.5.5 сам текст в 24-часовом поле не применяет (ошибка библиотеки) —
+    // разбор делает onDateType; неполный или несуществующий текст модель не трогает
+    routeMock.params = { id: '7', step: 'params' }
+    const card = { ...JSON.parse(JSON.stringify(draftBase)), confirmed_step: 'params' }
+    ;(calibrationApi.draft as ReturnType<typeof vi.fn>).mockResolvedValue(card)
+    const w = mountWizard()
+    await flushSave()
+    const bucket = ((w.vm as any).buckets as { key: string; scheduled_at: string | null }[])[0]
+    const input = w.find(`[data-testid="draft-params-date-${bucket.key}"] input`)
+    await input.setValue('2026-12-21 04:17')
+    await settle(30)
+    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    await input.setValue('2026-12-21 04:')
+    await settle(30)
+    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    await input.setValue('2026-02-31 04:17')
+    await settle(30)
+    expect(bucket.scheduled_at).toBe('2026-12-21T04:17')
+    // автосохранение несёт введённую дату
+    await flushSave()
+    const call = (calibrationApi.patchDraft as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    expect((call?.[1] as { buckets: { scheduled_at: string | null }[] }).buckets[0].scheduled_at)
+      .toBe('2026-12-21T04:17')
+  })
 })
 
 describe('CalibrationDraftWizard: шаг «Проверка» (К.3)', () => {

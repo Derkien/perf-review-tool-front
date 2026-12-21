@@ -80,13 +80,15 @@ export class CalibrationDraftPage extends AdminPage {
   }
 
   /** Шаг «Параметры»: дата и ведущий по бакету (дата дефолтная — правим при
-   *  необходимости на минуту раньше, для сценария автооткрытия). Поле даты-времени
-   *  PrimeVue: формат «yy-mm-dd HH:mm»; календарь открывается на фокусе и остаётся
+   *  необходимости на минуту раньше, для сценария автооткрытия). Поле PrimeVue
+   *  DatePicker с show-time разбирает текст «yy-mm-dd ЧЧ:ММ» (через пробел) и
+   *  обновляет модель на вводе; календарь открывается на фокусе и остаётся
    *  открытым — закрывает Escape (как CycleLaunchPage.setDate). */
   async setBucketParams(bucketKey: string, opts: { dateIso?: string; host?: string }) {
     if (opts.dateIso) {
       const input = this.wizard.getByTestId(`draft-params-date-${bucketKey}`).locator('input')
       await input.fill(opts.dateIso)
+      await expect(input).toHaveValue(opts.dateIso)
       await input.press('Escape')
       await expect(this.page.locator('.p-datepicker-panel')).toHaveCount(0)
     }

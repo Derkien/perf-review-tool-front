@@ -25,14 +25,16 @@
           {{ b.participant_ids.length }} участн.</div>
       </template>
     </Column>
-    <!-- дата обязательна (К.4): пустая — подсветка, вперёд не пустим. В поле —
-         дата и время: сессия открывается по времени, одна дата скрывала бы его -->
+    <!-- дата обязательна (К.4): пустая — подсветка, вперёд не пустим. Поле показывает
+         дату и время (PrimeVue дописывает время сам при show-time); ввод с клавиатуры —
+         «yyyy-mm-dd ЧЧ:ММ» (см. onDateType) -->
     <Column header="Дата и время" style="width: 230px">
       <template #body="{ data: b }">
-        <DatePicker :model-value="dateOf(b)" date-format="yy-mm-dd HH:mm" show-time hour-format="24"
+        <DatePicker :model-value="dateOf(b)" date-format="yy-mm-dd" show-time hour-format="24"
                     show-icon :invalid="!b.scheduled_at" placeholder="дата и время сессии"
                     :data-testid="`draft-params-date-${b.key}`"
-                    @update:model-value="(d: Date | Date[] | (Date | null)[] | null | undefined) => setDate(b, d)" />
+                    @update:model-value="(d: Date | Date[] | (Date | null)[] | null | undefined) => setDate(b, d)"
+                    @input="(e: Event) => onDateType(b, e)" />
       </template>
     </Column>
     <Column header="Ведущий" style="min-width: 220px">
@@ -129,6 +131,23 @@ function setDate(b: CalibBucket, value: Date | Date[] | (Date | null)[] | null |
   const pad = (n: number) => String(n).padStart(2, '0')
   b.scheduled_at = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T` +
     `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Ввод с клавиатуры в поле даты-времени: PrimeVue 4.5.5 при hourFormat="24"
+ *  напечатанный текст сам не применяет — populateTime падает на отсутствии am/pm,
+ *  а onInput глотает ошибку (поле молча откатывается к прежнему значению); событие
+ *  input при этом бросает. Разбираем «yyyy-mm-dd ЧЧ:ММ» здесь; выбор в панели
+ *  идёт штатным update:model-value. */
+// shortcut: обход ошибки PrimeVue 4.5.5 (ввод времени в 24-часовом поле) — снять
+// при апгрейде primevue выше 4.5.5 вместе с onDateType и @input
+function onDateType(b: CalibBucket, ev: Event) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/.exec((ev.target as HTMLInputElement).value.trim())
+  if (!m) return // неполный или чужой формат — не трогаем модель
+  const [, y, mo, d, h, mi] = m
+  if (Number(h) > 23 || Number(mi) > 59) return
+  const date = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi))
+  if (date.getMonth() !== Number(mo) - 1 || date.getDate() !== Number(d)) return // 31 февраля
+  b.scheduled_at = `${y}-${mo}-${d}T${h}:${mi}`
 }
 
 function removeBucket(b: CalibBucket) {
