@@ -185,9 +185,11 @@
         </StepPanel>
 
         <!-- 2. Проверка: блокирующие — красными блоками (число, поимённо, куда идти
-             чинить), предупреждения — отдельными блоками со свёрнутым списком;
-             у каждого имени — «Исключить» на месте: находка уходит без смены
-             ступени (приказ 20.12: «быстрые экшены напротив этих проблем») -->
+             чинить), у каждого имени — «Исключить» на месте: находка уходит без смены
+             ступени (приказ 20.12: «быстрые экшены напротив этих проблем»).
+             Предупреждение «нет пиров» — таблицей с «Сотрудники»/«Исключить»;
+             «Пиры…» здесь нет — диалог пиров пишет в цикл, а цикла у черновика
+             ещё нет: пиры правятся после запуска на карточке (приказ 21.12) -->
         <StepPanel :value="2">
           <section class="card" data-testid="cl-step-check">
             <p v-if="checkBusy && !checkReport" class="muted small">Проверяем состав…</p>
@@ -212,21 +214,44 @@
                   </template>
                 </div>
               </div>
+              <!-- предупреждение «нет пиров» — поимённо с «Сотрудники» и «Исключить
+                   из состава»; модалки пиров здесь нет: диалог пишет в цикл, а цикла
+                   у черновика ещё нет (приказ 21.12: пиры — после запуска, карточка
+                   цикла → «Проверка» → «Пиры…»). Строки — таблицей AppTable,
+                   строка — не кнопка (Т4) -->
               <div v-for="issue in checkReport.warnings" :key="issue.code"
                    class="issue issue-warning" data-testid="cl-warning">
                 <div class="issue-text">{{ issue.text }}</div>
-                <details class="issue-details">
-                  <summary class="muted small">Сотрудники ({{ issue.count }})</summary>
-                  <div class="issue-people">
-                    <span v-for="id in issue.employee_ids" :key="id" class="person-line">
-                      <RouterLink :to="`/staff/${id}`" target="_blank" rel="noopener" class="ulink">{{ nameOf(id) }}</RouterLink>
+                <!-- пояснение называет цену, когда править и цену бездействия -->
+                <p v-if="issue.code === 'no_peers'" class="muted small"
+                   style="margin:0 0 8px" data-testid="cl-peers-hint">
+                  Анкете некому будет прийти на оценку. Пиры правятся после запуска —
+                  карточка цикла, вкладка «Проверка». До отправки заданий.
+                  На запуск не влияет.
+                </p>
+                <AppTable :value="warningRows(issue)" row-key="id" size="small"
+                          table-testid="cl-warning-rows"
+                          filters-exempt="находка — короткий поимённый список исправлений, не реестр"
+                          empty-text="Сотрудников в находке нет">
+                  <Column header="Сотрудник" style="min-width: 220px">
+                    <template #body="{ data: p }">
+                      <RouterLink :to="`/staff/${p.id}`" target="_blank" rel="noopener" class="ulink">
+                        <b>{{ p.name }}</b>
+                      </RouterLink>
+                    </template>
+                  </Column>
+                  <Column header="Действия" style="width: 130px" frozen align-frozen="right">
+                    <template #body="{ data: p }">
+                      <Button icon="pi pi-external-link" text rounded size="small"
+                              aria-label="Сотрудники" v-tooltip.top="'Открыть карточку в разделе «Сотрудники» — в соседней вкладке'"
+                              :data-testid="`cl-staff-${p.id}`" @click="openStaff(p)" />
                       <Button icon="pi pi-minus-circle" text rounded size="small" severity="warning"
                               aria-label="Исключить из состава"
                               v-tooltip.top="'Исключить из состава с причиной — находка уйдёт без смены ступени'"
-                              :data-testid="`cl-exclude-issue-${id}`" @click="excludeFromCheck(id)" />
-                    </span>
-                  </div>
-                </details>
+                              :data-testid="`cl-exclude-issue-${p.id}`" @click="excludeFromCheck(p.id)" />
+                    </template>
+                  </Column>
+                </AppTable>
               </div>
               <p v-if="!checkReport.blocking.length && !checkReport.warnings.length"
                  class="state-ok" data-testid="cl-check-clean">
@@ -516,6 +541,24 @@ const checkReport = ref<CycleLaunchCheck | null>(null)
 const checkBusy = ref(false)
 const blockingCount = computed(() => checkReport.value?.blocking.reduce((s, b) => s + b.count, 0) ?? 0)
 const warningCount = computed(() => checkReport.value?.warnings.reduce((s, w) => s + w.count, 0) ?? 0)
+
+/** находка с будущим полем employees — [{id, name}] (контракт Г, поток API-R);
+ *  types.ts — codegen, поле появится в нём после генерации */
+type IssueWithPeople = CycleLaunchCheck['warnings'][number] & { employees?: { id: number; name: string }[] }
+
+/** строки находки: серверные employees (имя на момент отчёта), без поля —
+ *  employee_ids с именами из списка активных; без людей таблицы нет — только текст */
+function warningRows(issue: CycleLaunchCheck['warnings'][number]): { id: number; name: string }[] {
+  const employees = (issue as IssueWithPeople).employees
+  if (employees?.length) return employees
+  return issue.employee_ids.map((id) => ({ id, name: nameOf(id) }))
+}
+
+/** «Сотрудники» — карточка сотрудника в соседней вкладке; адрес строит роутер */
+function openStaff(p: { id: number }) {
+  const { href } = router.resolve({ path: '/staff', query: { ids: String(p.id) } })
+  window.open(href, '_blank', 'noopener')
+}
 
 /** имена сотрудников — из списка активных (для «Не включены» и отчёта проверки);
  *  не нашёлся — номером: id честнее придуманного имени */

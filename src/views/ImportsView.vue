@@ -2,8 +2,8 @@
   <!-- Импорт данных — единый раздел (change external-hr-events, четвёртая приёмка Н.1):
        «Пакет и черновик — это одна и та же история… таблицей, с фильтрами по состояниям.
        Вывести в топе черновики». Блок загрузки (право импорта) и одна таблица пакетов
-       всех направлений: черновики сверху, фильтры направления и состояния в блоке
-       фильтров. /imports/<тип> — та же страница с предвыбранным направлением (старые
+       всех типов импорта: черновики сверху, фильтры типа и состояния в блоке
+       фильтров. /imports/<тип> — та же страница с предвыбранным типом импорта (старые
        ссылки живы); пакеты открываются страницей /imports/<тип>/<id> -->
   <div class="page">
     <div class="head">
@@ -19,16 +19,19 @@
       <template #content>
         <div class="upload-row">
           <Select v-model="type" :options="typeOptions" option-label="label" option-value="value"
-                  placeholder="Направление" size="small" class="f-field wide"
+                  placeholder="Тип импорта" size="small" class="f-field wide"
                   data-testid="imports-type-select" />
           <!-- файл удерживается чипом, если проверка не удалась (нет месяца, файл не
                разобран): тогда его повторяет кнопка «Проверить файл» -->
           <FileControls :key="uploadKey" :template="templateLabel"
                         template-tip="Листы «Как заполнять» и «Справочники»: инструкция и допустимые значения из системы"
                         template-testid="import-staff-template"
+                        :filled-label="filledLabel" :filled-testid="filledTestid"
+                        filled-tip="Файл с тем, что уже загружено в систему: правьте и загружайте обратно"
                         upload-label="Выбрать файл…" :accept="'.xlsx'" :hold="true"
                         :disabled="!type" :loading="busy" upload-testid="import-upload"
-                        @template="downloadTemplate" @select="onSelect" @clear="file = null" />
+                        @template="downloadTemplate" @filled="downloadFilled"
+                        @select="onSelect" @clear="file = null" />
           <InputText v-if="monthNeeded" v-model="month" placeholder="YYYY-MM (если не в имени файла)"
                      size="small" data-testid="import-month" />
           <Button v-if="file && type" icon="pi pi-eye" label="Проверить файл" size="small"
@@ -50,7 +53,7 @@
               empty-text="Пакетов с такими фильтрами нет — загрузите файл выше">
       <template #filters>
         <Select v-model="fType" :options="filterTypeOptions" option-label="label" option-value="value"
-                placeholder="Направление" size="small" show-clear class="f-field"
+                placeholder="Тип импорта" size="small" show-clear class="f-field"
                 data-testid="imports-type-filter" />
         <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
                 placeholder="Состояние" size="small" show-clear class="f-field"
@@ -68,7 +71,7 @@
       </template>
       <Column field="id" header="#" sortable style="width: 70px" />
       <Column field="filename" header="Пакет — файл" sortable style="min-width: 220px" />
-      <Column field="type" header="Направление" sortable style="width: 190px">
+      <Column field="type" header="Тип импорта" sortable style="width: 190px">
         <template #body="{ data: b }">{{ importTypeLabel(b.type) }}</template>
       </Column>
       <Column field="status" header="Состояние" sortable style="width: 170px">
@@ -143,10 +146,10 @@ const auth = useAuth()
 /** право импорта: загрузка, «Продолжить» и «Пересобрать»; таблица — право импорта или аудита */
 const canImport = computed(() => auth.can('ROLE_C_IMPORT'))
 
-// --- предвыбранное направление: адрес /imports/<тип> (старые ссылки живы); переход между
-//     направлениями реиспользует компонент — читаем по адресу и следим. Предвыбор — это
+// --- предвыбранный тип импорта: адрес /imports/<тип> (старые ссылки живы); переход между
+//     типами реиспользует компонент — читаем по адресу и следим. Предвыбор — это
 //     применённый фильтр таблицы (G07 «список → сущность»): /imports/staff показывает
-//     пакеты staff, Select направления стоит на нём и снимается; хаб — все пакеты
+//     пакеты staff, Select типа стоит на нём и снимается; хаб — все пакеты
 const type = ref(String(route.params.type || ''))
 const fType = ref<string | null>(route.params.type ? String(route.params.type) : null)
 watch(() => route.params.type, (t) => {
@@ -169,8 +172,8 @@ const loading = ref(true)
 const failed = ref(false)
 const fStatus = ref<ImportStatus | null>(null)
 const fQ = ref('')
-/** направления фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден
- *  здесь) плюс предвыбранное адресом, даже если пакетов направления ещё нет */
+/** типы фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден
+ *  здесь) плюс предвыбранный адресом, даже если пакетов такого типа ещё нет */
 const filterTypeOptions = computed(() =>
   [...new Set([type.value, ...batches.value.map((b) => b.type)].filter(Boolean))]
     .map((t) => ({ value: t, label: importTypeLabel(t) })))
@@ -220,7 +223,7 @@ function open(id: number, batchType: string) {
   void router.push(`/imports/${batchType}/${id}`)
 }
 
-// --- загрузка файла по выбранному направлению ---
+// --- загрузка файла по выбранному типу импорта ---
 const file = ref<File | null>(null)
 const month = ref('')
 const busy = ref(false)
@@ -232,8 +235,20 @@ const monthNeeded = computed(() => SNAPSHOT_TYPES.includes(type.value))
 const templateLabel = computed(() => {
   if (type.value === 'staff') return 'Шаблон кадровой книги'
   if (type.value === 'amt') return 'Шаблон справочника АМТ'
+  if (type.value === 'amt-bands') return 'Шаблон вилок АМТ'
   return null
 })
+/** «Шаблон с данными» — только тем, кто вправе выкачать эти данные (право раньше
+ *  списка): кадровая книга несёт оклад и премию — право экспорта кадров, рыночные
+ *  вилки — деньги-право; справочник АМТ — по праву импорта */
+const MONEY_RIGHTS = ['ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE']
+const filledLabel = computed(() => {
+  const t = type.value
+  const allowed = t === 'amt' || (t === 'staff' && auth.can('ROLE_EXPORT_STAFF'))
+    || (t === 'amt-bands' && MONEY_RIGHTS.some((p) => auth.can(p)))
+  return allowed ? 'Шаблон с данными' : null
+})
+const filledTestid = computed(() => (type.value ? `import-${type.value}-template-filled` : undefined))
 
 /** выбранный файл проверяется сразу; замена черновика исправленным файлом — со страницы
  *  самого черновика (загрузка здесь создаёт новый пакет) */
@@ -282,7 +297,16 @@ function onRebuildFile(ev: Event) {
 async function downloadTemplate() {
   try {
     if (type.value === 'amt') saveBlob(await importsApi.amtTemplate(), 'amt-template.xlsx')
+    else if (type.value === 'amt-bands') saveBlob(await importsApi.amtBandsTemplate(), 'amt-bands-template.xlsx')
     else saveBlob(await importsApi.staffTemplate(), 'staff-template.xlsx')
+  } catch { /* raise уже показал причину */ }
+}
+
+async function downloadFilled() {
+  try {
+    if (type.value === 'amt') saveBlob(await importsApi.amtTemplate({ filled: true }), 'amt-template-filled.xlsx')
+    else if (type.value === 'amt-bands') saveBlob(await importsApi.amtBandsTemplate({ filled: true }), 'amt-bands-template-filled.xlsx')
+    else saveBlob(await importsApi.staffTemplate({ filled: true }), 'staff-template-filled.xlsx')
   } catch { /* raise уже показал причину */ }
 }
 </script>

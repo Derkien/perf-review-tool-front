@@ -11,6 +11,7 @@ const SECTIONS: { base: string; title: string }[] = [
   { base: '/my-review', title: 'Моё ревью' },
   { base: '/assessments', title: 'Оценки' },
   { base: '/questionnaires', title: 'Анкеты ассесментов' },
+  { base: '/self-reviews', title: 'Анкеты цикла' },
   { base: '/calibration', title: 'Калибровки' },
   { base: '/decisions', title: 'Решения и бюджет' },
   { base: '/nominations', title: 'Номинации' },

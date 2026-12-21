@@ -7,12 +7,12 @@ import { LayoutPage } from './pages/LayoutPage'
 
 /**
  * Импорт данных — мастер и quality gate (change external-hr-events, доработка 20.12) — путь
- * заказчика: хаб направлений → страница направления → файл проверяется → мастер: проверка →
+ * заказчика: единый раздел → страница типа импорта → файл проверяется → мастер: проверка →
  * настройки → что изменится → применение → результат. Пакет применяется только целиком:
  * строка с ошибкой не пропускается, пока ошибки не устранены (в файле или в справочнике —
  * прямо из списка ошибок); применение — после подтверждения и необратимо. Ошибки названы
  * строкой файла и выгружаются; исправленный файл заменяет черновик; ненужный черновик
- * удаляется; черновик продолжается из списка направления.
+ * удаляется; черновик продолжается из списка раздела.
  *
  * Мир стенда почти не меняется: кадровые книги не применяются (черновики удаляются,
  * справочная должность — тоже); единственный применённый пакет — светофор за давний месяц
@@ -42,19 +42,19 @@ const NOT_READY = 'Не готов к применению: строк файл�
 test.describe('Импорт данных — мастер и quality gate', () => {
   test.beforeAll(() => mkdirSync(SHOT_DIR, { recursive: true }))
 
-  test('единый раздел: блок загрузки и одна таблица пакетов; страница направления — предвыбор, возврат крошкой',
+  test('единый раздел: блок загрузки и одна таблица пакетов; страница типа импорта — предвыбор, возврат крошкой',
     async ({ page }) => {
       await login(page, USERS.admin)
       await page.goto('/#/imports')
       await expect(page.getByRole('heading', { name: 'Импорт данных' })).toBeVisible()
-      // вкладок «Черновики»/«Пакеты» нет: пакеты всех направлений — одной таблицей (Н.1)
+      // вкладок «Черновики»/«Пакеты» нет: пакеты всех типов импорта — одной таблицей (Н.1)
       await expect(page.getByTestId('imports-table')).toBeVisible()
       await expect(page.getByTestId('imports-type-filter')).toBeVisible()
       await expect(page.getByTestId('imports-status-filter')).toBeVisible()
       await expect(page.getByTestId('imports-type-select')).toBeVisible()
       await shot(page, '00-hub')
-      await expect(page.getByTestId('imports-type-select')).toContainText('Направление')
-      // страница направления — тот же раздел с предвыбранным направлением
+      await expect(page.getByTestId('imports-type-select')).toContainText('Тип импорта')
+      // страница типа импорта — тот же раздел с предвыбранным типом
       await page.goto('/#/imports/staff')
       await expect(page).toHaveURL(/\/imports\/staff$/)
       await expect(page.getByTestId('imports-title')).toHaveText('Импорт данных')
@@ -138,7 +138,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await page.locator('[data-testid="import-replace"] input[type="file"]')
         .setInputFiles('e2e/fixtures/staff-qg-ok.xlsx')
       await expect(page.locator(`[data-testid="import-panel-${again}"]`)).toHaveCount(0)
-      // адрес страницы пакета — «адрес направления / номер»
+      // адрес страницы пакета — «адрес типа импорта / номер»
       const fixedId = Number(new URL(page.url()).hash.split('/').pop())
       expect(fixedId).not.toBe(again)
       await expect(page.getByTestId('import-draft-meta')).toContainText(`заменил черновик #${again}`)
@@ -171,7 +171,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await shot(page, '05-draft-deleted')
     })
 
-  test('светофор со знакомым и незнакомым ФИО: пакет не готов — строка названа до применения; чистый файл применяется после подтверждения, в истории — сколько применено; результат — со ссылкой на карточку пакета',
+  test('светофор со знакомым и незнакомым ФИО: пакет не готов — строка названа до применения; чистый файл применяется после подтверждения, в истории — сколько применено; результат — «К импорту данных», решений по событиям нет',
     async ({ page, request }) => {
       const auth = await adminAuth(request)
       // мир спека: знакомое ФИО фикстуры — действующий сотрудник демо-мира
@@ -198,7 +198,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       expect((await request.post(`/api/v1/imports/${id}/apply`, { headers: auth })).status()).toBe(409)
 
       // исправленный файл взамен — замена черновика через мастера: только знакомая строка —
-      // пакет готов; у направления без настроек мастер сразу на обзоре последствий
+      // пакет готов; у типа без настроек мастер сразу на обзоре последствий
       const fixedId = await imports.replace('traffic-qg-ok-2020-01.xlsx')
       expect((await batch(request, auth, fixedId))!.replace_of).toBe(id)
       await expect(page.getByTestId('import-status')).toHaveText('Черновик')
@@ -229,22 +229,25 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(page.getByTestId('import-apply')).toHaveCount(0)
       await expect(page.getByTestId('import-delete')).toHaveCount(0)
       await expect(page.getByTestId('import-result-done')).toHaveCount(0)
+      // у светофора кадровых событий нет — «Решения по кадровым событиям» в результате нет
+      await expect(page.getByTestId('import-result-where')).toHaveCount(0)
       await shot(page, '07-applied')
 
-      // «К пакетам направления» — страница направления: вкладка «Пакеты» со статусом
-      const toDirection = page.getByTestId('import-result-direction')
-      await expect(toDirection).toHaveAttribute('href', '#/imports/traffic')
-      await toDirection.click()
-      await expect(page).toHaveURL(/\/imports\/traffic$/)
+      // «К импорту данных» — исходная страница раздела (заказчик 21.12: «не к пакетам
+      // направления, а все-таки назад к импорту данных, на исходную страницу»)
+      const toImports = page.getByTestId('import-result-back')
+      await expect(toImports).toHaveAttribute('href', '#/imports')
+      await toImports.click()
+      await expect(page).toHaveURL(/\/imports\/?$/)
       await expect(imports.panel).toHaveCount(0)
-      // пакеты направления — в единой таблице (вкладок нет)
+      // пакеты — в единой таблице раздела (вкладок нет)
       const line = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${fixedId}`) })
       await expect(line).toContainText('Применён')
       await expect(line).toContainText('1/1')
       await shot(page, '08-packages')
     })
 
-  test('неразобранный файл — отказ с причиной, черновика нет; черновик открывается по прямой ссылке, закрывается и продолжается из списка направления',
+  test('неразобранный файл — отказ с причиной, черновика нет; черновик открывается по прямой ссылке, закрывается и продолжается из списка раздела',
     async ({ page, request }) => {
       await login(page, USERS.admin)
       const imports = new ImportsPage(page)
@@ -258,7 +261,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(page.getByTestId('import-check')).toBeVisible()
       await shot(page, '09-unparseable')
 
-      // прямая ссылка на черновик из списка направления: открывается мастером
+      // прямая ссылка на черновик из списка раздела: открывается мастером
       const auth = await adminAuth(request)
       const made = await request.post('/api/v1/imports/staff/preview', { headers: auth,
         multipart: { file: { name: 'staff-qg-ok.xlsx', mimeType: XLSX,
@@ -270,7 +273,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(page).toHaveURL(new RegExp(`/imports/staff/${last}$`))
       await expect(page.locator(`[data-testid="import-panel-${last}"]`)).toBeVisible()
       // закрыть — крошкой-родителем «Импорт данных» (Н6: раздел крошки = пункт меню,
-      // крошки-направления нет): черновик остаётся в единой таблице, работа продолжается оттуда
+      // крошки типа нет): черновик остаётся в единой таблице, работа продолжается оттуда
       await new LayoutPage(page).goBackToParent()
       await expect(imports.panel).toHaveCount(0)
       await expect(page).toHaveURL(/\/imports$/)
@@ -321,7 +324,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       const id = await createDraft(request, auth, 'staff', 'staff-scale-620.xlsx')
       await imports.openBatch(id)
       // крошки страницы пакета: «Perf Review › Импорт данных › Черновик #N» (Н6: раздел
-      // крошки = пункт меню, крошки-направления больше нет)
+      // крошки = пункт меню, крошки типа больше нет)
       await expect(layout.crumbs).toBeVisible()
       expect(await layout.crumbCount()).toBe(3)
       await expect(layout.crumb(1)).toHaveText('Импорт данных')

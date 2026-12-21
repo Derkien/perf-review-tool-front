@@ -5,8 +5,11 @@ import Aura from '@primevue/themes/aura'
 import Select from 'primevue/select'
 import { createPinia, setActivePinia } from 'pinia'
 
-const { routerPush, confirmAsk } = await vi.hoisted(() => ({
+const { routerPush, routerReplace, routeMock, confirmAsk } = await vi.hoisted(() => ({
   routerPush: vi.fn(async () => undefined),
+  routerReplace: vi.fn(async () => undefined),
+  // адрес — мок: фильтр цикла живёт в адресе (ссылка-число гайда стадии, Т5)
+  routeMock: { path: '/calibration', query: {} as Record<string, string> },
   confirmAsk: vi.fn(async () => 'ok'),
 }))
 
@@ -57,8 +60,8 @@ vi.mock('../src/api/endpoints', () => ({
 }))
 // RouterLink в моке — простой <a data-to>: факт ссылки и её адрес проверяются по атрибуту
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: routerPush }),
-  useRoute: () => ({ path: '/calibration', query: {} }),
+  useRouter: () => ({ push: routerPush, replace: routerReplace }),
+  useRoute: () => routeMock,
   RouterLink: { props: ['to'], template: '<a :data-to="String(to)"><slot /></a>' },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
@@ -218,6 +221,23 @@ describe('CalibrationListView: одна таблица черновиков и �
     await pick(w, 'calibration-cycle-filter', 4)
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
       expect.objectContaining({ cycle_id: 4 }))
+  })
+
+  it('ссылка-число гайда цикла (?cycle_id=N): селект предвыбран, запрос с cycle_id; фильтр живёт в адресе (Т5)', async () => {
+    routeMock.query = { cycle_id: '3' }
+    const w = mountPage()
+    await settle()
+    expect(calibrationApi.sessions).toHaveBeenCalledWith(
+      expect.objectContaining({ cycle_id: 3 }))
+    // предвыбор из адреса; выбор живёт в адресе — число id (не строка адреса)
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: { cycle_id: 3 } })
+    // очистка поля: адрес без параметра, запрос без cycle_id
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
+    await pick(w, 'calibration-cycle-filter', null as unknown as number)
+    expect(calibrationApi.sessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cycle_id: undefined }))
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: { cycle_id: undefined } })
+    routeMock.query = {}
   })
 
   it('«Создать сессию» → черновик с предложением → мастер на «Составе»', async () => {

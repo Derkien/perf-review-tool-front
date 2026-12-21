@@ -1,29 +1,29 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount, config, enableAutoUnmount } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 import { routeLocationKey } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
-import type { AmtCodeOut, AmtLevelOut } from '../src/api/endpoints'
+import type { AmtBandOut, AmtCodeOut, CompanyBandOut } from '../src/api/endpoints'
 import { pageLabel } from '../src/composables/usePageLabel'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
-// Раздел «Должности АМТ» (change position-dictionaries): внешняя рамка должностей
-// (список → карточка с уровнями), расшифровка уровней — общий глоссарий. Мокается
-// только API-слой и модалка подтверждения; действия проверяются
+// Раздел «Должности АМТ» (change position-dictionaries, приказ 21.12): внешняя рамка
+// должностей (список → карточка с уровнями); «Расшифровка для руководителей» удалена
+// по приказу (FYI-история заказчика). Рыночные вилки кода — только чтение, вкладкой.
+// Мокается только API-слой и модалка подтверждения; действия проверяются
 // «клик → уходящий запрос с конкретными аргументами».
 const { ask, api, pushMock, replaceMock, backMock } = vi.hoisted(() => ({
   ask: vi.fn<(options: ConfirmOptions) => Promise<string | null>>(async () => ''),
   pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(),
-  api: { codes: vi.fn(), levels: vi.fn(), patchCode: vi.fn(), patchLevel: vi.fn(),
-    createLevel: vi.fn(), bands: vi.fn(), positionsList: vi.fn() },
+  api: { codes: vi.fn(), patchCode: vi.fn(), bands: vi.fn(), positionsList: vi.fn(),
+    companyBands: vi.fn() },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
-  amtApi: { codes: api.codes, levels: api.levels, patchCode: api.patchCode,
-    patchLevel: api.patchLevel, createLevel: api.createLevel, bands: api.bands },
-  positionsApi: { list: api.positionsList },
+  amtApi: { codes: api.codes, patchCode: api.patchCode, bands: api.bands },
+  positionsApi: { list: api.positionsList, companyBands: api.companyBands },
 }))
 vi.mock('../src/composables/useAppConfirm', () => ({
   useAppConfirm: () => ({ state: { value: null }, ask }),
@@ -55,20 +55,28 @@ const CODES: AmtCodeOut[] = [
   { id: 8, code: '81.001', activity: 'Системный анализ', description: '', description_short: '',
     positions: 0, levels: [] },
 ]
-// глоссарий уровней: строка есть только у «с3» — «Расшифровка» правит её, «р2»
-// получает действие «Добавить расшифровку» (приёмка 20.12)
-const LEVELS: AmtLevelOut[] = [
-  { id: 5, code: 'с3', kind: 'specialist', title: 'Профессионал',
-    description: 'Самостоятельно решает задачи', comment: 'основной уровень команды',
-    example: 'Спроектировал и разработал модуль расчёта' },
+// рыночные вилки кода — импорт «Вилки АМТ», только чтение
+const MARKET_BANDS: AmtBandOut[] = [
+  { id: 31, amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+    min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25, effective_from: '2026-09-07' },
+  { id: 32, amt_code: '79.315', amt_grade: 'р2', qualification: 'Руководитель группы',
+    min_rub: 220000, avg_rub: 280000, max_rub: 350000, bonus_pct: null, effective_from: '2026-09-07' },
 ]
 const POSITIONS = [
   { id: 3, name: 'Разработчик бэкенд', employees: 12, rates: 3 },
 ]
-const CODE_BANDS = [
-  { id: 21, position_name: 'Разработчик бэкенд', grade: 'Основной 3' },
-  { id: 22, position_name: 'Разработчик бэкенд', grade: 'Основной 2' },
-  { id: 23, position_name: 'Аналитик', grade: 'Основной 2' },
+// наши ставки всех должностей — обратная ссылка «Должности со ставками этого кода»
+const COMPANY_BANDS: CompanyBandOut[] = [
+  { id: 21, position_id: 3, position: 'Разработчик бэкенд', grade: 'Основной 3',
+    spec: 'Backend, Python', spec_kind: 'specialist', spec_track: 'Backend', spec_tech: 'Python',
+    amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+    min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25,
+    effective_from: '2026-09-07', in_use: true, market: null, vs_market: 'equal' },
+  { id: 22, position_id: 3, position: 'Разработчик бэкенд', grade: 'Основной 2',
+    spec: 'QA', spec_kind: 'specialist', spec_track: 'QA', spec_tech: '',
+    amt_code: '79.315', amt_grade: 'р2', qualification: 'Руководитель группы',
+    min_rub: 180000, avg_rub: 230000, max_rub: 300000, bonus_pct: null,
+    effective_from: '2026-09-07', in_use: false, market: null, vs_market: null },
 ]
 
 /** адрес админки теста: вкладка «Должности АМТ»; в тестах меняется как при переходе */
@@ -102,6 +110,12 @@ function button(w: ReturnType<typeof mount>, testid: string) {
   return w.find(`[data-testid="${testid}"]`)
 }
 
+/** PrimeVue-компонент по data-testid его корня: подаваемое значение и чтение модели */
+type FieldVM = { vm: { $emit: (event: string, ...args: unknown[]) => void }; props: (key: string) => unknown }
+function comp(w: ReturnType<typeof mount>, testid: string): FieldVM {
+  return w.findComponent(`[data-testid="${testid}"]`) as unknown as FieldVM
+}
+
 // каждый смонтированный компонент размонтируется после своего теста: живые вкладки
 // соседних тестов слушали бы общий адрес и перечитывались чужим переходом
 enableAutoUnmount(afterEach)
@@ -113,12 +127,10 @@ beforeEach(() => {
   route.query = {}
   ask.mockResolvedValue('')
   api.codes.mockResolvedValue(CODES)
-  api.levels.mockResolvedValue(LEVELS)
   api.patchCode.mockResolvedValue(CODES[0]!)
-  api.patchLevel.mockResolvedValue(LEVELS[0]!)
-  api.createLevel.mockResolvedValue(LEVELS[0]!)
-  api.bands.mockResolvedValue(CODE_BANDS)
+  api.bands.mockResolvedValue(MARKET_BANDS)
   api.positionsList.mockResolvedValue(POSITIONS)
+  api.companyBands.mockResolvedValue(COMPANY_BANDS)
   // замена адреса (вкладка в query) — как настоящий роутер меняет адрес страницы
   replaceMock.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
   signIn(['ROLE_V_EMPLOYEE_ANY'])
@@ -214,14 +226,13 @@ describe('«Должности АМТ» — список', () => {
 })
 
 describe('«Должности АМТ» — карточка кода', () => {
-  it('описания и уровни; «Расшифровка» у уровня со строкой глоссария, «Добавить расшифровку» — без неё',
+  it('уровни без расшифровок: колонки «Уровень · Название · Описание», действий «Расшифровка» нет',
     async () => {
       signIn(['ROLE_C_IMPORT'])
       route.path = '/admin/amt/7'
       const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
       await settle()
       expect(api.codes).toHaveBeenCalled()
-      expect(api.levels).toHaveBeenCalledTimes(1) // глоссарий — для пометки «Расшифровка»
       expect(w.find('[data-testid="amt-card-title"]').text()).toBe('79.315 · Управление разработкой')
       // страница зовёт себя «код — направление» — подпись последней крошки (П.6)
       expect(pageLabel.value).toEqual({ path: '/admin/amt/7', label: '79.315 — Управление разработкой' })
@@ -233,10 +244,13 @@ describe('«Должности АМТ» — карточка кода', () => {
       expect(levels).toContain('Профессионал')
       expect(levels).toContain('Ведёт разработку ядра')
       expect(levels).toContain('р2')
-      // «Расшифровка» — у «с3» (строка глоссария)…
-      expect(button(w, 'amt-level-edit-71').exists()).toBe(true)
-      // …«Добавить расшифровку» — у «р2» (строки глоссария нет; приёмка 20.12)
-      expect(button(w, 'amt-level-add-72').exists()).toBe(true)
+      // расшифровки удалены по приказу 21.12 (В.6): ни действия «Расшифровка»,
+      // ни «Добавить расшифровку», ни колонки «Тип», ни диалога глоссария
+      expect(w.find('[data-testid^="amt-level-edit-"]').exists()).toBe(false)
+      expect(w.find('[data-testid^="amt-level-add-"]').exists()).toBe(false)
+      expect(w.find('[data-testid="amt-level-dialog"]').exists()).toBe(false)
+      const heads = w.findAll('[data-testid="amt-levels"] thead th').map((th) => th.text().trim())
+      expect(heads).toEqual(['Уровень', 'Название', 'Описание'])
     })
 
   it('поиск уровней — по коду уровня, названию и описанию (Т2)', async () => {
@@ -259,113 +273,120 @@ describe('«Должности АМТ» — карточка кода', () => {
     expect(table()).toContain('Руководитель направления')
   })
 
-  it('«Должности со ставками этого кода»: должности-ссылки с грейдами, сумм вилки нет (П.6)',
+  it('вкладка «Рыночные вилки»: вилки кода таблицей, пояснение про импорт; вкладка в адресе',
     async () => {
       signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
       route.path = '/admin/amt/7'
       const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
       await settle()
-      // ставки кода запрошены по коду (зарплатное право есть)
-      expect(api.bands).toHaveBeenCalledWith(undefined, '79.315')
+      // вилки запрошены по коду (зарплатное право есть)
+      expect(api.bands).toHaveBeenCalledWith('79.315')
+      // по умолчанию открыты уровни; рыночная таблица скрыта (Т1: одна видимая таблица)
+      expect(w.find('[data-testid="amt-market-bands"]').isVisible()).toBe(false)
+      // пояснение «Вилки загружаются импортом» — ссылкой на направление импорта
+      expect(w.find('[data-testid="amt-market-import-link"]').attributes('data-to'))
+        .toBe('/imports/amt-bands')
+      // переключение на вкладку «Рыночные вилки»
+      await button(w, 'amt-tab-market').trigger('click')
+      await nextTick()
+      // вкладка в адресе — переживает обновление
+      expect(replaceMock).toHaveBeenCalledWith({ query: { tab: 'market' } })
+      const market = w.find('[data-testid="amt-market-bands"]')
+      expect(market.isVisible()).toBe(true)
+      expect(w.find('[data-testid="amt-levels"]').isVisible()).toBe(false)
+      // вилки: уровень · квалификация · вилка · премия · дата
+      expect(market.text()).toContain('с3')
+      expect(market.text()).toContain('Инженер-разработчик')
+      const sep = (150000).toLocaleString('ru-RU').match(/\D/)![0]
+      expect(w.find('[data-testid="amt-market-range-31"]').text())
+        .toBe(`150${sep}000 – 260${sep}000`)
+      expect(market.text()).toContain('25%')
+      expect(market.text()).toContain('07.09.2026')
+      // на экране одна таблица (Т1: вторая — вкладкой, не рядом)
+      expect(w.findAll('.p-datatable').filter((d) => d.isVisible())).toHaveLength(1)
+      // возврат на уровни — адрес очищен
+      await button(w, 'amt-tab-levels').trigger('click')
+      await nextTick()
+      expect(replaceMock).toHaveBeenLastCalledWith({ query: {} })
+    })
+
+  it('вкладка «Рыночные вилки»: фильтр уровня и поиск по квалификации (Т2)', async () => {
+    signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
+    route.path = '/admin/amt/7'
+    const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+    await settle()
+    await button(w, 'amt-tab-market').trigger('click')
+    await nextTick()
+    const rows = () => w.findAll('[data-testid^="amt-market-range-"]').length
+    expect(rows()).toBe(2)
+    // уровень — перечислимое: выбор значений, снятие крестиком
+    expect(comp(w, 'filter-amt-market-grade').props('options')).toEqual(['р2', 'с3'])
+    comp(w, 'filter-amt-market-grade').vm.$emit('update:modelValue', 'с3')
+    await nextTick()
+    expect(rows()).toBe(1)
+    expect(w.find('[data-testid="amt-market-range-31"]').exists()).toBe(true)
+    comp(w, 'filter-amt-market-grade').vm.$emit('update:modelValue', null)
+    await nextTick()
+    expect(rows()).toBe(2)
+    // квалификация — поиск
+    await w.find('input[data-testid="filter-amt-market-q"]').setValue('руководитель')
+    await nextTick()
+    expect(rows()).toBe(1)
+    expect(w.find('[data-testid="amt-market-range-32"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('без зарплатного права рыночные вилки не запрашиваются: вкладка честно называет условие',
+    async () => {
+      // класс из проверки №2: право импорта без зарплатного — запрос дал бы 403-тост
+      signIn(['ROLE_C_IMPORT'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      expect(api.bands).not.toHaveBeenCalled()
+      expect(api.companyBands).not.toHaveBeenCalled()
+      expect(w.find('[data-testid="amt-card-bands"]').exists()).toBe(false)
+      // вкладка вилок видна, но без права — пояснение вместо таблицы
+      await button(w, 'amt-tab-market').trigger('click')
+      await nextTick()
+      expect(w.find('[data-testid="amt-bands-no-rights"]').text())
+        .toContain('зарплатные данные')
+      expect(w.find('[data-testid="amt-market-bands"]').exists()).toBe(false)
+      // уровни при этом на месте
+      expect(w.find('[data-testid="amt-levels"]').text()).toContain('Профессионал')
+    })
+
+  it('«Должности со ставками этого кода»: должности-ссылки с грейдами, сумм вилки нет',
+    async () => {
+      signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      // наши ставки запрошены перечнем — по коду режутся на клиенте
+      expect(api.companyBands).toHaveBeenCalledTimes(1)
       const note = w.find('[data-testid="amt-card-bands"]')
       expect(note.exists()).toBe(true)
       expect(note.text()).toContain('Должности со ставками этого кода')
       // должность из справочника — названием-ссылкой на карточку
       const links = note.findAll('[data-testid^="amt-band-position-"]')
       expect(links.map((l) => l.attributes('data-to'))).toEqual(['/admin/positions/3'])
-      // грейды должности названы рядом со ссылкой; должность вне справочника — текстом
-      expect(note.text()).toContain('грейды Основной 3, Основной 2')
-      expect(note.text()).toContain('Аналитик')
+      // грейды должности названы рядом со ссылкой
+      expect(note.text()).toContain('грейды Основной 2, Основной 3')
       // сумм вилки в строке нет (спека)
       expect(note.text()).not.toContain('150')
-      // вторая таблица в карточку не добавлена
-      expect(w.findAll('.p-datatable')).toHaveLength(1)
+      // вторая видимая таблица в карточку не добавлена (Т1)
+      expect(w.findAll('.p-datatable').filter((d) => d.isVisible())).toHaveLength(1)
     })
 
   it('ставок у кода нет — «Ставок с этим кодом нет»', async () => {
     signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
-    api.bands.mockResolvedValue([])
+    api.companyBands.mockResolvedValue([])
     const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
     await settle()
     expect(w.find('[data-testid="amt-card-bands"]').text()).toContain('Ставок с этим кодом нет')
   })
 
-  it('без зарплатного права запросов ставок нет и блока нет (проверка №2)', async () => {
-    // класс из проверки №2: право импорта без зарплатного — запрос дал бы 403-тост
-    signIn(['ROLE_C_IMPORT'])
-    const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
-    await settle()
-    expect(api.bands).not.toHaveBeenCalled()
-    expect(api.positionsList).not.toHaveBeenCalled()
-    expect(w.find('[data-testid="amt-card-bands"]').exists()).toBe(false)
-    // уровни при этом на месте
-    expect(w.find('[data-testid="amt-levels"]').text()).toContain('Профессионал')
-  })
-
-  it('«Расшифровка» — диалог строки глоссария → patchLevel(5, …) → карточка перечитана',
-    async () => {
-      signIn(['ROLE_C_IMPORT'])
-      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
-      await settle()
-      await button(w, 'amt-level-edit-71').trigger('click')
-      await settle()
-      const dialog = w.find('[data-testid="amt-level-dialog"]')
-      expect(dialog.exists()).toBe(true)
-      expect(dialog.text()).toContain('с3')
-      // поля собраны со строки глоссария
-      expect((w.find('input[data-testid="amt-level-title-input"]').element as HTMLInputElement).value)
-        .toBe('Профессионал')
-      await w.find('input[data-testid="amt-level-title-input"]').setValue('Старший профессионал')
-      await w.find('textarea[data-testid="amt-level-example-input"]').setValue('Разработал сервис Y')
-      await w.find('[data-testid="amt-level-submit"]').trigger('click')
-      await settle()
-      expect(api.patchLevel).toHaveBeenCalledTimes(1)
-      expect(api.patchLevel).toHaveBeenCalledWith(5, {
-        title: 'Старший профессионал',
-        description: 'Самостоятельно решает задачи',
-        comment: 'основной уровень команды',
-        example: 'Разработал сервис Y',
-      })
-      expect(api.codes).toHaveBeenCalledTimes(2)
-      expect(api.levels).toHaveBeenCalledTimes(2)
-    })
-
-  it('«Добавить расшифровку» — тип из существующих, POST /staff/amt/levels с кодом уровня (П.9)',
-    async () => {
-      signIn(['ROLE_C_IMPORT'])
-      api.createLevel.mockResolvedValue({ ...LEVELS[0]!, id: 6, code: 'р2' })
-      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
-      await settle()
-      await button(w, 'amt-level-add-72').trigger('click')
-      await settle()
-      const dialog = w.find('[data-testid="amt-level-dialog"]')
-      expect(dialog.exists()).toBe(true)
-      expect(dialog.text()).toContain('р2')
-      // тип — выбором из типов существующих расшифровок
-      const kindSelect = w.findComponent('[data-testid="amt-level-kind-select"]') as unknown as
-        { vm: { $emit: (event: string, ...args: unknown[]) => void }; props: (key: string) => unknown }
-      expect(kindSelect.props('options')).toEqual(['specialist'])
-      // пустой тип — запрос не уходит, ошибка у поля и сводка с числом ошибок (№6)
-      await w.find('[data-testid="amt-level-submit"]').trigger('click')
-      await settle()
-      expect(api.createLevel).not.toHaveBeenCalled()
-      expect(w.find('.f-err').text()).toContain('выберите тип')
-      expect(w.find('[data-testid="amt-level-errors"]').text()).toContain('Ошибок: 1')
-      await kindSelect.vm.$emit('update:modelValue', 'specialist')
-      await w.find('input[data-testid="amt-level-title-input"]').setValue('Руководитель направления')
-      await w.find('[data-testid="amt-level-submit"]').trigger('click')
-      await settle()
-      expect(api.createLevel).toHaveBeenCalledTimes(1)
-      expect(api.createLevel).toHaveBeenCalledWith({
-        code: 'р2', kind: 'specialist', title: 'Руководитель направления',
-        description: '', comment: '', example: '',
-      })
-      // после сохранения карточка перечитана — строка получает «Расшифровку»
-      expect(api.levels).toHaveBeenCalledTimes(2)
-      expect(api.codes).toHaveBeenCalledTimes(2)
-    })
-
-  it('описание правится из карточки тем же диалогом → patchCode(7, …)', async () => {
+  it('описание правится из карточки диалогом → patchCode(7, …)', async () => {
     signIn(['ROLE_C_IMPORT'])
     const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
     await settle()
@@ -390,12 +411,10 @@ describe('«Должности АМТ» — карточка кода', () => {
     expect(button(w, 'amt-back').exists()).toBe(false)
   })
 
-  it('без права импорта — правок нет: ни описания, ни расшифровки', async () => {
+  it('без права импорта — правок нет: ни описания, ни уровней', async () => {
     const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
     await settle()
     expect(button(w, 'amt-card-edit').exists()).toBe(false)
-    expect(button(w, 'amt-level-edit-71').exists()).toBe(false)
-    expect(button(w, 'amt-level-add-72').exists()).toBe(false)
     // уровни и описания — на месте (чтение без права записи)
     expect(w.find('[data-testid="amt-levels"]').text()).toContain('Профессионал')
   })

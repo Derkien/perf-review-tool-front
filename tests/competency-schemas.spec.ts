@@ -402,6 +402,21 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     expect(clicked).toBe(true)
   })
 
+  it('«Шаблон с данными» — клик → schemaTemplate({ filled: true }) (приказ 21.12, строка 3)', async () => {
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const origCreate = URL.createObjectURL
+    const origRevoke = URL.revokeObjectURL
+    URL.createObjectURL = (() => 'blob:x') as typeof URL.createObjectURL
+    URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL
+    ;(HTMLAnchorElement.prototype as any).click = () => undefined
+    await w.find('[data-testid="schema-template-filled"]').trigger('click')
+    await settle()
+    URL.createObjectURL = origCreate
+    URL.revokeObjectURL = origRevoke
+    expect(competenciesApi.schemaTemplate).toHaveBeenLastCalledWith({ filled: true })
+  })
+
   it('блокирующие ошибки 422 — персистентная модалка со списком и файлом ошибок (приёмка 12.11)', async () => {
     ;(competenciesApi.previewSchemaImport as any).mockRejectedValueOnce({
       status: 422,
@@ -589,7 +604,7 @@ describe('CompetencyMatrixCard: активация/удаление/выгруз
   })
 })
 
-describe('AppLayout: группы «Админ:*» по пермишенам (5.7; единое меню — п. «Админ» больше нет)', () => {
+describe('AppLayout: группа «Компетенции» по пермишенам (5.7; единое меню, зоны — Н7)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -608,13 +623,18 @@ describe('AppLayout: группы «Админ:*» по пермишенам (5.
   it('виден с ROLE_U_COMPETENCY_MATRIX без ROLE_U_SETTINGS', async () => {
     const w = mountLayout(['ROLE_R_DASHBOARD', 'ROLE_U_COMPETENCY_MATRIX'])
     await settle()
-    expect(w.text()).toContain('Админ')
+    // группа «Компетенции» зоны «Администрирование» с её пунктом
+    expect(w.text()).toContain('Матрицы компетенций')
   })
 
   it('скрыт без обоих пермишенов массива', async () => {
     const w = mountLayout(['ROLE_R_DASHBOARD'])
     await settle()
-    expect(w.text()).not.toContain('Админ')
+    // «Матрицы компетенций» нет; подписи-зоны «Администрирование» без админ-прав
+    // тоже нет (Н7) — «Журнал ошибок» живёт в функциональной группе «Обзор»;
+    // «Анкеты ассесментов» и «Анкеты цикла» — руководителю с подчинёнными без права
+    expect(w.text()).not.toContain('Матрицы компетенций')
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).toEqual(['Дашборд цикла', 'Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Анкеты цикла', 'Уведомления'])
   })
 })
 

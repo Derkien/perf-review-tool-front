@@ -12,6 +12,15 @@
           <div class="step-text"><b>{{ s.title }}</b><div class="muted small">{{ s.text }}</div></div>
         </div>
       </div>
+      <!-- «два отдельных события» (К13, заказчик 21.12: «это две уже, два отдельных
+           события»): анкета и самооценка — разные задания, хаб говорит это прямо -->
+      <div class="branches">
+        <div v-for="e in events" :key="e.title" class="branch">
+          <i :class="e.icon" /> <b>{{ e.title }}</b>
+          <div class="muted small">{{ e.text }}</div>
+        </div>
+      </div>
+      <div class="muted small rule">Анкета self-ревью и самооценка ассессмента — два отдельных задания с разными состояниями: одно не заменяет другое.</div>
       <div class="branches">
         <div v-for="b in branches" :key="b.title" class="branch">
           <i :class="b.icon" /> <b>{{ b.title }}</b>
@@ -42,6 +51,12 @@ const steps = [
   { title: 'Заполняется', text: 'разметка и комментарий к этапу (до 500 символов), затем «Завершить»; оценка коллеги — в форме задания' },
   { title: 'Закрывается', text: 'подтверждённая сторона закрывает задание; когда все стороны готовы, сессия уходит на утверждение' },
 ]
+const events = [
+  { icon: 'pi pi-file-edit', title: 'Анкета self-ревью',
+    text: 'ваши достижения; бывает только в цикле performance-ревью: заполняете — руководитель принимает или возвращает с комментарием — принятую анкету оценивают пиры' },
+  { icon: 'pi pi-refresh', title: 'Самооценка ассессмента',
+    text: 'ваши компетенции (hard/soft); заполняется в сессии ассессмента — в цикле вместе с анкетой и от неё не зависит, в ассессменте без цикла — сразу, анкета пропускается' },
+]
 const branches = [
   { icon: 'pi pi-undo', title: 'Возврат на доработку', text: 'утверждающий возвращает сторону с комментарием — задание снова появляется в «Требуют действия», комментарий виден в задании' },
   { icon: 'pi pi-hourglass', title: 'Ожидают', text: 'ждут условия или других участников (например, селф-ревью коллеги) — действий от вас не требуют и в счётчик не входят' },
@@ -69,6 +84,7 @@ const types = [
   background: var(--t-primary-solid); color: var(--t-on-color); display: flex; align-items: center; justify-content: center;
   font-size: .8rem; font-weight: 700; }
 .branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.rule { margin-bottom: 10px; }
 .branch { border: 1px dashed var(--t-border-strong); border-radius: 8px; padding: 8px 10px; }
 .types { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
 .type { display: flex; gap: 6px; align-items: center; }

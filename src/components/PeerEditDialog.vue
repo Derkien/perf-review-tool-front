@@ -12,7 +12,9 @@
       <Tag v-if="!canSend" severity="secondary">отправка закрыта стадией</Tag>
     </div>
 
-    <div v-if="current.length || baseline.length" class="peer-grid">
+    <!-- блок добавления — и для сотрудника без пиров: это тот самый случай находки
+         «нет пиров» (21.12: у пустого набора добавить было не из чего) -->
+    <div v-if="loaded" class="peer-grid">
       <div class="peer-col">
         <b class="section-title">Команда / обязательные</b>
         <div class="chips">
@@ -68,13 +70,16 @@ import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { reviewsApi, staffApi } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
 import { useToast } from 'primevue/usetoast'
 
-const props = defineProps<{ employeeId: number; employeeName: string; team?: string | null }>()
-const emit = defineEmits<{ (e: 'close'): void }>()
+const props = defineProps<{ employeeId: number; employeeName: string; team?: string | null;
+                            /** цикл, в который правятся пиры; без него — активный/первый
+                             *  (карточка цикла передаёт СВОЙ цикл: пиры живут в цикле) */
+                            cycleId?: number | null }>()
+// saved — список сохранён (мастер запуска перечитывает проверку находок)
+const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void }>()
 
 const auth = useAuth()
 const toast = useToast()
@@ -136,8 +141,11 @@ function removeLocal(id: number) {
 
 onMounted(async () => {
   const cycles = await reviewsApi.cycles()
-  cycle.value = cycles.find((c) => isActiveCycle(c.stage))
-    || cycles[0] || null
+  // явный цикл важнее «активного/первого»: пиры правятся в том цикле, из которого
+  // открыли модалку (приказ 21.12: «диалог пиров ЭТОГО цикла»)
+  cycle.value = props.cycleId != null
+    ? cycles.find((c) => c.id === props.cycleId) || null
+    : cycles.find((c) => isActiveCycle(c.stage)) || cycles[0] || null
   const all = await staffApi.listEmployees({ scope: 'all' })
   people.value = new Map(all.map((e: any) =>
     [e.id, { id: e.id, name: e.full_name, team: e.org_unit }]))
@@ -153,9 +161,7 @@ async function reloadBaseline() {
     })
     baseline.value = [...r.merged.final]
     current.value = [...r.merged.final]
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка загрузки пиров', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку; модалка остаётся открытой */ }
 }
 
 async function save() {
@@ -170,9 +176,10 @@ async function save() {
     baseline.value = [...current.value]
     lastResult.value = 'список сохранён'
     toast.add({ severity: 'success', summary: 'Список пиров сохранён', life: 4000 })
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не сохранено', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
+    // отказ (например, лимиты пиров 3–8 — 422) ошибку тостит глобальный канал,
+    // модалка остаётся открытой с введённым списком
+    emit('saved')
+  } catch { /* см. выше */ } finally { busy.value = false }
 }
 
 async function send() {
@@ -184,9 +191,7 @@ async function send() {
     })
     lastResult.value = `заданий создано: ${r.created}, уведомлено: ${r.notified}`
     toast.add({ severity: 'success', summary: 'Задания отправлены', life: 4000 })
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка отправки', detail: errMsg(e), life: 8000 })
-  } finally { sendBusy.value = false }
+  } catch { /* raise уже показал ошибку */ } finally { sendBusy.value = false }
 }
 </script>
 

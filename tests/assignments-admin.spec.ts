@@ -104,6 +104,7 @@ vi.mock('../src/api/endpoints', () => ({
   reassessmentApi: reassessmentMock,
   adminAssignmentsApi: registryMock,
   adminSessionsApi: sessionsMock,
+  reviewsApi: { cycles: vi.fn(async () => [{ id: 44, name: 'H1 2027', stage: 'peer-review' }]) },
   deliveryApi: { outbox: vi.fn(async () => ({
     total: 2,
     items: [
@@ -514,6 +515,32 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
       expect.objectContaining({ assignee_id: 5, subject_id: 6, launch_id: 7 }))
     // счётчик — строки под фильтром всего (lazy-таблица грузит страницу)
     expect(w.find('.app-table-count').text()).toBe('строк: 2')
+  })
+
+  it('ссылка-число гайда цикла (?cycle_id=N&kind=): поля предвыбраны, запрос ушёл с фильтрами; очистка «Цикла» снимает фильтр и адрес (Т5)', async () => {
+    setAuth(['ROLE_U_ASSIGNMENTS'])
+    routeMock.query = { cycle_id: '44', kind: 'peer-review' }
+    const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
+    await settle()
+    // адрес с фильтром цикла = реестр заданий этого цикла
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cycle_id: 44, kind: 'peer-review', page: 1 }))
+    // поле «Цикл» — в блоке фильтров, с предвыбранным циклом из справочника
+    const cycle = w.findAllComponents(Select).find((x) => x.attributes('data-testid') === 'filter-cycle')!
+    expect(w.find('.app-table-filters').find('[data-testid="filter-cycle"]').exists()).toBe(true)
+    expect(cycle.props('modelValue')).toBe(44)
+    expect(cycle.props('options')).toEqual([{ label: 'H1 2027', value: 44 }])
+    // тип расходуется в поле; цикл остаётся в адресе — фильтр живёт в адресе
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: expect.objectContaining(
+      { cycle_id: '44', kind: undefined }) })
+    // очистка поля: адрес без параметра, запрос без cycle_id
+    cycle.vm.$emit('update:modelValue', null)
+    cycle.vm.$emit('change')
+    await settle()
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: expect.objectContaining({ cycle_id: undefined }) })
+    expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cycle_id: undefined, kind: 'peer-review', page: 1 }))
+    routeMock.query = {}
   })
 
   it('в карточке запуска (embedded, peer): поля запуска нет, заголовки «кто кого оценивает»', async () => {

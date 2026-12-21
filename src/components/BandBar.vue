@@ -1,10 +1,31 @@
 <template>
   <div v-if="band" class="band-block">
-    <div class="amt-line muted">
-      грейд по АМТ <b>{{ band.amt_grade }}</b>
-      <span v-if="band.qualification"> — {{ band.qualification }}</span>,
-      код <b>{{ band.amt_code }}</b>
+    <!-- рыночная полка: та же ось, что у нашей вилки (К8-референс — сравнение
+         «вы против диапазона рынка» в LinkedIn/Glassdoor/Levels.fyi) -->
+    <div v-if="market" class="market-wrap" data-testid="band-market">
+      <div class="market-head">
+        <span class="muted">Рынок: <b data-testid="band-market-key">{{ market.amt_code }} · {{ market.amt_grade }}<template v-if="market.qualification"> · {{ market.qualification }}</template></b></span>
+        <Tag :value="vsLabel" :severity="vsSeverity" data-testid="band-vs-market" />
+      </div>
+      <div class="market-scale">
+        <div v-for="m in marketBoundaries" :key="m.key" class="m-tick" :style="{ left: m.pct }" />
+        <!-- рыночная вилка: MIN–AVG и AVG–MAX двумя зонами -->
+        <div class="m-bar" :style="{ left: pct(market.min), width: widthBetween(market.min, market.max) }">
+          <div class="m-zone" :style="{ width: widthBetween(market.min, market.avg) }" />
+          <div class="m-zone m-zone-hi" style="flex: 1" />
+        </div>
+        <div class="m-labels">
+          <div v-for="m in marketBoundaries" :key="m.key" class="m-label" :style="{ left: m.pct }">
+            <b>{{ m.name }}</b>
+            <span>{{ fmt(m.value) }}</span>
+          </div>
+        </div>
+      </div>
     </div>
+    <!-- без маппинга рынок не выдумывается: честная пометка, никаких цифр (спека) -->
+    <p v-else class="muted small market-none" data-testid="band-market-none">
+      Маппинга на АМТ нет — рынок не показываем.
+    </p>
 
     <div class="scale-wrap">
       <!-- чёрный балун совокупного дохода -->
@@ -13,7 +34,7 @@
         <div class="balloon-tail" />
       </div>
 
-      <!-- шкала с зонами -->
+      <!-- наша вилка: шкала с зонами -->
       <div class="track">
         <div class="zone z-under" :style="{ width: pct(band.min) }" />
         <div class="zone z-min-avg" :style="{ left: pct(band.min), width: widthBetween(band.min, band.avg) }" />
@@ -55,9 +76,22 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import Tag from 'primevue/tag'
+
+/** сторона вилки (наша — EmployeeSensitiveOut.band, рыночная — .market): min/avg/max
+ *  и тройка АМТ (service.employee_band_info) */
+type BandView = {
+  min: number; avg: number; max: number
+  amt_code?: string; amt_grade?: string; qualification?: string; bonus_pct?: number
+}
 
 const props = defineProps<{
-  band: { min: number; avg: number; max: number; amt_code?: string; amt_grade?: string; qualification?: string } | null
+  band: BandView | null
+  /** рыночная вилка АМТ по маппингу; null — «маппинга на АМТ нет», рынок не показываем */
+  market?: BandView | null
+  /** вердикт «мы vs рынок» — с сервера (то же правило, что vs_market ставки: по средней);
+   *  null/undefined — без маппинга */
+  vsMarket?: 'equal' | 'above' | 'below' | null
   position: number | null
   salary: number
   premiumPct: number
@@ -66,10 +100,21 @@ const props = defineProps<{
   advice?: { zone: string; recommendation: string; to_min_pct: number | null; to_avg_pct: number | null; to_max_pct: number | null } | null
 }>()
 
-// шкала шире вилки на 30% с каждой стороны: видно недоплаченных и переплаченных
-const MARGIN = computed(() => Math.max((props.band!.max - props.band!.min) * 0.3, 20000))
-const lo = computed(() => props.band!.min - MARGIN.value)
-const hi = computed(() => props.band!.max + MARGIN.value)
+const VS_LABEL: Record<string, string> = { equal: 'Мы в рынке', above: 'Мы выше рынка', below: 'Мы ниже рынка' }
+const VS_SEVERITY: Record<string, string> = { equal: 'success', above: 'warn', below: 'info' }
+// один источник правила — сервер (vs_market); клиент только подписывает
+const vsLabel = computed(() => VS_LABEL[props.vsMarket ?? ''] ?? '')
+const vsSeverity = computed(() => VS_SEVERITY[props.vsMarket ?? ''] ?? 'secondary')
+
+// шкала — одна на обе вилки: покрывает их объединение и шире на 30% с каждой
+// стороны, чтобы видно недоплаченных и переплаченных
+const MARGIN = computed(() => {
+  const lo = Math.min(props.band!.min, props.market?.min ?? props.band!.min)
+  const hi = Math.max(props.band!.max, props.market?.max ?? props.band!.max)
+  return Math.max((hi - lo) * 0.3, 20000)
+})
+const lo = computed(() => Math.min(props.band!.min, props.market?.min ?? props.band!.min) - MARGIN.value)
+const hi = computed(() => Math.max(props.band!.max, props.market?.max ?? props.band!.max) + MARGIN.value)
 
 function pct(v: number): string {
   return `${((v - lo.value) / (hi.value - lo.value)) * 100}%`
@@ -83,6 +128,12 @@ const boundaries = computed(() => [
   { key: 'avg', name: 'AVG', value: props.band!.avg },
   { key: 'max', name: 'MAX', value: props.band!.max },
 ].map((m) => ({ ...m, pct: pct(m.value) })))
+
+const marketBoundaries = computed(() => props.market ? [
+  { key: 'min', name: 'MIN', value: props.market.min },
+  { key: 'avg', name: 'AVG', value: props.market.avg },
+  { key: 'max', name: 'MAX', value: props.market.max },
+].map((m) => ({ ...m, pct: pct(m.value) })) : [])
 
 const pinPct = computed(() =>
   `${Math.max(2, Math.min(98, ((props.salaryTotal - lo.value) / (hi.value - lo.value)) * 100))}%`)
@@ -101,9 +152,30 @@ function pctStr(v: number | null | undefined): string {
 
 <style scoped>
 .band-block { max-width: 760px; }
-.amt-line { font-size: 0.85rem; margin-bottom: 4px; }
 
-.scale-wrap { position: relative; margin: 46px 10px 8px; }
+/* рыночная полка над нашей шкалой — та же ось (проценты считаются от одного диапазона) */
+/* горизонтальные поля — токен у обеих полок: рынок и наша шкала на одной оси */
+.market-wrap { margin: 0 var(--sp-3) var(--sp-2); }
+.market-head { display: flex; align-items: baseline; gap: var(--sp-2); margin-bottom: var(--sp-1); font-size: 0.85rem; }
+.market-scale { position: relative; height: 44px; }
+.m-tick {
+  position: absolute; top: 0; height: 12px; width: 2px;
+  background: var(--t-text-muted); transform: translateX(-50%); z-index: 2;
+}
+.m-bar { position: absolute; top: 0; height: 12px; display: flex; border-radius: 6px;
+  overflow: hidden; box-shadow: 0 0 0 1px var(--t-border-strong); }
+.m-zone { background: var(--t-warn-band-3); }
+.m-zone-hi { background: var(--t-danger-tint); }
+.m-labels { position: absolute; top: 16px; left: 0; right: 0; height: 28px; }
+.m-label {
+  position: absolute; top: 0; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; line-height: 1.2;
+}
+.m-label b { font-size: 0.64rem; color: var(--t-text-muted); letter-spacing: .03em; }
+.m-label span { font-size: 0.7rem; color: var(--t-text-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.market-none { margin: 0 0 var(--sp-2); }
+
+.scale-wrap { position: relative; margin: 46px var(--sp-3) var(--sp-2); }
 
 /* чёрный балун с суммой */
 .balloon {

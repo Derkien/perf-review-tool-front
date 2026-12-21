@@ -99,6 +99,13 @@ export class AssessmentsHubPage {
       .filter({ hasText: text }).first()
   }
 
+  /** Строка анкеты подчинённого на принятие — по ФИО и имени цикла: очередь хаба
+   *  идёт по всем живым циклам, один сотрудник может ждать решения в нескольких. */
+  selfRow(name: string, cycleName: string): Locator {
+    return this.table.getByRole('row').filter({ hasText: 'Анкета сотрудника' })
+      .filter({ hasText: name }).filter({ hasText: cycleName }).first()
+  }
+
   /** Текстовое действие строки: self | manager | self-review | peer | approve | return | review. */
   action(kind: 'self' | 'manager' | 'self-review' | 'peer' | 'approve' | 'return' | 'review'): Locator {
     return this.table.getByTestId(`act-${kind}`)
@@ -107,5 +114,26 @@ export class AssessmentsHubPage {
   /** Метки неполноценности в строке утверждения (системные оценки, принудительное закрытие). */
   approvalMarks(sessionId: number): Locator {
     return this.table.getByTestId(`approval-marks-${sessionId}`)
+  }
+
+  /** Анкета подчинённого: вернуть на доработку с комментарием (сотрудник увидит его
+   *  в «Моём ревью»); строка — по ФИО и циклу, окно ждём через [role=dialog]. */
+  async returnSelf(name: string, cycleName: string, comment: string) {
+    await this.selfRow(name, cycleName).getByTestId('hub-act-self-return').click()
+    const dlg = this.page.locator('[data-testid="self-return-dialog"][role="dialog"]')
+    await dlg.waitFor()
+    await this.page.getByTestId('self-return-comment').fill(comment)
+    await this.page.getByTestId('self-return-ok').click()
+    await expect(this.page.getByText('Анкета возвращена на доработку')).toBeVisible()
+    // уходящий анимацией диалог ловится strict-mode — ждём, пока уйдёт
+    await expect(this.page.locator('.p-dialog-leave-active')).toHaveCount(0)
+  }
+
+  /** Анкета подчинённого: принять — подтверждение «Кого: ФИО»; ОК модалки
+   *  скоупится диалогом (значок строки носит то же доступное имя). */
+  async acceptSelf(name: string, cycleName: string) {
+    await this.selfRow(name, cycleName).getByTestId('hub-act-self-accept').click()
+    await this.page.getByRole('dialog').getByRole('button', { name: 'Принять', exact: true }).click()
+    await expect(this.page.getByText('Анкета принята')).toBeVisible()
   }
 }

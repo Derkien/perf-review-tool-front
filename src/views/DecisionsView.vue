@@ -90,6 +90,7 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
@@ -103,6 +104,8 @@ import { useToast } from 'primevue/usetoast'
 import { letterColor } from '../domain/gradeColors'
 
 const toast = useToast()
+const route = useRoute()
+const router = useRouter()
 const cycles = ref<any[]>([])
 const cycleId = ref<number | null>(null)
 const decisions = ref<any[]>([])
@@ -126,10 +129,23 @@ function fmt(v: number) { return (v || 0).toLocaleString('ru-RU') }
 onMounted(async () => {
   grades.value = (await reviewsApi.publicSettings()).grades || []
   cycles.value = await reviewsApi.cycles()
-  cycleId.value = cycles.value.find((c: any) => !['closed', 'imported'].includes(c.stage))?.id || null
+  // цикл из адреса — ссылка-число гайда стадии (?cycle_id=N, Т5); иначе — активный
+  const wanted = Number(route.query.cycle_id)
+  cycleId.value = cycles.value.find((c: any) => c.id === wanted)?.id
+    || cycles.value.find((c: any) => !['closed', 'imported'].includes(c.stage))?.id || null
   employees.value = await staffApi.listEmployees()
 })
 watch(cycleId, load)
+// выбранный цикл живёт в адресе (Т5); адрес → поле — при приходе по другой ссылке
+// того же раздела (query меняется без ремонтирования)
+watch(cycleId, (id) => {
+  void router.replace({ query: { ...route.query, cycle_id: id ? String(id) : undefined } })
+})
+watch(() => route.query.cycle_id, (raw) => {
+  const wanted = Number(raw)
+  const hit = cycles.value.find((c: any) => c.id === wanted)?.id
+  if (hit && hit !== cycleId.value) cycleId.value = hit
+})
 async function load() {
   if (!cycleId.value) return
   // warnings_count — поле для сортировки колонки «Риск» (число находок)

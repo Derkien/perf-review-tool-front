@@ -1,0 +1,195 @@
+import { expect, Locator, Page } from '@playwright/test'
+import { AdminPage } from './AdminPage'
+
+/**
+ * Реестр «Анкеты цикла» (/#/self-reviews, change self-review-acceptance): одна таблица
+ * анкет цикла — приём/возврат/отмена принятия/исправление текста с причиной, пиры на
+ * месте (PeerEditDialog), отправка принятых на оценки (строкой и массой, один запрос).
+ * POM открывает раздел по адресу (gotoSection); login() только кладёт токен — приложение
+ * открывает open(). Диалоги ждут через [role=dialog] (грабли: ловить уходящий анимацией).
+ */
+export class SelfReviewsPage extends AdminPage {
+  readonly table: Locator
+  readonly cycleFilter: Locator
+  readonly search: Locator
+
+  constructor(page: Page) {
+    super(page)
+    this.table = page.getByTestId('self-reviews-table')
+    this.cycleFilter = page.getByTestId('self-reviews-cycle')
+    this.search = page.getByTestId('self-reviews-q')
+  }
+
+  async open(cycleId?: number) {
+    await this.gotoSection(cycleId ? `/self-reviews?cycle_id=${cycleId}` : '/self-reviews')
+    await this.table.waitFor()
+    // маска загрузки lazy-таблицы уходит после ответа реестра
+    await this.page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 })
+      .catch(() => {})
+  }
+
+  /** строка анкеты сотрудника (ФИО — текст ячейки) */
+  row(employeeName: string): Locator {
+    return this.table.getByRole('row').filter({ hasText: employeeName })
+  }
+
+  /** действие строки — значок по aria-label (стабильный селектор, Т4) */
+  rowAction(employeeName: string, ariaLabel: string): Locator {
+    return this.row(employeeName).getByRole('button', { name: ariaLabel, exact: true })
+  }
+
+  /** плашка статуса строки — экранная проверка шага */
+  statusTag(employeeName: string): Locator {
+    return this.row(employeeName).locator('[data-testid^="self-reviews-status-"]')
+  }
+
+  async expectStatus(employeeName: string, label: string | RegExp) {
+    await expect(this.statusTag(employeeName)).toHaveText(label)
+  }
+
+  /** Плашка статуса — быстрый фильтр (Т9): клик ждёт уходящий запрос с status. */
+  async clickStatusChip(value: string): Promise<void> {
+    const listed = this.page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'GET' && url.pathname.endsWith('/reviews/self-reviews')
+        && url.searchParams.get('status') === value
+    })
+    await this.table.getByTestId(`self-reviews-status-${value}`).click()
+    const res = await listed
+    expect(res.ok(), `список под плашкой «${value}»`).toBe(true)
+  }
+
+  /** Выбрать цикл селектором фильтров (строки реестра — выбранного цикла). */
+  async selectCycle(cycleName: string) {
+    const loaded = this.page.waitForResponse((r) =>
+      r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/reviews/self-reviews'))
+    await this.cycleFilter.click()
+    await this.page.locator('.p-select-overlay').last()
+      .getByRole('option', { name: cycleName }).click()
+    const res = await loaded
+    expect(res.ok(), 'реестр выбранного цикла').toBe(true)
+    await this.page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 })
+      .catch(() => {})
+  }
+
+  /** Отметить строку галочкой массы (только применимые строки дают галочку, Т7). */
+  async checkRow(employeeName: string) {
+    await this.row(employeeName).locator('[data-testid^="self-reviews-check-"]').click()
+  }
+
+  /** Принять анкету: подтверждение с «Кого: ФИО» → запрос → тост. */
+  async accept(employeeName: string) {
+    await this.rowAction(employeeName, 'Принять').click()
+    // ОК модалки скоупится диалогом: значок строки носит то же доступное имя
+    await this.dialog().getByRole('button', { name: 'Принять', exact: true }).click()
+    await expect(this.page.getByText('Анкета принята')).toBeVisible()
+  }
+
+  /** Вернуть на доработку: диалог с комментарием (увидит сотрудник). */
+  async returnForRework(employeeName: string, comment: string) {
+    await this.rowAction(employeeName, 'Вернуть на доработку').click()
+    const dlg = this.page.locator('[data-testid="self-rev-return-dialog"][role="dialog"]')
+    await dlg.waitFor()
+    await this.page.getByTestId('self-rev-return-comment').fill(comment)
+    await this.page.getByTestId('self-rev-return-ok').click()
+    await expect(this.page.getByText('Анкета возвращена на доработку')).toBeVisible()
+    await this.waitDialogClosed()
+  }
+
+  /** Отменить принятие: пресет причины одним кликом (текст правится) → запрос. */
+  async reopenWithPreset(employeeName: string, preset: string) {
+    await this.rowAction(employeeName, 'Отменить принятие').click()
+    const dlg = this.page.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]')
+    await dlg.waitFor()
+    await dlg.getByRole('button', { name: preset, exact: true }).click()
+    await this.page.getByTestId('self-rev-reopen-ok').click()
+    await expect(this.page.getByText('Принятие отменено')).toBeVisible()
+    await this.waitDialogClosed()
+  }
+
+  /** Исправить текст принятой анкеты: правка достижения + причина пресетом. */
+  async correctText(employeeName: string, achievementText: string, preset: string) {
+    await this.rowAction(employeeName, 'Исправить текст').click()
+    const dlg = this.page.locator('[data-testid="self-rev-correct-dialog"][role="dialog"]')
+    await dlg.waitFor()
+    await dlg.getByPlaceholder(/Что сделал/).first().fill(achievementText)
+    await dlg.getByRole('button', { name: preset, exact: true }).click()
+    await this.page.getByTestId('self-rev-correct-ok').click()
+    await expect(this.page.getByText('Текст анкеты исправлен')).toBeVisible()
+    await this.waitDialogClosed()
+  }
+
+  /** Пиры на месте: готовый PeerEditDialog — добавить сотрудника и сохранить. */
+  async addPeer(employeeName: string, peerName: string) {
+    await this.rowAction(employeeName, 'Пиры').click()
+    const dlg = this.page.getByRole('dialog').filter({ hasText: `Пиры: ${employeeName}` })
+    await dlg.waitFor()
+    // «Поиск по ФИО» — подпись триггера Select (поле поиска живёт в оверлее,
+    // append-to="body"): открываем триггер, вариант берём из последнего оверлея
+    await dlg.locator('.p-select').click()
+    await this.page.locator('.p-select-overlay').last()
+      .getByRole('option', { name: peerName }).click()
+    await dlg.getByRole('button', { name: 'Добавить в список' }).click()
+    await dlg.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await expect(this.page.getByText('Список пиров сохранён')).toBeVisible()
+    await this.page.keyboard.press('Escape')
+    await this.waitDialogClosed()
+  }
+
+  /** Отправить принятую анкету на оценки (строкой): подтверждение → запрос. */
+  async sendForReview(employeeName: string) {
+    const sent = this.page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'POST' && url.pathname.endsWith('/reviews/self-reviews/send')
+    })
+    await this.rowAction(employeeName, 'Отправить на оценку').click()
+    await this.dialog().getByRole('button', { name: 'Отправить', exact: true }).click()
+    const res = await sent
+    expect(res.ok(), 'рассылка принятых анкет').toBe(true)
+    return (await res.json()) as Promise<{ sent: number;
+      blocked: { id: number; employee_name: string; reason: string }[] }>
+  }
+
+  /** Массовая отправка выбранных (Т7: один запрос со всеми id). */
+  async sendSelected() {
+    const sent = this.page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'POST' && url.pathname.endsWith('/reviews/self-reviews/send')
+    })
+    await this.page.getByTestId('self-rev-mass-send').click()
+    await this.dialog().getByRole('button', { name: 'Отправить', exact: true }).click()
+    const res = await sent
+    expect(res.ok(), 'массовая рассылка').toBe(true)
+    return (await res.json()) as Promise<{ sent: number;
+      blocked: { id: number; employee_name: string; reason: string }[] }>
+  }
+
+  /** Модалка отказов «Не отправлено — нет пиров» — закрыть «Понятно». */
+  async expectBlockedModal(names: string[]) {
+    const dlg = this.page.getByRole('dialog').filter({ hasText: 'Не отправлено — нет пиров' })
+    await dlg.waitFor()
+    for (const n of names) await expect(dlg).toContainText(n)
+    await dlg.getByRole('button', { name: 'Понятно' }).click()
+    await this.waitDialogClosed()
+  }
+
+  /** Пояснение над таблицей «Анкет без пиров: N» (число сервера no_peers). */
+  noPeersNote(): Locator {
+    return this.page.getByTestId('self-reviews-no-peers')
+  }
+
+  /** Окно «Отменить принятие» — без действия; открытие — rowAction(name, aria-label). */
+  reopenDialog(): Locator {
+    return this.page.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]')
+  }
+
+  /** Плашка «некому рассылать» в строке (пиров нет — на оценки не отправить). */
+  noPeersTag(employeeName: string): Locator {
+    return this.row(employeeName).locator('[data-testid^="self-reviews-no-peers-"]')
+  }
+
+  /** Уходящий анимацией диалог ловится strict-mode — ждём, пока уйдёт. */
+  async waitDialogClosed() {
+    await expect(this.page.locator('.p-dialog-leave-active')).toHaveCount(0)
+  }
+}

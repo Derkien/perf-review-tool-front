@@ -7,23 +7,32 @@ import { LayoutPage } from './pages/LayoutPage'
 import { StaffListPage } from './pages/StaffListPage'
 
 /**
- * Справочники должностей (change position-dictionaries) — путь заказчика на эфемерном
- * стеке: «Должности» — таблица с поиском и «Скачать таблицу», карточка со ставками
- * (вилка, премия, «Вилка сотрудника»), перекрёстные ссылки (код АМТ → карточка АМТ,
- * «Сотрудников» → список сотрудников с фильтром); «Должности АМТ» — коды заказчика,
- * карточка с уровнями (у каждой строки действие), расшифровкой и строкой «Должности
- * со ставками этого кода». Мир не меняется: диалоги закрываются отменой. Ожидания —
- * из API того же мира (справочник на стене — файл-справочник заказчика, его загружает
- * сид). Геометрия окна ставки и компактность таблицы — третий тест (П.5, П.8).
+ * Справочники должностей (change position-dictionaries, приказ 21.12) — путь
+ * заказчика на эфемерном стеке: «Должности» — таблица с поиском и «Скачать
+ * таблицу», карточка со СТАВКАМИ — наша вилка (правится независимо) с маппингом
+ * на АМТ и рыночной вилкой рядом («мы vs рынок», без маппинга — честный тег);
+ * создание ставки «Взять рыночную» с возвратом мира; «Должности АМТ» — коды
+ * заказчика, карточка с уровнями (БЕЗ расшифровок) и рыночными вилками вкладкой,
+ * строкой «Должности со ставками этого кода». Геометрия окна ставки и
+ * компактность таблицы — третий тест (П.5, П.8).
  */
 const SHOT_DIR = 'e2e/screenshots/job-dictionaries'
 
 type Position = { id: number; name: string; employees: number; rates: number
   amt_codes?: { code: string; id: number }[] }
-type Band = { id: number; grade: string; amt_code: string; position_name: string; min_rub: number; in_use: boolean }
+/** наша ставка: вилка + маппинг на АМТ + рыночная вилка и «мы vs рынок» рядом */
+type Band = { id: number; position_id: number; position: string; grade: string; spec: string
+  amt_code: string; amt_grade: string; qualification: string
+  min_rub: number; avg_rub: number; max_rub: number; bonus_pct: number | null
+  effective_from: string; in_use: boolean
+  market: { min_rub: number; avg_rub: number; max_rub: number } | null
+  vs_market: string | null }
+/** рыночная вилка АМТ — только сторона АМТ */
+type MarketBand = { id: number; amt_code: string; amt_grade: string; qualification: string
+  min_rub: number; avg_rub: number; max_rub: number; bonus_pct: number | null }
 type Level = { id: number; level_code: string; level_title: string }
 type Code = { id: number; code: string; activity: string; levels: Level[] }
-type GlossaryRow = { id: number; code: string; kind: string; title: string; description: string }
+type DictItem = { id: number; value: string; title: string }
 
 async function get<T>(request: APIRequestContext, path: string, auth: Auth): Promise<T> {
   const resp = await request.get(path, { headers: auth })
@@ -39,6 +48,12 @@ async function downloadText(download: Download): Promise<string> {
   return text
 }
 
+/** выбор значения в PrimeVue-селекте окна ставки: открыть панель → роль option */
+async function pickSelect(page: Page, testid: string, label: string) {
+  await page.getByTestId(testid).click()
+  await page.getByRole('option', { name: label, exact: false }).first().click()
+}
+
 /** окно целиком в границах экрана (openspec ui-rules-guard «Окно — в границах экрана») */
 async function expectDialogInViewport(dialog: Locator, width: number, height: number) {
   const box = (await dialog.boundingBox())!
@@ -52,14 +67,14 @@ async function expectDialogInViewport(dialog: Locator, width: number, height: nu
 test.describe('Справочники должностей', () => {
   test.beforeAll(() => mkdirSync(SHOT_DIR, { recursive: true }))
 
-  test('должности: поиск сужает таблицу, выгрузка отдаёт видимый набор, карточка называет ставки, код АМТ и «Сотрудников» — ссылки',
+  test('должности: поиск сужает таблицу, выгрузка отдаёт видимый набор, карточка называет ставки с рынком, код АМТ и «Сотрудников» — ссылки',
     async ({ page, request }) => {
       const auth = await adminAuth(request)
       const positions = await get<Position[]>(request, '/api/v1/staff/positions', auth)
       const dev = positions.find((p) => p.name === 'Разработчик бэкенд')!
+      // ставки должности — наши вилки с маппингом; «Ставок» в списке — их число
       const bands = await get<Band[]>(request,
-        `/api/v1/staff/amt/bands?position_name=${encodeURIComponent(dev.name)}`, auth)
-      // ставки должности — из файла-справочника; «Ставок» в списке — их число
+        `/api/v1/staff/company-bands?position_id=${dev.id}`, auth)
       expect(bands.length).toBeGreaterThan(1)
       expect(bands.length).toBe(dev.rates)
       const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
@@ -104,7 +119,10 @@ test.describe('Справочники должностей', () => {
       await expect(page.getByTestId('position-card-meta')).toContainText(`Ставок: ${dev.rates}`)
       const card = dicts.positionCard
       const bandTable = card.getByTestId('position-bands')
-      await expect(bandTable).toContainText('Премия %')
+      // ставки — наша вилка и рыночная рядом (приказ 21.12)
+      await expect(bandTable).toContainText('Наша вилка')
+      await expect(bandTable).toContainText('Рынок АМТ')
+      await expect(bandTable).toContainText('Мы vs рынок')
       await expect(bandTable).toContainText('Вилка сотрудника')
       for (const grade of new Set(bands.map((b) => b.grade))) await expect(bandTable).toContainText(grade)
       await expect(bandTable.locator('[data-testid^="band-range-"]')).toHaveCount(bands.length)
@@ -112,7 +130,19 @@ test.describe('Справочники должностей', () => {
       await expect(bandTable.locator('[data-testid^="band-in-use-"]'))
         .toHaveCount(new Set(bands.map((b) => b.grade)).size)
       expect(bands.filter((b) => b.in_use).length).toBe(new Set(bands.map((b) => b.grade)).size)
-      // «АМТ» — код и грейд одной колонкой («79.315 · с3»); «Код АМТ»/«Грейд АМТ» отдельными нет
+      // «мы vs рынок» — тег у каждой ставки с маппингом: equal → «в рынке»
+      const mapped = bands.filter((b) => b.vs_market)
+      for (const b of mapped.slice(0, 3)) {
+        await expect(bandTable.getByTestId(`band-vs-${b.id}`))
+          .toHaveText(b.vs_market === 'equal' ? 'в рынке'
+            : b.vs_market === 'above' ? 'выше рынка' : 'ниже рынка')
+      }
+      // без маппинга — честный тег «нет маппинга» и прочерк рынка (не пустота)
+      for (const b of bands.filter((x) => !x.amt_code).slice(0, 2)) {
+        await expect(bandTable.getByTestId(`band-no-mapping-${b.id}`)).toHaveText('нет маппинга')
+        await expect(bandTable.getByTestId(`band-market-none-${b.id}`)).toHaveText('—')
+      }
+      // «АМТ» — код (ссылка), уровень и квалификация одной колонкой; отдельных «Код АМТ»/«Грейд АМТ» нет
       for (const head of ['АМТ']) await expect(bandTable).toContainText(head)
       await expect(bandTable).not.toContainText('Грейд АМТ')
       // фильтры ставок — селекты в блоке фильтров (Т2): выбрал → строк меньше, снял → вернулись
@@ -126,7 +156,7 @@ test.describe('Справочники должностей', () => {
       await expect(bandTable.locator('[data-testid^="band-range-"]')).toHaveCount(bands.length)
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/position-card.png` })
 
-      // код АМТ ставки — ссылка в карточку должности АМТ (приёмка 20.12, П.6)
+      // код АМТ ставки — ссылка в карточку должности АМТ (Н5)
       const linkedBand = bands.find((b) => b.amt_code && amtIdByCode.has(b.amt_code))!
       await dicts.bandAmtCodeLink(linkedBand.id).click()
       await expect(page).toHaveURL(new RegExp(`/admin/amt/${amtIdByCode.get(linkedBand.amt_code)}$`))
@@ -168,21 +198,80 @@ test.describe('Справочники должностей', () => {
       await expect(page.getByTestId(`position-open-${dev.id}`)).toBeVisible()
     })
 
-  test('должности АМТ: коды заказчика, карточка с уровнями и расшифровкой, должности со ставками кода',
+  test('создание ставки «Взять рыночную»: наша вилка = рыночная «один в один», в таблице — с рынком; мир возвращён',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const positions = await get<Position[]>(request, '/api/v1/staff/positions', auth)
+      const dev = positions.find((p) => p.name === 'Разработчик бэкенд')!
+      const before = await get<Band[]>(request,
+        `/api/v1/staff/company-bands?position_id=${dev.id}`, auth)
+      const grades = await get<DictItem[]>(request, '/api/v1/dictionaries/grade/items', auth)
+      // грейд должности, у которого ставки ещё нет (мир растёт без конфликтов)
+      const freeGrade = grades.find((g) => !before.some((b) => b.grade === g.value)) ?? grades[0]!
+      const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+      const code = codes.find((c) => c.code === '79.315') ?? codes[0]!
+      const marketBands = await get<MarketBand[]>(request,
+        `/api/v1/staff/amt/bands?amt_code=${encodeURIComponent(code.code)}`, auth)
+      expect(marketBands.length).toBeGreaterThan(0)
+      const market = marketBands[0]!
+
+      await login(page, USERS.admin)
+      const dicts = new JobDictionariesPage(page)
+      await dicts.openPositions()
+      await dicts.openPosition(dev.id)
+      await dicts.openBandDialog()
+      // справочные поля — выбором из словарей (Ф3), не текстом
+      await pickSelect(page, 'band-grade-select', freeGrade.value)
+      await pickSelect(page, 'band-amt-code-select', code.code)
+      await pickSelect(page, 'band-amt-grade-select', market.amt_grade)
+      await pickSelect(page, 'band-qualification-select', market.qualification)
+      // рыночная вилка тройки показана — «совпадает один в один» одним нажатием
+      await expect(page.getByTestId('band-market-line')).toContainText('Рынок:')
+      await page.getByTestId('band-take-market').click()
+      // InputNumber печатает с разрядами («712 525»), сырое число — в aria-valuenow
+      await expect(page.getByTestId('band-min-input').locator('input')).toHaveAttribute('aria-valuenow', String(market.min_rub))
+      await expect(page.getByTestId('band-avg-input').locator('input')).toHaveAttribute('aria-valuenow', String(market.avg_rub))
+      await expect(page.getByTestId('band-max-input').locator('input')).toHaveAttribute('aria-valuenow', String(market.max_rub))
+      await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/band-take-market.png` })
+      await page.getByTestId('band-submit').click()
+      await expect(dicts.bandDialog).toBeHidden()
+
+      // ставка появилась: вилка = рыночная, «мы vs рынок» — «в рынке»
+      let createdId: number | null = null
+      try {
+        const after = await get<Band[]>(request,
+          `/api/v1/staff/company-bands?position_id=${dev.id}`, auth)
+        const created = after.find((b) => !before.some((old) => old.id === b.id))
+        expect(created, 'ставка создана').toBeDefined()
+        createdId = created!.id
+        expect(created!.grade).toBe(freeGrade.value)
+        expect(created!.min_rub).toBe(market.min_rub)
+        expect(created!.avg_rub).toBe(market.avg_rub)
+        expect(created!.max_rub).toBe(market.max_rub)
+        expect(created!.vs_market).toBe('equal')
+        expect(created!.amt_code).toBe(code.code)
+        // в таблице карточки — с рынком и тегом «в рынке»
+        const bandTable = dicts.positionCard.getByTestId('position-bands')
+        await expect(bandTable.getByTestId(`band-range-${created!.id}`)).toBeVisible()
+        await expect(bandTable.getByTestId(`band-vs-${created!.id}`)).toHaveText('в рынке')
+        await expect(bandTable.getByTestId(`band-market-${created!.id}`)).toContainText(String(market.min_rub).slice(0, 3))
+      } finally {
+        // мир возвращается: спек в любой компании не оставляет ставку (409 на повторе)
+        if (createdId) await request.delete(`/api/v1/staff/company-bands/${createdId}`, { headers: auth })
+      }
+    })
+
+  test('должности АМТ: уровни без расшифровок, рыночные вилки вкладкой, должности со ставками кода',
     async ({ page, request }) => {
       const auth = await adminAuth(request)
       const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
-      const glossary = await get<GlossaryRow[]>(request, '/api/v1/staff/amt/levels', auth)
-      const hasGlossary = (code: string) => glossary.some((g) => g.code === code)
-      const allBands = await get<Band[]>(request, '/api/v1/staff/amt/bands', auth)
+      const allBands = await get<MarketBand[]>(request, '/api/v1/staff/amt/bands', auth)
       const bandsOf = (c: Code) => allBands.filter((b) => b.amt_code === c.code)
-      // код с не одним уровнем, расшифровкой и ставками — если мир позволяет
-      const candidates = codes.filter((c) => c.levels.length > 1
-        && c.levels.some((l) => hasGlossary(l.level_code)))
+      const companyBands = await get<Band[]>(request, '/api/v1/staff/company-bands', auth)
+      // код с не одним уровнем и ставками — если мир позволяет
+      const candidates = codes.filter((c) => c.levels.length > 1)
       const code = candidates.find((c) => c.code === '79.1' && bandsOf(c).length > 0)
         ?? candidates.find((c) => bandsOf(c).length > 0) ?? candidates[0]!
-      const level = code.levels.find((l) => hasGlossary(l.level_code))!
-      const row = glossary.find((g) => g.code === level.level_code)!
       // поиск покрывает все текстовые колонки (Т2): код, направление, краткое описание
       const needle = code.code.toLowerCase()
       const hits = codes.filter((c) => c.code.toLowerCase().includes(needle)
@@ -218,67 +307,68 @@ test.describe('Справочники должностей', () => {
       await dicts.positionsAmtFilter().locator('.p-select-clear-icon').click()
       await expect(page).toHaveURL(/\/admin\/positions$/)
       await dicts.openAmt()
+      // поездка в другой раздел снимает поиск (он — состояние списка, не адрес):
+      // вводим снова
+      await dicts.searchAmt(code.code)
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt.png` })
 
       // карточка кода: адрес называет код, уровни — по этой должности
       await dicts.openCode(code.id)
       await expect(page).toHaveURL(new RegExp(`/admin/amt/${code.id}$`))
+      // возврат крошкой из карточки — поиск списка на месте (список в KeepAlive);
+      // проверяется до обновления страницы ниже: оно снимает состояние списка
+      await layout.goBackToParent()
+      await expect(links).toHaveCount(hits.length)
+      await dicts.openCode(code.id)
+      await expect(page).toHaveURL(new RegExp(`/admin/amt/${code.id}$`))
       await expect(page.getByTestId('amt-card-title')).toContainText(code.code)
       const levelTable = dicts.amtCard.getByTestId('amt-levels')
       for (const l of code.levels) await expect(levelTable).toContainText(l.level_title)
-      // у каждой строки уровня ровно одно действие (приёмка 20.12, П.9): «Расшифровка» —
-      // у уровня со строкой глоссария, «Добавить расшифровку» — без неё
-      const withGlossary = code.levels.filter((l) => hasGlossary(l.level_code)).length
-      await expect(levelTable.locator('[data-testid^="amt-level-edit-"]')).toHaveCount(withGlossary)
-      await expect(levelTable.locator('[data-testid^="amt-level-add-"]'))
-        .toHaveCount(code.levels.length - withGlossary)
+      // расшифровки удалены по приказу 21.12 (В.6): никаких действий уровня нет
+      await expect(levelTable.locator('[data-testid^="amt-level-edit-"]')).toHaveCount(0)
+      await expect(levelTable.locator('[data-testid^="amt-level-add-"]')).toHaveCount(0)
 
-      // «Добавить расшифровку» — окно создания; отмена мир не меняет
-      const addable = code.levels.find((l) => !hasGlossary(l.level_code))
-      if (addable) {
-        await dicts.openLevelAdd(addable.id)
-        await expect(dicts.levelDialog).toContainText(`Новая расшифровка уровня ${addable.level_code}`)
-        await expect(page.getByTestId('amt-level-kind-select')).toBeVisible()
-        await page.getByTestId('amt-level-cancel').click()
-        await expect(dicts.levelDialog).toBeHidden()
-        expect(await get<GlossaryRow[]>(request, '/api/v1/staff/amt/levels', auth)).toEqual(glossary)
-      }
-
-      // «Должности со ставками этого кода» — по зарплатному праву (П.6); сумм вилки нет
+      // рыночные вилки — вкладкой (Т1): вилки кода из импорта «Вилки АМТ», только чтение
       const codeBands = bandsOf(code)
+      await dicts.openMarketTab()
+      const marketTable = dicts.marketTable()
+      // вкладка в адресе — переживает обновление страницы
+      expect(page.url()).toContain('tab=market')
+      await page.reload()
+      await expect(marketTable).toBeVisible()
+      await expect(marketTable).toContainText('Квалификация')
+      await expect(marketTable).toContainText('Премия %')
+      await expect(marketTable.locator('[data-testid^="amt-market-range-"]')).toHaveCount(codeBands.length)
+      // пояснение «Вилки загружаются импортом» — ссылкой на направление импорта
+      await expect(page.getByTestId('amt-market-import-link'))
+        .toHaveAttribute('href', /#\/imports\/amt-bands$/)
+      await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt-market.png` })
+
+      // «Должности со ставками этого кода» — по зарплатному праву; сумм вилки нет
       const positions = await get<Position[]>(request, '/api/v1/staff/positions', auth)
       const posIdByName = new Map(positions.map((p) => [p.name, p.id] as const))
-      if (codeBands.length === 0) {
+      const linked = companyBands.filter((b) => b.amt_code === code.code)
+      if (linked.length === 0) {
         await expect(page.getByTestId('amt-card-no-bands')).toBeVisible()
       } else {
         const note = dicts.bandsNote()
         await expect(note).toContainText('Должности со ставками этого кода')
-        for (const name of [...new Set(codeBands.map((b) => b.position_name))]) {
+        for (const name of [...new Set(linked.map((b) => b.position))]) {
           const id = posIdByName.get(name)
           expect(id, `должность «${name}» есть в справочнике должностей`).toBeDefined()
           await expect(note.getByTestId(`amt-band-position-${id}`)).toBeVisible()
         }
-        for (const g of [...new Set(codeBands.map((b) => b.grade))]) await expect(note).toContainText(g)
-        await expect(note).not.toContainText(String(codeBands[0]!.min_rub))
-        // вторая таблица в карточку не добавлена
-        expect(await dicts.amtCard.locator('.p-datatable').count()).toBe(1)
+        for (const g of [...new Set(linked.map((b) => b.grade))]) await expect(note).toContainText(g)
+        await expect(note).not.toContainText(String(linked[0]!.min_rub))
+        // вторая видимая таблица в карточку не добавлена
+        expect(await dicts.amtCard.locator('.p-datatable:visible').count()).toBe(1)
       }
-
-      // расшифровка — поля глоссария; отмена ничего не меняет
-      await dicts.openLevel(level.id)
-      await expect(dicts.levelDialog).toContainText(`Расшифровка уровня ${level.level_code}`)
-      await expect(page.getByTestId('amt-level-title-input')).toHaveValue(row.title)
-      await expect(page.getByTestId('amt-level-description-input')).toHaveValue(row.description)
-      await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt-level.png` })
-      await page.getByTestId('amt-level-cancel').click()
-      await expect(dicts.levelDialog).toBeHidden()
-      expect(await get<GlossaryRow[]>(request, '/api/v1/staff/amt/levels', auth)).toEqual(glossary)
 
       // возврат — к списку, откуда пришёл (крошка-родитель)
       await layout.goBackToParent()
       await expect(page).toHaveURL(/\/admin\/amt$/)
       await expect(dicts.amt).toBeVisible()
-      await expect(links).toHaveCount(hits.length)
+      await expect(links.first()).toBeVisible()
     })
 
   test('окно ставки — в границах экрана при 390 и 1280; колонка «Должность» — не шире 45 % (П.5, П.8)',

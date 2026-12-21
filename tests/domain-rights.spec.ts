@@ -19,12 +19,12 @@ describe('domain/rights: перечень «Где действует» по е�
     // «Права доступа», «Схема оргструктуры», «Подразделения», «Настройки цикла»,
     // «Правила повышений», «Решения по событиям» — одно право
     expect(rightSections('ROLE_U_SETTINGS')).toEqual([
-      { to: '/admin/hr-decisions', label: 'Данные и импорт → Решения по событиям' },
-      { to: '/admin/settings', label: 'Админ: цикл → Настройки цикла' },
-      { to: '/admin/rules', label: 'Админ: цикл → Правила повышений' },
-      { to: '/admin/org-scheme', label: 'Админ: организация → Схема оргструктуры' },
-      { to: '/admin/org-structure', label: 'Админ: организация → Подразделения' },
-      { to: '/admin/rights', label: 'Админ: доступ → Права доступа' },
+      { to: '/admin/settings', label: 'Цикл ревью → Настройки цикла' },
+      { to: '/admin/rules', label: 'Цикл ревью → Правила повышений' },
+      { to: '/admin/hr-decisions', label: 'Импорт данных → Решения по событиям' },
+      { to: '/admin/org-scheme', label: 'Организационная структура → Схема оргструктуры' },
+      { to: '/admin/org-structure', label: 'Организационная структура → Подразделения' },
+      { to: '/admin/rights', label: 'Доступ → Права доступа' },
     ])
   })
 
@@ -36,7 +36,7 @@ describe('domain/rights: перечень «Где действует» по е�
     expect(rightSections('ROLE_R_AUDIT')).toEqual(expect.arrayContaining([
       { to: '/admin/transitions-journal', label: 'Журналы и аудит → Журнал переходов' },
       { to: '/admin/audit', label: 'Журналы и аудит → Аудит изменений' },
-      { to: '/imports', label: 'Данные и импорт → Импорт данных' },
+      { to: '/imports', label: 'Импорт данных → Импорт данных' },
     ]))
     expect(rightSections('ROLE_R_AUDIT').some((s) => s.to === '/admin/activity')).toBe(false)
   })
@@ -48,8 +48,9 @@ describe('domain/rights: перечень «Где действует» по е�
   })
 
   it('пункты без права и «Схемы переходов» (любое право админки) — не по конкретному коду', () => {
-    // у пункта «Моё ревью», «Оценки», «Уведомления», «Журнал ошибок» права нет —
-    // за код они не отвечают; «Схемы переходов» — список входа, не один код
+    // у пунктов «Оценки», «Уведомления», «Журнал ошибок» права нет —
+    // за код они не отвечают; «Моё ревью» — не пункт меню (Н9);
+    // «Схемы переходов» — список входа, не один код
     const where = rightSections('ROLE_U_SETTINGS')
     for (const to of ['/my-review', '/assessments', '/notifications', '/errors',
                       '/admin/state-machines']) {
@@ -60,8 +61,9 @@ describe('domain/rights: перечень «Где действует» по е�
   it('sectionsForCodes: объединение перечней без повторов (окна воздействия)', () => {
     const out = sectionsForCodes(['ROLE_R_STAFF', 'ROLE_U_SETTINGS', 'ROLE_R_STAFF'])
     // сотрудники + шесть разделов настроек; дубликат кода и повтор раздела не размножают записи
-    expect(out.map((s) => s.to)).toEqual(['/staff', '/admin/hr-decisions', '/admin/settings',
-                                          '/admin/rules', '/admin/org-scheme', '/admin/org-structure',
+    expect(out.map((s) => s.to)).toEqual(['/staff', '/admin/settings',
+                                          '/admin/rules', '/admin/hr-decisions',
+                                          '/admin/org-scheme', '/admin/org-structure',
                                           '/admin/rights'])
   })
 })

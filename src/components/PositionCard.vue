@@ -1,8 +1,9 @@
 <template>
-  <!-- Карточка должности (/admin/positions/:id, change position-dictionaries): название
-       и счётчики опоры (сотрудники, ставки), ставки должности (должность × грейд ×
-       специальность × уровень АМТ) с вилкой и премией. У пары должность × грейд может
-       быть несколько ставок — вилку сотрудника даёт первая по порядку (специальность,
+  <!-- Карточка должности (/admin/positions/:id, change position-dictionaries, приказ
+       21.12): название и счётчики опоры (сотрудники, ставки), СТАВКИ ДОЛЖНОСТИ —
+       наша вилка (должность × грейд × специальность) с маппингом на АМТ и рыночная
+       вилка рядом («мы vs рынок» по средней). У пары должность × грейд может быть
+       несколько ставок — вилку сотрудника даёт первая по порядку (специальность,
        уровень АМТ, порядок считает сервер) — она помечена тегом. Переименование и
        удаление — в шапке -->
   <div class="position-card" data-testid="position-card">
@@ -37,9 +38,10 @@
             <h3 class="journal-title">Ставки должности</h3>
             <p v-if="canSalary" class="muted small journal-note">
               <i class="pi pi-info-circle" style="font-size:.9em; margin-right:4px" />
-              У пары должность × грейд может быть несколько ставок — по специальности или
-              уровню АМТ. Вилку сотрудника даёт первая по порядку (специальность, уровень
-              АМТ) — она помечена «Вилка сотрудника».
+              Наша вилка по должности × грейду × специальности с маппингом на АМТ;
+              рыночная вилка АМТ — рекомендация рынка. У пары должность × грейд может
+              быть несколько ставок — вилку сотрудника даёт первая по порядку, она
+              помечена «Вилка сотрудника».
             </p>
             <!-- вилки — зарплатные данные: без права честно называем, а не показываем пустую таблицу -->
             <p v-else class="muted small journal-note" data-testid="position-bands-no-rights">
@@ -57,7 +59,7 @@
           <template #filters>
             <span class="f-search">
               <i class="pi pi-search" />
-              <InputText v-model="fText" placeholder="Поиск: специальность, квалификация" size="small"
+              <InputText v-model="fText" placeholder="Поиск: специальность, АМТ" size="small"
                          class="w100" data-testid="filter-band-q" />
             </span>
             <Select v-model="fGrade" :options="gradeOptions" placeholder="Грейд" size="small"
@@ -66,6 +68,8 @@
                     placeholder="Вид" size="small" show-clear class="f-field" data-testid="filter-band-kind" />
             <Select v-model="fAmt" :options="bandAmtOptions" placeholder="Код АМТ" size="small"
                     show-clear class="f-field" data-testid="filter-band-amt" />
+            <Select v-model="fVs" :options="VS_OPTIONS" placeholder="Мы vs рынок" size="small"
+                    show-clear class="f-field" data-testid="filter-band-vs" />
           </template>
           <!-- «Действует с»: действует уже или вступит позже — плашка с числом (Т9); список
                ставок в памяти, число считается под остальными фильтрами -->
@@ -74,46 +78,59 @@
                          testid="band-chip-effective" aria-label="Действует с"
                          :options="effectiveOptions" @update:model-value="setWhen" />
           </template>
-          <!-- компактная таблица (приёмка 23.12: «табличку компактнее»): ширины колонок
-               ужаты, данные не резаны — «Код АМТ» + «Грейд АМТ» одной колонкой «АМТ»,
-               вилка — «мин – макс» со средним второй строкой -->
           <Column field="grade" header="Грейд" sortable style="min-width: 130px" />
-          <Column field="spec" header="Специальность" sortable style="min-width: 120px">
-            <template #body="{ data: b }">{{ b.spec || '—' }}</template>
-          </Column>
-          <Column field="spec_kind" header="Вид" sortable style="min-width: 170px">
+          <!-- специальность — составная колонка (вид · специализация · технология):
+               сортировка по строке специальности, поиск в блоке фильтров -->
+          <Column field="spec" header="Специальность" sortable style="min-width: 210px">
             <template #body="{ data: b }">
               <Tag :value="SPEC_KIND_LABEL[b.spec_kind as SpecKind] || b.spec_kind"
                    :severity="SPEC_KIND_SEVERITY[b.spec_kind as SpecKind] || 'secondary'" />
+              <span class="spec-rest">{{ b.spec_track || '—' }}<template v-if="b.spec_tech"> · {{ b.spec_tech }}</template></span>
             </template>
           </Column>
-          <Column field="amt_code" header="АМТ" sortable style="width: 130px">
+          <Column field="amt_code" header="АМТ" sortable style="min-width: 220px">
             <template #body="{ data: b }">
+              <!-- маппинг — тройка целиком; пустой — честное состояние «нет маппинга» (спека) -->
               <template v-if="b.amt_code">
-                <!-- перекрёстная ссылка (приёмка 20.12): код АМТ ведёт в карточку должности АМТ -->
+                <!-- перекрёстная ссылка (Н5): код АМТ ведёт в карточку должности АМТ -->
                 <RouterLink v-if="amtCodeId(b.amt_code)" :to="`/admin/amt/${amtCodeId(b.amt_code)}`"
                             class="ulink" :data-testid="`band-amt-code-${b.id}`">{{ b.amt_code }}</RouterLink>
                 <span v-else>{{ b.amt_code }}</span>
                 <span v-if="b.amt_grade" class="muted"> · {{ b.amt_grade }}</span>
+                <span v-if="b.qualification" class="muted"> · {{ b.qualification }}</span>
               </template>
-              <span v-else class="muted">—</span>
+              <Tag v-else value="нет маппинга" severity="secondary"
+                   :data-testid="`band-no-mapping-${b.id}`" />
             </template>
           </Column>
-          <Column field="qualification" header="Квалификация" style="min-width: 120px">
-            <template #body="{ data: b }">{{ b.qualification || '—' }}</template>
-          </Column>
-          <Column header="Вилка" style="min-width: 150px">
+          <!-- наша вилка — составная колонка (MIN–AVG–MAX + премия): без сортировки -->
+          <Column header="Наша вилка" style="min-width: 170px">
             <template #body="{ data: b }">
               <span class="range" :data-testid="`band-range-${b.id}`">
                 {{ fmt(b.min_rub) }} – {{ fmt(b.max_rub) }}
               </span>
               <span class="muted small avg" :data-testid="`band-avg-${b.id}`">
-                среднее {{ fmt(b.avg_rub) }}
+                среднее {{ fmt(b.avg_rub) }}<template v-if="b.bonus_pct != null"> · премия {{ b.bonus_pct }}%</template>
               </span>
             </template>
           </Column>
-          <Column field="bonus_pct" header="Премия %" sortable style="width: 90px">
-            <template #body="{ data: b }">{{ b.bonus_pct == null ? '—' : `${b.bonus_pct}%` }}</template>
+          <!-- рыночная вилка АМТ по маппингу: null — «—» (маппинга нет или вилка не загружена) -->
+          <Column header="Рынок АМТ" style="min-width: 150px">
+            <template #body="{ data: b }">
+              <span v-if="marketView(b)" class="range" :data-testid="`band-market-${b.id}`">
+                {{ fmt(marketView(b)!.min_rub) }} – {{ fmt(marketView(b)!.max_rub) }}
+              </span>
+              <span v-else class="muted" :data-testid="`band-market-none-${b.id}`">—</span>
+            </template>
+          </Column>
+          <!-- «мы vs рынок» — по средней нашей против рыночной (считает сервер) -->
+          <Column field="vs_market" header="Мы vs рынок" sortable style="width: 130px">
+            <template #body="{ data: b }">
+              <Tag v-if="b.vs_market" :value="VS_LABEL[b.vs_market] || b.vs_market"
+                   :severity="VS_SEVERITY[b.vs_market] || 'secondary'"
+                   :data-testid="`band-vs-${b.id}`" />
+              <span v-else class="muted">—</span>
+            </template>
           </Column>
           <Column field="effective_from" header="Действует с" sortable style="width: 105px">
             <template #body="{ data: b }">{{ dmy(b.effective_from) }}</template>
@@ -139,8 +156,8 @@
         </AppTable>
       </section>
 
-      <BandDialog v-model:visible="bandDialogVisible" :position-name="position.name"
-                  :band="editedBand" @saved="loadBands" />
+      <BandDialog v-model:visible="bandDialogVisible" :position-id="position.id"
+                  :position-name="position.name" :band="editedBand" @saved="loadBands" />
     </template>
   </div>
 </template>
@@ -157,7 +174,9 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { amtApi, positionsApi, type AmtBandOut, type AmtCodeOut, type PositionOut } from '../api/endpoints'
+import {
+  amtApi, positionsApi, type AmtCodeOut, type CompanyBandOut, type PositionOut,
+} from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
@@ -171,6 +190,20 @@ const SPEC_KIND_LABEL: Record<SpecKind, string> = {
 const SPEC_KIND_SEVERITY: Record<string, string> = {
   specialist: 'secondary', flead: 'info', lead: 'warn',
 }
+/** «мы vs рынок» — по средней нашей против рыночной (считает сервер) */
+const VS_LABEL: Record<string, string> = {
+  equal: 'в рынке', above: 'выше рынка', below: 'ниже рынка',
+}
+const VS_SEVERITY: Record<string, string> = {
+  equal: 'success', above: 'warn', below: 'info',
+}
+const VS_OPTIONS = Object.entries(VS_LABEL).map(([value, label]) => ({ value, label }))
+
+/** рыночная вилка в market нашей ставки (router._company_band_out) */
+type MarketView = { min_rub: number; avg_rub: number; max_rub: number }
+function marketView(b: CompanyBandOut): MarketView | null {
+  return (b.market as MarketView | null) ?? null
+}
 
 const props = defineProps<{ positionId: number }>()
 
@@ -183,11 +216,11 @@ const pageLabel = usePageLabel()
 const position = ref<PositionOut | null>(null)
 const loading = ref(false)
 const failed = ref(false)
-const bands = ref<AmtBandOut[]>([])
+const bands = ref<CompanyBandOut[]>([])
 const bandsLoading = ref(false)
 /** справочник должностей АМТ: id по коду ставки — для перекрёстной ссылки */
 const amtCodes = ref<AmtCodeOut[]>([])
-/** вилки — зарплатные данные (права эндпоинта /staff/amt/bands): право раньше списка */
+/** вилки — зарплатные данные (права эндпоинта /staff/company-bands): право раньше списка */
 const canSalary = computed(() =>
   auth.canAny('ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE'))
 /** коды АМТ читаются за кадровое чтение — без него сразу текст без запроса */
@@ -198,23 +231,25 @@ const canStaffRead = computed(() => auth.can('ROLE_R_STAFF'))
 const fGrade = ref<string | null>(null)
 const fKind = ref<SpecKind | null>(null)
 const fAmt = ref<string | null>(null)
+const fVs = ref<string | null>(null)
 const fText = ref('')
 const fWhen = ref<'now' | 'future' | null>(null)
 const gradeOptions = computed(() =>
   [...new Set(bands.value.map((b) => b.grade))].sort((a, b) => a.localeCompare(b)))
 const bandAmtOptions = computed(() =>
   [...new Set(bands.value.map((b) => b.amt_code).filter(Boolean))].sort((a, b) => a.localeCompare(b)))
-function matchesRest(b: AmtBandOut): boolean {
+function matchesRest(b: CompanyBandOut): boolean {
   const needle = fText.value.trim().toLowerCase()
   return (!fGrade.value || b.grade === fGrade.value)
     && (!fKind.value || b.spec_kind === fKind.value)
     && (!fAmt.value || b.amt_code === fAmt.value)
-    && (!needle || [b.spec, b.qualification].some((v) => (v || '').toLowerCase().includes(needle)))
+    && (!fVs.value || b.vs_market === fVs.value)
+    && (!needle || [b.spec, b.amt_code, b.qualification].some((v) => (v || '').toLowerCase().includes(needle)))
 }
 /** сегодня строкой 'YYYY-MM-DD' — как effective_from из API (день, без часовых поясов) */
 const TODAY = new Date().toLocaleDateString('sv-SE')
 /** ставка без даты вступает сразу; будущая — та, у которой дата позже сегодня */
-const isFuture = (b: AmtBandOut) => !!b.effective_from && b.effective_from > TODAY
+const isFuture = (b: CompanyBandOut) => !!b.effective_from && b.effective_from > TODAY
 const effectiveOptions = computed(() => {
   const rest = bands.value.filter(matchesRest)
   const future = rest.filter(isFuture).length
@@ -228,7 +263,7 @@ const bandRows = computed(() => bands.value.filter((b) => matchesRest(b)
   && (!fWhen.value || (fWhen.value === 'future') === isFuture(b))))
 
 const bandDialogVisible = ref(false)
-const editedBand = ref<AmtBandOut | null>(null)
+const editedBand = ref<CompanyBandOut | null>(null)
 
 /** id должности АМТ по коду; кода нет в справочнике или чтение недоступно — ссылки нет */
 function amtCodeId(code: string): number | null {
@@ -266,14 +301,14 @@ async function load() {
   }
 }
 
-/** ставки — по имени должности (их держит справочник АМТ); нет зарплатного права —
- *  запроса нет (иначе каждый вход в карточку давал бы 403-тост). catch — сбой сервера
- *  при имеющемся праве, не про допуск: текст уже в глобальном канале */
+/** наши ставки — по должности (id): их держит справочник должностей; нет зарплатного
+ *  права — запроса нет (иначе каждый вход в карточку давал бы 403-тост). catch —
+ *  сбой сервера при имеющемся праве, не про допуск: текст уже в глобальном канале */
 async function loadBands() {
   if (!position.value || !canSalary.value) return
   bandsLoading.value = true
   try {
-    bands.value = await amtApi.bands(position.value.name)
+    bands.value = await positionsApi.companyBands(position.value.id)
   } catch {
     bands.value = []
   } finally {
@@ -323,22 +358,23 @@ function openCreate() {
   bandDialogVisible.value = true
 }
 
-function openEdit(b: AmtBandOut) {
+function openEdit(b: CompanyBandOut) {
   editedBand.value = b
   bandDialogVisible.value = true
 }
 
-async function removeBand(b: AmtBandOut) {
+async function removeBand(b: CompanyBandOut) {
   const ok = await ask({
     header: 'Удалить ставку?',
-    message: `Ставка «${b.grade}»${b.spec ? ` (${b.spec})` : ''} должности «${b.position_name}»: `
-      + 'вилка и премия будут удалены. Действие необратимо.',
+    // объект подтверждения — «Что»: должность · грейд · специальность
+    message: `Что: ${b.position} · ${b.grade} · ${b.spec || 'специалист'}. `
+      + 'Наша вилка, премия и маппинг на АМТ будут удалены. Действие необратимо.',
     okLabel: 'Удалить',
     danger: true,
   })
   if (ok === null) return
   try {
-    await amtApi.removeBand(b.id)
+    await positionsApi.removeCompanyBand(b.id)
     toast.add({ severity: 'success', life: 4000, summary: 'Ставка удалена', detail: b.grade })
     await loadBands()
   } catch { /* ошибка показана глобальным каналом */ }
@@ -352,11 +388,12 @@ onMounted(load)
 .position-card h2 { font-size: 1.3rem; }
 .card-actions { display: flex; gap: 6px; }
 .ulink { color: var(--t-primary); text-decoration: none; }
-.ulink:hover { text-decoration: underline; }
+.ulink:hover { text-decoration: none; }
 .bands { width: 100%; }
 .bands .journal-head { align-items: flex-end; }
 .range { font-variant-numeric: tabular-nums; white-space: nowrap; display: block; }
 .avg { white-space: nowrap; }
+.spec-rest { margin-left: 6px; }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: 0.82rem; }
 </style>

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { SYSTEM_MENU, visibleGroups } from '../src/layouts/mainMenu'
+import { ADMIN_ZONE, SYSTEM_MENU, visibleColumn, visibleGroups } from '../src/layouts/mainMenu'
+import type { MainMenuGroup, MenuZone } from '../src/layouts/mainMenu'
 import { homeForAuth, trailFor } from '../src/layouts/breadcrumbs'
 import { MENU_GROUPS, SECTION_LABELS } from '../src/layouts/adminMenu'
 
 /**
  * Контракт единой навигации (change ui-rules-guard; Н6, заказчик 20.12: «я до любой
- * ссылки должен иметь возможность добраться из меню»): адреса крошек — адреса пунктов
- * меню, разделы админки — пункты меню, раскладка меню согласована с реестром разделов.
- * Живую сторону (подсветка, раскрытие группы) гонит e2e [G14]; здесь — дешёвый статический
- * слой, который ловит дрейф меню и троп раньше полного прогона.
+ * ссылки должен иметь возможность добраться из меню») и новых правил зон меню
+ * (Н7–Н9, заказчик 21.12: «Ты опять там нахерачивал какие-то админ двоеточие…
+ * Справочники это единая как бы часть системы настраиваемая… Моё ревью это вообще
+ * вот уже херота, которую нужно из меню как бы вытащить»). Живую сторону (подсветка,
+ * раскрытие группы, зона в колонке) гонит e2e [G14] и admin-routing.spec.ts; здесь —
+ * дешёвый статический слой, который ловит дрейф меню и троп раньше полного прогона.
  */
 
 const canAll = () => true
@@ -22,7 +25,8 @@ describe('меню и крошки — одно дерево (Н6)', () => {
   })
 
   it('разделы вне админ-блока — пункты меню (крошки /errors, /notifications не «подвисают»)', () => {
-    for (const path of ['/dashboard', '/staff', '/my-review', '/assessments', '/questionnaires',
+    for (const path of ['/dashboard', '/staff', '/assessments', '/questionnaires',
+                        '/self-reviews',
                         '/calibration', '/decisions', '/nominations', '/imports',
                         '/notifications', '/errors']) {
       expect(MENU_ADDRESSES.has(path), path).toBe(true)
@@ -46,9 +50,12 @@ describe('меню и крошки — одно дерево (Н6)', () => {
   })
 
   it('тропа любого известного адреса — только пункты меню (крошка-ссылка без адреса меню — нарушение Н6)', () => {
+    // /my-review в списке нет (Н9): страница живёт диплинками из заданий, её
+    // крошка-раздел — текущая страница без ссылки, в меню пункта у неё нет
     const routes = ['/staff/17', '/calibration/5', '/imports', '/imports/staff', '/imports/staff/12',
                     '/admin/positions', '/admin/positions/12', '/admin/cycle-launch/new',
-                    '/admin/schemas/7', '/admin/transitions-journal', '/errors', '/notifications']
+                    '/admin/schemas/7', '/admin/transitions-journal', '/errors', '/notifications',
+                    '/self-reviews']
     for (const path of routes) {
       const trail = trailFor(path, HOME, null)
       expect(trail.length, path).toBeGreaterThanOrEqual(2)
@@ -66,5 +73,78 @@ describe('меню и крошки — одно дерево (Н6)', () => {
     const limited = visibleGroups(() => false, true).flatMap((g) => g.items.map((i) => i.to))
     expect(limited.length).toBeGreaterThan(0)
     for (const to of limited) expect(MENU_ADDRESSES.has(to), to).toBe(true)
+  })
+})
+
+describe('зоны меню (Н7–Н9, заказчик 21.12)', () => {
+  it('[Н7] ни одна подпись группы не начинается с «Админ:» («Ты опять там нахерачивал какие-то админ двоеточие»)', () => {
+    const prefixed = SYSTEM_MENU.filter((g) => g.title.startsWith('Админ:'))
+    expect(prefixed.map((g) => g.title)).toEqual([])
+  })
+
+  it('[Н7] подпись-зона «Администрирование» — после последней функциональной группы, перед «Справочниками», без адреса', () => {
+    const column = visibleColumn(canAll)
+    const zones = column.filter((e): e is MenuZone => 'zone' in e)
+    expect(zones, 'зона в колонке одна').toHaveLength(1)
+    const zone = zones[0]!
+    expect(zone.title).toBe('Администрирование')
+    expect(zone.key).toBe(ADMIN_ZONE.key)
+    // у зоны нет адреса: она не пункт — «to» в модели отсутствует
+    expect(Object.keys(zone)).not.toContain('to')
+    // до зоны — функциональные группы плоского меню, после — админ-группы,
+    // первая из них — «Справочники» (Н8)
+    const zoneAt = column.indexOf(zone)
+    const flat = visibleGroups(canAll)
+    const before = column.slice(0, zoneAt).map((g) => (g as MainMenuGroup).title)
+    const after = column.slice(zoneAt + 1).map((g) => (g as MainMenuGroup).title)
+    expect(before).toEqual(flat.slice(0, before.length).map((g) => g.title))
+    expect(after).toEqual(flat.slice(before.length).map((g) => g.title))
+    expect(after[0]).toBe('Справочники')
+  })
+
+  it('[Н7] у сотрудника без админ-прав зоны нет; «Журнал ошибок» — в группе «Обзор»; у админа «Журналы и аудит» без журнала ошибок', () => {
+    // журнал ошибок — функционал (Н7): рядовой сотрудник админ-зоны не видит,
+    // страница /errors доступна всем вошедшим из «Обзора»
+    const employee = visibleColumn((p) => p === 'ROLE_R_DASHBOARD')
+    expect(employee.some((e) => 'zone' in e), 'зоны без админ-групп нет').toBe(false)
+    expect(employee.map((e) => (e as MainMenuGroup).title)).toContain('Обзор')
+    const overview = employee.find((g) => (g as MainMenuGroup).title === 'Обзор') as MainMenuGroup
+    expect(overview.items.map((i) => i.to)).toContain('/errors')
+    const admin = visibleColumn(canAll)
+    const journals = admin.find((e) => (e as MainMenuGroup).title === 'Журналы и аудит') as MainMenuGroup
+    expect(journals.items.map((i) => i.to))
+      .toEqual(['/admin/activity', '/admin/audit', '/admin/transitions-journal'])
+  })
+
+  it('[Н8] «Справочники» — одна группа зоны администрирования («Справочника они относятся не только к компетенции»)', () => {
+    const holders = SYSTEM_MENU.filter((g) =>
+      g.items.some((i) => ['/admin/dictionaries', '/admin/positions', '/admin/amt'].includes(i.to)))
+    expect(holders.map((g) => g.title)).toEqual(['Справочники'])
+    expect(holders[0]!.items.map((i) => i.to))
+      .toEqual(['/admin/dictionaries', '/admin/positions', '/admin/amt'])
+  })
+
+  it('[Н9] «Моё ревью» — не пункт меню; «Оценки» на месте («нужно моё ревью убрать из админки… вход — задание»)', () => {
+    expect(MENU_ADDRESSES.has('/my-review')).toBe(false)
+    expect(MENU_ADDRESSES.has('/assessments')).toBe(true)
+  })
+
+  it('[Н9] homeForAuth без права на дашборд — хаб заданий «Оценки», не «Моё ревью»', () => {
+    expect(homeForAuth(() => false)).toBe('/assessments')
+    expect(homeForAuth((p) => p === 'ROLE_R_DASHBOARD')).toBe('/dashboard')
+  })
+
+  it('[SR] «Анкеты цикла» — пункт группы «Цикл ревью» (change self-review-acceptance): держателю права и руководителю с подчинёнными, рядовому сотруднику скрыт', () => {
+    const item = SYSTEM_MENU.find((g) => g.key === 'cycle')!.items.find((i) => i.to === '/self-reviews')
+    expect(item, 'пункт в функциональной группе «Цикл ревью»').toBeTruthy()
+    expect(item!.label).toBe('Анкеты цикла')
+    const flatWith = (can: (p: string) => boolean, hasSubordinates: boolean) =>
+      visibleGroups(can, hasSubordinates).flatMap((g) => g.items.map((i) => i.to))
+    // держатель права — виден
+    expect(flatWith((p) => p === 'ROLE_R_SELF_REVIEWS', false)).toContain('/self-reviews')
+    // руководитель с подчинёнными без права — виден (срез анкет делает сервер)
+    expect(flatWith(() => false, true)).toContain('/self-reviews')
+    // без права и без подчинённых — скрыт (право раньше списка)
+    expect(flatWith(() => false, false)).not.toContain('/self-reviews')
   })
 })

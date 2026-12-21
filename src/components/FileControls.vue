@@ -7,6 +7,12 @@
     <Button v-if="template" :icon="`pi pi-${templateIcon}`" :label="template" size="small"
             severity="secondary" v-tooltip.top="templateTip" :loading="loading"
             :data-testid="templateTestid" @click="emit('template')" />
+    <!-- «Шаблон с данными» (заказчик 21.12: «скачать предзаполненную информацию, чтобы я
+         шаблон уже мог скачать и посмотреть, как туда ложится эта инфа») — тем, у кого
+         есть право на выгрузку этих данных; подпись решает страница -->
+    <Button v-if="filledLabel" icon="pi pi-file-export" :label="filledLabel" size="small"
+            severity="secondary" v-tooltip.top="filledTip" :loading="loading"
+            :data-testid="filledTestid" @click="emit('filled')" />
     <FileUpload ref="upload" mode="basic" custom-upload choose-icon="pi pi-upload"
                 :choose-label="uploadLabel" :accept="accept" :disabled="disabled"
                 :choose-button-props="{ size: 'small' }" :data-testid="uploadTestid"
@@ -35,6 +41,10 @@ const props = withDefaults(defineProps<{
   templateIcon?: 'download' | 'file-export'
   templateTip?: string
   templateTestid?: string
+  /** подпись кнопки «Шаблон с данными»; нет — кнопки нет */
+  filledLabel?: string | null
+  filledTip?: string
+  filledTestid?: string
   uploadLabel: string
   accept?: string
   /** файл не обрабатывается сразу — до обработки нужны другие параметры (показывается имя файла) */
@@ -44,9 +54,11 @@ const props = withDefaults(defineProps<{
   uploadTestid?: string
 }>(), {
   template: null, templateIcon: 'download', templateTip: '', templateTestid: undefined,
+  filledLabel: null, filledTip: '', filledTestid: undefined,
   accept: undefined, hold: false, loading: false, disabled: false, uploadTestid: undefined,
 })
-const emit = defineEmits<{ (e: 'template'): void; (e: 'select', file: File): void; (e: 'clear'): void }>()
+const emit = defineEmits<{ (e: 'template'): void; (e: 'filled'): void
+  (e: 'select', file: File): void; (e: 'clear'): void }>()
 
 /** clear() — метод экземпляра FileUpload (defineExpose), в типе компонента его нет */
 type FileUploadExposes = { clear: () => void }

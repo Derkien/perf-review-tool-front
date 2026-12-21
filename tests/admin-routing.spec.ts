@@ -250,25 +250,29 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
   const section = (w: ReturnType<typeof mountLayout>, label: string) =>
     w.findAll('[role="treeitem"]').find((li) => li.attributes('aria-label') === label)!
 
-  it('одна колонка на всю систему: рабочий поток и админ-блок в одном меню, без админ-зоны; клик по разделу ведёт на его адрес', async () => {
+  it('одна колонка, две зоны (Н7): функционал, подпись «Администрирование», админ-группы; клик по разделу ведёт на его адрес', async () => {
     const w = mountLayout(ALL_PERMS)
     await settle()
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text())).toEqual([
-      'Обзор', 'Моя оценка', 'Решения руководителя', 'Организация', 'Данные и импорт',
-      'Уведомления', 'Админ: цикл', 'Админ: компетенции', 'Админ: ассесменты',
-      'Админ: процессы', 'Админ: организация', 'Админ: доступ', 'Журналы и аудит'])
+      'Обзор', 'Оценки', 'Решения руководителя', 'Цикл ревью', 'Компетенции', 'Ассесменты',
+      'Импорт данных', 'Организация', 'Уведомления',
+      'Администрирование',
+      'Справочники', 'Организационная структура', 'Доступ', 'Журналы и аудит', 'Процессы'])
     // один раздел — одна информация (заказчик 20.12): журналы, пакеты (единый
     // «Импорт данных»), решения, реестр и каталог уведомлений — отдельные пункты
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).toEqual([
-      'Дашборд цикла', 'Моё ревью', 'Оценки', 'Анкеты ассесментов', 'Калибровки',
-      'Решения и бюджет', 'Номинации', 'Сотрудники', 'Импорт данных', 'Решения по событиям',
+      'Дашборд цикла', 'Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Калибровки',
+      'Решения и бюджет', 'Номинации', 'Запуски циклов', 'Настройки цикла', 'Правила повышений',
+      // реестр «Анкеты цикла» (change self-review-acceptance) — пункт группы «Цикл ревью»
+      'Анкеты цикла',
+      'Матрицы компетенций', 'Типы компетенций', 'Покрытие схем', 'Оценивающие',
+      'Запуски', 'Ассесмент-сессии', 'Задания', 'Импорт данных', 'Решения по событиям',
+      'Сотрудники',
       'Уведомления', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки',
-      'Запуски циклов', 'Настройки цикла', 'Правила повышений',
-      'Матрицы компетенций', 'Типы компетенций', 'Справочники', 'Покрытие схем', 'Оценивающие',
-      'Запуски', 'Ассесмент-сессии', 'Задания', 'Схемы переходов',
-      'Схема оргструктуры', 'Подразделения', 'Должности', 'Должности АМТ',
-      'Пользователи и роли', 'Права доступа',
-      'Действия пользователей', 'Аудит изменений', 'Журнал переходов', 'Журнал ошибок'])
+      'Справочники', 'Должности', 'Должности АМТ',
+      'Схема оргструктуры', 'Подразделения', 'Пользователи и роли', 'Права доступа',
+      'Действия пользователей', 'Аудит изменений', 'Журнал переходов',
+      'Схемы переходов'])
     // пункта «Админ» и кнопки «← На дашборд» нет (заказчик 20.12: «сделай просто выведи
     // все слева разделы»)
     expect(w.findAll('a').some((a) => a.text() === 'Админ')).toBe(false)
@@ -276,6 +280,30 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
     await section(w, 'Справочники').find('.p-panelmenu-item-content').trigger('click')
     await settle()
     expect(pushMock).toHaveBeenCalledWith('/admin/dictionaries')
+  })
+
+  it('[Н7] подпись-зона «Администрирование» — не кнопка и не пункт: disabled, без адреса и команды', async () => {
+    const w = mountLayout(ALL_PERMS)
+    await settle()
+    // зона — панель PanelMenu с классом menu-zone, подпись без ссылки-адреса
+    const zone = w.find('.p-panelmenu-panel.menu-zone')
+    expect(zone.exists()).toBe(true)
+    const header = zone.find('.p-panelmenu-header')
+    expect(header.attributes('aria-label')).toBe('Администрирование')
+    expect(header.attributes('aria-disabled')).toBe('true')
+    // адреса нет: «ссылка» зоны — пустой href (PanelMenu рендерит a без href)
+    const link = zone.find('.p-panelmenu-header-link')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toBeUndefined()
+    // клик по зоне ничего не делает: ни навигации, ни раскрытия
+    const expandedBefore = Object.keys(w.findComponent({ name: 'PanelMenu' }).props('expandedKeys') ?? {})
+    await header.trigger('click')
+    await settle()
+    expect(pushMock).not.toHaveBeenCalledWith(expect.stringContaining('/admin'))
+    expect(Object.keys(w.findComponent({ name: 'PanelMenu' }).props('expandedKeys') ?? {}))
+      .toEqual(expandedBefore)
+    // зона — не пункт: в списке пунктов её нет (не участвует в подсчёте пунктов)
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).not.toContain('Администрирование')
   })
 
   it('счётчики пунктов — значком на пункте (задания, нерешённые вопросы реестра)', async () => {
@@ -310,12 +338,15 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
   it('меню по правам: без права пункта нет, группа без доступных пунктов скрыта', async () => {
     const w = mountLayout(['ROLE_R_STAFF'])
     await settle()
+    // админ-групп без прав нет — подписи-зоны «Администрирование» тоже нет (Н7);
+    // «Журнал ошибок» — функциональный пункт группы «Обзор», всем вошедшим
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
-      .toEqual(['Обзор', 'Моя оценка', 'Организация', 'Уведомления', 'Журналы и аудит'])
-    // «Анкеты ассесментов» — обзор руководителя: у пользователя теста есть подчинённые;
-    // «Уведомления» и «Журнал ошибок» — свои, всем вошедшим
+      .toEqual(['Обзор', 'Оценки', 'Цикл ревью', 'Организация', 'Уведомления'])
+    // «Анкеты ассесментов» и «Анкеты цикла» (change self-review-acceptance) — обзоры
+    // руководителя: у пользователя теста есть подчинённые; «Уведомления» — свой пункт
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
-      .toEqual(['Моё ревью', 'Оценки', 'Анкеты ассесментов', 'Сотрудники', 'Уведомления', 'Журнал ошибок'])
+      .toEqual(['Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Анкеты цикла',
+        'Сотрудники', 'Уведомления'])
   })
 
   it('«Схема оргструктуры» и «Подразделения» — за правом настроек: без права пунктов в меню нет', async () => {
@@ -386,10 +417,10 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
     // активная группа («Обзор» — дашборд) раскрыта сразу, остальные свёрнуты
     expect(section(w, 'Дашборд цикла').isVisible()).toBe(true)
     expect(section(w, 'Запуски').isVisible()).toBe(false)
-    await header(w, 'Админ: ассесменты').trigger('click')
+    await header(w, 'Ассесменты').trigger('click')
     await settle()
     expect(section(w, 'Запуски').isVisible()).toBe(true)
-    await header(w, 'Админ: ассесменты').trigger('click')
+    await header(w, 'Ассесменты').trigger('click')
     await settle()
     expect(section(w, 'Запуски').isVisible()).toBe(false)
   })
@@ -400,7 +431,7 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
     const w = mountLayout(['ROLE_U_SETTINGS'])  // нет матриц, журналов и права лога доставки
     await settle()
     const titles = w.findAll('.p-panelmenu-header-label').map((t) => t.text())
-    expect(titles).not.toContain('Админ: компетенции')
+    expect(titles).not.toContain('Компетенции')
     expect(w.findAll('.p-panelmenu-item.is-current').map((t) => t.text())).toEqual(['Права доступа'])
     expect(section(w, 'Права доступа').isVisible()).toBe(true)
   })

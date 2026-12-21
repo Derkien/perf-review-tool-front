@@ -1,5 +1,8 @@
 <template>
-  <div ref="el" :style="{ width: width, height: height }" />
+  <!-- contain: inline-size: холст ECharts получает инлайн px-ширину и без этого
+       вкладывает её в min-content предков — трек 1fr/flex растёт при расширении окна
+       и не сжимается назад (ResizeObserver молчит), блоки пакета «залипают» -->
+  <div ref="el" :style="{ width: width, height: height, contain: 'inline-size' }" />
 </template>
 
 <script setup lang="ts">

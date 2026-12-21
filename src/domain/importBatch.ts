@@ -11,7 +11,7 @@ export type ImportStatus = 'draft' | 'applied' | 'failed' | 'expired'
 export type ImportStep = 'check' | 'settings' | 'review' | 'result' | 'closed'
 
 /** настройки ступени «Настройки» — хранятся на пакете (мастер продолжается с того же
- *  места); состав — по направлению импорта */
+ *  места); состав — по типу импорта */
 export type ImportSettings = { deactivate_missing?: boolean; cycle_name?: string; force?: boolean }
 
 /** Пакет импорта — запись истории (change external-hr-events, импорт как quality gate) */
@@ -114,7 +114,7 @@ export type HistoryChanges = {
   rows: { employee_id: number; fio: string; fields: string[] }[]
 }
 
-/** перечень предстоящих действий — своя модель у каждого направления (Н.2) */
+/** перечень предстоящих действий — своя модель у каждого типа импорта (Н.2) */
 export type ImportChangesPayload =
   | ImportChanges
   | SchemaChanges
@@ -147,17 +147,17 @@ export type ImportDraft = ImportBatchRow & {
     unit_heads: UnitHeadsPreview | null
     hr_events: HrEvents | null
   } | null
-  /** перечень предстоящих действий — как в ответе загрузки; своя модель у направления */
+  /** перечень предстоящих действий — как в ответе загрузки; своя модель у типа импорта */
   changes: ImportChangesPayload | null
   hr_events: HrEvents | null
 }
 
-/** направление импорта (страница «Импорт данных»): что загружает и меняет, число
+/** тип импорта (страница «Импорт данных»): что загружает и меняет, число
  *  черновиков в работе и последний пакет */
 export type ImportDirection = {
   type: string
   title: string
-  /** у направления есть шаблон системы для скачивания */
+  /** у типа есть шаблон системы для скачивания */
   template: boolean
   loads: string
   changes: string
@@ -212,7 +212,7 @@ export function draftVerdict(draft: ImportDraft): { severity: 'success' | 'warn'
   if (draft.status === 'failed') return { severity: 'error', text: '' }
   if (draft.status === 'expired') {
     return { severity: 'warn', text: 'Срок черновика истёк — применить его нельзя. '
-      + 'Загрузите файл заново на странице направления: настройки черновика перенесутся.' }
+      + 'Загрузите файл заново в «Импорте данных»: настройки черновика перенесутся.' }
   }
   if (!draft.rows_total) {
     return { severity: 'error', text: 'В файле нет строк для загрузки — проверьте, что выбран нужный файл и лист.' }

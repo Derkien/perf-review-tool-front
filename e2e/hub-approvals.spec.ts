@@ -52,7 +52,11 @@ test.describe('Хаб «Оценки»: утверждение из хаба (23
     const row = hub.approvalRow('Бэкендов')
     await expect(row).toBeVisible()
     await expect(row).toContainText(`сессия #${sessionId}`)
-    await expect(hub.table.getByRole('row').filter({ hasText: 'Бэкендов' })).toHaveCount(1)
+    // строк заданий по Бэкендову — одна; анкета подчинённого (change
+    // self-review-acceptance: руководитель с подчинёнными видит её в этом же разделе)
+    // в счёт не входит
+    await expect(hub.table.getByRole('row').filter({ hasText: 'Бэкендов' })
+      .filter({ hasNotText: 'Анкета сотрудника' })).toHaveCount(1)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/02-approval-queue.png', fullPage: true })
 
     // вернуть на доработку: самооценку и soft (hard остаётся подтверждённой)

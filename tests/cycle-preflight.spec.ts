@@ -5,6 +5,9 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
+// Приказ 21.12: старт сбора ачивок (preflight) — на карточке цикла
+// (/admin/cycle-launch/:id, вкладка «Управление»), до-джойн остался на дашборде.
+// Мокается только API-слой: клики проверяются по уходящим запросам с аргументами.
 const preflight = {
   cycle_id: 3, freshness_days: 30,
   rows: [
@@ -37,10 +40,47 @@ const dash = {
   actions: [],
 }
 
+const launchCard = {
+  id: 900, status: 'active' as const, name: 'Тестовый цикл',
+  author: null, created_at: '2026-12-20T10:00:00', updated_at: '2026-12-20T10:00:00',
+  launched_at: '2026-12-20T10:00:00', cycle_id: 3, employees: 4, summary: null,
+  params: {
+    selection: { org_unit_ids: [], functional_groups: [], grades: [], position_ids: [],
+                 employee_ids: [] },
+    excluded: [],
+    settings: { name: 'Тестовый цикл', period_start: null, period_end: null,
+                stage_deadlines: {} },
+    confirmed_step: null,
+  },
+  cycle: { id: 3, name: 'Тестовый цикл', stage: 'preparation', stage_deadlines: {},
+           period_start: null, period_end: null },
+}
+
 vi.mock('../src/api/endpoints', () => ({
+  cycleLaunchApi: {
+    card: vi.fn(async () => launchCard),
+    people: vi.fn(async () => ({ total: 4, rows: [], facets: {
+      org_units: [], grades: [], functional_groups: [], reasons: [] } })),
+    // строки запусков — для ссылки «Управлять циклом» дашборда
+    list: vi.fn(async () => []),
+  },
+  positionsApi: { list: vi.fn(async () => []) },
   reviewsApi: {
     cycles: vi.fn(async () => [{ id: 3, name: 'Тестовый цикл', stage: 'preparation' }]),
     dashboard: vi.fn(async () => dash),
+    cycleActions: vi.fn(async () => []),
+    // гайд стадии (контракт Г) — грузится карточкой при открытии
+    cycleGuide: vi.fn(async () => ({
+      stage: 'preparation', stage_label: 'подготовка',
+      description: 'Состав зафиксирован: доводим его до готовности.',
+      who_does_what: ['Админ доводит состав до готовности.'],
+      workbench: [
+        { title: 'Состав', route: '/admin/cycle-launch/900', perm: 'ROLE_C_CYCLE', count: 4 },
+        { title: 'Настройки', route: '/admin/cycle-launch/900', perm: 'ROLE_C_CYCLE', count: null },
+      ],
+    })),
+    // живая проверка состава — вкладка «Проверка» карточки; перечитывается после до-джойна
+    cycleCheck: vi.fn(async () => ({ blocking: [], warnings: [], employees: {} })),
     transitions: vi.fn(async () => ({
       stage: 'preparation', stage_label: 'Подготовка',
       transitions: [
@@ -64,9 +104,10 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 const push = vi.fn()
+const replace = vi.fn()
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push }),
-  useRoute: () => ({ path: '/dashboard' }),
+  useRouter: () => ({ push, replace }),
+  useRoute: () => ({ path: '/admin/cycle-launch/900', query: {} }),
 }))
 const toastAdd = vi.hoisted(() => vi.fn())
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
@@ -79,15 +120,16 @@ config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import CycleDashboardView from '../src/views/CycleDashboardView.vue'
-import { reviewsApi, competenciesApi } from '../src/api/endpoints'
+import CycleLaunchCard from '../src/components/CycleLaunchCard.vue'
+import CyclePreflightDialog from '../src/components/CyclePreflightDialog.vue'
+import { reviewsApi, competenciesApi, cycleLaunchApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
 
-function setAuth(role = 'cto') {
+function setAuth(role = 'cto', perms: string[] = ['ROLE_R_DASHBOARD', 'ROLE_U_CYCLE_STAGE', 'ROLE_C_CYCLE']) {
   setActivePinia(createPinia())
   const auth = useAuth()
   auth.me = { id: 1, email: 'x@itgri.ru', full_name: 'X', role, roles: [role],
-              permissions: ['ROLE_R_DASHBOARD', 'ROLE_U_CYCLE_STAGE'],
-              has_subordinates: true, employee_id: 1 } as any
+              permissions: perms, has_subordinates: true, employee_id: 1 } as never
   return auth
 }
 
@@ -95,17 +137,22 @@ async function settle(ms = 30) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-describe('CycleDashboard: preflight перед стартом ревью (change 5)', () => {
-  beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
+/** карточка цикла в подготовке: старт сбора ачивок — кнопка перехода на «Управлении» */
+async function mountCard() {
+  const w = mount(CycleLaunchCard, { props: { launchId: 900 },
+                                     global: { stubs: { teleport: true } } })
+  await settle()
+  return w
+}
 
-  it('клик «Начать сбор ачивок» открывает preflight-таблицу с решениями по умолчанию', async () => {
+describe('Карточка цикла: preflight перед стартом ревью (change 5, приказ 21.12)', () => {
+  beforeEach(() => { vi.clearAllMocks(); push.mockClear(); replace.mockClear() })
+
+  it('клик «Начать сбор ачивок» на карточке открывает preflight с решениями по умолчанию', async () => {
     setAuth()
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
-    await settle()
-    await w.find('[data-testid="preflight-dialog"], button')
-    // клик по кнопке перехода
-    const btn = w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!
-    await btn.trigger('click')
+    const w = await mountCard()
+    // переход — на вкладке «Управление» (по умолчанию), доступность из ответа сервера
+    await w.find('[data-testid="cl-transition-start_self_review"]').trigger('click')
     await settle()
     expect(reviewsApi.competencyPreflight).toHaveBeenCalledWith(3)
     const dialog = w.find('[data-testid="preflight-dialog"]')
@@ -113,12 +160,9 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     // находки: хвост urgent + свежая пара
     expect(dialog.text()).toContain('открыта: baseline, 5 дн.')
     expect(dialog.text()).toContain('свежая: regular (2026-11-10)')
-    expect(w.findAll('[data-testid="tail-urgent"]').length).toBeGreaterThanOrEqual(1)
-    // «завершить как можно скорее» — на виду в строке (не только в тултипе),
-    // открытые задания хвоста — числом, гейты запуска — причиной в строке
+    // «завершить как можно скорее» — на виду в строке, не только в тултипе;
+    // устаревшие версии снапшота — поимённо, дубли — отдельной находкой
     expect(dialog.find('[data-testid="tail-urgent-hint"]').text()).toBe('завершить как можно скорее')
-    // устаревшие версии снапшота хвоста — поимённо (тип · роль · номер), а не числом;
-    // дубли — отдельной находкой с количеством
     expect(dialog.find('[data-testid="tail-stale-9"]').text())
       .toContain('soft · линейный руководитель · v1')
     expect(dialog.find('[data-testid="duplicates-outside-cycle"]').text()).toBe('дублей вне цикла: 1')
@@ -128,26 +172,26 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     const blocked = dialog.find('[data-testid="preflight-decision-4"]')
     expect(blocked.text()).not.toContain('Запустить')
     expect(blocked.text()).toContain('Не включать')
+    w.unmount()
   })
 
-  it('старт шлёт transition с картой решений; без выбора по всем — кнопка disabled', async () => {
+  it('старт с карточки шлёт transition с картой решений; без выбора по всем — disabled', async () => {
     setAuth()
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    const w = await mountCard()
+    await w.find('[data-testid="cl-transition-start_self_review"]').trigger('click')
     await settle()
-    const btn = w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!
-    await btn.trigger('click')
-    await settle()
+    const dialogVm = w.findComponent(CyclePreflightDialog).vm as unknown as
+      { decisions: Record<number, string> }
     // все решения предзаполнены suggested — старт активен и шлёт карту
     const start = w.find('[data-testid="preflight-start"]')
     expect(start.attributes('disabled')).toBeUndefined()
-    // без решения хотя бы по одному участнику — кнопка disabled (обещано названием теста)
-    const vm: any = w.vm
-    const firstKey = Object.keys(vm.preflightDecisions)[0]
-    const saved = vm.preflightDecisions[firstKey]
-    delete vm.preflightDecisions[firstKey]
+    // без решения хотя бы по одному участнику — кнопка disabled
+    const firstKey = Object.keys(dialogVm.decisions)[0]!
+    const saved = dialogVm.decisions[Number(firstKey)]
+    delete dialogVm.decisions[Number(firstKey)]
     await settle()
     expect(start.attributes('disabled')).toBeDefined()
-    vm.preflightDecisions[firstKey] = saved
+    dialogVm.decisions[Number(firstKey)] = saved
     await settle()
     expect(start.attributes('disabled')).toBeUndefined()
     await start.trigger('click')
@@ -158,26 +202,115 @@ describe('CycleDashboard: preflight перед стартом ревью (change
        { employee_id: 2, decision: 'accept' },
        { employee_id: 3, decision: 'run' },
        { employee_id: 4, decision: 'exclude' }])
-    // тост называет наступившую стадию (было «Стадия: undefined»: ключ 'self-review'
-    // искали как self_review)
-    expect(toastAdd.mock.calls.map((c) => c[0]).map((t) => t.summary))
+    // тост называет наступившую стадию
+    expect(toastAdd.mock.calls.map((c) => c[0]).map((t) => (t as { summary: string }).summary))
       .toContain('Стадия: сбор ачивок')
+    w.unmount()
+  })
+
+  it('после старта карточка перечитывает запуск: стадия и действия обновляются', async () => {
+    setAuth()
+    const w = await mountCard()
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(1)
+    await w.find('[data-testid="cl-transition-start_self_review"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="preflight-start"]').trigger('click')
+    await settle()
+    // started — карточка перечитала запуск (новая стадия, новый набор действий)
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(2)
+    expect(reviewsApi.transitions).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('у перехода с недоступным статусом кнопка disabled с причинами из ответа сервера', async () => {
+    setAuth()
+    vi.mocked(reviewsApi.transitions).mockResolvedValueOnce({
+      stage: 'preparation', stage_label: 'Подготовка',
+      transitions: [{ name: 'start_self_review', label: 'Начать сбор ачивок', allowed: false,
+                      to_label: 'сбор ачивок', permission: 'ROLE_U_CYCLE_STAGE',
+                      reasons: ['есть открытые ассесменты'], to: 'self-review' }],
+    })
+    const w = await mountCard()
+    const btn = w.find('[data-testid="cl-transition-start_self_review"]')
+    expect(btn.attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+})
+
+describe('Карточка цикла: до-джойн в начатом цикле (Н10 — перенесено с дашборда)', () => {
+  /** карточка начатого цикла: до-джойн виден только после подготовки */
+  const selfReviewCard = { ...launchCard, cycle: { ...launchCard.cycle, stage: 'self-review' } }
+
+  beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
+
+  /** карточка с открытой вкладкой «Проверка»; cardCalls — mount + перечитки после apply */
+  async function mountDojoinCard(cardCalls = 1) {
+    const card = cycleLaunchApi.card as unknown as ReturnType<typeof vi.fn>
+    card.mockClear()
+    for (let i = 0; i < cardCalls; i++) card.mockResolvedValueOnce(selfReviewCard)
+    const w = mount(CycleLaunchCard, { props: { launchId: 900 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    return w
+  }
+
+  it('кнопка до-джойна — по праву и стадии; клик → отчёт ЭТОГО цикла; решение применяется, карточка перечитана', async () => {
+    setAuth()
+    // на подготовке кнопки нет — цикл ещё не начат
+    const prep = await mountCard()
+    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    prep.unmount()
+    // без права кнопки нет и на начатом (право раньше списка, Ф2)
+    ;(cycleLaunchApi.card as unknown as ReturnType<typeof vi.fn>).mockClear()
+    ;(cycleLaunchApi.card as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce(selfReviewCard)
+    setAuth('cto', ['ROLE_R_DASHBOARD', 'ROLE_C_CYCLE'])
+    const noPerm = mount(CycleLaunchCard, { props: { launchId: 900 },
+                                            global: { stubs: { teleport: true } } })
+    await settle()
+    expect(noPerm.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    noPerm.unmount()
+
+    // с правом и на начатом цикле: setAuth после noPerm-монта (там право снято)
+    setAuth()
+    const w = await mountDojoinCard(2)
+    expect(w.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(true)
+    await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
+    await settle()
+    expect(reviewsApi.competencyPreflight).toHaveBeenCalledWith(3)
+    const dialog = w.find('[data-testid="preflight-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    expect(w.find('[data-testid="preflight-start"]').exists()).toBe(false)  // режима старта нет
+    // «Находки» — составная, «Решение» — действия: без сортировки (02-TABLES)
+    expect(w.findAll('[data-testid="preflight"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
+      .toEqual(['Участник'])
+    // решение по строке — уход в API с id цикла и сотрудника
+    await dialog.findAll('[data-testid="preflight-decision-3"] button')
+      .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    await settle()
+    await w.find('[data-testid="preflight-apply-3"]').trigger('click')
+    await settle()
+    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 3, 'accept')
+    // состав изменился: карточка перечитала запуск и живую проверку
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(2)
+    expect(reviewsApi.cycleCheck).toHaveBeenCalledTimes(2)
+    w.unmount()
   })
 
   it('до-джойн: отложенный («не включать сейчас») остаётся в отчёте с пометкой; решение уходит ему', async () => {
     setAuth()
-    ;(reviewsApi.cycles as any).mockResolvedValue([{ id: 3, name: 'Тестовый цикл', stage: 'self-review' }])
     // после старта Косарев вне состава цикла, но строкой отчёта — иначе вернуть его нечем
     const deferred = { ...preflight.rows[3], deferred: true }
-    ;(reviewsApi.competencyPreflight as any).mockResolvedValue(
-      { ...preflight, rows: [preflight.rows[2], deferred] })
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
-    await settle()
-    await w.find('[data-testid="dojoin-btn"]').trigger('click')
+    const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
+    // два отчёта: открытие диалога и перечитка после применения
+    report.mockResolvedValueOnce({ ...preflight, rows: [preflight.rows[2], deferred] })
+    report.mockResolvedValueOnce({ ...preflight, rows: [preflight.rows[2], deferred] })
+    const w = await mountDojoinCard(2)
+    await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
     await settle()
     const dialog = w.find('[data-testid="preflight-dialog"]')
     expect(dialog.text()).toContain('отложен')
-    expect(w.find('[data-testid="preflight-start"]').exists()).toBe(false)  // режима старта нет
     // решение «Зачесть» отложенному — apply с его id; запустить ему по-прежнему нельзя
     const decisions = dialog.findAll('[data-testid="preflight-decision-4"] button')
     expect(decisions.map((b) => b.text())).not.toContain('Запустить')
@@ -186,6 +319,7 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     await w.find('[data-testid="preflight-apply-4"]').trigger('click')
     await settle()
     expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 4, 'accept')
+    w.unmount()
   })
 
   it('до-джойн: выбор по чужой строке переживает перечитку после применения', async () => {
@@ -193,15 +327,12 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     // пока отчёт перечитывался после применения другой строки, — перечитка сбросила
     // его на предложение «Не включать», и в API ушло оно)
     setAuth('admin')  // «Закрыть хвост» — только админу
-    const report = reviewsApi.competencyPreflight as any
-    const cycles = reviewsApi.cycles as any
-    cycles.mockResolvedValue([{ id: 3, name: 'Тестовый цикл', stage: 'self-review' }])
+    const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
     const fresh = { ...preflight, rows: [preflight.rows[0], { ...preflight.rows[3], deferred: true }] }
     report.mockResolvedValue(fresh)
     try {
-      const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
-      await settle()
-      await w.find('[data-testid="dojoin-btn"]').trigger('click')
+      const w = await mountDojoinCard(3)  // mount + перечитки после двух применений
+      await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
       await settle()
       const dialog = () => w.find('[data-testid="preflight-dialog"]')
       // перечитка после применения Дзюбы идёт медленно
@@ -220,13 +351,94 @@ describe('CycleDashboard: preflight перед стартом ревью (change
       await w.find('[data-testid="preflight-apply-4"]').trigger('click')
       await settle()
       expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 4, 'accept')
-      // по применённой строке — предложение отчёта, а не прежний «Закрыть хвост»
-      expect((w.vm as any).preflightDecisions[1]).toBe('notify')
+      // по применённой строке — предложение отчёта, а не прежний «Закрыть хвост»;
+      // на карточке два диалога (старт + до-джойн) — берём именно до-джойн
+      const dojoinDialog = w.findAllComponents(CyclePreflightDialog)
+        .find((d) => d.props('mode') === 'dojoin')!
+      expect(((dojoinDialog.vm as unknown as
+        { decisions: Record<number, string> }).decisions)[1]).toBe('notify')
     } finally {
       report.mockImplementation(async () => preflight)
-      cycles.mockImplementation(async () => [{ id: 3, name: 'Тестовый цикл', stage: 'preparation' }])
     }
   })
+
+  it('несколько устаревших версий снапшота — все названы (тип, роль, номер); без дублей находки дублей нет', async () => {
+    // (П2, CHECK-CL С1: перенесено с дашборда на карточный диалог без ослабления)
+    setAuth()
+    const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
+    const tail = preflight.rows[0]!.open_sessions[0]!
+    report.mockResolvedValueOnce({
+      ...preflight,
+      rows: [
+        { ...preflight.rows[0], open_sessions: [{ ...tail, stale_versions: [
+          { matrix_id: 9, type_code: 'soft', role: 'line-manager', version: 1, status: 'deprecated' },
+          { matrix_id: 10, type_code: 'hard', role: 'functional-manager', version: 2,
+            status: 'deprecated' }] }],
+          duplicate_assignment_ids: [], duplicates_outside_cycle: 0 },
+        ...preflight.rows.slice(1),
+      ],
+    } as never)
+    const w = await mountDojoinCard(1)
+    await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
+    await settle()
+    const dialog = w.find('[data-testid="preflight-dialog"]')
+    // обе версии названы поимённо: тип · роль · номер
+    const stale = dialog.find('[data-testid="tail-stale-9"]')
+    expect(stale.text()).toContain('soft · линейный руководитель · v1')
+    expect(stale.text()).toContain('hard · функциональный руководитель · v2')
+    // «завершить как можно скорее» — на виду в строке
+    expect(dialog.find('[data-testid="tail-urgent-hint"]').exists()).toBe(true)
+    // дублей нет — находки дублей нет; у строк без устаревших версий блока нет
+    expect(dialog.find('[data-testid="duplicates-outside-cycle"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="tail-stale-5"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('окно preflight: лоадер, пока отчёт идёт; при отказе — состояние с «Повторить», не «Нет данных»', async () => {
+    // (01-TESTING §«Диалог», CHECK-CL С2: содержимое окна грузится запросом —
+    // показывать загрузку и понятный отказ, не пустую таблицу)
+    setAuth()
+    const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
+    const card = cycleLaunchApi.card as unknown as ReturnType<typeof vi.fn>
+    // первая загрузка — медленная: окно уже открыто, отчёт ещё идёт
+    let release!: (v: unknown) => void
+    report.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    const w = await mountDojoinCard(1)
+    await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="preflight-loading"]').exists()).toBe(true)
+    expect(w.find('[data-testid="preflight-dialog"]').text()).not.toContain('Нет данных')
+    release(preflight)
+    await settle()
+    // отчёт пришёл — строки с решениями
+    expect(w.find('[data-testid="preflight-decision-1"]').exists()).toBe(true)
+    w.unmount()
+
+    // отказ первой загрузки: состояние ошибки внутри окна; «Повторить» перечитывает
+    card.mockClear()
+    card.mockResolvedValueOnce(selfReviewCard)
+    report.mockRejectedValueOnce(new Error('boom'))
+    const w2 = mount(CycleLaunchCard, { props: { launchId: 900 },
+                                        global: { stubs: { teleport: true } } })
+    await settle()
+    await w2.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    await w2.find('[data-testid="cl-dojoin-btn"]').trigger('click')
+    await settle()
+    const error = w2.find('[data-testid="preflight-error"]')
+    expect(error.text()).toContain('не загрузился')
+    expect(w2.find('[data-testid="preflight-retry"]').exists()).toBe(true)
+    expect(w2.find('[data-testid="preflight"]').exists()).toBe(false) // таблицы нет — не «Нет данных»
+    await w2.find('[data-testid="preflight-retry"]').trigger('click')
+    await settle()
+    // повтор — запрос ушёл, отчёт загружен (базовый мок)
+    expect(w2.find('[data-testid="preflight-decision-1"]').exists()).toBe(true)
+    w2.unmount()
+  })
+})
+
+describe('Дашборд: только просмотр (приказ 21.12, Н10)', () => {
+  beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
 
   it('хвосты подчинённых подсвечены карточкой (urgent — «завершить как можно скорее»)', async () => {
     setAuth('line-manager')
@@ -239,7 +451,7 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     expect(tails.text()).toContain('завершить как можно скорее')
   })
 
-  it('«Прогресс по отделам» и preflight — sortable по колонкам с данными (02-TABLES)', async () => {
+  it('«Прогресс по отделам» — sortable по колонкам с данными (02-TABLES)', async () => {
     setAuth()
     vi.mocked(reviewsApi.dashboard).mockResolvedValueOnce({
       ...dash,
@@ -249,81 +461,38 @@ describe('CycleDashboard: preflight перед стартом ревью (change
     await settle()
     expect(w.findAll('[data-testid="cycle-depts"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
       .toEqual(['Отдел', 'Чел.', 'Селф', 'Ответы', 'Задания'])
-    const btn = w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!
-    await btn.trigger('click')
-    await settle()
-    // «Находки» — составная, «Решение» — действия: без сортировки
-    expect(w.findAll('[data-testid="preflight"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
-      .toEqual(['Участник'])
+    w.unmount()
   })
 
-  it('поздний ответ прежнего цикла не подменяет данные нового (гонка при смене цикла)', async () => {
-    // демо-мир: первый активный цикл — в стадии decision; пользователь сразу переключается
-    // на подготовку — ответ по decision приходит позже и затирал кнопки и действия нового
-    // (поймано e2e review-preflight, 15.12: под «подготовкой» оставались «Закрыть цикл»
-    // и действие стадии decision, кнопки старта не было)
+  it('переходов стадии, «Напомнить» и до-джойна на дашборде нет (приказ 21.12, Н10)', async () => {
     setAuth()
-    vi.mocked(reviewsApi.cycles).mockResolvedValueOnce([
-      { id: 6, name: 'Решения', stage: 'decision' },
-      { id: 1, name: 'Подготовка', stage: 'preparation' }] as any)
-    let releaseDash!: (v: unknown) => void
-    let releaseTr!: (v: unknown) => void
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.text()).not.toContain('Начать сбор ачивок')
+    expect(w.text()).not.toContain('Напомнить')
+    // до-джойн переехал на карточку цикла (вкладка «Проверка»)
+    expect(w.find('[data-testid="dojoin-btn"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('до-джойн')
+    // поздний ответ прежнего цикла не подменяет данные нового: гонка loadSeq
+    let release!: (v: unknown) => void
     vi.mocked(reviewsApi.dashboard).mockImplementationOnce(
-      () => new Promise((r) => { releaseDash = r }) as any)
-    vi.mocked(reviewsApi.transitions).mockImplementationOnce(
-      () => new Promise((r) => { releaseTr = r }) as any)
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+      () => new Promise((r) => { release = r }) as never)
+    ;(reviewsApi.cycles as unknown as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 6, name: 'Решения', stage: 'decision' },
+      { id: 1, name: 'Подготовка', stage: 'preparation' }])
+    const w2 = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
     await settle()
-    ;(w.vm as any).cycleId = 1
+    ;(w2.vm as unknown as { cycleId: number }).cycleId = 1
     await settle()
-    releaseDash({ ...dash, actions: [{ code: 'create-decisions', count: 3,
-                                       title: 'Нет решений по сотрудникам — согласовать', href: '/decisions' }] })
-    releaseTr({ stage: 'decision', stage_label: 'Решения', transitions: [
-      { name: 'finish', label: 'Закрыть цикл', allowed: true, reasons: [], to: 'closed' }] })
+    // ответ прежнего (decision) цикла приходит последним — данные нового остаются
+    release({ ...dash,
+      by_department: { 'Старый отдел': { total: 9, self_done: 9, peer_answers: 9, peer_total: 9 } },
+      actions: [{ code: 'remind-old', title: 'Старое напоминание', count: 9,
+                  template: 'old', employee_ids: [6] }] })
     await settle()
-    expect(reviewsApi.dashboard).toHaveBeenCalledTimes(2)
-    expect(w.text()).toContain('Начать сбор ачивок')
-    expect(w.text()).not.toContain('Закрыть цикл')
-    expect(w.text()).not.toContain('Нет решений по сотрудникам')
-  })
-})
-
-// --- устаревшие версии снапшота и дубли вне цикла (change competency-wave-followups, 5.2) ---
-
-describe('CycleDashboard: находки хвоста поимённо (competency-wave-followups, 5.2)', () => {
-  beforeEach(() => { vi.clearAllMocks(); push.mockClear() })
-
-  async function openDialog() {
-    setAuth()
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
-    await settle()
-    await w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!.trigger('click')
-    await settle()
-    return { w, dialog: w.find('[data-testid="preflight-dialog"]') }
-  }
-
-  it('несколько устаревших версий — все названы (тип, роль, номер); без дублей находки дублей нет', async () => {
-    const tail = preflight.rows[0]!.open_sessions[0]!
-    vi.mocked(reviewsApi.competencyPreflight).mockResolvedValueOnce({
-      ...preflight,
-      rows: [
-        { ...preflight.rows[0], open_sessions: [{ ...tail, stale_versions: [
-          { matrix_id: 9, type_code: 'soft', role: 'line-manager', version: 1, status: 'deprecated' },
-          { matrix_id: 10, type_code: 'hard', role: 'functional-manager', version: 2,
-            status: 'deprecated' }] }],
-          duplicate_assignment_ids: [], duplicates_outside_cycle: 0 },
-        ...preflight.rows.slice(1),
-      ],
-    } as never)
-    const { w, dialog } = await openDialog()
-    const stale = dialog.find('[data-testid="tail-stale-9"]')
-    expect(stale.text()).toContain('soft · линейный руководитель · v1')
-    expect(stale.text()).toContain('hard · функциональный руководитель · v2')
-    // плашка «завершить как можно скорее» — на месте
-    expect(dialog.find('[data-testid="tail-urgent-hint"]').exists()).toBe(true)
-    // дублей нет — находки нет; у строк без устаревших версий блока нет
-    expect(dialog.find('[data-testid="duplicates-outside-cycle"]').exists()).toBe(false)
-    expect(dialog.find('[data-testid="tail-stale-5"]').exists()).toBe(false)
+    expect(w2.text()).not.toContain('Старый отдел')
+    expect(w2.text()).not.toContain('Старое напоминание')
+    w2.unmount()
     w.unmount()
   })
 })

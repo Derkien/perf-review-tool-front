@@ -4,11 +4,13 @@ import { sectionForPath } from './routeTitles'
 export type Crumb = { label: string; to?: string }
 
 /**
- * Стартовая страница пользователя (дашборд или «Моё ревью») — адрес первой крошки
- * «Perf Review» и редирект после логина; один источник с роутером.
+ * Стартовая страница пользователя (дашборд или «Оценки») — адрес первой крошки
+ * «Perf Review» и редирект после логина; один источник с роутером. Без права на
+ * дашборд — хаб заданий «Оценки»: доступен всем вошедшим (Н9: «Моё ревью» — не
+ * пункт меню, форма — часть процесса ревью, вход заданием из хаба).
  */
 export function homeForAuth(can: (code: string) => boolean): string {
-  return can('ROLE_R_DASHBOARD') ? '/dashboard' : '/my-review'
+  return can('ROLE_R_DASHBOARD') ? '/dashboard' : '/assessments'
 }
 
 /**

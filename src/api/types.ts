@@ -38,7 +38,8 @@ export interface paths {
          * @description Реестр всех заданий: страница — типовой обвязкой (сортировка по колонкам);
          *     фильтры — по каждой колонке: тип, статус, исполнитель, объект, запуск, задание,
          *     просроченность, задания выбранных сессий (session_ids — через запятую), подразделение
-         *     объекта — узел со всеми вложенными (единое правило выбора подразделения); поиск — по
+         *     объекта — узел со всеми вложенными (единое правило выбора подразделения), цикл
+         *     (cycle_id — ссылка-число гайда стадии); поиск — по
          *     исполнителю и объекту; человекочитаемые типы из реестра kinds. counts.overdue — число
          *     для плашки «Просрочено» под остальными фильтрами (openspec: tables-unified-format).
          */
@@ -2470,6 +2471,8 @@ export interface paths {
          * Schema Template
          * @description XLSX-шаблон схемы: пустая форма + лист-инструкция + пример из живых данных
          *     стенда + лист допустимых значений. Грейд-колонки — из справочника грейдов.
+         *     filled=1 (контракт Т, приказ 21.12) — тот же формат, строки активных версий
+         *     всех пар (build_schema_export): админ видит, как данные ложатся в шаблон.
          */
         get: operations["schema_template_api_v1_competencies_schemas_template_get"];
         put?: never;
@@ -3139,6 +3142,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/imports/amt-bands/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Amt Bands Template
+         * @description Шаблон вилок АМТ (шаг 2, приказ 21.12): лист «Вилки» — код, уровень,
+         *     квалификация, Min/Avg/Max, премия %; «Как заполнять» и «Справочники» (коды АМТ).
+         *     filled=1 — тот же файл, строки заполнены текущими рыночными вилками (зарплатные
+         *     данные — нужно ещё деньги-право, как у чтения вилок).
+         */
+        get: operations["amt_bands_template_api_v1_imports_amt_bands_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/imports/amt/template": {
         parameters: {
             query?: never;
@@ -3148,9 +3174,10 @@ export interface paths {
         };
         /**
          * Amt Template
-         * @description Шаблон справочника должностей АМТ (К5): листы данных той же структуры, что у
-         *     файла-справочника (parse_amt читает их позиционно), «Как заполнять» и
-         *     «Справочники» — инструкция и допустимые значения из системы на момент скачивания.
+         * @description Шаблон справочника должностей АМТ (шаг 1, приказ 21.12): листы «Справочник» и
+         *     «Соответствие грейдов» (parse_amt читает их по имени), «Как заполнять» (если
+         *     пусто — что сломается) и «Справочники». filled=1 — тот же файл, строки заполнены
+         *     текущими кодами и соответствием грейдов.
          */
         get: operations["amt_template_api_v1_imports_amt_template_get"];
         put?: never;
@@ -3193,7 +3220,9 @@ export interface paths {
          * Staff Template
          * @description Шаблон кадровой книги: лист «Кадры» с колонками уровней по схеме оргструктуры,
          *     «Как заполнять» и «Справочники» — допустимые значения из системы на момент
-         *     скачивания (мастер импорта, доработка 20.12).
+         *     скачивания (мастер импорта, доработка 20.12). filled=1 — тот же файл, строки
+         *     заполнены текущей кадровой книгой (шаблон с данными, приказ 21.12): в книге
+         *     оклад и премия — это выгрузка кадров, нужно ещё право экспорта.
          */
         get: operations["staff_template_api_v1_imports_staff_template_get"];
         put?: never;
@@ -3538,6 +3567,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reviews/cycles/{cycle_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cycle Check
+         * @description Живая проверка состава запущенного цикла: тот же отчёт, что у мастера
+         *     запуска; пиры — по итоговому набору (выборы и правки учтены).
+         */
+        get: operations["cycle_check_api_v1_reviews_cycles__cycle_id__check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reviews/cycles/{cycle_id}/dashboard": {
         parameters: {
             query?: never;
@@ -3547,6 +3597,28 @@ export interface paths {
         };
         /** Cycle Dashboard */
         get: operations["cycle_dashboard_api_v1_reviews_cycles__cycle_id__dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/cycles/{cycle_id}/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cycle Guide
+         * @description Гайд стадии цикла для карточки: что происходит, кто что делает, с чем
+         *     работает администратор. Право — как у cycle_check: фронтом недоступное
+         *     прячется, но не защищает (право раньше запроса, Ф2).
+         */
+        get: operations["cycle_guide_api_v1_reviews_cycles__cycle_id__guide_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3822,6 +3894,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reviews/self-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Self Reviews Registry
+         * @description Реестр «Анкеты цикла»: строки с правами действий, фасеты статусов и
+         *     руководителей, число анкет без пиров. scope=to_accept — submitted-анкеты
+         *     моих подчинённых.
+         */
+        get: operations["self_reviews_registry_api_v1_reviews_self_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Self Reviews
+         * @description Отправить принятые анкеты на оценки: без пиров — строка blocked с причиной
+         *     (HTTP 200), не принятые — 422. Право — как у существующей отправки заданий.
+         */
+        post: operations["send_self_reviews_api_v1_reviews_self_reviews_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/{self_review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Self Review Card
+         * @description Одна анкета реестра (текст — окну «Исправить», причина возврата): держатель
+         *     права чтения реестра или линейный руководитель сотрудника.
+         */
+        get: operations["self_review_card_api_v1_reviews_self_reviews__self_review_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/{self_review_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Self Review
+         * @description Принять анкету (submitted → accepted): линейный руководитель сотрудника
+         *     или держатель ROLE_U_SELF_REVIEW_ACCEPT; комментарий необязателен.
+         */
+        post: operations["accept_self_review_api_v1_reviews_self_reviews__self_review_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/{self_review_id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Correct Self Review
+         * @description Исправить текст принятой анкеты без смены состояния: комментарий
+         *     обязателен, замена достижений — в аудите и журнале переходов.
+         */
+        post: operations["correct_self_review_api_v1_reviews_self_reviews__self_review_id__correction_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/{self_review_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Self Review
+         * @description Отменить принятие (accepted → submitted): причина обязательна, только
+         *     держатель ROLE_U_SELF_REVIEW_ACCEPT.
+         */
+        post: operations["reopen_self_review_api_v1_reviews_self_reviews__self_review_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/self-reviews/{self_review_id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return Self Review
+         * @description Вернуть анкету на доработку (submitted → draft): причина обязательна.
+         */
+        post: operations["return_self_review_api_v1_reviews_self_reviews__self_review_id__return_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reviews/self/mine": {
         parameters: {
             query?: never;
@@ -3829,7 +4048,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** My Self Review */
+        /**
+         * My Self Review
+         * @description Моя анкета цикла: статус, причина возврата и время — что исправлять.
+         */
         get: operations["my_self_review_api_v1_reviews_self_mine_get"];
         put?: never;
         post?: never;
@@ -3888,37 +4110,17 @@ export interface paths {
         };
         /**
          * Amt Bands
-         * @description Вилки — зарплатные данные: доступны только по деньгам-правам.
+         * @description Рыночные вилки АМТ (чтение) — зарплатные данные: только по деньгам-правам.
+         *     Создание и правка — импортом «Вилки АМТ» (amt-bands); наша вилка и маппинг —
+         *     /staff/company-bands.
          */
         get: operations["amt_bands_api_v1_staff_amt_bands_get"];
         put?: never;
-        /**
-         * Create Amt Band
-         * @description Ставка должности: соответствие АМТ, вилка и коэффициент квартальной премии.
-         */
-        post: operations["create_amt_band_api_v1_staff_amt_bands_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/staff/amt/bands/{band_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Amt Band */
-        delete: operations["delete_amt_band_api_v1_staff_amt_bands__band_id__delete"];
-        options?: never;
-        head?: never;
-        /** Patch Amt Band */
-        patch: operations["patch_amt_band_api_v1_staff_amt_bands__band_id__patch"];
         trace?: never;
     };
     "/staff/amt/codes": {
@@ -3979,30 +4181,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/staff/amt/levels": {
+    "/staff/amt/qualifications": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Amt Levels */
-        get: operations["amt_levels_api_v1_staff_amt_levels_get"];
-        put?: never;
         /**
-         * Create Amt Level
-         * @description Новая расшифровка уровня (тип, название, описание, комментарий, пример) —
-         *     «Добавить расшифровку» у уровня без неё (change position-dictionaries,
-         *     приёмка 20.12). Код уровня обязан быть хотя бы у одной должности АМТ.
+         * Amt Qualifications
+         * @description Квалификации рыночных вилок (перечень уникальных значений) — селект формы
+         *     нашей ставки; названия не зарплатные данные, право — как у справочника АМТ.
          */
-        post: operations["create_amt_level_api_v1_staff_amt_levels_post"];
+        get: operations["amt_qualifications_api_v1_staff_amt_qualifications_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/staff/amt/levels/{level_id}": {
+    "/staff/company-bands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company Bands
+         * @description Наши ставки (вилка + маппинг на АМТ) — зарплатные данные: только по
+         *     деньгам-правам. position_id — ставки должности (карточка должности).
+         */
+        get: operations["company_bands_api_v1_staff_company_bands_get"];
+        put?: never;
+        /**
+         * Create Company Band
+         * @description Наша ставка: должность × грейд × специальность, вилка и маппинг на АМТ
+         *     (по умолчанию числа «совпадают один в один» с рыночной — их правит админ).
+         */
+        post: operations["create_company_band_api_v1_staff_company_bands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/company-bands/{band_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -4012,14 +4238,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Company Band */
+        delete: operations["delete_company_band_api_v1_staff_company_bands__band_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Patch Amt Level
-         * @description Правка расшифровки уровня АМТ (название, описание, комментарий, пример).
-         */
-        patch: operations["patch_amt_level_api_v1_staff_amt_levels__level_id__patch"];
+        /** Patch Company Band */
+        patch: operations["patch_company_band_api_v1_staff_company_bands__band_id__patch"];
         trace?: never;
     };
     "/staff/employees": {
@@ -4231,10 +4455,10 @@ export interface paths {
         };
         /**
          * Positions
-         * @description Внутренние должности: сколько сотрудников и ставок на каждую опирается и какие
-         *     коды АМТ у её ставок (перекрёстные ссылки, приёмка 20.12). amt_code_id — должности,
-         *     чьи ставки опираются на этот код АМТ; код соответствия — не сумма, зарплатного
-         *     права для него не нужно.
+         * @description Внутренние должности: сколько сотрудников и наших ставок на каждую опирается и
+         *     какие коды АМТ у её ставок (перекрёстные ссылки, приёмка 20.12). amt_code_id —
+         *     должности, чьи ставки опираются на этот код АМТ; код соответствия — не сумма,
+         *     зарплатного права для него не нужно.
          */
         get: operations["positions_api_v1_staff_positions_get"];
         put?: never;
@@ -4269,7 +4493,7 @@ export interface paths {
         head?: never;
         /**
          * Rename Position
-         * @description Переименование: сотрудники привязаны по id, ставки — по названию, их переименовываем.
+         * @description Переименование: сотрудники и наши ставки привязаны по id, ничего переводить не надо.
          */
         patch: operations["rename_position_api_v1_staff_positions__position_id__patch"];
         trace?: never;
@@ -4305,7 +4529,11 @@ export interface components {
              */
             type: string;
         };
-        /** AmtBandOut */
+        /**
+         * AmtBandOut
+         * @description Рыночная вилка АМТ (приказ 21.12): только сторона АМТ — код, уровень,
+         *     квалификация; наши вилки — CompanyBandOut через /staff/company-bands.
+         */
         AmtBandOut: {
             /** Amt Code */
             amt_code: string;
@@ -4315,47 +4543,19 @@ export interface components {
             avg_rub: number;
             /** Bonus Pct */
             bonus_pct?: number | null;
-            /** Comment */
-            comment?: string | null;
             /**
              * Effective From
              * Format: date
              */
             effective_from: string;
-            /** Grade */
-            grade: string;
             /** Id */
             id: number;
-            /**
-             * In Use
-             * @default false
-             */
-            in_use: boolean;
             /** Max Rub */
             max_rub: number;
             /** Min Rub */
             min_rub: number;
-            /** Position Name */
-            position_name: string;
             /** Qualification */
-            qualification: string | null;
-            /** Spec */
-            spec: string | null;
-            /**
-             * Spec Kind
-             * @default specialist
-             */
-            spec_kind: string;
-            /**
-             * Spec Tech
-             * @default
-             */
-            spec_tech: string;
-            /**
-             * Spec Track
-             * @default
-             */
-            spec_track: string;
+            qualification: string;
         };
         /**
          * AmtCodeLevelOut
@@ -4419,65 +4619,6 @@ export interface components {
             /** Id */
             id: number;
         };
-        /**
-         * AmtLevelIn
-         * @description Новая расшифровка уровня АМТ (приёмка 20.12): длина — по колонкам модели;
-         *     код уровня обязан быть хотя бы у одной должности АМТ (проверяет router).
-         */
-        AmtLevelIn: {
-            /** Code */
-            code: string;
-            /**
-             * Comment
-             * @default
-             */
-            comment: string;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /**
-             * Example
-             * @default
-             */
-            example: string;
-            /** Kind */
-            kind: string;
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-        };
-        /** AmtLevelOut */
-        AmtLevelOut: {
-            /** Code */
-            code: string;
-            /** Comment */
-            comment: string;
-            /** Description */
-            description: string;
-            /** Example */
-            example: string;
-            /** Id */
-            id: number;
-            /** Kind */
-            kind: string;
-            /** Title */
-            title: string;
-        };
-        /** AmtLevelPatch */
-        AmtLevelPatch: {
-            /** Comment */
-            comment?: string | null;
-            /** Description */
-            description?: string | null;
-            /** Example */
-            example?: string | null;
-            /** Title */
-            title?: string | null;
-        };
         /** AnnulIn */
         AnnulIn: {
             /**
@@ -4515,61 +4656,6 @@ export interface components {
         AssessorsReplaceIn: {
             /** Employee Ids */
             employee_ids: number[];
-        };
-        /**
-         * BandIn
-         * @description Ставка должности (внутренняя должность × грейд): соответствие АМТ, вилка, премия.
-         *     Длины — по колонкам модели; суммы, премию, справочники и дубль проверяет сервер
-         *     (router._band_errors) по состоянию после правки — отказ по-русски.
-         */
-        BandIn: {
-            /**
-             * Amt Code
-             * @default
-             */
-            amt_code: string;
-            /**
-             * Amt Grade
-             * @default
-             */
-            amt_grade: string;
-            /** Avg Rub */
-            avg_rub: number;
-            /** Bonus Pct */
-            bonus_pct?: number | null;
-            /** Effective From */
-            effective_from?: string | null;
-            /** Grade */
-            grade: string;
-            /** Max Rub */
-            max_rub: number;
-            /** Min Rub */
-            min_rub: number;
-            /** Position Name */
-            position_name: string;
-            /** Qualification */
-            qualification?: string | null;
-            /** Spec */
-            spec?: string | null;
-        };
-        /** BandPatch */
-        BandPatch: {
-            /** Amt Code */
-            amt_code?: string | null;
-            /** Amt Grade */
-            amt_grade?: string | null;
-            /** Avg Rub */
-            avg_rub?: number | null;
-            /** Bonus Pct */
-            bonus_pct?: number | null;
-            /** Max Rub */
-            max_rub?: number | null;
-            /** Min Rub */
-            min_rub?: number | null;
-            /** Qualification */
-            qualification?: string | null;
-            /** Spec */
-            spec?: string | null;
         };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
@@ -5288,6 +5374,156 @@ export interface components {
             /** Type Code */
             type_code?: string | null;
         };
+        /**
+         * CompanyBandIn
+         * @description Наша ставка: должность из справочника, грейд/специализация/технология — из
+         *     словарей; ссылка на АМТ — тройка целиком или пустая («маппинга нет»); суммы и
+         *     словари проверяет сервер (router._company_band_errors) по состоянию после правки.
+         */
+        CompanyBandIn: {
+            /**
+             * Amt Code
+             * @default
+             */
+            amt_code: string;
+            /**
+             * Amt Grade
+             * @default
+             */
+            amt_grade: string;
+            /** Avg Rub */
+            avg_rub: number;
+            /** Bonus Pct */
+            bonus_pct?: number | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Grade */
+            grade: string;
+            /** Max Rub */
+            max_rub: number;
+            /** Min Rub */
+            min_rub: number;
+            /** Position Id */
+            position_id: number;
+            /**
+             * Qualification
+             * @default
+             */
+            qualification: string;
+            /**
+             * Spec Kind
+             * @default specialist
+             */
+            spec_kind: string;
+            /**
+             * Spec Tech
+             * @default
+             */
+            spec_tech: string;
+            /**
+             * Spec Track
+             * @default
+             */
+            spec_track: string;
+        };
+        /**
+         * CompanyBandOut
+         * @description Наша ставка: вилка + маппинг на АМТ. market — рыночная вилка по связи
+         *     (None — «маппинга на АМТ нет»); vs_market — наша средняя против рыночной
+         *     («equal»|«above»|«below», None без рынка); in_use — ставка, чью вилку получают
+         *     сотрудники пары (должность × грейд).
+         */
+        CompanyBandOut: {
+            /**
+             * Amt Code
+             * @default
+             */
+            amt_code: string;
+            /**
+             * Amt Grade
+             * @default
+             */
+            amt_grade: string;
+            /** Avg Rub */
+            avg_rub: number;
+            /** Bonus Pct */
+            bonus_pct?: number | null;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Grade */
+            grade: string;
+            /** Id */
+            id: number;
+            /**
+             * In Use
+             * @default false
+             */
+            in_use: boolean;
+            /** Market */
+            market?: {
+                [key: string]: unknown;
+            } | null;
+            /** Max Rub */
+            max_rub: number;
+            /** Min Rub */
+            min_rub: number;
+            /** Position */
+            position: string;
+            /** Position Id */
+            position_id: number;
+            /**
+             * Qualification
+             * @default
+             */
+            qualification: string;
+            /** Spec */
+            spec: string;
+            /**
+             * Spec Kind
+             * @default specialist
+             */
+            spec_kind: string;
+            /**
+             * Spec Tech
+             * @default
+             */
+            spec_tech: string;
+            /**
+             * Spec Track
+             * @default
+             */
+            spec_track: string;
+            /** Vs Market */
+            vs_market?: string | null;
+        };
+        /** CompanyBandPatch */
+        CompanyBandPatch: {
+            /** Amt Code */
+            amt_code?: string | null;
+            /** Amt Grade */
+            amt_grade?: string | null;
+            /** Avg Rub */
+            avg_rub?: number | null;
+            /** Bonus Pct */
+            bonus_pct?: number | null;
+            /** Grade */
+            grade?: string | null;
+            /** Max Rub */
+            max_rub?: number | null;
+            /** Min Rub */
+            min_rub?: number | null;
+            /** Qualification */
+            qualification?: string | null;
+            /** Spec Kind */
+            spec_kind?: string | null;
+            /** Spec Tech */
+            spec_tech?: string | null;
+            /** Spec Track */
+            spec_track?: string | null;
+        };
         /** CompareIn */
         CompareIn: {
             /** Session Ids */
@@ -5670,6 +5906,8 @@ export interface components {
         /**
          * EmployeeSensitiveOut
          * @description Зарплатные поля — только для cto/admin/руководителей по своим.
+         *     band — наша вилка (company_bands); market — рыночная АМТ-вилка по маппингу
+         *     ставки (None — «маппинга на АМТ нет», ничем не подменяется).
          */
         EmployeeSensitiveOut: {
             /** Band */
@@ -5684,6 +5922,10 @@ export interface components {
             band_position: number | null;
             /** Band Position Label */
             band_position_label: string;
+            /** Market */
+            market?: {
+                [key: string]: unknown;
+            } | null;
             /** Premium Pct */
             premium_pct: number;
             /**
@@ -5695,6 +5937,8 @@ export interface components {
             salary: number;
             /** Salary Total */
             salary_total: number;
+            /** Vs Market */
+            vs_market?: string | null;
         };
         /** EntityRef */
         EntityRef: {
@@ -6413,6 +6657,21 @@ export interface components {
             /** Salary */
             salary: number;
         };
+        /** SelfReviewCorrectionIn */
+        SelfReviewCorrectionIn: {
+            /** Achievements */
+            achievements: components["schemas"]["Achievement"][];
+            /** Comment */
+            comment: string;
+        };
+        /** SelfReviewDecisionIn */
+        SelfReviewDecisionIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+        };
         /** SelfReviewIn */
         SelfReviewIn: {
             /** Achievements */
@@ -6425,12 +6684,22 @@ export interface components {
              */
             submit: boolean;
         };
+        /** SelfReviewReturnIn */
+        SelfReviewReturnIn: {
+            /** Comment */
+            comment: string;
+        };
         /** SendAssignmentsIn */
         SendAssignmentsIn: {
             /** Cycle Id */
             cycle_id: number;
             /** Employee Ids */
             employee_ids: number[];
+        };
+        /** SendSelfReviewsIn */
+        SendSelfReviewsIn: {
+            /** Ids */
+            ids: number[];
         };
         /** SessionFilterIn */
         SessionFilterIn: {
@@ -6805,6 +7074,7 @@ export interface operations {
                 q?: string | null;
                 session_ids?: string | null;
                 org_unit_id?: number | null;
+                cycle_id?: number | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -10728,7 +10998,9 @@ export interface operations {
     };
     schema_template_api_v1_competencies_schemas_template_get: {
         parameters: {
-            query?: never;
+            query?: {
+                filled?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10742,6 +11014,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11961,9 +12242,11 @@ export interface operations {
             };
         };
     };
-    amt_template_api_v1_imports_amt_template_get: {
+    amt_bands_template_api_v1_imports_amt_bands_template_get: {
         parameters: {
-            query?: never;
+            query?: {
+                filled?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11977,6 +12260,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    amt_template_api_v1_imports_amt_template_get: {
+        parameters: {
+            query?: {
+                filled?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12003,7 +12326,9 @@ export interface operations {
     };
     staff_template_api_v1_imports_staff_template_get: {
         parameters: {
-            query?: never;
+            query?: {
+                filled?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -12017,6 +12342,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12582,7 +12916,69 @@ export interface operations {
             };
         };
     };
+    cycle_check_api_v1_reviews_cycles__cycle_id__check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cycle_dashboard_api_v1_reviews_cycles__cycle_id__dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cycle_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cycle_guide_api_v1_reviews_cycles__cycle_id__guide_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -13116,6 +13512,250 @@ export interface operations {
             };
         };
     };
+    self_reviews_registry_api_v1_reviews_self_reviews_get: {
+        parameters: {
+            query: {
+                cycle_id: number;
+                status?: string | null;
+                department_id?: number | null;
+                manager_id?: number | null;
+                q?: string | null;
+                scope?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_self_reviews_api_v1_reviews_self_reviews_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendSelfReviewsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    self_review_card_api_v1_reviews_self_reviews__self_review_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                self_review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_self_review_api_v1_reviews_self_reviews__self_review_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                self_review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SelfReviewDecisionIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_self_review_api_v1_reviews_self_reviews__self_review_id__correction_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                self_review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfReviewCorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_self_review_api_v1_reviews_self_reviews__self_review_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                self_review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfReviewReturnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    return_self_review_api_v1_reviews_self_reviews__self_review_id__return_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                self_review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfReviewReturnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_self_review_api_v1_reviews_self_mine_get: {
         parameters: {
             query: {
@@ -13217,8 +13857,6 @@ export interface operations {
     amt_bands_api_v1_staff_amt_bands_get: {
         parameters: {
             query?: {
-                position_name?: string | null;
-                grade?: string | null;
                 amt_code?: string | null;
             };
             header?: never;
@@ -13234,105 +13872,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AmtBandOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_amt_band_api_v1_staff_amt_bands_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BandIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AmtBandOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_amt_band_api_v1_staff_amt_bands__band_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                band_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    patch_amt_band_api_v1_staff_amt_bands__band_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                band_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BandPatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AmtBandOut"];
                 };
             };
             /** @description Validation Error */
@@ -13421,7 +13960,7 @@ export interface operations {
             };
         };
     };
-    amt_levels_api_v1_staff_amt_levels_get: {
+    amt_qualifications_api_v1_staff_amt_qualifications_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -13436,31 +13975,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AmtLevelOut"][];
+                    "application/json": unknown;
                 };
             };
         };
     };
-    create_amt_level_api_v1_staff_amt_levels_post: {
+    company_bands_api_v1_staff_company_bands_get: {
         parameters: {
-            query?: never;
+            query?: {
+                position_id?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AmtLevelIn"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AmtLevelOut"];
+                    "application/json": components["schemas"]["CompanyBandOut"][];
                 };
             };
             /** @description Validation Error */
@@ -13474,18 +14011,82 @@ export interface operations {
             };
         };
     };
-    patch_amt_level_api_v1_staff_amt_levels__level_id__patch: {
+    create_company_band_api_v1_staff_company_bands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyBandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyBandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_company_band_api_v1_staff_company_bands__band_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                level_id: number;
+                band_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_company_band_api_v1_staff_company_bands__band_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                band_id: number;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AmtLevelPatch"];
+                "application/json": components["schemas"]["CompanyBandPatch"];
             };
         };
         responses: {
@@ -13495,7 +14096,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AmtLevelOut"];
+                    "application/json": components["schemas"]["CompanyBandOut"];
                 };
             };
             /** @description Validation Error */

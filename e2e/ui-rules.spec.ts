@@ -1,6 +1,6 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { adminAuth, createDraft, employeeId, login, USERS } from './helpers'
+import { adminAuth, createDraft, employeeId, login, userAuth, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
 
 /**
@@ -19,7 +19,9 @@ import { LayoutPage } from './pages/LayoutPage'
  *  - «Число в таблице — ссылка на отфильтрованный список»: пометка фильтра живёт
  *    в адресе, переживает обновление, снимается;
  *  - «Блоки с текстом — с внутренними отступами»: рамка/подложка — не ближе 12 px;
- *  - «Окно — в границах экрана»: реестр окон, замер при 390×844 и 1280×720.
+ *  - «Окно — в границах экрана»: реестр окон, замер при 390×844 и 1280×720;
+ *  - «Право раньше запроса» (Ф2, G15): тур по меню роли без админ-прав — ни одного
+ *    отказа API и тоста ошибки.
  * Обход под администратором; таблицы и окна в body не в счёт. Цепочки возврата и
  * редиректы старых адресов — e2e/navigation-chain.spec.ts.
  */
@@ -32,6 +34,7 @@ const SHOT_DIR = 'e2e/screenshots/ui-rules'
 /** маршруты-разделы: каждый несёт одну информацию */
 const SECTION_ROUTES = [
   '/dashboard', '/staff', '/questionnaires', '/notifications', '/errors', '/errors?tab=delivery',
+  '/self-reviews',
   '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
   '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
   '/admin/users', '/admin/rights', '/admin/org-scheme', '/admin/org-structure',
@@ -735,6 +738,57 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
+  /** Анкета USERS.employee в цикле сбора ачивок, доведённая до нужного состояния —
+   *  окна реестра «Анкеты цикла» открываются только из реального состояния строки:
+   *  «отправлено» — окно возврата, «принято» — окна отмены и правки текста.
+   *  Идемпотентно (порядок спек общего мира не определён — из любого состояния). */
+  async function selfReviewAt(request: APIRequestContext, auth: { Authorization: string },
+                              target: 'submitted' | 'accepted'):
+    Promise<{ cycleId: number; srId: number }> {
+    const cycles = (await (await request.get('/api/v1/reviews/cycles',
+      { headers: auth })).json()) as { id: number; name: string }[]
+    // сидовый цикл — по имени: «первый на стадии» мог остаться от раннего спека
+    const cycle = cycles.find((c) => c.name === 'Тестовый цикл · self-review')
+    expect(cycle, 'цикл «Тестовый цикл · self-review» в мире сида').toBeTruthy()
+    const empId = await employeeId(request, USERS.employee.email)
+    const rowOf = async (): Promise<{ id: number; status: string } | null> => {
+      const resp = await request.get('/api/v1/reviews/self-reviews',
+        { headers: auth, params: { cycle_id: cycle!.id, employee_id: empId } })
+      expect(resp.status(), 'реестр анкет').toBeLessThan(300)
+      const body = (await resp.json()) as { items: ({ id: number; employee_id: number;
+        status: string } | null)[] }
+      return body.items.find((i) => i && i.employee_id === empId) ?? null
+    }
+    let row = await rowOf()
+    if (row && row.status !== 'draft') {
+      // из любого состояния — в черновик: «принято» откатывает админ, «отправлено» — рукль
+      if (row.status === 'accepted')
+        expect((await request.post(`/api/v1/reviews/self-reviews/${row.id}/reopen`,
+          { headers: auth, data: { comment: 'e2e [G10]: перевод состояния' } })).status()).toBeLessThan(300)
+      if (row.status === 'submitted') {
+        const mgr = await userAuth(request, USERS.lineManager)
+        expect((await request.post(`/api/v1/reviews/self-reviews/${row.id}/return`,
+          { headers: mgr, data: { comment: 'e2e [G10]: перевод состояния' } })).status()).toBeLessThan(300)
+      }
+      row = await rowOf()
+    }
+    if (!row || row.status === 'draft') {
+      // отправка сотрудником (параллельный актёр, как в спеках потока)
+      const empAuth = await userAuth(request, USERS.employee)
+      const post = await request.post('/api/v1/reviews/self', { headers: empAuth, data: {
+        cycle_id: cycle!.id, submit: true,
+        achievements: [{ text: 'E2E [G10]: окно реестра анкет', self_rating: 'A' },
+                       { text: 'E2E [G10]: второе достижение для окна правки', self_rating: 'B' }] } })
+      expect(post.status(), `отправка селф-ревью: ${await post.text()}`).toBeLessThan(300)
+      row = await rowOf()
+    }
+    expect(row, 'анкета в «отправлено» после отправки').toBeTruthy()
+    if (target === 'accepted' && row!.status !== 'accepted')
+      expect((await request.post(`/api/v1/reviews/self-reviews/${row!.id}/accept`,
+        { headers: auth, data: {} })).status()).toBeLessThan(300)
+    return { cycleId: cycle!.id, srId: row!.id }
+  }
+
   test('[G10] окна реестра — целиком в границах экрана при 390×844 и 1280×720', async ({ page, request }) => {
     await login(page, USERS.admin)
     const auth = await adminAuth(request)
@@ -744,17 +798,12 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       // строк в разделе «Запуски циклов» — свой запуск для окна переходов
       launch = await launchCycleLaunch(request, auth)
       const posCard = `/admin/positions/${await firstRowId(page, '/admin/positions', 'position-open-')}`
-      const amtCard = `/admin/amt/${await firstRowId(page, '/admin/amt', 'amt-open-')}`
       const launchCard = `/admin/cycle-launch/${launch.id}`
       const dictSlug = await firstRowId(page, '/admin/dictionaries', 'dict-open-')
       const empId = await employeeId(request, USERS.employee.email)
-      // окно расшифровки уровня — у кода с глоссарием (иначе «Добавить расшифровку»)
-      const levels = await (await request.get('/api/v1/staff/amt/levels', { headers: auth })).json() as
-        { id: number; code: string }[]
-      const codes = await (await request.get('/api/v1/staff/amt/codes', { headers: auth })).json() as
-        { id: number; code: string }[]
-      const codeWithLevel = levels.length ? codes.find((c) => c.code === levels[0]!.code) : null
-      const amtLevelRoute = `/admin/amt/${codeWithLevel?.id ?? amtCard.split('/').pop()}`
+      // «Расшифровка для руководителей» (окно уровня АМТ) удалена по приказу 21.12 —
+      // строка 2: лист был справкой FYI заказчика; окно ставки теперь — наша ставка
+      // с маппингом на АМТ (position-dictionaries, вилки раздельно)
 
     const windows: WinSpec[] = [
       {
@@ -776,15 +825,6 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         name: 'окно кода АМТ (описание должности АМТ)', route: '/admin/amt',
         open: (p) => p.locator('[data-testid^="amt-code-edit-"]').first().click({ timeout: 8000 }),
         dialog: (p) => p.getByTestId('amt-code-dialog'),
-      },
-      {
-        name: 'окно расшифровки уровня АМТ', route: amtLevelRoute,
-        open: async (p) => {
-          const target = p.locator('[data-testid^="amt-level-edit-"], [data-testid^="amt-level-add-"]').first()
-          await target.waitFor({ timeout: 15000 })
-          await target.click({ timeout: 8000 })
-        },
-        dialog: (p) => p.getByTestId('amt-level-dialog'),
       },
       {
         name: 'окно создания элемента справочника', route: `/admin/dictionaries/${dictSlug}`,
@@ -847,9 +887,51 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         dialog: pdialog,
       },
     ]
+      // окна реестра «Анкеты цикла» (change self-review-acceptance): одно состояние
+      // анкеты на обе вкладки вьюпорта, группы замеров раздельно — возврат из
+      // «отправлено», отмена и правка из «принято» (переводит API-актёр)
+      const srSubmitted = await selfReviewAt(request, auth, 'submitted')
+      const submittedWindows: WinSpec[] = [
+        {
+          name: 'окно возврата анкеты на доработку',
+          route: `/self-reviews?cycle_id=${srSubmitted.cycleId}`,
+          open: (p) => p.getByRole('button', { name: 'Вернуть на доработку', exact: true })
+            .first().click({ timeout: 8000 }),
+          dialog: (p) => p.locator('[data-testid="self-rev-return-dialog"][role="dialog"]'),
+        },
+      ]
+      // группа «отправлено» меряется, пока анкета отправлена; в «принято» её
+      // переводит API-актор после замеров группы — иначе окну возврата не из чего открыться
       for (const [w, h] of [[390, 844], [1280, 720]] as const) {
         await page.setViewportSize({ width: w, height: h })
         for (const win of windows) await measureWindow(page, win, w, h)
+        for (const win of submittedWindows) await measureWindow(page, win, w, h)
+      }
+      const srAccepted = await selfReviewAt(request, auth, 'accepted')
+      const acceptedWindows: WinSpec[] = [
+        {
+          name: 'окно отмены принятия анкеты',
+          route: `/self-reviews?cycle_id=${srAccepted.cycleId}`,
+          open: (p) => p.getByRole('button', { name: 'Отменить принятие', exact: true })
+            .first().click({ timeout: 8000 }),
+          dialog: (p) => p.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]'),
+        },
+        {
+          name: 'окно исправления текста анкеты',
+          route: `/self-reviews?cycle_id=${srAccepted.cycleId}`,
+          open: (p) => p.getByRole('button', { name: 'Исправить текст', exact: true })
+            .first().click({ timeout: 8000 }),
+          dialog: (p) => p.locator('[data-testid="self-rev-correct-dialog"][role="dialog"]'),
+        },
+      ]
+      // адрес тот же, что у группы «отправлено»: hash-переход документ не
+      // перезагружает — реестр остался бы со старыми строками
+      await open(page, acceptedWindows[0]!.route)
+      await page.reload()
+      await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+      for (const [w, h] of [[390, 844], [1280, 720]] as const) {
+        await page.setViewportSize({ width: w, height: h })
+        for (const win of acceptedWindows) await measureWindow(page, win, w, h)
       }
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 })
@@ -1032,6 +1114,10 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     try {
       deep = await collectDeepRoutes(page, request)
       for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        // «Моё ревью» — диплинк из заданий/уведомлений, в меню пункта нет (Н9):
+        // у страницы без пункта нет и подсветки активного пункта — пропускаем только её
+        // (карточки сущностей остаются в гоне: их крошки — разделы-пункты меню)
+        if (route.split('?')[0] === '/my-review') continue
         await open(page, route)
         // каждая крошка-ссылка (в тропе это все, кроме последней на странице сущности)
         // ведёт на адрес пункта меню — никаких «диплингов вглубь мимо меню»
@@ -1058,5 +1144,74 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         await cleanupDeep(request, deep)
       }
     }
+  })
+
+  /** Ф2 на живом стеке: «без права запрос не уходит и нет тостов 403». Адреса — из
+   *  меню самой роли (пункты всех групп, включая свёрнутые), роли — без админ-прав:
+   *  тимлид (дашборд открыт, запуски циклов — нет) и сотрудник; «Моё ревью» — диплинк
+   *  без пункта меню (Н9), идёт отдельной строкой. 21.12: дашборд руководителя
+   *  запрашивал список запусков циклов — 403 и тост ошибки при каждом открытии. */
+  test('[G15] право раньше запроса (Ф2): тур по меню роли без админ-прав — ни одного отказа API и ни одного тоста ошибки', async ({ page }) => {
+    test.setTimeout(240_000)
+    const roles = [
+      { name: 'тимлид', user: USERS.lineManager },
+      { name: 'сотрудник', user: USERS.employee },
+    ]
+    const offences: string[] = []
+    for (const role of roles) {
+      // смена пользователя — с перезагрузкой документа: login() кладёт токен при
+      // загрузке, hash-навигация документ не перезагружает
+      await page.goto('about:blank')
+      await login(page, role.user)
+      // тост ошибки записывается в момент появления — с адресом страницы тогда;
+      // сам тост живёт секунды и на следующей странице тура уже «чужой»
+      await page.addInitScript(() => {
+        const log: { hash: string; text: string }[] = []
+        ;(window as unknown as { __errorToasts: typeof log }).__errorToasts = log
+        const record = (n: Node) => {
+          if (n.nodeType !== 1) return
+          const el = n as HTMLElement
+          const toast = el.classList.contains('p-toast-message-error')
+            ? el : el.querySelector('.p-toast-message-error')
+          // пустой узел — клон анимации TransitionGroup (p-toast-message-move)
+          const text = toast?.textContent?.trim()
+          if (toast && text) log.push({ hash: location.hash, text: text.slice(0, 120) })
+        }
+        new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(record)))
+          .observe(document, { childList: true, subtree: true })
+      })
+      await open(page, '/')
+      const menu = page.locator('[data-testid="main-menu"]')
+      await menu.waitFor()
+      const links = menu.locator('.p-panelmenu-item-link')
+      await links.first().waitFor({ state: 'attached' })
+      const addresses = new Set<string>(['/my-review'])
+      for (const a of await links.all()) {
+        const href = await a.getAttribute('href')
+        if (href) addresses.add(href.replace(/^#/, ''))
+      }
+      expect(addresses.size, `меню роли «${role.name}» собрано`).toBeGreaterThan(3)
+
+      const refused: string[] = []
+      const onResponse = (r: Response) => {
+        if (r.url().includes('/api/v1/') && r.status() >= 400) {
+          refused.push(`[${r.status()}] ${r.request().method()} ${new URL(r.url()).pathname}`)
+        }
+      }
+      page.on('response', onResponse)
+      for (const route of addresses) {
+        refused.length = 0
+        await open(page, route)
+        offences.push(...refused.map((f) => `${role.name}: ${route} → ${f}`))
+      }
+      page.off('response', onResponse)
+      // тост ошибки — тот же дефект глазами: глобальный канал поднимает каждый
+      // отказ API, даже если страницу он не сломал
+      const toasts = await page.evaluate(() =>
+        (window as unknown as { __errorToasts: { hash: string; text: string }[] }).__errorToasts)
+      offences.push(...new Set(toasts.map((t) =>
+        `${role.name}: ${t.hash.replace(/^#/, '')} → тост ошибки «${t.text}»`)))
+    }
+    expect(offences, 'Ф2: запрос без права').toEqual([])
   })
 })

@@ -33,7 +33,12 @@ export class CalibrationSessionPage extends AdminPage {
    *  (item_id), сам пакет — по testid сотрудника (employee_id); это разные id. */
   async openPack(it: { item_id: number; employee_id: number }) {
     await this.queue.getByTestId(`calibration-open-pack-${it.item_id}`).click()
-    await this.page.getByTestId(`calibration-pack-${it.employee_id}`).waitFor()
+    await this.packCard(it.employee_id).waitFor()
+  }
+
+  /** Карточка пакета сотрудника — для геометрических проверок верстки. */
+  packCard(employeeId: number): Locator {
+    return this.page.getByTestId(`calibration-pack-${employeeId}`)
   }
 
   async nextEmployee() {

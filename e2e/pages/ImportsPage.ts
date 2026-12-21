@@ -1,12 +1,12 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
- * «Импорт данных» (change external-hr-events, доработка 20.12): хаб направлений → страница
- * направления (загрузка, черновики, пакеты) → мастер пакета: Проверка → Настройки → Что
+ * «Импорт данных» (change external-hr-events, доработка 20.12): единый раздел → страница
+ * типа импорта (загрузка, черновики, пакеты) → мастер пакета: Проверка → Настройки → Что
  * изменится → Применение → Результат. Пакет применяется только целиком и только после
  * подтверждения — модалка-барьер с обзора последствий.
  */
-/** подпись направления → адрес страницы направления */
+/** подпись типа импорта → адрес страницы этого типа */
 const TYPE_PATH: Record<string, string> = {
   'Кадровая матрица': 'staff', 'Справочник должностей АМТ': 'amt', 'Светофор': 'traffic',
   'Эффективность': 'efficiency', 'История оценок': 'history', 'Матрицы компетенций': 'competency',
@@ -70,28 +70,28 @@ export class ImportsPage {
     await this.hrPreview.waitFor()
   }
 
-  /** страница направления (по умолчанию «Кадровая матрица») — тот же единый раздел
-   *  импорта с предвыбранным направлением (Н.1) */
+  /** страница типа импорта (по умолчанию «Кадровая матрица») — тот же единый раздел
+   *  импорта с предвыбранным типом (Н.1) */
   async open(type = 'staff') {
     await this.page.goto(`/#/imports/${type}`)
     await expect(this.page.getByTestId('imports-title')).toBeVisible()
   }
 
-  /** прямая ссылка на страницу пакета: «адрес направления / номер» */
+  /** прямая ссылка на страницу пакета: «адрес типа импорта / номер» */
   async openBatch(batchId: number, type = 'staff') {
     await this.page.goto(`/#/imports/${type}/${batchId}`)
     await expect(this.page.getByTestId(`import-panel-${batchId}`)).toBeVisible()
   }
 
-  /** новая проверка файла на странице направления: черновик открывается мастером.
+  /** новая проверка файла на странице типа импорта: черновик открывается мастером.
    *  id — из ответа предпросмотра: адрес и панель ждут именно этот черновик (прежде чем
    *  вернуть управление) — прежняя панель ещё на экране и не считается успехом.
-   *  Страница направления — ровно этот адрес: адрес страницы пакета
-   *  (`/#/imports/<тип>/<id>`) адрес направления «содержит», но загрузка на ней —
+   *  Страница типа импорта — ровно этот адрес: адрес страницы пакета
+   *  (`/#/imports/<тип>/<id>`) адрес типа «содержит», но загрузка на ней —
    *  замена черновика, а не новая проверка (она — replace()) */
   async preview(typeLabel: string, file: string): Promise<number> {
     const path = TYPE_PATH[typeLabel]
-    if (!path) throw new Error(`неизвестное направление импорта: ${typeLabel}`)
+    if (!path) throw new Error(`неизвестный тип импорта: ${typeLabel}`)
     if (!this.page.url().endsWith(`/#/imports/${path}`)) await this.open(path)
     const [response] = await Promise.all([
       this.page.waitForResponse((r) => r.request().method() === 'POST'
@@ -100,7 +100,7 @@ export class ImportsPage {
     ])
     expect(response.status(), `preview ${file}: ${await response.text()}`).toBe(200)
     const { batch_id } = (await response.json()) as { batch_id: number }
-    // проверенный файл открывается на своей странице «адрес направления / номер пакета»
+    // проверенный файл открывается на своей странице «адрес типа / номер пакета»
     await expect(this.page).toHaveURL(new RegExp(`/imports/${path}/${batch_id}$`))
     await expect(this.page.getByTestId(`import-panel-${batch_id}`)).toBeVisible()
     await expect(this.verdict).toBeVisible()
@@ -140,7 +140,7 @@ export class ImportsPage {
   }
 
   /** ступень «Настройки» подтверждена — мастер на обзоре последствий («Применить» на экране);
-   *  у неготового пакета и у направлений без настроек ступени нет — ничего не делает */
+   *  у неготового пакета и у типов без настроек ступени нет — ничего не делает */
   async toReview() {
     const confirm = this.page.getByTestId('import-settings-confirm')
     if (await confirm.isVisible()) {

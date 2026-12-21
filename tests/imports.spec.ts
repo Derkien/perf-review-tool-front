@@ -12,8 +12,8 @@ import type { ImportBatchRow, ImportChangesPayload, ImportDirection, ImportDraft
 import type { SchemaChanges } from '../src/domain/importBatch'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
-// Импорт данных (change external-hr-events, доработка 20.12): хаб направлений → страница
-// направления (загрузка, черновики, пакеты) → мастер (проверка → настройки → что изменится →
+// Импорт данных (change external-hr-events, доработка 20.12): единый раздел → страница
+// типа импорта (загрузка, черновики, пакеты) → мастер (проверка → настройки → что изменится →
 // применение → результат). Пакет применяется только целиком и только после подтверждения;
 // ошибки маппинга исправляются справочником из мастера; черновик заменяется и пересобирается.
 // Мокается только API-слой, роутер и модалка подтверждения; действия проверяются
@@ -35,6 +35,7 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
     errorsFile: vi.fn(async () => new Blob(['x'])),
     staffTemplate: vi.fn(async () => new Blob(['t'])),
     amtTemplate: vi.fn(async () => new Blob(['a'])),
+    amtBandsTemplate: vi.fn(async () => new Blob(['b'])),
     saveSettings: vi.fn(),
     recheck: vi.fn(),
     audit: vi.fn(async () => ({ items: [] })),
@@ -58,7 +59,7 @@ vi.mock('../src/composables/useAppConfirm', () => ({
 vi.mock('../src/composables/useBack', () => ({ useBack: () => backMock }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 
-// адрес: направление — параметр пути, черновик и вкладка — query, меняются как при переходе
+// адрес: тип импорта — параметр пути, черновик и вкладка — query, меняются как при переходе
 const route = reactive({ path: '/imports/staff', fullPath: '/imports/staff',
   query: {} as Record<string, string>, params: { type: 'staff' } as Record<string, string>,
   hash: '', name: 'imports-type', meta: {}, matched: [] })
@@ -172,8 +173,8 @@ beforeEach(() => {
 })
 
 describe('Импорт данных — единая таблица раздела (Н.1)', () => {
-  /** пакеты всех направлений: черновик, истёкший и применённый; другой черновик —
-   *  другого направления. Хаб (/imports) — все пакеты */
+  /** пакеты всех типов импорта: черновик, истёкший и применённый; другой черновик —
+   *  другого типа. Хаб (/imports) — все пакеты */
   async function screen() {
     route.params = {}
     route.path = '/imports'
@@ -191,7 +192,7 @@ describe('Импорт данных — единая таблица раздел
     return w
   }
 
-  it('одна таблица всех направлений: черновики в топе, направления и состояния фильтрами', async () => {
+  it('одна таблица всех типов импорта: черновики в топе, тип и состояние — фильтрами', async () => {
     const w = await screen()
     const rows = () => w.findAll('[data-testid="imports-table"] tbody tr')
     expect(rows()).toHaveLength(3)
@@ -199,7 +200,7 @@ describe('Импорт данных — единая таблица раздел
     expect(rows()[0].text()).toContain('staffing.xlsx')
     expect(rows()[0].text()).toContain('Кадровая матрица')
     expect(rows()[1].text()).toContain('Светофор')
-    // фильтры — в блоке фильтров таблицы: направление и состояние, поиск по файлу и автору
+    // фильтры — в блоке фильтров таблицы: тип импорта и состояние, поиск по файлу и автору
     expect(el(w, 'imports-type-filter').exists()).toBe(true)
     expect(el(w, 'imports-status-filter').exists()).toBe(true)
     await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', 'applied')
@@ -212,9 +213,9 @@ describe('Импорт данных — единая таблица раздел
     expect(rows()[0].text()).toContain('Истёк')
   })
 
-  it('предвыбранное адресом направление фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
+  it('предвыбранный адресом тип импорта фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
     const w = await screen()
-    // адрес страницы направления: предвыбор — применённый фильтр таблицы
+    // адрес страницы типа импорта: предвыбор — применённый фильтр таблицы
     route.params = { type: 'staff' }
     route.path = '/imports/staff'
     const w2 = mount(ImportsView, MOUNT)
@@ -222,11 +223,11 @@ describe('Импорт данных — единая таблица раздел
     const rows2 = () => w2.findAll('[data-testid="imports-table"] tbody tr')
     expect(rows2()).toHaveLength(2)
     expect(rows2()[0].text()).toContain('staffing.xlsx')
-    // Select направления стоит на предвыборе; фильтр снимается — видны все пакеты
+    // Select типа стоит на предвыборе; фильтр снимается — видны все пакеты
     el(w2, 'imports-type-filter').findComponent(Select).vm.$emit('update:modelValue', null)
     await settle()
     expect(rows2()).toHaveLength(3)
-    // действие строки у пакетов своего направления ведёт на страницу пакета
+    // действие строки у пакетов своего типа ведёт на страницу пакета
     await w2.find('[data-testid="import-open-6"]').trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/6')
     void w
@@ -270,17 +271,17 @@ describe('Импорт данных — единая таблица раздел
   })
 })
 
-describe('Импорт данных — страница направления (предвыбор)', () => {
+describe('Импорт данных — страница типа импорта (предвыбор)', () => {
   beforeEach(() => {
     api.list.mockResolvedValue([{ ...draftOf({ id: 7 }), step: 'review' }])
     api.directions.mockResolvedValue([directionOf(), directionOf('traffic')])
   })
 
-  it('загрузка файла на странице направления: запрос с типом из адреса, черновик открывается по id', async () => {
+  it('загрузка файла на странице типа импорта: запрос с типом из адреса, черновик открывается по id', async () => {
     const w = mount(ImportDirectionView, MOUNT)
     await settle()
     expect(el(w, 'imports-title').text()).toBe('Импорт данных')
-    // направление предвыбрано адресом; подпись страницы направления — для крошек
+    // тип предвыбран адресом; подпись страницы — для крошек
     expect(labelFor('/imports/staff')).toBe('Кадровая матрица')
     w.findComponent(FileControls).vm.$emit('select', FILE)
     await settle(40)
@@ -303,7 +304,7 @@ describe('Импорт данных — страница направления 
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/5')
   })
 
-  it('вкладок «Черновики»/«Пакеты» на странице направления нет (Н.1)', async () => {
+  it('вкладок «Черновики»/«Пакеты» на странице типа импорта нет (Н.1)', async () => {
     const w = mount(ImportDirectionView, MOUNT)
     await settle()
     expect(w.findAll('[role="tab"]')).toHaveLength(0)
@@ -339,7 +340,49 @@ describe('Импорт данных — страница направления 
     expect(api.preview).toHaveBeenLastCalledWith('traffic', FILE, { month: '2026-07' })
   })
 
-  it('прежний адрес ?draft=N — редирект на страницу пакета; панели мастера на странице направления нет',
+  it('«Шаблон с данными» — по праву на данные (кадры — экспорт, вилки — деньги, АМТ — импорт); клик → запрос с filled', async () => {
+    // импортёр без права экспорта кадров заполненной книги не видит (право раньше списка)
+    let w = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(w, 'import-staff-template').exists()).toBe(true)
+    expect(el(w, 'import-staff-template-filled').exists()).toBe(false)
+    w.unmount()
+    signIn([...ADMIN, 'ROLE_EXPORT_STAFF', 'ROLE_V_AMT_BANDS'])
+    w = mount(ImportDirectionView, MOUNT)
+    await settle()
+    await el(w, 'import-staff-template-filled').trigger('click')
+    expect(api.staffTemplate).toHaveBeenLastCalledWith({ filled: true })
+    w.unmount()
+    route.params = { type: 'amt' }
+    route.path = '/imports/amt'
+    let a = mount(ImportDirectionView, MOUNT)
+    await settle()
+    await el(a, 'import-amt-template-filled').trigger('click')
+    expect(api.amtTemplate).toHaveBeenLastCalledWith({ filled: true })
+    a.unmount()
+    route.params = { type: 'amt-bands' }
+    route.path = '/imports/amt-bands'
+    let b = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(b, 'import-staff-template').text()).toContain('Шаблон вилок АМТ')
+    await el(b, 'import-amt-bands-template-filled').trigger('click')
+    expect(api.amtBandsTemplate).toHaveBeenLastCalledWith({ filled: true })
+    b.unmount()
+    // без деньги-права заполненные вилки не предлагаются, пустой шаблон — на месте
+    signIn(ADMIN)
+    b = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(b, 'import-staff-template').exists()).toBe(true)
+    expect(el(b, 'import-amt-bands-template-filled').exists()).toBe(false)
+    b.unmount()
+    route.params = { type: 'traffic' }
+    route.path = '/imports/traffic'
+    const t = mount(ImportDirectionView, MOUNT)
+    await settle()
+    expect(el(t, 'import-staff-template-filled').exists()).toBe(false)
+  })
+
+  it('прежний адрес ?draft=N — редирект на страницу пакета; панели мастера на странице типа нет',
     async () => {
       route.query = { draft: '5' }
       const w = mount(ImportDirectionView, MOUNT)
@@ -364,10 +407,12 @@ describe('Импорт данных — страница пакета', () => {
       await settle(40)
       expect(api.get).toHaveBeenCalledWith(5)
       expect(el(w, 'import-draft-title').text()).toBe('Черновик #5')
+      // мета называет тип импорта, не «направление» (заказчик 21.12)
+      expect(el(w, 'import-draft-meta').text()).toContain('тип импорта «Кадровая матрица»')
       expect(el(w, 'import-draft-meta').text()).toContain('admin@itgri.ru')
       expect(el(w, 'import-panel-5').exists()).toBe(true)
       expect(labelFor('/imports/staff/5')).toBe('Черновик #5')
-      // закрытие — не кнопкой: страницу закрывают крошки и пакеты направления
+      // закрытие — не кнопкой: страницу закрывают крошки и «К импорту данных»
       expect(el(w, 'import-draft-close').exists()).toBe(false)
     })
 
@@ -398,7 +443,7 @@ describe('Импорт данных — страница пакета', () => {
       expect(replaceMock).toHaveBeenCalledWith('/imports/staff/9')
     })
 
-  it('черновик удалён — возврат на страницу направления (заменой записи истории)', async () => {
+  it('черновик удалён — возврат в список раздела (заменой записи истории)', async () => {
     batchRoute(5)
     api.get.mockResolvedValue(draftOf())
     const w = mount(ImportBatchView, MOUNT)
@@ -756,11 +801,36 @@ describe('Мастер импорта — закрытые пакеты', () => 
     expect(el(w, 'import-impact-note').text()).toContain('на ступени «Результат»')
     expect(w.find('[data-testid="import-apply"]').exists()).toBe(false)
     expect(w.find('[data-testid="import-delete"]').exists()).toBe(false)
-    // продолжение работы — «К пакетам направления»; кнопки «Карточка пакета» и «Готово» нет
+    // продолжение работы — «К импорту данных»; кнопки «Карточка пакета» и «Готово» нет
     expect(el(w, 'import-result-card').exists()).toBe(false)
     expect(el(w, 'import-result-done').exists()).toBe(false)
-    expect(el(w, 'import-result-direction').attributes('data-to')).toBe('/imports/staff')
-    expect(el(w, 'import-result-direction').text()).toBe('К пакетам направления')
+    expect(el(w, 'import-result-back').attributes('data-to')).toBe('/imports')
+    expect(el(w, 'import-result-back').text()).toBe('К импорту данных')
+    // у пакета без кадровых событий «Решения по событиям» нет (блока «Где посмотреть» нет)
+    expect(el(w, 'import-result-where').exists()).toBe(false)
+  })
+
+  it('результат пакета с кадровыми событиями: «Где посмотреть» — «Решения по событиям» (именем раздела) с пояснением, что там делать', async () => {
+    const events = { events: [{ kind: 'manager_changed', employee_id: 3,
+      employee_name: 'Борисов Борис', effects: [] }], pending: 1 } as unknown as HrEvents
+    const w = wizard(draftOf({ status: 'applied', status_label: 'Применён', applied_at: AT,
+      rows_ok: 6, summary: 'загружено 6', step: 'result', hr_events: events }))
+    await settle()
+    expect(el(w, 'import-result-where').exists()).toBe(true)
+    const link = el(w, 'import-result-decisions')
+    expect(link.text()).toBe('Решения по событиям')
+    expect(link.attributes('data-to')).toBe('/admin/hr-decisions')
+    expect(el(w, 'import-result-where').text())
+      .toContain('Что сделать: подтвердить, заменить или пропустить изменения')
+  })
+
+  it('результат traffic-пакета: «К импорту данных» ведёт на /imports, блока решений нет', async () => {
+    const w = wizard(draftOf({ type: 'traffic', status: 'applied', status_label: 'Применён',
+      applied_at: AT, rows_ok: 1, summary: 'загружено 1', step: 'result', hr_events: null }))
+    await settle()
+    expect(el(w, 'import-result-where').exists()).toBe(false)
+    expect(el(w, 'import-result-back').attributes('data-to')).toBe('/imports')
+    expect(el(w, 'import-result-back').text()).toBe('К импорту данных')
   })
 
   it('ошибка применения: причина названа; истёкший: срок назван, действий нет', async () => {
@@ -805,7 +875,7 @@ describe('Мастер импорта — закрытые пакеты', () => 
   })
 })
 
-describe('Мастер импорта — обзор «Что изменится» по направлениям (Н.2)', () => {
+describe('Мастер импорта — обзор «Что изменится» по типам импорта (Н.2)', () => {
   const SCHEMA: SchemaChanges = {
     create: [{ type_code: 'hard', specialty: 'backend', items_count: 4, next_version: 1 }],
     update: [{ type_code: 'soft', specialty: 'frontend', items_count: 12, next_version: 3,

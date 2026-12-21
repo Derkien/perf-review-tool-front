@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test'
 
 /**
  * Поток кадровых данных (change external-hr-events; единый импорт 20.12): «Импорт
- * данных» (/imports — одна таблица пакетов всех направлений, черновики сверху;
+ * данных» (/imports — одна таблица пакетов всех типов импорта, черновики сверху;
  * страница пакета /imports/<тип>/<id> — ступени мастера, «что сделано» применением,
  * журнал переходов и аудит вкладками) и «Решения по событиям» (/admin/hr-decisions —
  * очередь ручного привода). Один раздел — одна таблица (заказчик 20.12).
@@ -45,7 +45,7 @@ export class IncomingPage {
     await this.decisions.waitFor()
   }
 
-  /** строка пакета: # · Пакет — файл · Направление · Состояние · Строки · Изменён · Автор */
+  /** строка пакета: # · Пакет — файл · Тип импорта · Состояние · Строки · Изменён · Автор */
   batchRow(batchId: number): Locator {
     return this.batches.locator(`tbody tr:has([data-testid="import-open-${batchId}"])`)
   }

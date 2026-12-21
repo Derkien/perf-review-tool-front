@@ -31,6 +31,11 @@ test.describe.serial('Справочники: workflow справочники-д
     // 1. раздел = список справочников (слаг, название, счётчик, бейдж «в коде»)
     await expect(dicts.listRow('Грейды')).toBeVisible()
     await expect(dicts.listTable).toContainText('в коде')
+    // словари нашей ставки (приказ 21.12: «специалитет — это отдельный словарь.
+    // Great — это отдельный словарь. Appointment — это отдельный словарь»):
+    // зарегистрированы в коде, сеются значениями существующих ставок
+    await expect(dicts.listRow('Специализация')).toBeVisible()
+    await expect(dicts.listRow('Технология')).toBeVisible()
     // поиск по справочникам: названию и слагу
     await dicts.search('competency-item')
     await expect(dicts.listRow('Пункты компетенций')).toBeVisible()

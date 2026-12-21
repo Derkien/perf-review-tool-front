@@ -134,7 +134,7 @@
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import FileUpload from 'primevue/fileupload'
@@ -156,6 +156,7 @@ import type { Cycle } from '../api/endpoints'
 const auth = useAuth()
 const toast = useToast()
 const router = useRouter()
+const route = useRoute()
 const confirmDialog = useAppConfirm()
 
 const rows = ref<CalibListRow[]>([])
@@ -248,10 +249,30 @@ function onPage(p: number) {
 onMounted(async () => {
   cycles.value = await reviewsApi.cycles()
   // фильтр цикла пустой по умолчанию (заказчик: предвыбранный цикл в разделе —
-  // «это неверно»): таблица показывает все циклы, черновики сверху даёт сервер
+  // «это неверно»): таблица показывает все циклы, черновики сверху даёт сервер;
+  // исключение — ссылка-число гайда стадии (?cycle_id=N): селект предвыбран (Т5)
+  cycleId.value = cycleFromAddress()
   await load()
 })
 onUnmounted(() => clearTimeout(debounce))
+
+/** цикл из адреса — только существующий в справочнике; иначе нет фильтра */
+function cycleFromAddress(): number | null {
+  const wanted = Number(route.query.cycle_id)
+  return cycles.value.find((c) => c.id === wanted)?.id ?? null
+}
+
+// фильтр цикла живёт в адресе (Т5): поле → адрес; адрес → поле — при приходе по
+// другой ссылке того же раздела (query меняется без ремонтирования)
+watch(cycleId, () => {
+  void router.replace({ query: { ...route.query, cycle_id: cycleId.value || undefined } })
+})
+watch(() => route.query.cycle_id, () => {
+  const next = cycleFromAddress()
+  if (next === cycleId.value) return
+  cycleId.value = next
+  void load()
+})
 
 /** «Создать сессию»: цикл из фильтра либо выбор активного — черновик рождается
  *  с предложением состава, мастер открывается на шаге «Состав» */

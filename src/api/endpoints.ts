@@ -553,7 +553,9 @@ export const reviewsApi = {
     if (error) raise(error, '/reviews/cycles/{cycle_id}/actions')
     return data as never
   },
-  async mySelf(cycleId: number): Promise<{ id?: number; achievements: { text: string; self_rating?: string | null }[]; status: string }> {
+  // return_comment / returned_at — анкета возвращена руководителем: что доработать
+  // (change self-review-acceptance)
+  async mySelf(cycleId: number): Promise<{ id?: number; achievements: { text: string; self_rating?: string | null }[]; status: string; return_comment: string | null; returned_at: string | null }> {
     const { data, error } = await client.GET('/reviews/self/mine', {
       params: { query: { cycle_id: cycleId } },
     })
@@ -564,6 +566,74 @@ export const reviewsApi = {
     const { data, error } = await client.POST('/reviews/self', { body })
     if (error) raise(error, '/reviews/self')
     return data as never
+  },
+  /** реестр «Анкеты цикла» (change self-review-acceptance): цикл обязателен;
+   *  scope=to_accept — очередь руководителя (submitted моих подчинённых) */
+  async selfReviews(cycleId: number, query: Omit<SelfReviewRegistryQuery, 'cycle_id'> = {}): Promise<SelfReviewRegistry> {
+    const { data, error } = await client.GET('/reviews/self-reviews', {
+      params: { query: { cycle_id: cycleId, ...query } },
+    })
+    if (error) raise(error, '/reviews/self-reviews')
+    return data as SelfReviewRegistry
+  },
+  /** одна анкета реестра — текст для окна «Исправить» и причина возврата */
+  async selfReview(id: number): Promise<SelfReviewCard> {
+    const { data, error } = await client.GET('/reviews/self-reviews/{self_review_id}', {
+      params: { path: { self_review_id: id } },
+    })
+    if (error) raise(error, '/reviews/self-reviews/{self_review_id}')
+    return data as SelfReviewCard
+  },
+  async acceptSelfReview(id: number): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/reviews/self-reviews/{self_review_id}/accept', {
+      params: { path: { self_review_id: id } },
+    })
+    if (error) raise(error, '/reviews/self-reviews/{self_review_id}/accept')
+    return data as never
+  },
+  async returnSelfReview(id: number, comment: string): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/reviews/self-reviews/{self_review_id}/return', {
+      params: { path: { self_review_id: id } }, body: { comment },
+    })
+    if (error) raise(error, '/reviews/self-reviews/{self_review_id}/return')
+    return data as never
+  },
+  async reopenSelfReview(id: number, comment: string): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/reviews/self-reviews/{self_review_id}/reopen', {
+      params: { path: { self_review_id: id } }, body: { comment },
+    })
+    if (error) raise(error, '/reviews/self-reviews/{self_review_id}/reopen')
+    return data as never
+  },
+  async correctSelfReview(id: number, body: { achievements: { text: string; self_rating?: string | null }[]; comment: string }): Promise<{ id: number; status: string }> {
+    const { data, error } = await client.POST('/reviews/self-reviews/{self_review_id}/correction', {
+      params: { path: { self_review_id: id } }, body,
+    })
+    if (error) raise(error, '/reviews/self-reviews/{self_review_id}/correction')
+    return data as never
+  },
+  /** принятые → на оценку пиров; без пиров — не отправлены (blocked, HTTP 200) */
+  async sendSelfReviews(ids: number[]): Promise<{ sent: number; blocked: { id: number; employee_name: string; reason: string }[] }> {
+    const { data, error } = await client.POST('/reviews/self-reviews/send', { body: { ids } })
+    if (error) raise(error, '/reviews/self-reviews/send')
+    return data as never
+  },
+  /** гайд стадии цикла для карточки: что происходит, кто что делает, рабочие места
+   *  (route — адрес, perm — право входа, count — счётчик или null) */
+  async cycleGuide(cycleId: number): Promise<{ stage: string; stage_label: string; description: string; who_does_what: string[]; workbench: { title: string; route: string; perm: string | null; count: number | null }[] }> {
+    const { data, error } = await client.GET('/reviews/cycles/{cycle_id}/guide', {
+      params: { path: { cycle_id: cycleId } },
+    })
+    if (error) raise(error, '/reviews/cycles/{cycle_id}/guide')
+    return data as never
+  },
+  /** живая проверка состава запущенного цикла (тот же отчёт, что у мастера запуска) */
+  async cycleCheck(cycleId: number): Promise<Record<string, unknown>> {
+    const { data, error } = await client.GET('/reviews/cycles/{cycle_id}/check', {
+      params: { path: { cycle_id: cycleId } },
+    })
+    if (error) raise(error, '/reviews/cycles/{cycle_id}/check')
+    return data as Record<string, unknown>
   },
   async peerCandidates(cycleId: number): Promise<{ mandatory: { id: number; name: string }[]; others: { id: number; name: string; team: string }[]; limits: { min: number; max: number } }> {
     const { data, error } = await client.GET('/reviews/peer-candidates', {
@@ -830,8 +900,10 @@ export const competenciesApi = {
     return data as never
   },
   /** XLSX-шаблон схемы (лист «Матрица» + инструкция). */
-  async schemaTemplate(): Promise<Blob> {
-    const { data, error } = await client.GET('/competencies/schemas/template', { parseAs: 'blob' })
+  async schemaTemplate(opts: { filled?: boolean } = {}): Promise<Blob> {
+    const { data, error } = await client.GET('/competencies/schemas/template', {
+      params: { query: { ...(opts.filled ? { filled: 1 } : {}) } }, parseAs: 'blob',
+    })
     if (error) raise(error, '/competencies/schemas/template')
     return data as Blob
   },
@@ -1754,7 +1826,7 @@ export const notificationsApi = {
 export type ImportApplyParams = { month?: string; deactivate_missing?: boolean; force?: boolean }
 
 export const importsApi = {
-  /** пакеты — целиком, с фильтром по направлению и статусу (страница направления:
+  /** пакеты — целиком, с фильтром по типу импорта и статусу (страница типа импорта:
    *  вкладки «Черновики» и «Пакеты») */
   async list(type?: string | null, status?: string | null): Promise<ImportBatchRow[]> {
     const { data, error } = await client.GET('/imports', {
@@ -1810,18 +1882,33 @@ export const importsApi = {
   /** шаблон кадровой книги: колонки уровней названы именами уровней схемы оргструктуры;
    *  листы «Как заполнять» и «Справочники» — допустимые значения из системы на момент
    *  скачивания (доработка 20.12) */
-  async staffTemplate(): Promise<Blob> {
-    const { data, error } = await client.GET('/imports/staff/template', { parseAs: 'blob' })
+  /** filled — «Шаблон с данными»: тот же файл, строки заполнены тем, что уже в системе
+   *  (заказчик 21.12: «скачать предзаполненную информацию, чтобы я шаблон уже мог скачать
+   *  и посмотреть, как туда ложится эта инфа») */
+  async staffTemplate(opts: { filled?: boolean } = {}): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/staff/template', {
+      params: { query: { ...(opts.filled ? { filled: 1 } : {}) } }, parseAs: 'blob',
+    })
     if (error) raise(error, '/imports/staff/template')
     return data as Blob
   },
   /** шаблон справочника АМТ: листы данных файла-справочника + инструкция и значения */
-  async amtTemplate(): Promise<Blob> {
-    const { data, error } = await client.GET('/imports/amt/template', { parseAs: 'blob' })
+  async amtTemplate(opts: { filled?: boolean } = {}): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/amt/template', {
+      params: { query: { ...(opts.filled ? { filled: 1 } : {}) } }, parseAs: 'blob',
+    })
     if (error) raise(error, '/imports/amt/template')
     return data as Blob
   },
-  /** направления импорта (мастер, доработка 20.12): что загружает и меняет каждое,
+  /** шаблон «Вилки АМТ» — рыночные вилки (шаг 2 справочника АМТ); filled — текущие вилки */
+  async amtBandsTemplate(opts: { filled?: boolean } = {}): Promise<Blob> {
+    const { data, error } = await client.GET('/imports/amt-bands/template', {
+      params: { query: { ...(opts.filled ? { filled: 1 } : {}) } }, parseAs: 'blob',
+    })
+    if (error) raise(error, '/imports/amt-bands/template')
+    return data as Blob
+  },
+  /** типы импорта (мастер, доработка 20.12): что загружает и меняет каждый,
    *  число черновиков в работе и последний пакет */
   async directions(): Promise<ImportDirection[]> {
     const { data, error } = await client.GET('/imports/directions')
@@ -1849,17 +1936,19 @@ export const importsApi = {
   },
 }
 
-// ---- справочники должностей (change position-dictionaries): внутренние должности,
-// должности АМТ с уровнями и ставки (должность × грейд × специальность × уровень АМТ) ----
+// ---- справочники должностей (change position-dictionaries; приказ 21.12): внутренние
+// должности, должности АМТ с уровнями; рыночная вилка — сторона АМТ (AmtBandOut, только
+// чтение, загружается импортом «Вилки АМТ»), наша ставка с маппингом на АМТ — company-bands ----
 
 export type PositionOut = components['schemas']['PositionOut']
 export type AmtCodeOut = components['schemas']['AmtCodeOut']
 export type AmtCodeLevelOut = components['schemas']['AmtCodeLevelOut']
-export type AmtLevelOut = components['schemas']['AmtLevelOut']
-export type AmtLevelIn = components['schemas']['AmtLevelIn']
 export type AmtBandOut = components['schemas']['AmtBandOut']
-export type BandIn = components['schemas']['BandIn']
-export type BandPatch = components['schemas']['BandPatch']
+/** наша ставка: market — рыночная вилка АМТ по связи (null — маппинга нет); vs_market —
+ *  equal | above | below | null; in_use — ставку получают сотрудники пары должность × грейд */
+export type CompanyBandOut = components['schemas']['CompanyBandOut']
+export type CompanyBandIn = components['schemas']['CompanyBandIn']
+export type CompanyBandPatch = components['schemas']['CompanyBandPatch']
 
 export const positionsApi = {
   /** внутренние должности: сколько сотрудников и ставок на каждую опирается */
@@ -1888,6 +1977,32 @@ export const positionsApi = {
     })
     if (error) raise(error, '/staff/positions/{position_id}')
   },
+  /** наши ставки (вилка + маппинг на АМТ); positionId — ставки должности в её карточке */
+  async companyBands(positionId?: number): Promise<CompanyBandOut[]> {
+    const { data, error } = await client.GET('/staff/company-bands', {
+      params: { query: { ...(positionId ? { position_id: positionId } : {}) } },
+    })
+    if (error) raise(error, '/staff/company-bands')
+    return data as CompanyBandOut[]
+  },
+  async createCompanyBand(body: CompanyBandIn): Promise<CompanyBandOut> {
+    const { data, error } = await client.POST('/staff/company-bands', { body })
+    if (error) raise(error, '/staff/company-bands')
+    return data as CompanyBandOut
+  },
+  async patchCompanyBand(id: number, body: CompanyBandPatch): Promise<CompanyBandOut> {
+    const { data, error } = await client.PATCH('/staff/company-bands/{band_id}', {
+      params: { path: { band_id: id } }, body,
+    })
+    if (error) raise(error, '/staff/company-bands/{band_id}')
+    return data as CompanyBandOut
+  },
+  async removeCompanyBand(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/company-bands/{band_id}', {
+      params: { path: { band_id: id } },
+    })
+    if (error) raise(error, '/staff/company-bands/{band_id}')
+  },
 }
 
 export const amtApi = {
@@ -1903,55 +2018,19 @@ export const amtApi = {
     if (error) raise(error, '/staff/amt/codes/{code_id}')
     return data as AmtCodeOut
   },
-  async levels(): Promise<AmtLevelOut[]> {
-    const { data, error } = await client.GET('/staff/amt/levels')
-    if (error) raise(error, '/staff/amt/levels')
-    return data as AmtLevelOut[]
+  async qualifications(): Promise<string[]> {
+    const { data, error } = await client.GET('/staff/amt/qualifications')
+    if (error) raise(error, '/staff/amt/qualifications')
+    return data as string[]
   },
-  async patchLevel(id: number, body: components['schemas']['AmtLevelPatch']): Promise<AmtLevelOut> {
-    const { data, error } = await client.PATCH('/staff/amt/levels/{level_id}', {
-      params: { path: { level_id: id } }, body: body as never,
-    })
-    if (error) raise(error, '/staff/amt/levels/{level_id}')
-    return data as AmtLevelOut
-  },
-  /** новая расшифровка уровня — «Добавить расшифровку» у уровня без неё (приёмка 20.12);
-   *  тип — из типов существующих расшифровок, код уровня обязан быть у должности АМТ */
-  async createLevel(body: AmtLevelIn): Promise<AmtLevelOut> {
-    const { data, error } = await client.POST('/staff/amt/levels', { body: body as never })
-    if (error) raise(error, '/staff/amt/levels')
-    return data as AmtLevelOut
-  },
-  /** ставки; у пары (должность, грейд) может быть несколько — in_use помечает ту,
-   *  чью вилку получают сотрудники; amt_code — ставки кода АМТ (обратная ссылка
-   *  из карточки должности АМТ) */
-  async bands(positionName?: string, amtCode?: string): Promise<AmtBandOut[]> {
+  /** рыночные вилки АМТ — только чтение (загружаются импортом «Вилки АМТ»); amtCode —
+   *  вилки кода (обратная ссылка из карточки должности АМТ) */
+  async bands(amtCode?: string): Promise<AmtBandOut[]> {
     const { data, error } = await client.GET('/staff/amt/bands', {
-      params: { query: {
-        ...(positionName ? { position_name: positionName } : {}),
-        ...(amtCode ? { amt_code: amtCode } : {}),
-      } },
+      params: { query: { ...(amtCode ? { amt_code: amtCode } : {}) } },
     })
     if (error) raise(error, '/staff/amt/bands')
     return data as AmtBandOut[]
-  },
-  async createBand(body: BandIn): Promise<AmtBandOut> {
-    const { data, error } = await client.POST('/staff/amt/bands', { body: body as never })
-    if (error) raise(error, '/staff/amt/bands')
-    return data as AmtBandOut
-  },
-  async patchBand(id: number, body: BandPatch): Promise<AmtBandOut> {
-    const { data, error } = await client.PATCH('/staff/amt/bands/{band_id}', {
-      params: { path: { band_id: id } }, body: body as never,
-    })
-    if (error) raise(error, '/staff/amt/bands/{band_id}')
-    return data as AmtBandOut
-  },
-  async removeBand(id: number): Promise<void> {
-    const { error } = await client.DELETE('/staff/amt/bands/{band_id}', {
-      params: { path: { band_id: id } },
-    })
-    if (error) raise(error, '/staff/amt/bands/{band_id}')
   },
 }
 
@@ -2306,6 +2385,8 @@ export type RegistryFilters = {
   org_unit_id?: number
   /** задания сессий через запятую — ссылка-«изучить» из диалога аннулирования */
   session_ids?: string
+  /** цикл — ссылкой-числом гайда стадии карточки цикла (?cycle_id=N) */
+  cycle_id?: number
   overdue?: boolean; q?: string; page?: number; page_size?: number
   sort_by?: string; sort_order?: 'asc' | 'desc'
 }
@@ -2549,6 +2630,44 @@ export type CycleLaunchPeople = {
   rows: CycleLaunchPerson[]
   /** всегда все четыре массива; заполнены только фасеты своей группы */
   facets: CycleLaunchFacets
+}
+
+/** строка реестра «Анкеты цикла»: права действий считает сервер (can_* — по правам
+ *  и состоянию анкеты); has_peers — итоговый набор пиров не пуст */
+export type SelfReviewRow = {
+  id: number; cycle_id: number; employee_id: number; employee_name: string
+  department_id: number | null; department: string | null; manager_name: string | null
+  status: string; status_label: string
+  submitted_at: string | null; accepted_at: string | null
+  peers_count: number; has_peers: boolean
+  /** специализация (функц-группа) и грейд сотрудника — строка хаба «Оценки» */
+  spec: string | null; grade: string | null
+  return_comment: string | null
+  can_accept: boolean; can_return: boolean; can_reopen: boolean; can_correct: boolean; can_send: boolean
+}
+
+export type SelfReviewRegistry = {
+  items: SelfReviewRow[]; total: number
+  /** числа плашек статусов и варианты фильтра руководителя — сервер под
+   *  остальными фильтрами (Т9: вариант = число строк под ним) */
+  facets: { status: Record<string, number>; manager: { id: number; name: string; count: number }[] }
+  no_peers: number
+}
+
+/** одна анкета реестра: достижения — редактору окна «Исправить» */
+export type SelfReviewCard = {
+  id: number; cycle_id: number; employee_id: number; employee_name: string
+  achievements: { text: string; self_rating?: string | null }[]
+  status: string; status_label: string; return_comment: string | null; submitted_at: string | null
+}
+
+export type SelfReviewRegistryQuery = {
+  cycle_id: number
+  status?: string | null; department_id?: number | null; manager_id?: number | null
+  q?: string | null
+  scope?: 'to_accept' | null
+  page?: number; page_size?: number
+  sort_by?: string | null; sort_order?: 'asc' | 'desc'
 }
 
 /** Строка списка раздела: черновик и запуск — одна сущность; статус производный. */

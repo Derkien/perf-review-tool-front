@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
 import { USERS, adminAuth, login } from './helpers'
+import { CycleDashboardPage } from './pages/CycleDashboardPage'
 import { CycleLaunchPage } from './pages/CycleLaunchPage'
 
 /**
@@ -12,9 +13,10 @@ import { CycleLaunchPage } from './pages/CycleLaunchPage'
  * Ссылки — через роутер (З.1): клик по сотруднику открывает карточку в соседней
  * вкладке с адресом внутри приложения (hash) без перезагрузки. Настройки — с
  * дефолтами и валидаторами (З.4), «Предыдущий цикл» из формы убран (З.5).
- * Карточка запуска — состояние цикла, состав людьми и разбивками, исключённые
- * с причинами, снимок проверки (З.6). Списки карточки постранично с сервера;
- * время ответа замеряется (масштаб, З.7).
+ * Карточка цикла — центр управления (приказ 21.12): «Управление» по умолчанию
+ * (переходы стадии, напоминания), состояние в шапке, состав людьми и разбивками,
+ * исключённые с причинами, настройки и снимок проверки — вкладками (З.6).
+ * Списки карточки постранично с сервера; время ответа замеряется (масштаб, З.7).
  * Мир каждый тест готовит сам и убирает за собой: состав — подразделение «Backend»
  * сида; блокирующие исключаются прямо из находки проверки, как это делает
  * пользователь; запущенный цикл отменяется, черновики удаляются (test-results
@@ -157,11 +159,16 @@ test('мастер: фильтр → роли → исключение → пр�
       await wizard.openLaunchConfirm()
       await expect(wizard.dialog()).toContainText(cycleName)
       await expect(wizard.dialog()).toContainText('в составе')
+      // гайд стадии карточка просит сразу после запуска: ждём ответ ЗАРАНЕЕ —
+      // после монтирования карточки он уже пришёл бы, и ожидание не разрешилось бы
+      const guideResp = page.waitForResponse((r) =>
+        r.url().includes('/reviews/cycles/') && r.url().includes('/guide'))
       await wizard.confirmLaunch()
       // id созданного цикла — из ответа запуска (убираем за собой в finally)
       cycleId = (await launched).cycle_id
 
-      // карточка запуска: состояние цикла, состав-ссылки, вкладки, снимок проверки (З.6)
+      // карточка цикла: шапка состояния, «Управление» по умолчанию (приказ 21.12),
+      // состав-ссылки, вкладки, снимок проверки (З.6)
       await expect(page).toHaveURL(/\/admin\/cycle-launch\/\d+$/)
       await wizard.card.waitFor()
       await expect(wizard.card.getByTestId('cycle-launch-title')).toContainText(cycleName)
@@ -169,9 +176,17 @@ test('мастер: фильтр → роли → исключение → пр�
       await expect(wizard.cardStage).toHaveText('подготовка')
       await expect(wizard.card.getByTestId('cycle-launch-stage-hint')).toContainText('Состав зафиксирован')
       await expect(wizard.card.getByTestId('cycle-launch-dashboard')).toBeVisible()
-      // число состава — ссылка; вкладка «Состав» (по умолчанию) — люди-ссылки
-      await expect(wizard.card.getByTestId('cycle-launch-employees')).toBeVisible()
+      // гайд стадии — с сервера: «Что происходит» описан, «кто что делает» непустой
+      // (приказ 21.12: «кто что делает. Это должно быть доступно в интерфейсе карточки цикла»)
+      await expect(wizard.cardGuide).toBeVisible()
+      expect((await guideResp).status()).toBe(200)
+      await expect(wizard.cardGuide.locator('p').first()).not.toBeEmpty()
+      await expect(wizard.cardGuide.locator('li').first()).not.toBeEmpty()
+      // «Управление» — вкладка по умолчанию: действия стадии переехали сюда с дашборда
+      await expect(wizard.cardTransition('start_self_review')).toBeVisible()
+      // число состава — ссылка на вкладке «Состав»; люди в строках — ссылки
       await wizard.openCardTab('composition')
+      await expect(wizard.card.getByTestId('cycle-launch-employees')).toBeVisible()
       await expect(wizard.scope.getByTestId('cl-composition-rows').getByRole('row').first())
         .toBeVisible()
       // вкладка «Исключены» — ленивая панель: запрос людей уходит на переключении;
@@ -180,8 +195,17 @@ test('мастер: фильтр → роли → исключение → пр�
       await wizard.openCardTab('excluded')
       await people
       await expect(wizard.scope.getByTestId('cl-excluded-rows')).toContainText('новичок, меньше трёх месяцев')
-      // снимок проверки на момент запуска: блок на месте (чистый или с находками)
-      await expect(wizard.cardCheck).toBeVisible()
+      // снимок проверки на момент запуска — вкладкой «Проверка»; на той же вкладке —
+      // живая проверка цикла (приказ 21.12: находка называет сотрудников, у «нет
+      // пиров» — «Пиры…» на месте; сам шаг — в review-preflight, где в запуск входят
+      // все активные и сотрудник без пиров есть всегда): отчёт GET /reviews/cycles/:id/check
+      const live = wizard.liveCheckResponded()
+      await wizard.openCardCheck()
+      await live
+      await expect(wizard.cardLiveCheck).toBeVisible()
+      // блокирующие исключены при подготовке мира — их быть не должно
+      await expect(wizard.cardLiveCheck).not.toContainText('Нет руководителя')
+      await expect(wizard.scope.getByTestId('cycle-launch-check')).toBeVisible()
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/cycle-launch/04-card.png' })
 
       // список: строка запуска со статусом «Запущен», «Открыть» ведёт в карточку
@@ -194,6 +218,15 @@ test('мастер: фильтр → роли → исключение → пр�
       // «Открыть дашборд цикла» — дашборд принимает цикл выбором в шапке, адрес — раздел
       await wizard.card.getByTestId('cycle-launch-dashboard').click()
       await expect(page).toHaveURL(/#\/dashboard/)
+
+      // дашборд — просмотр; «Управлять циклом» ведёт в карточку ЭТОГО цикла
+      // (приказ 21.12: «управление циклом должно быть из карточки циклов»)
+      const dashboard = new CycleDashboardPage(page)
+      await dashboard.openWithLaunches(cycleName)
+      await dashboard.manageLink.click()
+      await expect(page).toHaveURL(new RegExp(`cycle-launch/${launchId}$`))
+      await wizard.card.waitFor()
+      await expect(wizard.card.getByTestId('cycle-launch-title')).toContainText(cycleName)
     } finally {
       // черновик, не дошедший до запуска, удаляется; запущенный конвертирует черновик —
       // убирается сам цикл: он первым активным ломает потребителей «первого цикла»

@@ -5,8 +5,8 @@
     <aside class="sidebar" :class="{ open: menuOpen }">
       <div class="brand">PR Tool</div>
       <!-- единое меню системы (change ui-rules-guard): группы по смыслу, видимость по
-           правам; группы сворачиваются, активная раскрыта, пункт подсвечен. Отдельной
-           админ-зоны нет — разделы админки живут в своих группах рядом с рабочими -->
+           правам; группы сворачиваются, активная раскрыта, пункт подсвечен. Две зоны
+           (Н7): функционал, ниже подпись-зона «Администрирование» и админ-группы -->
       <nav ref="navEl" class="menu-scroll">
         <PanelMenu :model="menu" v-model:expanded-keys="expanded" class="main-nav"
                    data-testid="main-menu" aria-label="Разделы системы">
@@ -87,7 +87,7 @@ import ScrollTop from 'primevue/scrolltop'
 import { useAuth } from '../stores/auth'
 import { SECTION_LABELS, adminSectionOf } from './adminMenu'
 import type { MainMenuItem } from './mainMenu'
-import { menuCounters, visibleGroups } from './mainMenu'
+import { menuCounters, visibleColumn } from './mainMenu'
 import { homeForAuth, trailFor } from './breadcrumbs'
 import { titleForPath } from './routeTitles'
 import { labelFor } from '../composables/usePageLabel'
@@ -136,8 +136,9 @@ const roleLabel = computed(
 )
 
 // --- единое меню по правам (change ui-rules-guard): пункты и их права — mainMenu.ts
-//     (один источник с domain/rights); группы без доступных пунктов скрыты ---
-const groups = computed(() => visibleGroups((p) => auth.can(p), !!auth.me?.has_subordinates))
+//     (один источник с domain/rights); группы без доступных пунктов скрыты; колонка
+//     — две зоны (Н7): функционал, подпись-зона «Администрирование», админ-группы ---
+const groups = computed(() => visibleColumn((p) => auth.can(p), !!auth.me?.has_subordinates))
 
 /** активный пункт: раздел админки — по разделу URL (params или путь), обычный — по базе
  *  адреса (страница сущности подсвечивает свой раздел: /staff/17 → «Сотрудники») */
@@ -155,32 +156,40 @@ function targetOf(item: MainMenuItem) {
     ? '/admin/schemas?attention=1' : item.to
 }
 
-const menu = computed(() => groups.value.map((g) => ({
-  key: g.key, label: g.title, icon: g.icon,
-  items: g.items.map((item) => ({
-    key: `${g.key}:${item.to}`,
-    label: item.label,
-    // href пункта — его адрес (hash-якорь: крошки и меню — одно дерево, Н6/G14;
-    // нативный переход и открытие в новой вкладке дают тот же диплинк); переход делает
-    // command — PanelMenu не пускает браузерную навигацию при команде
-    url: `#${item.to}`,
-    class: { 'is-current': isActive(item) },
-    badge: item.counter ? () => menuCounters[item.counter!] : undefined,
-    command: ({ originalEvent }: { originalEvent?: Event }) => {
-      // href — семантика/G14; переход один — через роутер
-      originalEvent?.preventDefault()
-      closeMenu()
-      void router.push(targetOf(item))
-    },
-  })),
-})))
+const menu = computed(() => groups.value.map((entry) => {
+  // подпись-зона «Администрирование» (Н7): disabled — не кнопка (PanelMenu не
+  // раскрывает и не подсвечивает её), адреса и команды нет; стилизует .menu-zone ниже
+  if ('zone' in entry) {
+    return { key: entry.key, label: entry.title, disabled: true, class: 'menu-zone' }
+  }
+  return {
+    key: entry.key, label: entry.title, icon: entry.icon,
+    items: entry.items.map((item) => ({
+      key: `${entry.key}:${item.to}`,
+      label: item.label,
+      // href пункта — его адрес (hash-якорь: крошки и меню — одно дерево, Н6/G14;
+      // нативный переход и открытие в новой вкладке дают тот же диплинк); переход делает
+      // command — PanelMenu не пускает браузерную навигацию при команде
+      url: `#${item.to}`,
+      class: { 'is-current': isActive(item) },
+      badge: item.counter ? () => menuCounters[item.counter!] : undefined,
+      command: ({ originalEvent }: { originalEvent?: Event }) => {
+        // href — семантика/G14; переход один — через роутер
+        originalEvent?.preventDefault()
+        closeMenu()
+        void router.push(targetOf(item))
+      },
+    })),
+  }
+}))
 
 // активная группа раскрыта, пункт доведён до глаз (крошки и меню — одно дерево,
 // заказчик: «клики по хлебу должны вести в какой-то раздел слева»); остальные
-// группы раскрывает сам пользователь
+// группы раскрывает сам пользователь. Подпись-зона (Н7) — не группа: элементов
+// и подсветки у неё нет, в расчёт активной группы она не попадает
 const expanded = ref<Record<string, boolean>>({})
 const activeGroupKey = computed(() =>
-  groups.value.find((g) => g.items.some(isActive))?.key ?? null)
+  groups.value.find((e) => !('zone' in e) && e.items.some(isActive))?.key ?? null)
 watch(activeGroupKey, (key) => { if (key) expanded.value[key] = true }, { immediate: true })
 const navEl = ref<HTMLElement | null>(null)
 watch(() => route.path, async () => {
@@ -194,7 +203,7 @@ watch(() => route.path, async () => {
 
 // тропа страницы — из адреса (иерархия разделов, не история); подпись сущности
 // (ФИО карточки, «Черновик #N») ставит сама страница и только для своего адреса
-// (labelFor); своей стартовой странице (дашборд или «Моё ревью») крошек не нужно
+// (labelFor); своей стартовой странице (дашборд или «Оценки») крошек не нужно
 const home = computed(() => homeForAuth((p: string) => auth.can(p)))
 const crumbs = computed(() =>
   route.path === home.value ? [] : trailFor(route.path, home.value, labelFor(route.path)))
@@ -296,6 +305,18 @@ async function goProfile() {
 .main-nav :deep(.p-panelmenu-header-content),
 .main-nav :deep(.p-panelmenu-item-content) { border-radius: 0; }
 .main-nav :deep(.p-panelmenu-header-label) { color: var(--t-on-color); font-weight: 600; }
+/* подпись-зона «Администрирование» (Н7): строка-заголовок над админ-группами — не
+   кнопка (disabled, без hover-подсветки), как заголовки секций сайдбара GitLab /
+   Ant Design Pro (референс К8) */
+.main-nav :deep(.menu-zone .p-panelmenu-header) { background: none; }
+.main-nav :deep(.menu-zone .p-panelmenu-header-content) { background: none; cursor: default; }
+.main-nav :deep(.menu-zone .p-panelmenu-header-link) { pointer-events: none; }
+.main-nav :deep(.menu-zone .p-panelmenu-header-label) {
+  color: var(--t-text-faint); font-size: 0.72rem; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+/* К2/G09: подпись не ближе 12 px к краям колонки */
+.main-nav :deep(.menu-zone .p-panelmenu-header-link) { padding: 12px 14px 4px; }
 /* группы раскрываются без анимации: высота колонки сразу окончательная — текущий пункт
    доводится до глаз при входе, а не в середине анимации */
 .main-nav :deep(.p-collapsible-enter-active),

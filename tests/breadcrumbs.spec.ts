@@ -14,9 +14,9 @@ const can = (p: string) => p === 'ROLE_R_DASHBOARD'
 const HOME = homeForAuth(can)
 const ANON_HOME = homeForAuth(() => false)
 
-it('homeForAuth: с правом дашборда — дашборд, без — «Моё ревью»', () => {
+it('homeForAuth: с правом дашборда — дашборд, без — хаб «Оценки» (Н9: «Моё ревью» — не пункт меню)', () => {
   expect(HOME).toBe('/dashboard')
-  expect(ANON_HOME).toBe('/my-review')
+  expect(ANON_HOME).toBe('/assessments')
 })
 
 describe('trailFor: разделы вне админки', () => {
@@ -24,7 +24,13 @@ describe('trailFor: разделы вне админки', () => {
     for (const [path, title] of [
       ['/errors', 'Журнал ошибок'], ['/notifications', 'Уведомления'],
       ['/staff', 'Сотрудники'], ['/imports', 'Импорт данных'],
-      ['/my-review', 'Моё ревью'], ['/assessments', 'Оценки'],
+      ['/assessments', 'Оценки'],
+      // реестр «Анкеты цикла» (change self-review-acceptance) — верхний уровень,
+      // раздел меню «Цикл ревью»: крошка — пункт меню (Н6)
+      ['/self-reviews', 'Анкеты цикла'],
+      // «Моё ревью» — не пункт меню (Н9), но страница живёт диплинками из заданий:
+      // заголовок страницы и крошки сохранены (заказчик 21.12)
+      ['/my-review', 'Моё ревью'],
     ] as const) {
       const trail = trailFor(path, HOME, null)
       expect(trail, path).toHaveLength(2)
@@ -36,7 +42,7 @@ describe('trailFor: разделы вне админки', () => {
 
   it('первая крошка ведёт на стартовую страницу пользователя, а не всегда на дашборд', () => {
     const trail = trailFor('/errors', ANON_HOME, null)
-    expect(trail[0]!.to).toBe('/my-review')
+    expect(trail[0]!.to).toBe('/assessments')
   })
 
   it('страница сущности: «… › <раздел> › <подпись>», подпись — не ссылка', () => {

@@ -1,19 +1,43 @@
-import { Locator, Page } from '@playwright/test'
+import { expect, Locator, Page } from '@playwright/test'
 
-/** «Моё ревью» (/#/my-review): черновик селф-ревью и отправка с подтверждением. */
+/** «Моё ревью» (/#/my-review): черновик селф-ревью и отправка с подтверждением;
+ *  возвращённая руководителем анкета — баннер с комментарием и «Отправить снова». */
 export class MyReviewPage {
   readonly page: Page
   readonly achievementFields: Locator
+  /** баннер возврата: комментарий руководителя виден сотруднику */
+  readonly returnedBanner: Locator
+  /** «Отправить снова» — та же отправка после возврата */
+  readonly resubmitButton: Locator
 
   constructor(page: Page) {
     this.page = page
     this.achievementFields = page.getByPlaceholder(/Что сделал/)
+    this.returnedBanner = page.getByTestId('my-review-returned')
+    this.resubmitButton = page.getByTestId('my-review-resubmit')
   }
 
   async open() {
     await this.page.goto('/#/my-review')
     // дождаться отрисовки черновика — иначе count() словит 0 строк до загрузки
     await this.achievementFields.first().waitFor()
+  }
+
+  /** Баннер возврата содержит комментарий руководителя (шаг проверки экраном). */
+  async expectReturned(comment: string) {
+    await expect(this.returnedBanner).toContainText(comment)
+  }
+
+  /** Отправить снова: подтверждение — диалогом текущего шаблона «Моего ревью»;
+   *  возвращает уходящий POST /reviews/self для проверки ответа. */
+  async resubmit() {
+    const posted = this.page.waitForResponse((r) =>
+      r.request().method() === 'POST' && r.url().includes('/reviews/self'))
+    await this.resubmitButton.click()
+    const confirmBtn = this.page.getByRole('button', { name: 'Да, отправить' })
+    await confirmBtn.waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => confirmBtn.click()).catch(() => {})
+    return posted
   }
 
   async fillAchievement(index: number, text: string) {

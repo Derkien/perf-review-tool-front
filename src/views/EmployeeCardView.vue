@@ -12,7 +12,7 @@
           <Badge v-if="compActions" :value="compActions"
                  v-tooltip.top="'Есть действия по сессиям: разметка/подтверждение/утверждение'"
                  data-testid="comp-tab-badge" /></Tab>
-        <Tab v-if="perms.pay" value="pay"><i class="pi pi-wallet" />&nbsp; Проплачен­ность</Tab>
+        <Tab v-if="perms.pay" value="pay"><i class="pi pi-wallet" />&nbsp; Проплаченность</Tab>
         <Tab v-if="perms.efficiency" value="eff"><i class="pi pi-chart-line" />&nbsp; Эффективность</Tab>
         <!-- «Ревью» — себе и держателям права на результаты (бэк: permissions.review):
              исполнителю по разрешению с ролью employee итог ревью закрыт, вкладка

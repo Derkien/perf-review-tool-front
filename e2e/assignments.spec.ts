@@ -183,8 +183,15 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
     // по умолчанию — «Требует действия»; change assessment-session-responsibles:
     // задание оценки — только действующему, Логинов — запасный стороны soft,
-    // активных заданий у него нет
-    await expect(hub.emptyQueue).toBeVisible()
+    // активных заданий у него нет. change self-review-acceptance: отправленная
+    // анкета подчинённого ждёт решения руководителя — по всем живым циклам, строка
+    // называет цикл (в сиде это анкета Бэкендова в цикле сбора ачивок)
+    const questionnaire = hub.selfRow('Бэкендов', 'Тестовый цикл · self-review')
+    await expect(questionnaire).toBeVisible()
+    await expect(questionnaire.getByTestId('hub-act-self-accept')).toBeVisible()
+    await expect(questionnaire.getByTestId('hub-act-self-return')).toBeVisible()
+    // единственная строка раздела — сама анкета: активных заданий у Логинова нет
+    await expect(hub.chip('Требует действия')).toContainText('· 1')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
 
     // «Ожидают» — ждущее условия задание: неактивно, причина называет несостоявшееся
@@ -549,7 +556,9 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
       await myReview.setRating(i, 'выше ожиданий')
     }
     await myReview.submit()
-    await expect(page.getByText('Селф-ревью отправлено')).toBeVisible()
+    // анкета уходит руководителю на принятие (change self-review-acceptance):
+    // тост «Отправлено»; команда из одного человека — выбор пиров не менялся
+    await expect(page.getByText('Отправлено', { exact: true })).toBeVisible()
 
     // задание закрылось — карточки селф-ревью в хабе больше нет
     await hub.open()

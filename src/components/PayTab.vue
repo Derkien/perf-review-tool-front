@@ -2,7 +2,9 @@
   <div>
     <Card style="max-width: 760px">
       <template #content>
-        <BandBar :band="card.sensitive?.band" :position="card.sensitive?.band_position"
+        <BandBar :band="card.sensitive?.band" :market="card.sensitive?.market"
+                 :vs-market="card.sensitive?.vs_market"
+                 :position="card.sensitive?.band_position"
                  :salary="card.sensitive?.salary || 0"
                  :premium-pct="card.sensitive?.premium_pct || 0"
                  :bonus="card.quarterly_bonus || 0"

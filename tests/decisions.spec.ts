@@ -29,12 +29,21 @@ vi.mock('../src/api/endpoints', () => ({
   },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+// адрес — мок: выбранный цикл живёт в адресе (ссылка-число гайда стадии, Т5)
+const { routeMock, routerReplace } = vi.hoisted(() => ({
+  routeMock: { query: {} as Record<string, string> },
+  routerReplace: vi.fn(async () => undefined),
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => routeMock,
+  useRouter: () => ({ push: vi.fn(), replace: routerReplace }),
+}))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
 import DecisionsView from '../src/views/DecisionsView.vue'
-import { decisionsApi } from '../src/api/endpoints'
+import { decisionsApi, reviewsApi } from '../src/api/endpoints'
 
 async function settle(ms = 20) { await new Promise((r) => setTimeout(r, ms)) }
 
@@ -53,6 +62,18 @@ describe('DecisionsView: единый формат таблиц (02-TABLES)', ()
     expect(filters.exists()).toBe(true)
     expect(filters.find('[data-testid="decisions-cycle-filter"]').exists()).toBe(true)
     expect(w.find('.head [data-testid="decisions-cycle-filter"]').exists()).toBe(false)
+  })
+
+  it('ссылка-число гайда цикла (?cycle_id=N): открыт цикл из адреса, а не первый активный; выбор живёт в адресе (Т5)', async () => {
+    vi.mocked(reviewsApi.cycles).mockResolvedValueOnce([
+      { id: 5, name: 'Цикл весна', stage: 'decision' },
+      { id: 3, name: 'Цикл осень', stage: 'decision' }] as never)
+    routeMock.query = { cycle_id: '3' }
+    const w = mountPage()
+    await settle()
+    expect(decisionsApi.list).toHaveBeenCalledWith(3)
+    expect(routerReplace).toHaveBeenLastCalledWith({ query: { cycle_id: '3' } }) // строка адреса
+    routeMock.query = {}
   })
 
   it('колонки с данными sortable; заголовок «Риск» с тултипом вместо «⚠»', async () => {

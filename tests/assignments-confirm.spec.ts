@@ -45,6 +45,8 @@ const launchCard: LaunchCard = {
 }
 
 vi.mock('../src/api/endpoints', () => ({
+  // справочник циклов — селект «Цикл» фильтра реестра заданий (Т5)
+  reviewsApi: { cycles: vi.fn(async () => []) },
   competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemasCoverage: vi.fn(async () => []),
                      schemas: vi.fn(async () => ({ groups: [] })) },

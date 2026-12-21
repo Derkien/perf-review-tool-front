@@ -6,15 +6,27 @@
     </h1>
 
     <template v-if="cycle">
+      <!-- анкета возвращена руководителем: что доработать — до повторной отправки
+           (change self-review-acceptance); дата — в поясе пользователя -->
+      <Message v-if="returned" severity="warn" data-testid="my-review-returned" class="returned-banner">
+        <div class="returned-body">
+          <b>Возвращено на доработку руководителем · {{ returnedAtLabel }}</b>
+          <p class="returned-comment">{{ returnComment }}</p>
+        </div>
+      </Message>
+
       <!-- БЛОК 1: достижения -->
       <Card>
         <template #title>1. Достижения ({{ achievements.length }}/{{ limits.self_max_ach }})</template>
         <template #content>
-          <Message v-if="status === 'submitted'" severity="success">
-            Селф-ревью отправлено. Правка доступна на вкладке «Ревью» карточки.
+          <Message v-if="status === 'submitted'" severity="success" data-testid="my-review-submitted">
+            Отправлена · ждёт решения руководителя
+          </Message>
+          <Message v-else-if="status === 'accepted'" severity="success" data-testid="my-review-accepted">
+            Принята руководителем
           </Message>
           <AchievementEditor v-else v-model="achievements" :limits="limits" />
-          <p v-if="status !== 'submitted'" class="muted small" style="margin-bottom:0">
+          <p v-if="editable" class="muted small" style="margin-bottom:0">
             Хорошее достижение: что сделал + измеримый результат + польза бизнесу.
             Пример: «Ускорил прогоны на 20% — прогон сократился с 75 до 15 минут».
           </p>
@@ -38,22 +50,27 @@
             </div>
             <p class="muted">Дополнительные пиры ({{ selectedPeers.length }}/{{ limits.peers_max }}):</p>
             <MultiSelect v-model="selectedPeers" :options="candidates.others" option-label="name"
-                         option-value="id" filter placeholder="Выберите коллег" class="w100" />
+                         option-value="id" filter placeholder="Выберите коллег" class="w100"
+                         :disabled="!editable" />
           </template>
         </template>
       </Card>
 
-      <!-- БЛОК 3: действия -->
-      <Card style="margin-top: 14px">
+      <!-- БЛОК 3: действия — только у редактируемой анкеты: у отправленной и
+           принятой действий нет, пустой блок не показываем (состояние названо в блоке 1) -->
+      <Card v-if="editable" style="margin-top: 14px">
         <template #title>3. Действия</template>
         <template #content>
-          <div v-if="status !== 'submitted'" class="actions-row">
+          <div class="actions-row">
             <Button label="Сохранить черновик" severity="secondary" :disabled="!dirty"
                     :loading="busy" @click="saveDraft" />
-            <Button label="Отправить" :loading="busy" @click="confirmVisible = true" />
+            <!-- после возврата — та же отправка, другим словом (change
+                 self-review-acceptance); метка возврата снимается на сервере -->
+            <Button v-if="returned" label="Отправить снова" data-testid="my-review-resubmit"
+                    :loading="busy" @click="confirmVisible = true" />
+            <Button v-else label="Отправить" :loading="busy" @click="confirmVisible = true" />
             <span v-if="dirty" class="muted small">есть несохранённые изменения</span>
           </div>
-          <Message v-else severity="success">Отправлено. Спасибо!</Message>
         </template>
       </Card>
     </template>
@@ -91,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Dialog from 'primevue/dialog'
@@ -101,9 +118,11 @@ import Tag from 'primevue/tag'
 import AchievementEditor from '../components/AchievementEditor.vue'
 import { reviewsApi } from '../api/endpoints'
 import { errMsg } from '../api/errors'
+import { useRoute } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 
 const toast = useToast()
+const route = useRoute()
 const cycle = ref<any>(null)
 const achievements = ref<any[]>([])
 const status = ref('empty')
@@ -115,6 +134,16 @@ const dirty = ref(false)
 const guideVisible = ref(false)
 const confirmVisible = ref(false)
 const noProfile = ref(false)
+// анкета возвращена руководителем (change self-review-acceptance): комментарий и
+// момент возврата приходят с mySelf и живут до повторной отправки (снимает сервер)
+const returnComment = ref<string | null>(null)
+const returnedAt = ref<string | null>(null)
+const returned = computed(() => status.value === 'draft' && !!returnComment.value)
+const returnedAtLabel = computed(() =>
+  returnedAt.value ? new Date(returnedAt.value).toLocaleString('ru-RU') : '')
+/** правится сотрудником: черновик (в т.ч. возвращённый) и прежний поток правки;
+ *  отправлена / принята — только чтение */
+const editable = computed(() => !['submitted', 'accepted'].includes(status.value))
 
 function markDirty() { dirty.value = true }
 
@@ -128,15 +157,22 @@ function beforeUnload(e: BeforeUnloadEvent) {
   }
 }
 
-onMounted(async () => {
-  window.addEventListener('beforeunload', beforeUnload)
-  limits.value = await reviewsApi.publicSettings()
+/** анкета цикла из адреса (?cycle_id= — задание хаба, ссылка из уведомления), иначе —
+ *  текущий открытый: без этого анкета возвращённого цикла не открывалась */
+async function loadCycle() {
+  const seq = ++loadSeq
   const cycles = await reviewsApi.cycles()
-  cycle.value = cycles.find((c: any) => !['closed', 'imported'].includes(c.stage)) || null
+  if (seq !== loadSeq) return
+  const wanted = Number(route?.query?.cycle_id)
+  cycle.value = cycles.find((c: any) => c.id === wanted)
+    || cycles.find((c: any) => !['closed', 'imported'].includes(c.stage)) || null
   if (!cycle.value) return
   const mine = await reviewsApi.mySelf(cycle.value.id)
+  if (seq !== loadSeq) return
   status.value = mine.status
   noProfile.value = mine.status === 'no-profile'
+  returnComment.value = mine.return_comment ?? null
+  returnedAt.value = mine.returned_at ?? null
   if (mine.achievements?.length) achievements.value = mine.achievements
   else achievements.value = [{ text: '', self_rating: null }, { text: '', self_rating: null }]
   try {
@@ -144,6 +180,23 @@ onMounted(async () => {
   } catch { /* нет доступа */ }
   // данные загрузились — сбрасываем dirty, зафиксировав чистое состояние
   setTimeout(() => { dirty.value = false }, 0)
+}
+
+/** побеждает последний запрос: форма перечитывается и при смене адреса — ответы
+ *  прежнего цикла не должны затирать анкету нового */
+let loadSeq = 0
+
+onMounted(async () => {
+  window.addEventListener('beforeunload', beforeUnload)
+  limits.value = await reviewsApi.publicSettings()
+  await loadCycle()
+})
+
+// ссылка на анкету другого цикла (хаб, уведомление — с ?cycle_id=) на уже открытой
+// форме: роутер меняет адрес без перемонтирования — форма перечитывает цикл, иначе
+// правка уходит в прежний
+watch(() => route?.query?.cycle_id, (id) => {
+  if (Number(id) !== cycle.value?.id) void loadCycle()
 })
 
 onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload))
@@ -170,6 +223,9 @@ async function submit() {
       cycle_id: cycle.value.id, achievements: achievements.value, submit: true,
     })
     status.value = r.status
+    // баннер возврата снимается отправкой (метку чистит сервер) — и уходит сразу
+    returnComment.value = null
+    returnedAt.value = null
     dirty.value = false
     confirmVisible.value = false
     toast.add({  severity: 'success', summary: 'Отправлено', life: 4000 })
@@ -182,6 +238,9 @@ async function submit() {
 
 <style scoped>
 .guide-i { cursor: pointer; margin-left: 8px; font-size: 1rem; }
+/* баннер возврата: тело с отступом от краёв подложки (К2) */
+.returned-banner { margin-bottom: 14px; }
+.returned-body p { margin: 6px 0 0; white-space: pre-wrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-radius: 12px; }
 .w100 { width: 100%; box-sizing: border-box; }

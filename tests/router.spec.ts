@@ -35,12 +35,12 @@ async function enter(path: string) {
 }
 
 describe('router guards (permissions)', () => {
-  it('homeForAuth: с правом ROLE_R_DASHBOARD → /dashboard, без → /my-review', () => {
+  it('homeForAuth: с правом ROLE_R_DASHBOARD → /dashboard, без → /assessments (Н9: «Моё ревью» — не пункт меню)', () => {
     expect(homeForAuth(canAll)).toBe('/dashboard')
-    expect(homeForAuth(canNone)).toBe('/my-review')
+    expect(homeForAuth(canNone)).toBe('/assessments')
   })
 
-  it('employee не попадает на /dashboard — редирект на /my-review', async () => {
+  it('employee не попадает на /dashboard — редирект в хаб «Оценки»', async () => {
     setActivePinia(createPinia())
     const auth = useAuth()
     auth.me = {
@@ -48,7 +48,7 @@ describe('router guards (permissions)', () => {
       permissions: ['ROLE_V_EMPLOYEE_SUBORDINATE'], has_subordinates: false,
     }
     await enter('/dashboard')
-    expect(router.currentRoute.value.path).toBe('/my-review')
+    expect(router.currentRoute.value.path).toBe('/assessments')
   })
 
   it('employee не попадает в /admin', async () => {
@@ -59,7 +59,7 @@ describe('router guards (permissions)', () => {
       permissions: [], has_subordinates: false,
     }
     await enter('/admin')
-    expect(router.currentRoute.value.path).toBe('/my-review')
+    expect(router.currentRoute.value.path).toBe('/assessments')
   })
 
   it('пользователь с ROLE_U_SETTINGS свободно ходит в /admin', async () => {
@@ -95,6 +95,16 @@ describe('router guards: массив пермишенов /admin (competency-ma
     }
     await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/dashboard')
+  })
+})
+
+describe('router: «Анкеты цикла» — верхний уровень без админ-гейта (change self-review-acceptance)', () => {
+  it('маршрут /self-reviews есть и не закрыт perm-метой: руководитель с подчинёнными без права админки не отсеется guard-ом', () => {
+    const route = router.getRoutes().find((r) => r.path === '/self-reviews')
+    expect(route, 'маршрут реестра анкет зарегистрирован').toBeTruthy()
+    expect(route!.meta.perm).toBeUndefined()
+    // срез строк и право ведут меню (managerOnly) и сервер (403), как у /questionnaires
+    expect(router.getRoutes().find((r) => r.path === '/questionnaires')!.meta.perm).toBeUndefined()
   })
 })
 

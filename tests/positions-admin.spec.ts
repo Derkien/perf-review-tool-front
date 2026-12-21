@@ -5,28 +5,33 @@ import { routeLocationKey } from 'vue-router'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
-import type { AmtBandOut, PositionOut } from '../src/api/endpoints'
+import type { CompanyBandOut, PositionOut } from '../src/api/endpoints'
 import { ApiError } from '../src/api/errors'
 import { pageLabel } from '../src/composables/usePageLabel'
 import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
-// Раздел «Должности» (change position-dictionaries): справочник внутренних должностей
-// (список → карточка со ставками). Мокается только API-слой и модалка подтверждения;
-// действия проверяются «клик → уходящий запрос с конкретными аргументами».
+// Раздел «Должности» (change position-dictionaries, приказ 21.12): справочник
+// внутренних должностей (список → карточка со СТАВКАМИ — наша вилка + маппинг на
+// АМТ + рыночная вилка и «мы vs рынок»). Мокается только API-слой и модалка
+// подтверждения; действия проверяются «клик → уходящий запрос с конкретными аргументами».
 const { ask, api, pushMock, replaceMock, backMock } = vi.hoisted(() => ({
   ask: vi.fn<(options: ConfirmOptions) => Promise<string | null>>(async () => ''),
   pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(),
   api: {
     list: vi.fn(), create: vi.fn(), rename: vi.fn(), remove: vi.fn(),
-    bands: vi.fn(), createBand: vi.fn(), patchBand: vi.fn(), removeBand: vi.fn(),
-    amtCodes: vi.fn(), dictItems: vi.fn(),
+    companyBands: vi.fn(), createCompanyBand: vi.fn(), patchCompanyBand: vi.fn(),
+    removeCompanyBand: vi.fn(),
+    amtCodes: vi.fn(), amtBands: vi.fn(), qualifications: vi.fn(), dictItems: vi.fn(),
   },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
-  positionsApi: { list: api.list, create: api.create, rename: api.rename, remove: api.remove },
-  amtApi: { bands: api.bands, createBand: api.createBand, patchBand: api.patchBand,
-    removeBand: api.removeBand, codes: api.amtCodes, levels: vi.fn(async () => []) },
+  positionsApi: {
+    list: api.list, create: api.create, rename: api.rename, remove: api.remove,
+    companyBands: api.companyBands, createCompanyBand: api.createCompanyBand,
+    patchCompanyBand: api.patchCompanyBand, removeCompanyBand: api.removeCompanyBand,
+  },
+  amtApi: { codes: api.amtCodes, bands: api.amtBands, qualifications: api.qualifications },
   dictionariesApi: { items: api.dictItems },
 }))
 vi.mock('../src/composables/useAppConfirm', () => ({
@@ -53,22 +58,38 @@ const POSITIONS: PositionOut[] = [
 ]
 const AMT_CODES = [
   { id: 5, code: '79.315', activity: 'Управление разработкой', description: '',
-    description_short: '', levels: [] },
+    description_short: '', levels: [], positions: 1 },
 ]
 const GRADE_ITEMS = [
   { id: 1, slug: 'osnovnoy-2', value: 'Основной 2', title: 'Middle', order_no: 3, category: '' },
   { id: 2, slug: 'osnovnoy-3', value: 'Основной 3', title: 'Middle+', order_no: 4, category: '' },
 ]
-const BANDS: AmtBandOut[] = [
-  { id: 21, position_name: 'Разработчик бэкенд', grade: 'Основной 3', spec: 'Backend, Python',
-    amt_code: '79.315', amt_grade: 'с3', qualification: null, min_rub: 150000, avg_rub: 200000,
-    max_rub: 260000, bonus_pct: 25, comment: null, effective_from: '2026-09-07',
-    spec_kind: 'specialist', spec_track: 'Backend', spec_tech: 'Python', in_use: true },
-  // вторая ставка той же пары должность × грейд — по уровню АМТ; вилку сотрудника даёт первая
-  { id: 22, position_name: 'Разработчик бэкенд', grade: 'Основной 3', spec: 'flead, Backend',
-    amt_code: '79.315', amt_grade: 'р2', qualification: 'Ведущий инженер', min_rub: 180000,
-    avg_rub: 230000, max_rub: 300000, bonus_pct: null, comment: null, effective_from: '',
-    spec_kind: 'flead', spec_track: 'Backend', spec_tech: '', in_use: false },
+/** рыночные вилки кода АМТ — источник «Взять рыночной» и квалификаций селекта */
+const MARKET_BANDS = [
+  { id: 31, amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+    min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25, effective_from: '2026-09-07' },
+  { id: 32, amt_code: '79.315', amt_grade: 'с3', qualification: 'Ведущий инженер',
+    min_rub: 180000, avg_rub: 230000, max_rub: 300000, bonus_pct: null, effective_from: '2026-09-07' },
+  { id: 33, amt_code: '79.315', amt_grade: 'р2', qualification: 'Руководитель группы',
+    min_rub: 220000, avg_rub: 280000, max_rub: 350000, bonus_pct: 30, effective_from: '2026-09-07' },
+]
+const BANDS: CompanyBandOut[] = [
+  { id: 21, position_id: 3, position: 'Разработчик бэкенд', grade: 'Основной 3',
+    spec: 'Backend, Python', spec_kind: 'specialist', spec_track: 'Backend', spec_tech: 'Python',
+    amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+    min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25,
+    effective_from: '2026-09-07', in_use: true,
+    market: { amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+      min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25,
+      effective_from: '2026-09-07' },
+    vs_market: 'equal' },
+  // вторая ставка той же пары должность × грейд — по специальности; без маппинга:
+  // рынок null — «нет маппинга», vs_market null
+  { id: 22, position_id: 3, position: 'Разработчик бэкенд', grade: 'Основной 3',
+    spec: 'flead, Backend', spec_kind: 'flead', spec_track: 'Backend', spec_tech: '',
+    amt_code: '', amt_grade: '', qualification: '',
+    min_rub: 180000, avg_rub: 230000, max_rub: 300000, bonus_pct: null,
+    effective_from: '2026-09-07', in_use: false, market: null, vs_market: null },
 ]
 
 /** адрес админки теста: вкладка «Должности»; в тестах меняется как при переходе */
@@ -119,13 +140,15 @@ beforeEach(() => {
   route.query = {}
   ask.mockResolvedValue('')
   api.list.mockResolvedValue(POSITIONS)
-  api.bands.mockResolvedValue(BANDS)
+  api.companyBands.mockResolvedValue(BANDS)
   api.amtCodes.mockResolvedValue(AMT_CODES)
-  api.dictItems.mockResolvedValue(GRADE_ITEMS)
+  api.amtBands.mockResolvedValue(MARKET_BANDS)
+  api.dictItems.mockImplementation(async (slug: string) =>
+    slug === 'grade' ? GRADE_ITEMS : [{ id: 9, slug: 'x', value: 'Backend', title: '', order_no: 1, category: '' }])
   api.create.mockResolvedValue({ id: 9, name: 'X', employees: 0, rates: 0, amt_codes: [] })
   api.rename.mockResolvedValue({ ...POSITIONS[0]!, name: 'Y' })
-  api.createBand.mockResolvedValue(BANDS[0])
-  api.patchBand.mockResolvedValue(BANDS[0]!)
+  api.createCompanyBand.mockResolvedValue(BANDS[0]!)
+  api.patchCompanyBand.mockResolvedValue(BANDS[0]!)
   // замена адреса (вкладка в query) — как настоящий роутер меняет адрес страницы
   replaceMock.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
   // чтения карточки гейтятся правами (проверяльщик №1/№3): ставки — за зарплатными,
@@ -340,36 +363,43 @@ describe('«Должности» — карточка должности', () =>
   /** разделитель групп этой сборки ICU (toLocaleString('ru-RU')) — для проверки вилки */
   const sep = (150000).toLocaleString('ru-RU').match(/\D/)![0]
 
-  it('ставки читаются по имени должности; вилка — «мин – макс» со средним второй строкой; тег «Вилка сотрудника» только у in_use',
-    async () => {
-      route.path = '/admin/positions/3'
-      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
-      await settle()
-      // должность найдена в справочнике, ставки запрошены её именем
-      expect(api.list).toHaveBeenCalled()
-      expect(api.bands).toHaveBeenCalledTimes(1)
-      expect(api.bands).toHaveBeenCalledWith('Разработчик бэкенд')
-      expect(w.find('[data-testid="position-card-title"]').text()).toBe('Разработчик бэкенд')
-      expect(w.find('[data-testid="position-card-meta"]').text()).toContain('Сотрудников: 12')
-      expect(w.find('[data-testid="position-card-meta"]').text()).toContain('Ставок: 3')
-      // страница зовёт себя названием должности — подпись последней крошки (П.6)
-      expect(pageLabel.value).toEqual({ path: '/admin/positions/3', label: 'Разработчик бэкенд' })
-      // вилка «мин – макс», среднее — второй строкой, рубли с разделителями
-      expect(w.find('[data-testid="band-range-21"]').text())
-        .toBe(`150${sep}000 – 260${sep}000`)
-      expect(w.find('[data-testid="band-avg-21"]').text())
-        .toBe(`среднее 200${sep}000`)
-      // премия и пустые значения — прочерком
-      expect(w.find('[data-testid="position-bands"]').text()).toContain('25%')
-      // вид ставки — пилюлей по spec_kind
-      expect(w.find('[data-testid="position-bands"]').text()).toContain('специалист')
-      expect(w.find('[data-testid="position-bands"]').text()).toContain('функц. руководитель')
-      // дата — дд.мм.гггг
-      expect(w.find('[data-testid="position-bands"]').text()).toContain('07.09.2026')
-      // помечена ровно одна ставка — первая по порядку (специальность, уровень АМТ)
-      expect(button(w, 'band-in-use-21').exists()).toBe(true)
-      expect(button(w, 'band-in-use-22').exists()).toBe(false)
-    })
+  it('ставки читаются companyBands(positionId); наша вилка и рынок рядом; «мы vs рынок» тегом', async () => {
+    route.path = '/admin/positions/3'
+    const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+    await settle()
+    // должность найдена в справочнике, ставки запрошены её id
+    expect(api.list).toHaveBeenCalled()
+    expect(api.companyBands).toHaveBeenCalledTimes(1)
+    expect(api.companyBands).toHaveBeenCalledWith(3)
+    expect(w.find('[data-testid="position-card-title"]').text()).toBe('Разработчик бэкенд')
+    expect(w.find('[data-testid="position-card-meta"]').text()).toContain('Сотрудников: 12')
+    expect(w.find('[data-testid="position-card-meta"]').text()).toContain('Ставок: 3')
+    // страница зовёт себя названием должности — подпись последней крошки (П.6)
+    expect(pageLabel.value).toEqual({ path: '/admin/positions/3', label: 'Разработчик бэкенд' })
+    // наша вилка «мин – макс» со средним и премией; рубли с разделителями
+    expect(w.find('[data-testid="band-range-21"]').text())
+      .toBe(`150${sep}000 – 260${sep}000`)
+    expect(w.find('[data-testid="band-avg-21"]').text())
+      .toBe(`среднее 200${sep}000 · премия 25%`)
+    // рыночная вилка по маппингу — рядом с нашей
+    expect(w.find('[data-testid="band-market-21"]').text())
+      .toBe(`150${sep}000 – 260${sep}000`)
+    // «мы vs рынок» — тегом (в рынке / выше / ниже)
+    expect(w.find('[data-testid="band-vs-21"]').text()).toBe('в рынке')
+    // ставка без маппинга: тег «нет маппинга», рынок — прочерк, vs — прочерк
+    expect(button(w, 'band-no-mapping-22').exists()).toBe(true)
+    expect(w.find('[data-testid="band-market-none-22"]').exists()).toBe(true)
+    expect(w.find('[data-testid="band-vs-22"]').exists()).toBe(false)
+    // вид ставки — пилюлей, специальность — направлением и технологией
+    expect(w.find('[data-testid="position-bands"]').text()).toContain('специалист')
+    expect(w.find('[data-testid="position-bands"]').text()).toContain('функц. руководитель')
+    expect(w.find('[data-testid="position-bands"]').text()).toContain('Python')
+    // дата — дд.мм.гггг
+    expect(w.find('[data-testid="position-bands"]').text()).toContain('07.09.2026')
+    // помечена ровно одна ставка — первая по порядку (специальность, уровень АМТ)
+    expect(button(w, 'band-in-use-21').exists()).toBe(true)
+    expect(button(w, 'band-in-use-22').exists()).toBe(false)
+  })
 
   it('«Сотрудников: N» в карточке — ссылка на список сотрудников с фильтром должности (Т5)',
     async () => {
@@ -381,24 +411,26 @@ describe('«Должности» — карточка должности', () =>
       expect(link.text()).toBe('12')
     })
 
-  it('«АМТ» — код и грейд одной колонкой («79.315 · с3»), код — ссылка (компактность, Q3)',
-    async () => {
-      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
-      await settle()
-      const link = w.find('[data-testid="band-amt-code-21"]')
-      expect(link.exists()).toBe(true)
-      expect(link.attributes('data-to')).toBe('/admin/amt/5')
-      expect(link.text()).toBe('79.315')
-      const cell = link.element.parentElement!
-      expect(cell.textContent).toContain('с3')
-      // ставка с кодом вне справочника АМТ остаётся текстом; «Грейд АМТ» отдельной колонки нет
-      const heads = w.findAll('[data-testid="position-bands"] thead th').map((th) => th.text().trim())
-      expect(heads).not.toContain('Код АМТ')
-      expect(heads).not.toContain('Грейд АМТ')
-      expect(heads).toContain('АМТ')
-    })
+  it('«АМТ» — код (ссылка), уровень и квалификация одной колонкой (компактность)', async () => {
+    const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+    await settle()
+    const link = w.find('[data-testid="band-amt-code-21"]')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('data-to')).toBe('/admin/amt/5')
+    expect(link.text()).toBe('79.315')
+    const cell = link.element.parentElement!
+    expect(cell.textContent).toContain('с3')
+    expect(cell.textContent).toContain('Инженер-разработчик')
+    // «Код АМТ»/«Грейд АМТ» отдельными колонками не вернулись
+    const heads = w.findAll('[data-testid="position-bands"] thead th').map((th) => th.text().trim())
+    expect(heads).not.toContain('Код АМТ')
+    expect(heads).not.toContain('Грейд АМТ')
+    expect(heads).toContain('АМТ')
+    expect(heads).toContain('Рынок АМТ')
+    expect(heads).toContain('Мы vs рынок')
+  })
 
-  it('фильтры ставок — селекты в блоке фильтров: Грейд, Вид, Код АМТ (Т2, Т3)',
+  it('фильтры ставок — селекты в блоке фильтров: Грейд, Вид, Код АМТ, Мы vs рынок (Т2, Т3)',
     async () => {
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
@@ -423,26 +455,38 @@ describe('«Должности» — карточка должности', () =>
       comp(w, 'filter-band-kind').vm.$emit('update:modelValue', null)
       await nextTick()
       expect(rows()).toBe(2)
-      // код АМТ: обе ставки с 79.315; пустой код в списке — нет
+      // код АМТ: у второй ставки маппинга нет — в списке только 79.315
       expect(comp(w, 'filter-band-amt').props('options')).toEqual(['79.315'])
       comp(w, 'filter-band-amt').vm.$emit('update:modelValue', '79.315')
+      await nextTick()
+      expect(rows()).toBe(1)
+      comp(w, 'filter-band-amt').vm.$emit('update:modelValue', null)
+      await nextTick()
+      expect(rows()).toBe(2)
+      // «мы vs рынок»: в рынке — первая, выше/ниже — пусто
+      comp(w, 'filter-band-vs').vm.$emit('update:modelValue', 'equal')
+      await nextTick()
+      expect(rows()).toBe(1)
+      comp(w, 'filter-band-vs').vm.$emit('update:modelValue', null)
       await nextTick()
       expect(rows()).toBe(2)
       w.unmount()
     })
 
-  it('фильтры ставок — поиск по специальности и квалификации, плашки даты «Действует с» (Т2, Т9)',
+  it('фильтры ставок — поиск по специальности, АМТ и квалификации, плашки даты (Т2, Т9)',
     async () => {
       // третья ставка — будущая: вступает позже сегодня (дата — относительно даты теста)
       const soon = new Date()
       soon.setDate(soon.getDate() + 10)
-      api.bands.mockResolvedValue([...BANDS, { ...BANDS[1]!, id: 23, spec: 'QA, QA',
-        qualification: 'Инженер по нагрузке', effective_from: soon.toLocaleDateString('sv-SE') }])
+      api.companyBands.mockResolvedValue([...BANDS, { ...BANDS[1]!, id: 23, spec: 'QA, QA',
+        spec_track: 'QA', spec_tech: 'QA', amt_code: '79.315', amt_grade: 'с3',
+        qualification: 'Инженер по нагрузке', vs_market: 'below',
+        effective_from: soon.toLocaleDateString('sv-SE') }])
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
       const rows = () => w.findAll('[data-testid^="band-range-"]').map((x) => x.attributes('data-testid'))
       expect(rows()).toEqual(['band-range-21', 'band-range-22', 'band-range-23'])
-      // поиск — по текстовым колонкам: специальность, квалификация
+      // поиск — по текстовым колонкам: специальность, код АМТ, квалификация
       const search = w.find('input[data-testid="filter-band-q"]')
       await search.setValue('python')
       expect(rows()).toEqual(['band-range-21'])
@@ -480,7 +524,7 @@ describe('«Должности» — карточка должности', () =>
       signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF'])
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
-      expect(api.bands).not.toHaveBeenCalled()
+      expect(api.companyBands).not.toHaveBeenCalled()
       expect(w.find('[data-testid="position-bands-no-rights"]').text())
         .toContain('Ставки — зарплатные данные')
       expect(button(w, 'band-add').exists()).toBe(false)
@@ -494,7 +538,7 @@ describe('«Должности» — карточка должности', () =>
       await settle()
       expect(api.amtCodes).not.toHaveBeenCalled()
       // ставки при этом читаются (зарплатное право есть)
-      expect(api.bands).toHaveBeenCalledWith('Разработчик бэкенд')
+      expect(api.companyBands).toHaveBeenCalledWith(3)
       expect(button(w, 'band-amt-code-21').exists()).toBe(false)
       expect(w.find('[data-testid="position-bands"]').text()).toContain('79.315')
     })
@@ -507,42 +551,55 @@ describe('«Должности» — карточка должности', () =>
     comp(w, testid).vm.$emit('update:modelValue', value)
   }
 
-  it('«Добавить ставку» — поля из справочников → createBand с объектом BandIn', async () => {
-    signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
-    const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
-    await settle()
-    await button(w, 'band-add').trigger('click')
-    await settle()
-    const dialog = w.find('[data-testid="band-dialog"]')
-    expect(dialog.exists()).toBe(true)
-    expect(dialog.text()).toContain('Разработчик бэкенд')
-    // справочники запрошены на открытие окна
-    expect(api.dictItems).toHaveBeenCalledWith('grade')
-    expect(api.amtCodes).toHaveBeenCalled()
-    await setSelect(w, 'band-grade-select', 'Основной 2')
-    await w.find('input[data-testid="band-track-input"]').setValue('Backend')
-    await w.find('input[data-testid="band-tech-input"]').setValue('Go')
-    await setSelect(w, 'band-amt-code-select', '79.315')
-    await setSelect(w, 'band-amt-grade-select', 'с2')
-    setNumber(w, 'band-min-input', 120000)
-    setNumber(w, 'band-avg-input', 150000)
-    setNumber(w, 'band-max-input', 190000)
-    setNumber(w, 'band-bonus-input', 20)
-    setSelect(w, 'band-from-input', new Date(2026, 11, 1))
-    await w.find('[data-testid="band-submit"]').trigger('click')
-    await settle()
-    expect(api.createBand).toHaveBeenCalledTimes(1)
-    expect(api.createBand).toHaveBeenCalledWith({
-      position_name: 'Разработчик бэкенд', grade: 'Основной 2', spec: 'Backend, Go',
-      amt_code: '79.315', amt_grade: 'с2', qualification: null,
-      min_rub: 120000, avg_rub: 150000, max_rub: 190000,
-      bonus_pct: 20, effective_from: '2026-12-01',
+  it('«Добавить ставку» — поля из словарей и «Взять рыночную» → createCompanyBand с CompanyBandIn',
+    async () => {
+      signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
+      const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+      await settle()
+      await button(w, 'band-add').trigger('click')
+      await settle()
+      const dialog = w.find('[data-testid="band-dialog"]')
+      expect(dialog.exists()).toBe(true)
+      expect(dialog.text()).toContain('Разработчик бэкенд')
+      // словари запрошены на открытие окна: грейд, специализация, технология
+      expect(api.dictItems).toHaveBeenCalledWith('grade')
+      expect(api.dictItems).toHaveBeenCalledWith('specialty')
+      expect(api.dictItems).toHaveBeenCalledWith('specialty-tech')
+      expect(api.amtCodes).toHaveBeenCalled()
+      await setSelect(w, 'band-grade-select', 'Основной 2')
+      await setSelect(w, 'band-track-select', 'Backend')
+      await setSelect(w, 'band-tech-select', 'Go')
+      await setSelect(w, 'band-amt-code-select', '79.315')
+      // рыночные вилки кода запрошены после выбора кода
+      expect(api.amtBands).toHaveBeenCalledWith('79.315')
+      await setSelect(w, 'band-amt-grade-select', 'с3')
+      await setSelect(w, 'band-qualification-select', 'Инженер-разработчик')
+      // рыночная вилка тройки показана — «совпадает один в одним» одним нажатием
+      expect(w.find('[data-testid="band-market-line"]').text())
+        .toContain(`Рынок: 150${sep}000 – 260${sep}000`)
+      await button(w, 'band-take-market').trigger('click')
+      expect(comp(w, 'band-min-input').props('modelValue')).toBe(150000)
+      expect(comp(w, 'band-avg-input').props('modelValue')).toBe(200000)
+      expect(comp(w, 'band-max-input').props('modelValue')).toBe(260000)
+      expect(comp(w, 'band-bonus-input').props('modelValue')).toBe(25)
+      // нашу вилку правят независимо от рыночной (приказ 21.12)
+      setNumber(w, 'band-min-input', 120000)
+      setSelect(w, 'band-from-input', new Date(2026, 11, 1))
+      await w.find('[data-testid="band-submit"]').trigger('click')
+      await settle()
+      expect(api.createCompanyBand).toHaveBeenCalledTimes(1)
+      expect(api.createCompanyBand).toHaveBeenCalledWith({
+        position_id: 3, grade: 'Основной 2', spec_kind: 'specialist',
+        spec_track: 'Backend', spec_tech: 'Go',
+        amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
+        min_rub: 120000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25,
+        effective_from: '2026-12-01',
+      })
+      // после сохранения ставки перечитаны
+      expect(api.companyBands).toHaveBeenCalledTimes(2)
     })
-    // после сохранения ставки перечитаны
-    expect(api.bands).toHaveBeenCalledTimes(2)
-  })
 
-  it('ставка без соответствия АМТ: оба поля пусты — сохраняется', async () => {
+  it('ставка без маппинга: все три поля АМТ пусты — сохраняется', async () => {
     signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
     const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
     await settle()
@@ -554,9 +611,10 @@ describe('«Должности» — карточка должности', () =>
     setNumber(w, 'band-max-input', 190000)
     await w.find('[data-testid="band-submit"]').trigger('click')
     await settle()
-    expect(api.createBand).toHaveBeenCalledTimes(1)
-    expect(api.createBand).toHaveBeenCalledWith(expect.objectContaining({
-      amt_code: '', amt_grade: '', spec: null,
+    expect(api.createCompanyBand).toHaveBeenCalledTimes(1)
+    expect(api.createCompanyBand).toHaveBeenCalledWith(expect.objectContaining({
+      amt_code: '', amt_grade: '', qualification: '',
+      spec_track: '', spec_tech: '',
     }))
   })
 
@@ -573,7 +631,7 @@ describe('«Должности» — карточка должности', () =>
     await w.find('[data-testid="band-submit"]').trigger('click')
     await settle()
     // запрос не ушёл
-    expect(api.createBand).not.toHaveBeenCalled()
+    expect(api.createCompanyBand).not.toHaveBeenCalled()
     // сводка называет число ошибок
     expect(w.find('[data-testid="band-errors"]').text()).toContain('Ошибок: 1')
     // ошибка у поля вилки — Min ≤ Avg ≤ Max
@@ -584,7 +642,7 @@ describe('«Должности» — карточка должности', () =>
     expect(button(w, 'band-submit').exists()).toBe(true)
   })
 
-  it('соответствие АМТ — пара: заполнен только код — ошибка у пустого уровня, запроса нет',
+  it('маппинг — тройкой: заполнен код без уровня — ошибка у пустого уровня, запроса нет',
     async () => {
       signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
@@ -598,30 +656,32 @@ describe('«Должности» — карточка должности', () =>
       setNumber(w, 'band-max-input', 190000)
       await w.find('[data-testid="band-submit"]').trigger('click')
       await settle()
-      expect(api.createBand).not.toHaveBeenCalled()
+      expect(api.createCompanyBand).not.toHaveBeenCalled()
       expect(w.find('[data-testid="band-errors"]').text()).toContain('Ошибок: 1')
       // код заполнен, уровень пуст — ошибка у пустого поля
       expect(w.find('#band-err-amt_grade').text())
-        .toContain('заполните и код, и уровень АМТ — или очистите оба')
+        .toContain('заполните код, уровень и квалификацию АМТ — или очистите все три')
     })
 
-  it('смена кода АМТ сбрасывает уровень', async () => {
+  it('смена кода АМТ сбрасывает уровень и квалификацию', async () => {
     signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
     const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
     await settle()
     await button(w, 'band-add').trigger('click')
     await settle()
     await setSelect(w, 'band-amt-code-select', '79.315')
-    await setSelect(w, 'band-amt-grade-select', 'с2')
+    await setSelect(w, 'band-amt-grade-select', 'с3')
+    await setSelect(w, 'band-qualification-select', 'Инженер-разработчик')
     await setSelect(w, 'band-amt-code-select', '')
-    // уровень очищен вместе с кодом
-    expect(comp(w, 'band-amt-grade-select').props('modelValue')).toBe('')
+    // уровень и квалификация очищены вместе с кодом
+    expect(comp(w, 'band-amt-grade-select').props('modelValue')).toBe(null)
+    expect(comp(w, 'band-qualification-select').props('modelValue')).toBe(null)
   })
 
   it('отказ сервера 422 — причина у поля и в сводке, ввод сохранён', async () => {
     signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
-    api.createBand.mockRejectedValueOnce(new ApiError('body.amt_code: кода АМТ нет', {
-      url: '/staff/amt/bands',
+    api.createCompanyBand.mockRejectedValueOnce(new ApiError('body.amt_code: кода АМТ нет', {
+      url: '/staff/company-bands',
       detail: [{ loc: ['body', 'amt_code'], msg: 'кода АМТ «79.999» нет в справочнике', type: 'value_error' }],
     }))
     const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
@@ -630,7 +690,8 @@ describe('«Должности» — карточка должности', () =>
     await settle()
     await setSelect(w, 'band-grade-select', 'Основной 2')
     await setSelect(w, 'band-amt-code-select', '79.999')
-    await setSelect(w, 'band-amt-grade-select', 'с2')
+    await setSelect(w, 'band-amt-grade-select', 'с3')
+    await setSelect(w, 'band-qualification-select', 'Инженер')
     setNumber(w, 'band-min-input', 120000)
     setNumber(w, 'band-avg-input', 150000)
     setNumber(w, 'band-max-input', 190000)
@@ -641,86 +702,93 @@ describe('«Должности» — карточка должности', () =>
     // диалог не закрыт — ввод на месте
     expect(comp(w, 'band-amt-code-select').props('modelValue')).toBe('79.999')
     // повторное сохранение — новый запрос; смена кода сбросила уровень — выбираем снова
-    api.createBand.mockResolvedValueOnce(BANDS[0]!)
+    api.createCompanyBand.mockResolvedValueOnce(BANDS[0]!)
     await setSelect(w, 'band-amt-code-select', '79.315')
-    await setSelect(w, 'band-amt-grade-select', 'с2')
+    await setSelect(w, 'band-amt-grade-select', 'с3')
+    await setSelect(w, 'band-qualification-select', 'Инженер-разработчик')
     await w.find('[data-testid="band-submit"]').trigger('click')
     await settle()
-    expect(api.createBand).toHaveBeenCalledTimes(2)
+    expect(api.createCompanyBand).toHaveBeenCalledTimes(2)
     expect(button(w, 'band-errors').exists()).toBe(false)
   })
 
-  it('«Изменить» — поля собраны со ставки, специальность разобрана → patchBand(21, BandPatch)',
+  it('«Изменить» — поля собраны со ставки (тройка специализации) → patchCompanyBand(21, BandPatch)',
     async () => {
       signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
       await button(w, 'band-edit-21').trigger('click')
       await settle()
-      // грейд при правке не меняется — показывается значением
-      expect((w.find('input[data-testid="band-grade-input"]').element as HTMLInputElement).value)
-        .toBe('Основной 3')
-      expect(w.find('input[data-testid="band-grade-input"]').attributes('disabled')).toBeDefined()
-      // специальность «Backend, Python» разобрана в вид/направление/технологию
-      expect((w.find('input[data-testid="band-track-input"]').element as HTMLInputElement).value)
-        .toBe('Backend')
-      expect((w.find('input[data-testid="band-tech-input"]').element as HTMLInputElement).value)
-        .toBe('Python')
+      // грейд — селектом из словаря, текущее значение предвыбрано
+      expect(comp(w, 'band-grade-select').props('modelValue')).toBe('Основной 3')
+      // специальность — тройкой: вид, специализация, технология
       expect(comp(w, 'band-kind-select').props('modelValue')).toBe('specialist')
-      await setNumber(w, 'band-avg-input', 210000)
+      expect(comp(w, 'band-track-select').props('modelValue')).toBe('Backend')
+      expect(comp(w, 'band-tech-select').props('modelValue')).toBe('Python')
+      expect(comp(w, 'band-amt-code-select').props('modelValue')).toBe('79.315')
+      expect(comp(w, 'band-amt-grade-select').props('modelValue')).toBe('с3')
+      expect(comp(w, 'band-qualification-select').props('modelValue')).toBe('Инженер-разработчик')
+      // рыночные вилки кода загружены — рынок ставки виден в окне
+      expect(api.amtBands).toHaveBeenCalledWith('79.315')
+      setNumber(w, 'band-avg-input', 210000)
       setNumber(w, 'band-bonus-input', null)
       await w.find('[data-testid="band-submit"]').trigger('click')
       await settle()
-      expect(api.patchBand).toHaveBeenCalledTimes(1)
-      expect(api.patchBand).toHaveBeenCalledWith(21, {
-        spec: 'Backend, Python', amt_code: '79.315', amt_grade: 'с3', qualification: null,
+      expect(api.patchCompanyBand).toHaveBeenCalledTimes(1)
+      expect(api.patchCompanyBand).toHaveBeenCalledWith(21, {
+        grade: 'Основной 3', spec_kind: 'specialist', spec_track: 'Backend', spec_tech: 'Python',
+        amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
         min_rub: 150000, avg_rub: 210000, max_rub: 260000, bonus_pct: null,
       })
     })
 
-  it('«Изменить» ставки «flead, Backend» — вид «функциональный руководитель», строка собирается обратно',
+  it('«Изменить» ставки без маппинга — вид «функц. руководитель», поля тройкой', async () => {
+    signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
+    const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
+    await settle()
+    await button(w, 'band-edit-22').trigger('click')
+    await settle()
+    expect(comp(w, 'band-kind-select').props('modelValue')).toBe('flead')
+    expect(comp(w, 'band-track-select').props('modelValue')).toBe('Backend')
+    // маппинга нет — рыночной подсказки нет
+    expect(w.find('[data-testid="band-market-line"]').exists()).toBe(false)
+    await setSelect(w, 'band-tech-select', 'Go')
+    await w.find('[data-testid="band-submit"]').trigger('click')
+    await settle()
+    expect(api.patchCompanyBand).toHaveBeenCalledWith(22, expect.objectContaining({
+      spec_kind: 'flead', spec_track: 'Backend', spec_tech: 'Go',
+      amt_code: '', amt_grade: '', qualification: '',
+      min_rub: 180000, avg_rub: 230000, max_rub: 300000, bonus_pct: null,
+    }))
+  })
+
+  it('«Удалить» ставки — подтверждение «Что: должность · грейд · спец» → removeCompanyBand(21)',
     async () => {
       signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
       const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
       await settle()
-      await button(w, 'band-edit-22').trigger('click')
+      ask.mockResolvedValueOnce('')
+      await button(w, 'band-remove-21').trigger('click')
       await settle()
-      expect(comp(w, 'band-kind-select').props('modelValue')).toBe('flead')
-      expect((w.find('input[data-testid="band-track-input"]').element as HTMLInputElement).value)
-        .toBe('Backend')
-      await w.find('input[data-testid="band-tech-input"]').setValue('Go')
-      await w.find('[data-testid="band-submit"]').trigger('click')
+      expect(ask.mock.calls[0]![0].header).toBe('Удалить ставку?')
+      // объект — «Что: <должность> · <грейд> · <спец>»
+      expect(ask.mock.calls[0]![0].message)
+        .toContain('Что: Разработчик бэкенд · Основной 3 · Backend, Python')
+      expect(api.removeCompanyBand).toHaveBeenCalledTimes(1)
+      expect(api.removeCompanyBand).toHaveBeenCalledWith(21)
+      expect(api.companyBands).toHaveBeenCalledTimes(2)
+      // отмена — без запроса
+      ask.mockResolvedValueOnce(null)
+      await button(w, 'band-remove-22').trigger('click')
       await settle()
-      expect(api.patchBand).toHaveBeenCalledWith(22, expect.objectContaining({
-        spec: 'flead, Backend, Go',
-        amt_code: '79.315', amt_grade: 'р2', qualification: 'Ведущий инженер',
-        min_rub: 180000, avg_rub: 230000, max_rub: 300000, bonus_pct: null,
-      }))
+      expect(api.removeCompanyBand).toHaveBeenCalledTimes(1)
     })
-
-  it('«Удалить» ставки — подтверждение → removeBand(21) → ставки перечитаны', async () => {
-    signIn(['ROLE_C_IMPORT', 'ROLE_R_STAFF', 'ROLE_V_AMT_BANDS'])
-    const w = mount(PositionsTab, { props: { positionId: 3 }, ...MOUNT })
-    await settle()
-    ask.mockResolvedValueOnce('')
-    await button(w, 'band-remove-21').trigger('click')
-    await settle()
-    expect(ask.mock.calls[0]![0].header).toBe('Удалить ставку?')
-    expect(api.removeBand).toHaveBeenCalledTimes(1)
-    expect(api.removeBand).toHaveBeenCalledWith(21)
-    expect(api.bands).toHaveBeenCalledTimes(2)
-    // отмена — без запроса
-    ask.mockResolvedValueOnce(null)
-    await button(w, 'band-remove-22').trigger('click')
-    await settle()
-    expect(api.removeBand).toHaveBeenCalledTimes(1)
-  })
 
   it('должность не найдена — понятное пустое состояние, ставки не запрашиваются', async () => {
     const w = mount(PositionsTab, { props: { positionId: 99 }, ...MOUNT })
     await settle()
     expect(api.list).toHaveBeenCalled()
-    expect(api.bands).not.toHaveBeenCalled()
+    expect(api.companyBands).not.toHaveBeenCalled()
     expect(w.find('[data-testid="position-not-found"]').text()).toContain('не найдена')
   })
 })

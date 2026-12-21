@@ -177,6 +177,10 @@ const PREFLIGHT_ROWS = () => [
 vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   staffApi: { salaryHistory: vi.fn(async () => PAY_HISTORY()) },
+  // строки запусков — для ссылки «Управлять циклом» дашборда (карточка ЭТОГО цикла)
+  cycleLaunchApi: { list: vi.fn(async () => []) },
+  // окно preflight (карточка цикла) читает ошибки через общий канал
+  errMsg: (e: unknown) => String((e as Error)?.message || e),
   adminSessionsApi: { marks: vi.fn(async () => MARKS()) },
   reviewsApi: {
     publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Основной 2'] })),
@@ -237,8 +241,9 @@ import SessionReviewDialog from '../src/components/SessionReviewDialog.vue'
 import CalibrationSessionView from '../src/views/CalibrationSessionView.vue'
 import CompetencyMatrixCard from '../src/components/CompetencyMatrixCard.vue'
 import CycleDashboardView from '../src/views/CycleDashboardView.vue'
+import CyclePreflightDialog from '../src/components/CyclePreflightDialog.vue'
 import { useAuth } from '../src/stores/auth'
-import { calibrationApi } from '../src/api/endpoints'
+import { calibrationApi, reviewsApi } from '../src/api/endpoints'
 
 async function settle() {
   await flushPromises()
@@ -557,12 +562,12 @@ describe('CycleDashboardView — отделы выбором, preflight поис
     expect(rows(w, 'cycle-depts')).toHaveLength(2)
   })
 
-  it('таблица 2 (окно preflight): поиск по участнику сузил; сброс вернул', async () => {
-    signIn()
-    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
-    await settle()
-    const btn = w.findAll('button').find((b) => b.text().includes('Начать сбор ачивок'))!
-    await btn.trigger('click')
+  it('таблица 2 (окно preflight карточки цикла): поиск по участнику сузил; сброс вернул', async () => {
+    // Н10: preflight-отчёт (до-джойн) — с карточки цикла; окно то же, поиск в нём
+    signIn(['ROLE_U_CYCLE_STAGE', 'ROLE_U_SETTINGS', 'ROLE_R_AUDIT'])
+    const w = mount(CyclePreflightDialog, { props: { cycleId: 3, mode: 'dojoin', visible: false },
+                                            global: { stubs: { teleport: true } } })
+    await w.setProps({ visible: true })
     await settle()
     expect(rows(w, 'preflight')).toHaveLength(2)
     await el(w, 'preflight-q').setValue('борис')
@@ -570,5 +575,6 @@ describe('CycleDashboardView — отделы выбором, preflight поис
     expect(el(w, 'preflight').text()).toContain('Бэкендов')
     await el(w, 'preflight-q').setValue('')
     expect(rows(w, 'preflight')).toHaveLength(2)
+    w.unmount()
   })
 })

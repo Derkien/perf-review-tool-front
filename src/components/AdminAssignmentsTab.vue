@@ -38,6 +38,11 @@
       <Select v-if="!embedded" v-model="launchId" :options="launchOptions" option-label="label"
               option-value="value" filter show-clear size="small" class="f-field"
               placeholder="Запуск" data-testid="filter-launch" @change="reload" />
+      <!-- цикл — фильтр, пришедший ссылкой-числом гайда стадии (?cycle_id=N): поле
+           предвыбирается из адреса, снимается очисткой (Т5) -->
+      <Select v-if="!embedded" v-model="cycleId" :options="cycleOptions" option-label="label"
+              option-value="value" filter show-clear size="small" class="f-field"
+              placeholder="Цикл" data-testid="filter-cycle" @change="onCycleChange" />
       <span class="f-search">
         <i class="pi pi-search" />
         <InputText v-model="q" placeholder="Поиск: исполнитель, объект" size="small" class="w100"
@@ -172,7 +177,7 @@ import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from './AssignmentGuide.vue'
 import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
-import { adminAssignmentsApi, reassessmentApi, staffApi, type AssignmentDto,
+import { adminAssignmentsApi, reassessmentApi, reviewsApi, staffApi, type AssignmentDto,
   type AssignmentProgressMatrix } from '../api/endpoints'
 import { fetchAll } from '../domain/fetchAll'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -216,6 +221,8 @@ const subjectId = ref<number | null>(null)
 const orgUnitId = ref<number | null>(null)
 const q = ref('')
 const launchId = ref<number | null>(null)
+/** цикл заданий — ссылкой-числом гайда стадии карточки цикла (?cycle_id=N) */
+const cycleId = ref<number | null>(null)
 const overdueOnly = ref(false)
 /** строка одного задания — реестр открывается на ней ссылкой из заданий сессии */
 const assignmentId = ref<number | null>(null)
@@ -227,6 +234,7 @@ const counts = ref<{ overdue: number }>({ overdue: 0 })
 /** справочники фильтров: сотрудники (исполнитель и объект), запуски */
 const employeeOptions = ref<{ label: string; value: number }[]>([])
 const launchOptions = ref<{ label: string; value: number }[]>([])
+const cycleOptions = ref<{ label: string; value: number }[]>([])
 
 /** роль оценивающего в задании оценки коллег (context.assessor_role) */
 function assessorRole(a: AssignmentDto): string | null {
@@ -299,6 +307,13 @@ function clearSessions() {
   void router.replace({ query: { ...route.query, session_ids: undefined } })
 }
 
+/** цикл выбран или снят в поле: фильтр живёт в адресе (Т5) — адрес и поле не расходятся;
+ *  слежение за адресом видит то же значение и не перечитывает — перечитка здесь */
+function onCycleChange() {
+  void router.replace({ query: { ...route.query, cycle_id: cycleId.value || undefined } })
+  reload()
+}
+
 /** «1,2,3» из адреса → [1, 2, 3]; пустой и некорректный параметр — без фильтра */
 function parseSessionIds(raw: unknown): number[] {
   return typeof raw === 'string'
@@ -333,6 +348,7 @@ function listPage(page: number) {
     assignee_id: assigneeId.value || undefined, subject_id: subjectId.value || undefined,
     org_unit_id: orgUnitId.value || undefined,
     q: q.value.trim() || undefined, launch_id: launchId.value || undefined,
+    cycle_id: cycleId.value || undefined,
     assignment_id: assignmentId.value || undefined,
     session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,
     overdue: overdueOnly.value || undefined, page, page_size: pageSize,
@@ -446,25 +462,29 @@ onMounted(() => {
   let presetLoaded = false
   watch(() => [props.launchId, route.query.launch_id, Number(route.query.assignment_id),
                route.query.session_ids, Number(route.query.assignee_id),
-               route.query.kind] as const,
-    ([own, wanted, wantedTask, wantedSessions, wantedAssignee, wantedKind]) => {
+               route.query.kind, Number(route.query.cycle_id)] as const,
+    ([own, wanted, wantedTask, wantedSessions, wantedAssignee, wantedKind, wantedCycle]) => {
       const next = own ?? (Number(wanted) > 0 ? Number(wanted) : null)
       const nextTask = wantedTask > 0 ? wantedTask : null
       const nextSessions = parseSessionIds(wantedSessions)
       const nextAssignee = wantedAssignee > 0 ? wantedAssignee : null
       const nextKind = typeof wantedKind === 'string'
         && KIND_OPTIONS.some((o) => o.value === wantedKind) ? wantedKind : null
+      const nextCycle = wantedCycle > 0 ? wantedCycle : null
       if (next === launchId.value && nextTask === assignmentId.value
           && nextSessions.join(',') === sessionIds.value.join(',')
-          && nextAssignee === assigneeId.value && nextKind === kind.value) return
+          && nextAssignee === assigneeId.value && nextKind === kind.value
+          && nextCycle === cycleId.value) return
       launchId.value = next
       assignmentId.value = nextTask
       sessionIds.value = nextSessions
       assigneeId.value = nextAssignee
       kind.value = nextKind
+      cycleId.value = nextCycle
       presetLoaded = true
       reload()
-      // адрес расходуется — остаются только управляемые полями фильтры
+      // адрес расходуется — остаются только управляемые полями фильтры; цикл в адресе
+      // живёт (Т5: фильтр в адресе) — его снимает очистка поля (onCycleChange)
       if (nextAssignee !== null || nextKind !== null) {
         void router.replace({ query: { ...route.query, assignee_id: undefined, kind: undefined } })
       }
@@ -490,6 +510,12 @@ onMounted(() => {
       value: l.id,
     }))
   }).catch(() => undefined) // ошибка показана глобально; без справочников фильтры выбора пусты, реестр работает
+  // циклы — справочник фильтра по ссылке-числу гайда стадии (в карточке запуска фильтра нет)
+  if (!props.embedded) {
+    reviewsApi.cycles()
+      .then((list) => { cycleOptions.value = list.map((c) => ({ label: c.name, value: c.id })) })
+      .catch(() => undefined) // ошибка показана глобально; без справочника поле пусто, реестр работает
+  }
 })
 </script>
 

@@ -1,7 +1,7 @@
 <template>
-  <!-- Страница пакета направления (change external-hr-events, Н.3 «что это, где я, что
+  <!-- Страница пакета (change external-hr-events, Н.3 «что это, где я, что
        делать дальше»): черновик — мастер с первой незавершённой ступени, применённый
-       пакет — ступень «Результат». Meta называет файл, направление и ступень; кнопки
+       пакет — ступень «Результат». Meta называет файл, тип импорта и ступень; кнопки
        закрытия нет — возврат по хлебным крошкам. Читателю аудита (без права импорта) —
        карточка применённого пакета: мета, сводка, события и журнал с аудитом -->
   <div class="page">
@@ -10,7 +10,7 @@
         {{ draft && draft.status !== 'draft' ? 'Пакет' : 'Черновик' }} #{{ id }}
       </h1>
       <p v-if="draft" class="muted small" data-testid="import-draft-meta">
-        Файл «{{ draft.filename || 'без имени' }}» · направление «{{ directionTitle }}» ·
+        Файл «{{ draft.filename || 'без имени' }}» · тип импорта «{{ directionTitle }}» ·
         {{ importWhen(draft.created_at) }} · загрузил {{ draft.author_email || '—' }}
         <template v-if="draft.month"> · месяц {{ draft.month }}</template>
         <template v-if="draft.replace_of"> · заменил черновик #{{ draft.replace_of }}</template>
@@ -65,7 +65,7 @@ const canWork = computed(() => {
 const canSeeJournal = computed(() => auth.can('ROLE_R_AUDIT'))
 const pendingCount = computed(() => draft.value?.hr_events?.pending ?? 0)
 
-/** подпись страницы для крошек каркаса («Perf Review › Импорт данных › <направление> ›
+/** подпись страницы для крошек каркаса («Perf Review › Импорт данных › <тип импорта> ›
  *  Черновик #N»); отдельной кнопки закрытия у страницы нет */
 const pageLabel = usePageLabel()
 
@@ -78,7 +78,7 @@ const directionTitle = computed(() => importTypeLabel(type.value))
 
 const draft = ref<ImportDraft | null>(null)
 
-/** «где я»: ступень мастера — номер и название по актуальным ступеням направления
+/** «где я»: ступень мастера — номер и название по актуальным ступеням типа импорта
  *  (у схем ступени «Настройки» нет); аудитор читает карточку без ступеней */
 const wizardStepLabel = computed(() => {
   if (!draft.value || !canWork.value || draft.value.status !== 'draft') return ''
@@ -117,14 +117,14 @@ function onChanged(updated?: ImportDraft) {
   } else void load()
 }
 
-/** черновик удалён — работа продолжается на странице направления; заменой записи истории:
+/** черновик удалён — работа продолжается в списке раздела; заменой записи истории:
  *  «назад» из списка не возвращает на удалённый пакет */
 function onRemoved() {
   void router.replace(home.value)
 }
 
 /** исправленный файл — замена черновика (или пересборка истёкшего): новый пакет открывается
- *  заменой записи истории — «назад» из него ведёт к странице направления, а не к удалённому */
+ *  заменой записи истории — «назад» из него ведёт к списку раздела, а не к удалённому */
 async function replaceDraft(file: File) {
   const d = draft.value
   if (!d) return

@@ -1,12 +1,13 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 import { pickOrgUnit } from './OrgUnitPicker'
 
 /**
  * Раздел «Запуски циклов» (change cycle-launch): список-таблица (/admin/cycle-launch),
  * мастер черновика (/admin/cycle-launch/new?draft=N: «Состав» → «Проверка» →
- * «Настройка» → «Запуск»), карточка запуска (/admin/cycle-launch/:id). Черновик
- * автосохраняется на сервере; «Состав» и «Не включены» — подвкладки ступени.
+ * «Настройка» → «Запуск»), карточка цикла (/admin/cycle-launch/:id) — центр
+ * управления: вкладка «Управление» (переходы стадии с preflight-стартом,
+ * напоминания), состав/настройки/проверка — вкладками. Черновик автосохраняется.
  */
 export class CycleLaunchPage extends AdminPage {
   readonly scope: Locator
@@ -17,6 +18,13 @@ export class CycleLaunchPage extends AdminPage {
   readonly card: Locator
   readonly saveState: Locator
   readonly addDialog: Locator
+  /** гайд стадии на карточке («Что происходит на стадии» — с сервера). */
+  readonly cardGuide: Locator
+  /** живая проверка состава на вкладке «Проверка» (отчёт GET /reviews/cycles/:id/check). */
+  readonly cardLiveCheck: Locator
+  /** preflight-отчёт (старт сбора ачивок) — открыт с карточки */
+  readonly preflightDialog: Locator
+  readonly preflightStart: Locator
 
   constructor(page: Page) {
     super(page)
@@ -28,29 +36,126 @@ export class CycleLaunchPage extends AdminPage {
     this.card = this.scope.getByTestId('cycle-launch-card')
     this.saveState = this.scope.getByTestId('cl-save-state')
     this.addDialog = this.page.getByTestId('add-dialog')
+    this.cardGuide = this.card.getByTestId('cycle-guide')
+    this.cardLiveCheck = this.card.getByTestId('cycle-launch-live-check')
+    this.preflightDialog = page.getByTestId('preflight-dialog')
+    this.preflightStart = page.getByTestId('preflight-start')
   }
 
-  // --- карточка запуска: блоки и вкладки списков ---
+  // --- карточка цикла: управление ---
 
-  /** активная ступень цикла на карточке («подготовка» и т.д.). */
+  /** активная ступень цикла на карточке (плашка в шапке). */
   get cardStage(): Locator {
-    return this.scope.getByTestId('cycle-launch-stage')
+    return this.card.getByTestId('cycle-launch-stage')
   }
 
-  /** блок снимка проверки при запуске. */
-  get cardCheck(): Locator {
-    return this.scope.getByTestId('cycle-launch-check')
+  /** кнопка перехода стадии на вкладке «Управление». */
+  cardTransition(name: string): Locator {
+    return this.card.getByTestId(`cl-transition-${name}`)
+  }
+
+  /** «Напомнить» пресета стадии. */
+  cardRemind(code: string): Locator {
+    return this.card.getByTestId(`cl-remind-${code}`)
+  }
+
+  /** вкладка карточки: composition / excluded / out / settings / check. */
+  cardTab(key: 'composition' | 'excluded' | 'out' | 'settings' | 'check'): Locator {
+    return this.card.getByTestId(key === 'composition' || key === 'excluded' || key === 'out'
+      ? `cl-people-${key}` : `cl-tab-${key}`)
+  }
+
+  /** Открыть карточку конкретного запуска (мир создаёт createLaunchViaApi). */
+  async openCard(launchId: number) {
+    await this.gotoSection(`/admin/cycle-launch/${launchId}`)
+    await this.card.waitFor()
+  }
+
+  /** Старт сбора ачивок: переход открывает preflight-отчёт (GET — маркер). */
+  async openPreflightFromCard() {
+    const resp = this.page.waitForResponse(
+      (r) => r.url().includes('competency-preflight') && !r.url().includes('apply'))
+    await this.cardTransition('start_self_review').click()
+    await resp
+    await this.preflightDialog.waitFor()
+  }
+
+  /** До-джойн (Н10): вкладка «Проверка» → «Ассесменты цикла (до-джойн)» — тот же
+   *  preflight-отчёт, решения применяются по строке. Перенесено с дашборда. */
+  async openDoJoinFromCard() {
+    await this.cardTab('check').click()
+    const resp = this.page.waitForResponse(
+      (r) => r.url().includes('competency-preflight') && !r.url().includes('apply'))
+    await this.scope.getByTestId('cl-dojoin-btn').click()
+    await resp
+    await this.preflightDialog.waitFor()
+  }
+
+  /** Строка отчёта по сотруднику — в окне preflight (строка — не кнопка). */
+  preflightRow(employeeId: number): Locator {
+    return this.preflightDialog.getByTestId(`preflight-decision-${employeeId}`)
+      .locator('xpath=ancestor::tr')
+  }
+
+  /** Мир спека через API: черновик на всех активных, блокирующие из проверки —
+   *  исключёнными (как делает пользователь из находок), запуск. Возвращает
+   *  id запуска и созданного цикла. */
+  async createLaunchViaApi(request: APIRequestContext,
+                           auth: { Authorization: string },
+                           name: string): Promise<{ launchId: number; cycleId: number }> {
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const emptySelection = { org_unit_ids: [], functional_groups: [], grades: [],
+                             position_ids: [], employee_ids: [] }
+    const settings = {
+      name,
+      period_start: day(0), period_end: day(180),
+      stage_deadlines: { preparation: day(14), 'self-review': day(30), 'peer-review': day(45),
+                         'leader-assessment': day(60), calibration: day(75), decision: day(90) },
+    }
+    const draft = await request.post('/api/v1/admin/cycle-launch/drafts',
+      { headers: auth, data: { selection: emptySelection, excluded: [], settings, confirmed_step: null } })
+    expect(draft.status(), `черновик: ${await draft.text()}`).toBeLessThan(300)
+    const draftId = ((await draft.json()) as { id: number }).id
+    // блокирующие находки — исключить с причиной, иначе запуск вернёт 409
+    const check = await request.post('/api/v1/admin/cycle-launch/check',
+      { headers: auth, data: { selection: emptySelection, excluded: [] } })
+    expect(check.status()).toBeLessThan(300)
+    const report = (await check.json()) as { blocking: { employee_ids: number[] }[] }
+    const excluded = [...new Set(report.blocking.flatMap((b) => b.employee_ids))]
+      .map((employee_id) => ({ employee_id, reason: 'e2e: блокирующая проблема' }))
+    if (excluded.length) {
+      const saved = await request.put(`/api/v1/admin/cycle-launch/drafts/${draftId}`,
+        { headers: auth, data: { selection: emptySelection, excluded, settings, confirmed_step: 'check' } })
+      expect(saved.status(), `исключение блокирующих: ${await saved.text()}`).toBeLessThan(300)
+    }
+    const launched = await request.post('/api/v1/admin/cycle-launch/launch',
+      { headers: auth, data: { draft_id: draftId } })
+    expect(launched.status(), `запуск: ${await launched.text()}`).toBeLessThan(300)
+    const { launch_id: launchId, cycle_id: cycleId } = (await launched.json()) as
+      { launch_id: number; cycle_id: number }
+    return { launchId, cycleId }
+  }
+
+  /** блок снимка проверки при запуске (вкладка «Проверка»). */
+  async openCardCheck() {
+    await this.cardTab('check').click()
+    await this.scope.getByTestId('cycle-launch-check').waitFor()
+  }
+
+  /** GET живой проверки цикла (вкладка «Проверка» карточки) — отчёт сервера:
+   *  предупреждения с кодом и сотрудниками поимённо. */
+  liveCheckResponded(): Promise<{ warnings: { code: string; employees: { id: number; name: string }[] }[] }> {
+    const responded = this.page.waitForResponse((r) =>
+      r.url().includes('/reviews/cycles/') && r.url().includes('/check')
+      && r.request().method() === 'GET')
+    return responded.then((resp) => resp.json())
   }
 
   /** строка таблицы состава/исключённых/вне состава на карточке. */
   cardRow(tableTestId: string, fullName: string): Locator {
     return this.scope.getByTestId(tableTestId).getByRole('row')
       .filter({ has: this.page.getByRole('cell', { name: new RegExp(`^${fullName}`) }) }).first()
-  }
-
-  /** вкладки списков карточки: Состав / Исключены / Вне состава. */
-  cardTab(key: 'composition' | 'excluded' | 'out'): Locator {
-    return this.scope.getByTestId(`cl-people-${key}`)
   }
 
   /** действующие ступени списка (адрес ?tab= меняется без перемонтирования). */

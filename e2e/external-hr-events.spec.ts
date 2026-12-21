@@ -230,6 +230,12 @@ test.describe.serial('Внешние кадровые события (change ext
       await expect(incoming.cardTitle).toHaveText(`Пакет #${batch}`)
       await expect(incoming.cardEvents.getByTestId('hr-event-deactivated')).toContainText('Хрпетров Пётр')
       await expect(incoming.cardEvents.getByTestId('hr-effect-subject_sessions-status')).toHaveText('ждёт решения')
+      // у пакета с кадровыми событиями «Где посмотреть» ведёт в решения и объясняет,
+      // что там делать (заказчик 21.12: «что за решение по событиям? что нужно там сделать?»)
+      await expect(page.getByTestId('import-result-where')).toBeVisible()
+      // имя ссылки = имя раздела меню (синонимы недопустимы)
+      await expect(page.getByTestId('import-result-decisions')).toHaveText('Решения по событиям')
+      await expect(page.getByTestId('import-result-where')).toContainText('подтвердить, заменить или пропустить')
       await shot(page, '06-batch-card-pending')
       // назад — крошка-родитель «Импорт данных» (пришли из очереди — переход к списку)
       await new LayoutPage(page).goBackToParent()

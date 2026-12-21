@@ -1,10 +1,11 @@
 import { Locator, Page } from '@playwright/test'
 
 /**
- * Справочники должностей админки (change position-dictionaries): «Должности» —
- * внутренние должности таблицей, карточка — ставки с вилкой и премией; «Должности
- * АМТ» — коды заказчика, карточка — уровни должности и их расшифровка, должности
- * со ставками этого кода.
+ * Справочники должностей админки (change position-dictionaries, приказ 21.12):
+ * «Должности» — внутренние должности таблицей, карточка — ставки (наша вилка +
+ * маппинг на АМТ + рыночная вилка и «мы vs рынок»); «Должности АМТ» — коды
+ * заказчика, карточка — уровни должности (без расшифровок) и рыночные вилки
+ * вкладкой, должности со ставками этого кода.
  */
 export class JobDictionariesPage {
   readonly page: Page
@@ -13,7 +14,6 @@ export class JobDictionariesPage {
   readonly positionCard: Locator
   readonly amtCard: Locator
   readonly bandDialog: Locator
-  readonly levelDialog: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -22,7 +22,6 @@ export class JobDictionariesPage {
     this.positionCard = page.getByTestId('position-card')
     this.amtCard = page.getByTestId('amt-card')
     this.bandDialog = page.getByTestId('band-dialog')
-    this.levelDialog = page.getByTestId('amt-level-dialog')
   }
 
   async openPositions() {
@@ -73,6 +72,10 @@ export class JobDictionariesPage {
     return this.page.getByTestId('filter-band-kind')
   }
 
+  bandVsFilter(): Locator {
+    return this.page.getByTestId('filter-band-vs')
+  }
+
   /** код АМТ в строке ставки — ссылка в карточку должности АМТ */
   bandAmtCodeLink(bandId: number): Locator {
     return this.page.getByTestId(`band-amt-code-${bandId}`)
@@ -81,6 +84,16 @@ export class JobDictionariesPage {
   /** строка «Должности со ставками этого кода» в карточке АМТ */
   bandsNote(): Locator {
     return this.page.getByTestId('amt-card-bands')
+  }
+
+  /** вкладка «Рыночные вилки» карточки должности АМТ */
+  marketTab(): Locator {
+    return this.amtCard.getByTestId('amt-tab-market')
+  }
+
+  /** таблица рыночных вилок вкладки «Рыночные вилки» */
+  marketTable(): Locator {
+    return this.amtCard.getByTestId('amt-market-bands')
   }
 
   /** поиск — фильтр в памяти таблицы: поле заполнено, строки пересчитает ассерт теста */
@@ -102,21 +115,15 @@ export class JobDictionariesPage {
     await this.page.getByTestId('amt-card-title').waitFor()
   }
 
-  /** «Расшифровка» уровня — окно глоссария */
-  async openLevel(levelId: number) {
-    await this.page.getByTestId(`amt-level-edit-${levelId}`).click()
-    await this.levelDialog.waitFor()
-  }
-
   /** окно новой ставки — пустая форма */
   async openBandDialog() {
     await this.positionCard.getByTestId('band-add').click()
     await this.bandDialog.waitFor()
   }
 
-  /** «Добавить расшифровку» у уровня без строки глоссария — окно создания */
-  async openLevelAdd(levelId: number) {
-    await this.page.getByTestId(`amt-level-add-${levelId}`).click()
-    await this.levelDialog.waitFor()
+  /** вкладка «Рыночные вилки» — открытие и ожидание таблицы */
+  async openMarketTab() {
+    await this.marketTab().click()
+    await this.marketTable().waitFor()
   }
 }

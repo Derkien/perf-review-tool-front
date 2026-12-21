@@ -109,6 +109,10 @@ vi.mock('../src/api/endpoints', () => ({
     submitPeerReview: vi.fn(async () => ({ ok: true })),
     // варианты уровней для диалога разбора (change assessment-review-correction)
     publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Основной 2'] })),
+    // очередь анкет на принятие (change self-review-acceptance): в этих тестах
+    // активного цикла нет — очередь пуста, счётчики состояний не меняются
+    cycles: vi.fn(async () => []),
+    selfReviews: vi.fn(async () => ({ items: [], total: 0, facets: { status: {} }, no_peers: 0 })),
   },
   notificationsApi: {
     mine: vi.fn(async () => ({
@@ -400,10 +404,10 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     await w.find('[data-testid="act-self"]').trigger('click')
     await settle()
     expect(push).toHaveBeenCalledWith({ path: '/staff/5/comp', query: { edit: '1' } })
-    // селф-ревью — в свою карточку
+    // селф-ревью — в свою карточку анкеты того цикла, чьё задание (не первый открытый)
     await w.find('[data-testid="act-self-review"]').trigger('click')
     await settle()
-    expect(push).toHaveBeenCalledWith('/my-review')
+    expect(push).toHaveBeenCalledWith({ path: '/my-review', query: { cycle_id: '3' } })
   })
 
   it('«маркер 2 при 0 действиях»: возвращённое задание — действие и комментарий; устаревшее — не «моя часть готова»', async () => {

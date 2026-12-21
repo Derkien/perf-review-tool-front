@@ -30,6 +30,11 @@ const routes = [
       // анкеты ассесментов — отдельный раздел (приёмка 23.12): обзор руководителя;
       // данные ограничивает сервер (подчинённые, админу — все)
       { path: 'questionnaires', component: () => import('../views/QuestionnairesView.vue') },
+      // реестр «Анкеты цикла» (change self-review-acceptance) — верхний уровень, не
+      // /admin/…: разделом пользуются руководители без админ-права, срез строк делает
+      // сервер (подчинённые; держателю ROLE_R_SELF_REVIEWS — все); без meta.perm —
+      // как /questionnaires: видимость ведут меню (managerOnly) и сервер (403)
+      { path: 'self-reviews', component: () => import('../views/SelfReviewsView.vue') },
       { path: 'peer-review', redirect: '/assessments' },
       { path: 'calibration', component: () => import('../views/CalibrationListView.vue'),
         meta: { perm: 'ROLE_V_REVIEW_RESULT' } },

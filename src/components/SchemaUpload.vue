@@ -5,9 +5,12 @@
   <FileControls template="Шаблон схемы" template-icon="download"
                 template-tip="Скачать пустой шаблон схемы — заполните и загрузите обратно"
                 :loading="busy" template-testid="schema-template"
+                filled-label="Шаблон с данными" filled-testid="schema-template-filled"
+                filled-tip="Файл с тем, что уже загружено в систему: правьте и загружайте обратно"
                 upload-label="Загрузить схему…" :accept="'.xlsx'"
                 upload-testid="schema-upload"
-                @template="downloadTemplate" @select="onFileSelected" />
+                @template="download()" @filled="download(true)"
+                @select="onFileSelected" />
 
   <!-- модалка предпросмотра импорта: дифф по парам из API + явный override -->
   <Dialog v-model:visible="previewVisible" modal header="Предпросмотр загрузки схемы"
@@ -121,19 +124,17 @@ const emit = defineEmits<{ (e: 'applied'): void }>()
 const toast = useToast()
 const busy = ref(false)
 
-async function downloadTemplate() {
+async function download(filled = false) {
   busy.value = true
   try {
-    const blob = await competenciesApi.schemaTemplate()
+    const blob = await competenciesApi.schemaTemplate({ filled })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'competency-schema-template.xlsx'
+    a.download = filled ? 'competency-schema-filled.xlsx' : 'competency-schema-template.xlsx'
     a.click()
     URL.revokeObjectURL(url)
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось скачать шаблон', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
+  } catch { /* ошибку API уже показал глобальный канал */ } finally { busy.value = false }
 }
 
 // --- загрузка схемы: выбор файла → предпросмотр с диффом → apply (с опциональным force) ---

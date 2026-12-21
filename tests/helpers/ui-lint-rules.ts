@@ -3,7 +3,7 @@ import { join, relative, resolve } from 'node:path'
 
 /**
  * Статические гварды правил интерфейса (реестр правил — docs/standards/UI-RULES.md в корне
- * рабочей папки): читают исходники и падают на нарушении. Идентификаторы L1…L5 реестр
+ * рабочей папки): читают исходники и падают на нарушении. Идентификаторы L1, L2, L4…L7 реестр
  * указывает в колонке «Гвард»; реестр сверяет tests/ui-rules-registry.spec.ts (L3).
  */
 
@@ -123,7 +123,32 @@ export const LINT_RULES: LintRule[] = [
       return out
     }),
   },
+  {
+    id: 'L7',
+    title: 'импорт: термин — «тип импорта»; «направление» в видимом тексте интерфейса импорта запрещено',
+    run: () => vueFiles()
+      .concat(sourceFiles(join(FRONT_ROOT, 'src/domain'), ['.ts']))
+      .filter((f) => /\/(Import\w*|Hr\w*|SchemaUpload)\.vue$|\/domain\/import\w*\.ts$/.test(rel(f)))
+      .flatMap((file) => {
+        const hit = importTermOffence(read(file))
+        return hit === null ? [] : [{ file, detail: `${rel(file)}: ${hit}` }]
+      }),
+  },
 ]
+
+/** видимый текст без комментариев: термин ищем только в том, что читает пользователь
+ *  (цитаты заказчика и пояснения в комментариях содержат старое слово законно) */
+export function stripComments(src: string): string {
+  return src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+}
+
+/** заказчик 21.12: «Непонятная формулировка пакетом направления. Не пакетом направления, а тип или
+ *  вид импорта» — «направление» в видимом тексте импорта (в домене должностей «направление» —
+ *  другое понятие, туда линт не смотрит) */
+export function importTermOffence(src: string): string | null {
+  const line = stripComments(src).split('\n').findIndex((l) => /направлен/i.test(l))
+  return line < 0 ? null : `строка ${line + 1}: «направление» в видимом тексте — термин заказчика «тип импорта»`
+}
 
 /** таблицы с объявленным исключением — для отчёта заказчику «какие таблицы без фильтров и почему» */
 export function filtersExemptions(): { file: string; reason: string }[] {

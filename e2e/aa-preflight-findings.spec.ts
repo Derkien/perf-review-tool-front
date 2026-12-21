@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { adminAuth, employeeId, login, USERS } from './helpers'
-import { CycleDashboardPage } from './pages/CycleDashboardPage'
+import { adminAuth, employeeId, login, resetFreshSessions, USERS } from './helpers'
+import { CycleLaunchPage } from './pages/CycleLaunchPage'
 
 type StaleVersion = { matrix_id: number; type_code: string; role: string
                       version: number; status: string }
@@ -10,63 +10,100 @@ type PreflightRow = { employee_id: number; name: string; suggested: string
                       duplicates_outside_cycle: number }
 
 /**
- * Находки preflight на девственном демо-мире (change competency-wave-followups):
- * у участника с хвостом по устаревшей версии отчёт называет устаревшие версии
- * снапшота поимённо (тип · роль · номер, «завершить как можно скорее»), дубли —
- * открытые задания вне цикла — отдельной находкой с количеством.
+ * Находки preflight в окне до-джойна (change competency-wave-followups + Н10):
+ * у участника с открытым хвостом отчёт называет дубли — открытые задания вне
+ * цикла — отдельной находкой с количеством, «Оповестить» — решение по умолчанию,
+ * «Запустить» при открытой сессии не предлагают. Окно открывается С КАРТОЧКИ
+ * цикла (Н10: управление циклом — из карточки, дашборд только смотрит).
  *
- * Идёт ПЕРВОЙ в своём стеке (префикс «aa-»; порядок спек внутри стека алфавитный —
- * тот же контракт раннера, на котором стоят «zz-…»): сид открывает Ванкову сессию на
- * hard v1 до активации v2, а прочие спеки сносят сессии сотрудников
- * (resetFreshSessions). Ничего не мутирует: отчёт закрывается без старта.
+ * Мир спеки — свой запуск (createLaunchViaApi): карточка есть только у
+ * запущенного цикла, а сидовые циклы запусков не имеют, и Ванков без
+ * руководителя (блокирующая no_manager) в состав запуска не попадает. Хвост
+ * участнику состава создаём сами (свежий снапшот, без устаревших версий);
+ * поимённое название устаревших версий снапшота в ОТЧЁТЕ (payload) проверяем
+ * на сидовом цикле «self-review» — его хвост живёт только в API-данных.
  * Кадры — e2e/screenshots/preflight/.
  */
-test('preflight: хвост по устаревшей версии назван поимённо, дубли вне цикла — отдельной находкой', async ({ page, request }) => {
-  const auth = await adminAuth(request)
-  const cycles = (await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
-    { id: number; stage: string }[]
-  const cycleId = cycles.find((c) => c.stage === 'preparation')!.id
-  const vankov = await employeeId(request, 'cto_v@itgri.ru')
-  const report = (await (await request.get(`/api/v1/admin/cycles/${cycleId}/competency-preflight`,
-    { headers: auth })).json()) as { rows: PreflightRow[] }
-  const row = report.rows.find((r) => r.employee_id === vankov)!
-  // мир сида: у Ванкова одна открытая сессия, её снапшот — устаревшая hard v1
-  expect(row.open_sessions, 'хвост Ванкова из сида на месте (спека идёт первой в стеке)')
-    .toHaveLength(1)
-  const tail = row.open_sessions[0]!
-  expect(tail.stale_versions).toEqual([
-    expect.objectContaining({ type_code: 'hard', role: 'functional-manager',
-                              version: 1, status: 'deprecated' })])
-  expect(tail.urgent).toBe(true)
-  // задания сессии запущены вне цикла — дубли; предложение — оповестить о хвосте
-  expect(row.duplicates_outside_cycle).toBeGreaterThan(0)
-  expect(row.suggested).toBe('notify')
+test('preflight (до-джойн с карточки): хвост назван с дублями вне цикла, решение по умолчанию — «Оповестить»',
+  async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    // сидовый мир: хвост Ванкова (устаревшая hard v1) назван в отчёте поимённо —
+    // данные change competency-wave-followups на месте (UI-рендер версий — окно
+    // preflight, компонент тот же; в этот мир Ванков запуском не входит)
+    const seedCycles = (await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
+      { id: number; name: string; stage: string }[]
+    // по имени, а не «первый на стадии»: цикл раннего спека подменял сидовый мир
+    const seedCycle = seedCycles.find((c) => c.name === 'Тестовый цикл · self-review')!
+    const vankov = await employeeId(request, 'cto_v@itgri.ru')
+    const seedReport = (await (await request.get(
+      `/api/v1/admin/cycles/${seedCycle.id}/competency-preflight`, { headers: auth })).json()) as
+      { rows: PreflightRow[] }
+    const vankovRow = seedReport.rows.find((r) => r.employee_id === vankov)!
+    expect(vankovRow.open_sessions, 'хвост Ванкова из сида на месте (спека идёт первой в стеке)')
+      .toHaveLength(1)
+    expect(vankovRow.open_sessions[0]!.stale_versions).toEqual([
+      expect.objectContaining({ type_code: 'hard', role: 'functional-manager',
+                                version: 1, status: 'deprecated' })])
+    expect(vankovRow.duplicates_outside_cycle).toBeGreaterThan(0)
+    expect(vankovRow.suggested).toBe('notify')
 
-  await login(page, USERS.admin)
-  const dashboard = new CycleDashboardPage(page)
-  await dashboard.open(/Тестовый цикл · preparation/)
-  await dashboard.openPreflight()
-  const rowLoc = dashboard.row(vankov)
-  await expect(rowLoc).toContainText('Ванков Сергей')
-  await expect(dashboard.staleVersions(tail.session_id))
-    .toContainText('hard · функциональный руководитель · v1')
-  await expect(rowLoc.getByTestId('tail-urgent-hint')).toHaveText('завершить как можно скорее')
-  await expect(rowLoc.getByTestId('duplicates-outside-cycle'))
-    .toHaveText(`дублей вне цикла: ${row.duplicates_outside_cycle}`)
-  // решение по умолчанию — «Оповестить»: запуск при открытой сессии не предлагают
-  await expect(dashboard.dialog.getByTestId(`preflight-decision-${vankov}`))
-    .toContainText('Оповестить')
-  await expect(dashboard.dialog.getByTestId(`preflight-decision-${vankov}`)).not.toContainText('Запустить')
-  await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/preflight/00-findings.png',
-                          fullPage: true })
+    // мир спеки: свой запуск (все активные без блокирующих), старт с картой
+    // «Оповестить» по каждому — без создания сессий и отложенных
+    const launcher = new CycleLaunchPage(page)
+    const { launchId, cycleId } = await launcher.createLaunchViaApi(
+      request, auth, `preflight findings ${Date.now()}`)
+    const report = (await (await request.get(
+      `/api/v1/admin/cycles/${cycleId}/competency-preflight`, { headers: auth })).json()) as
+      { rows: PreflightRow[] }
+    const target = report.rows.find((r) => r.open_sessions.length === 0 && r.suggested === 'run')!
+    // старт: «Оповестить» по каждому участнику — цикл в self-review, состав без изменений
+    const started = await request.post(`/api/v1/reviews/cycles/${cycleId}/transition/start_self_review`,
+      { headers: auth,
+        data: { preflight_decisions: report.rows.map((r) =>
+          ({ employee_id: r.employee_id, decision: 'notify' })) } })
+    expect(started.status(), `старт: ${await started.text()}`).toBeLessThan(300)
 
-  // без старта: цикл остался в подготовке, сессия-хвост не тронута
-  await dashboard.closePreflight()
-  const after = (await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
-    { id: number; stage: string }[]
-  expect(after.find((c) => c.id === cycleId)!.stage).toBe('preparation')
-  const sessions = (await (await request.get(
-    `/api/v1/competencies/employees/${vankov}/assessment-sessions`, { headers: auth })).json()) as
-    { id: number; status: string }[]
-  expect(sessions.find((s) => s.id === tail.session_id)!.status).toBe('open')
-})
+    // хвост цели: открытая сессия вне цикла — дубль, запуск закрыт
+    const created = await request.post('/api/v1/competencies/assessment-sessions',
+      { headers: auth, data: { employee_id: target.employee_id, goal: 'regular',
+                               reason: 'e2e: хвост для находок preflight' } })
+    expect(created.status(), `сессия: ${await created.text()}`).toBe(201)
+    const tailId = ((await created.json()) as { id: number }).id
+    const reportNow = (await (await request.get(
+      `/api/v1/admin/cycles/${cycleId}/competency-preflight`, { headers: auth })).json()) as
+      { rows: PreflightRow[] }
+    const row = reportNow.rows.find((r) => r.employee_id === target.employee_id)!
+    expect(row.open_sessions.some((s) => s.session_id === tailId)).toBe(true)
+    expect(row.duplicates_outside_cycle).toBeGreaterThan(0)
+
+    try {
+      await login(page, USERS.admin)
+      await launcher.openCard(launchId)
+      await launcher.openDoJoinFromCard()
+      const rowLoc = launcher.preflightRow(target.employee_id)
+      await expect(rowLoc).toContainText(target.name)
+      await expect(rowLoc).toContainText('открыта: regular')
+      await expect(rowLoc.getByTestId('duplicates-outside-cycle'))
+        .toHaveText(`дублей вне цикла: ${row.duplicates_outside_cycle}`)
+      // решение по умолчанию — «Оповестить»: запуск при открытой сессии не предлагают
+      const decision = launcher.preflightDialog.getByTestId(`preflight-decision-${target.employee_id}`)
+      await expect(decision).toContainText('Оповестить')
+      await expect(decision).not.toContainText('Запустить')
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/preflight/00-findings.png',
+                              fullPage: true })
+
+      // без применений: отчёт закрыт «Отменой», хвост не тронут
+      await launcher.preflightDialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+      await launcher.preflightDialog.waitFor({ state: 'hidden' })
+      const sessions = (await (await request.get(
+        `/api/v1/competencies/employees/${target.employee_id}/assessment-sessions`,
+        { headers: auth })).json()) as { id: number; status: string }[]
+      expect(sessions.find((s) => s.id === tailId)!.status).toBe('open')
+    } finally {
+      // мир: хвост цели закрывается как у остальных спек (сидовые хвосты других
+      // сотрудников не трогаются), цикл отменяется — не остаётся «первым активным»
+      await resetFreshSessions(request, auth, target.employee_id)
+      const cancelled = await request.post(`/api/v1/reviews/cycles/${cycleId}/cancel`, { headers: auth })
+      expect(cancelled.status(), `цикл #${cycleId} отменён после теста`).toBeLessThan(300)
+    }
+  })

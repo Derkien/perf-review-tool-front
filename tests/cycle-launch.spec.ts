@@ -146,9 +146,57 @@ vi.mock('../src/api/endpoints', () => ({
     { id: 44, name: 'H1 2027', stage: 'preparation' }]),
     dashboard: vi.fn(async () => ({ totals: { employees: 2, self_done: 0, peer_answers: 0,
                                               peer_assignments: 0, leader_done: 0 },
-                                    distribution_variants: {}, by_department: {}, actions: [] })),
+                                    distribution_variants: {}, by_department: {},
+                                    // пресет напоминания: на дашборде кнопки больше нет
+                                    actions: [{ code: 'remind-self', title: 'Нет ачивок — 2',
+                                                count: 2, template: 'cycle-remind-self',
+                                                employee_ids: [101, 102] }] })),
     transitions: vi.fn(async () => ({ stage: 'preparation', stage_label: 'Подготовка',
-                                      transitions: [] })) },
+                                      transitions: [
+                                        { name: 'start_self_review', label: 'Начать сбор ачивок',
+                                          allowed: true, reasons: [], to: 'self-review' },
+                                        { name: 'finish', label: 'Закрыть цикл',
+                                          allowed: true, reasons: [], to: 'closed' },
+                                        { name: 'cancel', label: 'Отменить цикл',
+                                          allowed: true, reasons: [], to: 'cancelled' },
+                                      ] })),
+    // пресеты напоминаний стадии (карточка, вкладка «Управление»)
+    cycleActions: vi.fn(async () => [
+      { code: 'remind-self', title: 'Нет ачивок — 2', count: 2,
+        template: 'cycle-remind-self', employee_ids: [101, 102] },
+      { code: 'no-decisions', title: 'Нет решений — согласовать', count: 1, href: '/decisions' },
+    ]),
+    // гайд стадии с сервера (контракт Г): описание, «кто что делает», рабочие места
+    cycleGuide: vi.fn(async () => ({
+      stage: 'preparation', stage_label: 'подготовка',
+      description: 'Состав зафиксирован: доводим его до готовности.',
+      who_does_what: ['Админ доводит состав до готовности: исключения и руководители.',
+                      'Вперёд — кнопкой «Начать сбор ачивок» на карточке.'],
+      workbench: [
+        { title: 'Состав', route: '/admin/cycle-launch/301', perm: 'ROLE_C_CYCLE', count: 25 },
+        { title: 'Настройки', route: '/admin/cycle-launch/301', perm: 'ROLE_C_CYCLE', count: null },
+      ],
+    })),
+    // живая проверка состава запущенного цикла (вкладка «Проверка» карточки)
+    cycleCheck: vi.fn(async () => ({ blocking: [], warnings: [], employees: {} })),
+    applyTransition: vi.fn(async () => ({ id: 44, stage: 'self-review',
+                                          transition: 'start_self_review' })),
+    broadcast: vi.fn(async () => ({ sent: 2, template: 'cycle-remind-self' })),
+    competencyPreflight: vi.fn(async () => ({
+      cycle_id: 44, freshness_days: 30,
+      rows: [
+        { employee_id: 101, name: 'Тестов Тест Тестович', grade: 'Средний', suggested: 'run',
+          open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
+          duplicates_outside_cycle: 0 },
+        { employee_id: 102, name: 'Бэкендов Борис', grade: 'Младший', suggested: 'exclude',
+          open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
+          duplicates_outside_cycle: 0 },
+      ],
+    })),
+    preflightApply: vi.fn(async () => ({ applied: { run: [101] } })),
+    managerEditPeers: vi.fn(async () => ({
+      // baseline с человеком из справочника — сетка пиров в модалке отрисована
+      merged: { selected: [101], added: [], removed: [], final: [101] } })) },
   // дашборд (тест «Новый цикл») смонтируется целиком: хвосты и цели — пустыми
   competenciesApi: {
     sessionGoals: vi.fn(async () => []),
@@ -162,7 +210,12 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, replace, resolve: (href: string) => ({ href }) }),
+  useRouter: () => ({ push, replace,
+                      // resolve строит адрес как настоящий роутер: объект → строка с query
+                      resolve: (to: string | { path: string; query?: Record<string, string> }) => ({
+                        href: typeof to === 'string' ? to
+                          : `${to.path}?${new URLSearchParams(to.query || {}).toString()}`,
+                      }) }),
   useRoute: () => routeMock,
   onBeforeRouteLeave: (guard: () => Promise<void>) => { leaveGuardBox.guard = guard },
 }))
@@ -188,9 +241,9 @@ import CycleLaunchCard from '../src/components/CycleLaunchCard.vue'
 import CycleLaunchWizard from '../src/components/CycleLaunchWizard.vue'
 import CycleDashboardView from '../src/views/CycleDashboardView.vue'
 import AppTable from '../src/components/AppTable.vue'
-import Dialog from 'primevue/dialog'
+import PeerEditDialog from '../src/components/PeerEditDialog.vue'
 import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
-import { cycleLaunchApi } from '../src/api/endpoints'
+import { cycleLaunchApi, reviewsApi } from '../src/api/endpoints'
 import { labelFor, pageLabel } from '../src/composables/usePageLabel'
 import { useAuth } from '../src/stores/auth'
 
@@ -367,15 +420,15 @@ describe('CycleLaunchTab: список запусков цикла', () => {
   })
 })
 
-describe('CycleLaunchCard: карточка запуска', () => {
+describe('CycleLaunchCard: карточка цикла — центр управления (приказ 21.12)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
     pageLabel.value = null
   })
 
-  it('запущенный: блоки состояния, состава-ссылок, настроек, снимка проверки; всё ссылается', async () => {
-    setAuth(['ROLE_C_CYCLE'])
+  it('шапка: стадия плашкой с подписью, период и дедлайны; «Управление» — по умолчанию', async () => {
+    setAuth(['ROLE_C_CYCLE', 'ROLE_C_CYCLE_BROADCAST'])
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
     await settle()
@@ -384,13 +437,382 @@ describe('CycleLaunchCard: карточка запуска', () => {
     expect(w.find('[data-testid="cycle-launch-status"]').text()).toBe('Запущен')
     expect(w.find('[data-testid="cycle-launch-meta"]').text())
       .toContain('Запустил: Рукля Рукля Рукляевна')
-
-    // цикл: стадия словом и что происходит сейчас (К5)
+    // стадия — плашкой (как на дашборде) и словами (К5), период и дедлайны рядом
     expect(w.find('[data-testid="cycle-launch-stage"]').text()).toBe('подготовка')
     expect(w.find('[data-testid="cycle-launch-stage-hint"]').text()).toContain('Состав зафиксирован')
+    // К5/Н10: подсказка стадии называет карточку местом управления, не дашборд
+    expect(w.find('[data-testid="cycle-launch-stage-hint"]').text())
+      .toContain('с этой карточки')
+    expect(w.find('[data-testid="cycle-launch-period"]').text()).toContain('2027-01-01 — 2027-06-30')
+    expect(w.find('[data-testid="cycle-launch-deadlines"]').text()).toContain('сбор ачивок: до 2027-02-01')
 
-    // состав: числа-ссылки на вкладки списков (Т5 — фильтр в адресе;
-    // стаб RouterLink печатает объект `to` JSON-ом — сверяем содержимое)
+    // вкладка «Управление» открыта по умолчанию — списки людей ещё не грузились
+    expect(w.find('[data-testid="cl-composition-rows"]').exists()).toBe(false)
+
+    // гайд — с сервера: запрос при загрузке карточки, описание и «кто что делает»
+    expect(reviewsApi.cycleGuide).toHaveBeenCalledWith(44)
+    const guideBlock = w.find('[data-testid="cycle-guide"]')
+    expect(guideBlock.text()).toContain('Состав зафиксирован')
+    expect(guideBlock.text()).toContain('Админ доводит состав')
+
+    // «С чем работает администратор» — из guide.workbench: адрес — строка из
+    // ответа (роутер строит ссылку), число рядом со ссылкой (Т5)
+    const wb = w.find('[data-testid="cycle-launch-workbench"]')
+    const composition = wb.findAll('a').find((a) => a.text() === 'Состав')!
+    expect(composition.attributes('href')).toBe('/admin/cycle-launch/301')
+    expect(wb.text()).toContain('25')
+    expect(wb.findAll('a').find((a) => a.text() === 'Настройки')!.attributes('href'))
+      .toBe('/admin/cycle-launch/301')
+
+    // «Действия»: переходы стадии и пресеты напоминаний — данные сервера
+    expect(reviewsApi.transitions).toHaveBeenCalledWith(44)
+    expect(reviewsApi.cycleActions).toHaveBeenCalledWith(44)
+    expect(w.find('[data-testid="cl-transition-start_self_review"]').exists()).toBe(true)
+    expect(w.find('[data-testid="cl-transition-finish"]').exists()).toBe(true)
+    expect(w.find('[data-testid="cl-remind-remind-self"]').exists()).toBe(true)
+    // крошка называет имя цикла
+    expect(labelFor(routeMock.path)).toBe('H1 2027')
+    w.unmount()
+  })
+
+  it('работа с разделами — из guide.workbench, право раньше списка (Ф2)', async () => {
+    launchMock.card.mockResolvedValue({
+      ...(await launchMock.card()),
+      cycle: { id: 44, name: 'H1 2027', stage: 'self-review',
+               period_start: '2027-01-01', period_end: '2027-06-30', stage_deadlines: {} },
+    } as CycleLaunchCardData)
+    vi.mocked(reviewsApi.cycleGuide).mockResolvedValueOnce({
+      stage: 'self-review', stage_label: 'сбор ачивок',
+      description: 'Сотрудники заполняют анкеты.', who_does_what: [],
+      workbench: [
+        { title: 'Анкеты цикла', route: '/self-reviews?cycle_id=44', perm: 'ROLE_R_SELF_REVIEWS', count: 7 },
+        { title: 'Сотрудники', route: '/staff', perm: 'ROLE_R_STAFF', count: null },
+      ],
+    }).mockResolvedValueOnce({
+      stage: 'self-review', stage_label: 'сбор ачивок',
+      description: 'Сотрудники заполняют анкеты.', who_does_what: [],
+      workbench: [
+        { title: 'Анкеты цикла', route: '/self-reviews?cycle_id=44', perm: 'ROLE_R_SELF_REVIEWS', count: 7 },
+        { title: 'Сотрудники', route: '/staff', perm: 'ROLE_R_STAFF', count: null },
+      ],
+    })
+    setAuth(['ROLE_C_CYCLE'])
+    const no = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    expect(no.find('[data-testid="cycle-launch-workbench"]').text()).not.toContain('Анкеты')
+    expect(no.find('[data-testid="cycle-launch-workbench"]').text()).not.toContain('Сотрудники')
+    no.unmount()
+
+    setAuth(['ROLE_C_CYCLE', 'ROLE_R_SELF_REVIEWS', 'ROLE_R_STAFF'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    const links = w.find('[data-testid="cycle-launch-workbench"]').findAll('a')
+    const selfReviews = links.find((a) => a.text() === 'Анкеты цикла')!
+    // адрес — строка из ответа сервера (route с query): ссылку строит роутер
+    expect(selfReviews.attributes('href')).toBe('/self-reviews?cycle_id=44')
+    // число из ответа рядом со ссылкой (Т5)
+    expect(w.find('[data-testid="cycle-launch-workbench"]').text()).toContain('7')
+    expect(links.find((a) => a.text() === 'Сотрудники')!.attributes('href')).toBe('/staff')
+    w.unmount()
+
+    // решения: «Решения» с циклом в адресе — за ROLE_R_DECISION_ANY
+    vi.mocked(reviewsApi.cycleGuide).mockResolvedValueOnce({
+      stage: 'decision', stage_label: 'решения',
+      description: 'Рукли вносят решения.', who_does_what: [],
+      workbench: [{ title: 'Решения', route: '/decisions?cycle_id=44',
+                    perm: 'ROLE_R_DECISION_ANY', count: null }],
+    })
+    setAuth(['ROLE_C_CYCLE', 'ROLE_R_DECISION_ANY'])
+    const d = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    expect(d.find('[data-testid="cycle-launch-workbench"]').findAll('a')
+      .find((a) => a.text() === 'Решения')!.attributes('href')).toBe('/decisions?cycle_id=44')
+    d.unmount()
+  })
+
+  it('гайд не загрузился — блок состояния с «Повторить», карточка не пустая; повтор перечитывает', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    vi.mocked(reviewsApi.cycleGuide).mockRejectedValueOnce(new Error('boom'))
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    // ошибка — текст состояния и повтор, а не пустое место
+    expect(w.find('[data-testid="cycle-guide-failed"]').text()).toContain('не загрузился')
+    expect(w.find('[data-testid="cycle-guide-retry"]').exists()).toBe(true)
+    // карточка без гайда не пустая: переходы стадии остались
+    expect(w.find('[data-testid="cl-transition-start_self_review"]').exists()).toBe(true)
+    await w.find('[data-testid="cycle-guide-retry"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="cycle-guide"]').exists()).toBe(true)
+    expect(vi.mocked(reviewsApi.cycleGuide).mock.calls.length).toBe(2)
+    w.unmount()
+  })
+
+  it('вкладка «Проверка» — живая проверка цикла: cycleCheck(id), находка таблицей, пояснение из ответа', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    vi.mocked(reviewsApi.cycleCheck).mockResolvedValueOnce({
+      blocking: [{ code: 'no_manager', text: 'Нет руководителя — 1: Бэкендов Борис — назначить в карточке сотрудника',
+                   count: 1, employee_ids: [102], employees: [{ id: 102, name: 'Бэкендов Борис' }] }],
+      warnings: [{ code: 'no_peers', text: 'Нет пиров — 1: Бэкендов Борис. На запуск не влияет.',
+                   count: 1, employee_ids: [102], employees: [{ id: 102, name: 'Бэкендов Борис' }] }],
+      employees: {},
+    } as unknown as Awaited<ReturnType<typeof reviewsApi.cycleCheck>>)
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    // живая проверка — по циклу (клик → запрос с id цикла)
+    expect(reviewsApi.cycleCheck).toHaveBeenCalledWith(44)
+    const live = w.find('[data-testid="cycle-launch-live-check"]')
+    const blocking = live.find('[data-testid="cycle-live-check-blocking"]')
+    expect(blocking.text()).toContain('Нет руководителя')
+    expect(blocking.find('[data-testid="cl-live-blocking-rows"] a').attributes('href')).toBe('/staff/102')
+    // предупреждение — таблицей; у «нет пиров» — «Пиры…» и «Сотрудники» (Т4: значки)
+    const warning = live.find('[data-testid="cycle-live-check-warning"]')
+    expect(warning.text()).toContain('Нет пиров')
+    // пояснение — из ответа сервера
+    expect(warning.text()).toContain('На запуск не влияет')
+    expect(warning.find('[data-testid="cl-live-peers-102"]').exists()).toBe(true)
+    expect(warning.find('[data-testid="cl-live-staff-102"]').exists()).toBe(true)
+    // снимок при запуске остался рядом (П2: работающее не выпиливается)
+    expect(w.find('[data-testid="cycle-launch-check"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('«Пиры…» из живой проверки — модалка ЭТОГО цикла; после сохранения проверка перечитана', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    vi.mocked(reviewsApi.cycleCheck).mockResolvedValueOnce({
+      blocking: [], warnings: [{ code: 'no_peers', text: 'Нет пиров — 1: Бэкендов Борис',
+                                 count: 1, employee_ids: [102],
+                                 employees: [{ id: 102, name: 'Бэкендов Борис' }] }],
+      employees: {},
+    } as unknown as Awaited<ReturnType<typeof reviewsApi.cycleCheck>>)
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    const checkCalls = vi.mocked(reviewsApi.cycleCheck).mock.calls.length
+    await w.find('[data-testid="cl-live-peers-102"]').trigger('click')
+    await settle()
+    const dialog = w.findComponent(PeerEditDialog)
+    expect(dialog.props('employeeId')).toBe(102)
+    // цикл передан явно: пиры лягут в цикл 44, а не в «активный/первый»
+    expect(dialog.props('cycleId')).toBe(44)
+    expect(reviewsApi.managerEditPeers).toHaveBeenCalledWith(102, expect.objectContaining({
+      cycle_id: 44, add_ids: [], remove_ids: [] }))
+    // добавили Активова (106) и сохранили
+    dialog.findComponent(Select).vm.$emit('update:modelValue', 106)
+    await settle()
+    await dialog.findAll('button').find((b) => b.text() === 'Добавить в список')!.trigger('click')
+    await settle()
+    await dialog.findAll('button').find((b) => b.text() === 'Сохранить')!.trigger('click')
+    await settle()
+    expect(reviewsApi.managerEditPeers).toHaveBeenLastCalledWith(102, expect.objectContaining({
+      cycle_id: 44, add_ids: [106], remove_ids: [] }))
+    // сохранение перечитало живую проверку — строка уходит после перечитки
+    expect(vi.mocked(reviewsApi.cycleCheck).mock.calls.length).toBe(checkCalls + 1)
+    w.unmount()
+  })
+
+  it('живая проверка не загрузилась — состояние с «Повторить», не пустая вкладка', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    vi.mocked(reviewsApi.cycleCheck).mockRejectedValueOnce(new Error('boom'))
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="cycle-launch-live-check"]').text()).toContain('не загрузилась')
+    await w.find('[data-testid="cycle-live-check-retry"]').trigger('click')
+    await settle()
+    // повтор загрузил свежий отчёт (дефолтный мок — чистая проверка)
+    expect(w.find('[data-testid="cycle-live-check-clean"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('до-джойн (Н10): кнопка ассесментов на «Проверке» по праву и стадии; решение применяется, карточка перечитана', async () => {
+    // без ROLE_U_CYCLE_STAGE кнопки нет даже на начатом цикле (право раньше списка, Ф2)
+    launchMock.card.mockResolvedValueOnce({
+      ...(await launchMock.card()),
+      cycle: { id: 44, name: 'H1 2027', stage: 'self-review',
+               period_start: '2027-01-01', period_end: '2027-06-30', stage_deadlines: {} },
+    } as CycleLaunchCardData)
+    setAuth(['ROLE_C_CYCLE'])
+    const no = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                        global: { stubs: { teleport: true } } })
+    await settle()
+    await no.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(no.find('[data-testid="cycle-launch-dojoin"]').exists()).toBe(false)
+    no.unmount()
+
+    // на подготовке кнопки нет — цикл ещё не начат; с правом и на начатом — есть
+    const selfReview = {
+      ...(await launchMock.card()),
+      cycle: { id: 44, name: 'H1 2027', stage: 'self-review',
+               period_start: '2027-01-01', period_end: '2027-06-30', stage_deadlines: {} },
+    } as CycleLaunchCardData
+    setAuth(['ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE'])
+    const prep = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                          global: { stubs: { teleport: true } } })
+    await settle()
+    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    prep.unmount()
+
+    // закрытый цикл — только чтение (гайд стадии): на вкладке «Проверка» кнопки нет;
+    // сервер тем же списком стадий отказывает применением (403 «до-джойн недоступен»)
+    const closed = { ...selfReview, cycle: { ...selfReview.cycle!, stage: 'closed' } }
+    launchMock.card.mockResolvedValueOnce(closed)
+    const shut = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                          global: { stubs: { teleport: true } } })
+    await settle()
+    await shut.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(shut.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    shut.unmount()
+
+    // два Once: открытие карточки и перечитка после применения решения
+    launchMock.card.mockResolvedValueOnce(selfReview).mockResolvedValueOnce(selfReview)
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(true)
+    const checkCalls = vi.mocked(reviewsApi.cycleCheck).mock.calls.length
+    await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
+    await settle()
+    // клик → отчёт preflight ЭТОГО цикла (был до-джойн с дашборда — Н10)
+    expect(reviewsApi.competencyPreflight).toHaveBeenCalledWith(44)
+    const dialog = w.find('[data-testid="preflight-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    await expect(w.find('[data-testid="preflight-start"]').exists()).toBe(false)
+    // решение по строке: применённому — его выбор, уход в API с id цикла и сотрудника
+    await w.findAll('[data-testid="preflight-decision-102"] button')
+      .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    await settle()
+    const cardCalls = vi.mocked(cycleLaunchApi.card).mock.calls.length
+    await w.find('[data-testid="preflight-apply-102"]').trigger('click')
+    await settle()
+    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(44, 102, 'accept')
+    // после применения карточка перечитала состав и живую проверку
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(cardCalls + 1)
+    expect(vi.mocked(reviewsApi.cycleCheck).mock.calls.length).toBe(checkCalls + 1)
+    w.unmount()
+  })
+
+  it('«Напомнить» — broadcast с пресетом и id; «Перейти» — по href; без права кнопки нет', async () => {
+    setAuth(['ROLE_C_CYCLE', 'ROLE_C_CYCLE_BROADCAST'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-remind-remind-self"]').trigger('click')
+    await settle()
+    // клик → уходящий запрос с точными аргументами пресета
+    expect(reviewsApi.broadcast).toHaveBeenCalledWith(44, {
+      employee_ids: [101, 102], template: 'cycle-remind-self' })
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: expect.stringContaining('Напоминание отправлено (2)') }))
+    // href-действие — переход по адресу из ответа сервера
+    await w.findAll('button').find((b) => b.text() === 'Перейти')!.trigger('click')
+    await settle()
+    expect(push).toHaveBeenCalledWith('/decisions')
+    w.unmount()
+
+    setAuth(['ROLE_C_CYCLE'])
+    const no = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                        global: { stubs: { teleport: true } } })
+    await settle()
+    expect(no.find('[data-testid="cl-remind-remind-self"]').exists()).toBe(false)
+    no.unmount()
+  })
+
+  it('переход стадии: клик → POST с именем перехода; тост стадии; запуск перечитан', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    expect(reviewsApi.applyTransition).not.toHaveBeenCalled()
+    await w.find('[data-testid="cl-transition-finish"]').trigger('click')
+    await settle()
+    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'finish')
+    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+      summary: 'Стадия: закрыт' }))
+    // стадия сменилась — карточка перечитала запуск и действия
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(2)
+    expect(reviewsApi.transitions).toHaveBeenCalledTimes(2)
+    w.unmount()
+    vi.mocked(reviewsApi.applyTransition).mockClear()
+  })
+
+  it('«Отменить цикл» — подтверждение; отказ в модалке запрос не шлёт', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-transition-cancel"]').trigger('click')
+    await settle()
+    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
+      header: 'Отменить цикл', okLabel: 'Отменить цикл', danger: true }))
+    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'cancel')
+    w.unmount()
+    vi.mocked(reviewsApi.applyTransition).mockClear()
+
+    const w2 = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                        global: { stubs: { teleport: true } } })
+    await settle()
+    confirmAsk.mockResolvedValueOnce(null)
+    await w2.find('[data-testid="cl-transition-cancel"]').trigger('click')
+    await settle()
+    expect(reviewsApi.applyTransition).not.toHaveBeenCalledWith(44, 'cancel')
+    w2.unmount()
+  })
+
+  it('старт сбора ачивок — через preflight: отчёт запрошен, старт шлёт переход с картой решений', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-transition-start_self_review"]').trigger('click')
+    await settle()
+    // слепого запуска нет: отчёт ассесментов запрошен, переход пока не уходил
+    expect(reviewsApi.competencyPreflight).toHaveBeenCalledWith(44)
+    expect(reviewsApi.applyTransition).not.toHaveBeenCalled()
+    const dialog = w.find('[data-testid="preflight-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    // решения предзаполнены предложениями отчёта — старт активен
+    const start = w.find('[data-testid="preflight-start"]')
+    expect(start.attributes('disabled')).toBeUndefined()
+    await start.trigger('click')
+    await settle()
+    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'start_self_review', [
+      { employee_id: 101, decision: 'run' }, { employee_id: 102, decision: 'exclude' }])
+    // после старта карточка перечитала стадию
+    expect(cycleLaunchApi.card).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('вкладки списков: с «Управления» по клику; люди, числа-ссылки и причины — как были', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-people-composition"]').trigger('click')
+    await settle()
+    // вкладка — в адресе (?tab=); состав — люди со ссылками в карточки (CL1)
+    expect(replace).toHaveBeenCalledWith({ path: routeMock.path, query: { tab: 'composition' } })
+    const row = w.find('[data-testid="cl-composition-rows"] tbody tr')
+    const person = row.find('a')
+    expect(person.attributes('href')).toBe('/staff/101')
+    expect(person.attributes('target')).toBe('_blank')
+    expect(row.text()).toContain('Тестов Тест Тестович')
+    expect(row.text()).toContain('Платформа')
+    // числа-ссылки на вкладки списков (Т5); стаб RouterLink печатает объект `to` JSON-ом
     expect(w.find('[data-testid="cycle-launch-employees"]').text()).toBe('25')
     expect(w.find('[data-testid="cycle-launch-employees"]').attributes('href'))
       .toContain('"tab":"composition"')
@@ -404,10 +826,27 @@ describe('CycleLaunchCard: карточка запуска', () => {
     const facet = w.find('[data-testid="cycle-launch-composition"]').findAll('a')
       .find((a) => a.text() === 'Платформа')!
     const facetTo = JSON.parse(facet.attributes('href')!) as { query: Record<string, string> }
-    expect(facetTo.query.tab).toBe('composition')
-    expect(facetTo.query.org_unit).toBe('1')
+    expect(facetTo.query).toMatchObject({ tab: 'composition', org_unit: '1' })
 
-    // настройки: период, дедлайны; «Предыдущий цикл» из карточки убран (CL5)
+    await w.find('[data-testid="cl-people-excluded"]').trigger('click')
+    await settle()
+    const excludedRow = w.find('[data-testid="cl-excluded-rows"] tbody tr')
+    expect(excludedRow.text()).toContain('Активов Акт Активович')
+    expect(excludedRow.text()).toContain('новичок, меньше трёх месяцев')
+    await w.find('[data-testid="cl-people-out"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="cl-out-rows"] tbody tr').text()).toContain('вне состава запуска')
+    w.unmount()
+  })
+
+  it('настройки и снимок проверки — вкладками; ссылка на дашборд осталась', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    // настройки: период и дедлайны; «Предыдущий цикл» убран (CL5)
+    await w.find('[data-testid="cl-tab-settings"]').trigger('click')
+    await settle()
     const settings = w.find('[data-testid="cycle-launch-settings"]').text()
     expect(settings).toContain('2027-01-01 — 2027-06-30')
     expect(settings).toContain('сбор ачивок: до 2027-02-01')
@@ -415,6 +854,8 @@ describe('CycleLaunchCard: карточка запуска', () => {
     expect(settings).not.toContain('Предыдущий')
 
     // снимок проверки при запуске: предупреждение поимённо, ссылка в карточку
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
     const check = w.find('[data-testid="cycle-launch-check"]')
     expect(check.find('[data-testid="cycle-launch-check-warning"]').text()).toContain('Нет пиров')
     const person = check.find('[data-testid="cycle-launch-check-warning"] a')
@@ -422,38 +863,8 @@ describe('CycleLaunchCard: карточка запуска', () => {
     expect(person.attributes('target')).toBe('_blank')
     expect(person.text()).toBe('Бэкендов Борис')
 
-    // ссылка на дашборд — RouterLink (стаб печатает адрес `to` в href)
+    // дашборд — просмотр, ссылка на него осталась (RouterLink печатает `to`)
     expect(w.find('[data-testid="cycle-launch-dashboard"]').attributes('href')).toBe('/dashboard')
-    // крошка называет имя цикла
-    expect(labelFor(routeMock.path)).toBe('H1 2027')
-    w.unmount()
-  })
-
-  it('вкладки списков: состав — люди со ссылками; исключённые — с причинами (адрес ?tab=)', async () => {
-    setAuth(['ROLE_C_CYCLE'])
-    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
-                                       global: { stubs: { teleport: true } } })
-    await settle()
-    // вкладка «Состав» по умолчанию — люди со ссылками в карточки (CL1)
-    const row = w.find('[data-testid="cl-composition-rows"] tbody tr')
-    const person = row.find('a')
-    expect(person.attributes('href')).toBe('/staff/101')
-    expect(person.attributes('target')).toBe('_blank')
-    expect(row.text()).toContain('Тестов Тест Тестович')
-    expect(row.text()).toContain('Платформа')
-    // переключение вкладки — в адресе (?tab=)
-    await w.find('[data-testid="cl-people-excluded"]').trigger('click')
-    await settle()
-    expect(replace).toHaveBeenCalledWith({ path: routeMock.path, query: { tab: 'excluded' } })
-    // исключённые — поимённо с причиной
-    const excludedRow = w.find('[data-testid="cl-excluded-rows"] tbody tr')
-    expect(excludedRow.text()).toContain('Активов Акт Активович')
-    expect(excludedRow.text()).toContain('новичок, меньше трёх месяцев')
-    // вкладка «вне состава» — с пометкой запуска
-    await w.find('[data-testid="cl-people-out"]').trigger('click')
-    await settle()
-    const outRow = w.find('[data-testid="cl-out-rows"] tbody tr')
-    expect(outRow.text()).toContain('вне состава запуска')
     w.unmount()
   })
 
@@ -483,12 +894,14 @@ describe('CycleLaunchCard: карточка запуска', () => {
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
     await settle()
+    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
     expect(w.find('[data-testid="cycle-launch-check-legacy"]').text())
       .toContain('не сохранялся')
     w.unmount()
   })
 
-  it('«Переходы →» — за правом ROLE_R_AUDIT', async () => {
+  it('«Переходы →» (история запуска) — за правом ROLE_R_AUDIT', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const no = mount(CycleLaunchCard, { props: { launchId: 301 },
                                         global: { stubs: { teleport: true } } })
@@ -847,7 +1260,7 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await settle(700)
   })
 
-  it('проверка с блокирующей: красный блок с поимённым списком и путём, «К настройке» закрыт с объяснением; предупреждение — свёрнуто', async () => {
+  it('проверка с блокирующей: поимённо с путём; «нет пиров» — таблицей с «Сотрудники»/«Исключить» и пояснением', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
     await settle()
@@ -868,13 +1281,71 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     expect(link.attributes('target')).toBe('_blank')
     expect(link.text()).toBe('Бэкендов Борис')
     expect(blocking.text()).toContain('карточке сотрудника')
-    // предупреждение — отдельным блоком со свёрнутым списком
+    // предупреждение «нет пиров»: пояснение называет цену и когда править (приказ 21.12)
     const warning = w.find('[data-testid="cl-warning"]')
     expect(warning.text()).toContain('Нет пиров')
-    expect(warning.find('details').exists()).toBe(true)
+    const hint = warning.find('[data-testid="cl-peers-hint"]')
+    expect(hint.text()).toContain('некому будет прийти на оценку')
+    expect(hint.text()).toContain('после запуска')
+    expect(hint.text()).toContain('карточка цикла')
+    expect(hint.text()).toContain('На запуск не влияет')
+    // строки находки — таблицей (AppTable), строка — не кнопка, действия значками (Т4);
+    // «Пиры…» в мастере нет: диалог пиров пишет в цикл, у черновика цикла ещё нет
+    const rows = warning.find('[data-testid="cl-warning-rows"]')
+    expect(rows.text()).toContain('Бэкендов Борис')
+    const person = rows.find('a')
+    expect(person.attributes('href')).toBe('/staff/102')
+    expect(person.attributes('target')).toBe('_blank')
+    expect(rows.find('[data-testid="cl-peers-102"]').exists()).toBe(false)
+    expect(rows.find('[data-testid="cl-staff-102"]').exists()).toBe(true)
+    expect(rows.find('[data-testid="cl-exclude-issue-102"]').exists()).toBe(true)
     // «К настройке» закрыт, пока есть блокирующие, с объяснением числа
     expect(w.find('[data-testid="cl-to-settings"]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-testid="cl-blocking-note"]').text()).toContain('1')
+    w.unmount()
+    await settle(700)
+  })
+
+  it('«Пиры…» в мастере нет (диалог пиров пишет в цикл, у черновика его нет); «Сотрудники» и «Исключить» есть', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pickUnit(w, 'cl-filter-unit', 1)
+    await w.find('[data-testid="cl-to-check"]').trigger('click')
+    await settle()
+    const checkCalls = vi.mocked(cycleLaunchApi.check).mock.calls.length
+    // по сотруднику находки модалки пиров нет и запрос на сервер не уходит:
+    // пиры правятся после запуска — карточка цикла, вкладка «Проверка»
+    expect(w.find('[data-testid="cl-peers-102"]').exists()).toBe(false)
+    // «Сотрудники» — соседняя вкладка с адресом от роутера
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await w.find('[data-testid="cl-staff-102"]').trigger('click')
+    await settle()
+    expect(openSpy).toHaveBeenCalledWith('/staff?ids=102', '_blank', 'noopener')
+    expect(reviewsApi.managerEditPeers).not.toHaveBeenCalled()
+    // проверка не перечитывалась без действия над составом
+    expect(vi.mocked(cycleLaunchApi.check).mock.calls.length).toBe(checkCalls)
+    await assertStep(w, 'cl-step-check', true)
+    w.unmount()
+    await settle(700)
+  })
+
+  it('находка с employees от сервера (контракт Г) — имена из ответа, действия по id', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    launchMock.check.mockResolvedValueOnce({
+      blocking: [],
+      warnings: [{ code: 'no_peers', text: 'Нет пиров — 1', count: 1, employee_ids: [102],
+                   employees: [{ id: 102, name: 'Бэкендов Борис (сервер)' }] }],
+      employees: {},
+    } as unknown as CycleLaunchCheck)
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    await pickUnit(w, 'cl-filter-unit', 1)
+    await w.find('[data-testid="cl-to-check"]').trigger('click')
+    await settle()
+    const rows = w.find('[data-testid="cl-warning-rows"]')
+    expect(rows.text()).toContain('Бэкендов Борис (сервер)')
+    expect(rows.find('[data-testid="cl-exclude-issue-102"]').exists()).toBe(true)
     w.unmount()
     await settle(700)
   })
@@ -1203,28 +1674,51 @@ describe('CycleLaunchWizard: автосохранение черновика', (
   })
 })
 
-describe('CycleDashboardView: «Новый цикл» ведёт в мастер раздела (cycle-launch)', () => {
+describe('CycleDashboardView: дашборд — только просмотр (приказ 21.12)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.query = {}
     pageLabel.value = null
   })
 
-  it('клик «Новый цикл» — router.push на /admin/cycle-launch/new; модалки создания на дашборде нет', async () => {
+  it('переходов стадии и «Напомнить» нет; «Новый цикл» убран; «Управлять циклом» ведёт в карточку этого цикла', async () => {
     setAuth(['ROLE_R_DASHBOARD', 'ROLE_C_CYCLE'])
-    // кнопка в шаблоне зовёт $router: настоящий роутер в тестах не ставится —
-    // подставляем мок с тем же push, что в моке vue-router
-    const w = mount(CycleDashboardView, {
-      global: { stubs: { teleport: true },
-                // $route/$confirm и прочие глобалы дашборду не нужны — только $router
-                config: { globalProperties: { $router: { push } } as unknown as typeof config.global.config.globalProperties } },
-    })
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
     await settle()
-    // модалки создания цикла больше нет — сценарий «Создание только через черновик»
-    expect(w.findAllComponents(Dialog).length).toBeLessThanOrEqual(1)
-    await w.find('[data-testid="btn-new-cycle"]').trigger('click')
+    // блок переходов переехал в карточку цикла: кнопок переходов на дашборде нет
+    expect(w.text()).not.toContain('Начать сбор ачивок')
+    // «Напомнить» нет — напоминания уходят из карточки; названия находок остаются видны
+    expect(w.text()).not.toContain('Напомнить')
+    expect(w.text()).toContain('Нет ачивок')
+    // до-джойна нет (Н10): управление составом начатого цикла — на карточке,
+    // вкладка «Проверка»; дашборд только смотрит состояние
+    expect(w.find('[data-testid="dojoin-btn"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('до-джойн')
+    // создание цикла — только из раздела «Запуски циклов»
+    expect(w.find('[data-testid="btn-new-cycle"]').exists()).toBe(false)
+    // «Управлять циклом» — карточка ЭТОГО цикла: строка запуска найдена по cycle_id
+    expect(cycleLaunchApi.list).toHaveBeenCalledWith()
+    expect(w.find('[data-testid="manage-cycle-link"]').text()).toContain('Управлять циклом')
+    expect(w.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch/301')
+    w.unmount()
+
+    // запуска у цикла нет (нет строки с cycle_id) — ссылка ведёт в список запусков
+    launchMock.list.mockResolvedValueOnce([])
+    const w2 = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(push).toHaveBeenCalledWith('/admin/cycle-launch/new')
+    expect(w2.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch')
+    w2.unmount()
+  })
+
+  it('без ROLE_C_CYCLE ссылки «Управлять циклом» нет и запроса запусков нет (Ф2: право раньше запроса)', async () => {
+    // live 21.12: руководитель без админ-прав открывал дашборд — список запусков
+    // запрашивался без права, 403 и тост ошибки при каждом открытии
+    setAuth(['ROLE_R_DASHBOARD'])
+    const w = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
+    await settle()
+    expect(w.text()).toContain('Дашборд цикла')
+    expect(w.find('[data-testid="manage-cycle-link"]').exists()).toBe(false)
+    expect(cycleLaunchApi.list).not.toHaveBeenCalled()
     w.unmount()
   })
 })
