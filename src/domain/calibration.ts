@@ -80,10 +80,13 @@ export const CALIB_STATUS_LABELS: Record<string, string> = {
   cancelled: 'Отменена',
 }
 
+/** Severity плашек статусов — только хроматические варианты Tag: «contrast»
+ *  красит фон цветом текста темы (белое в dark / чёрное в light) — гвард тем
+ *  (color-scheme) ловит это как поверхность чужой темы. */
 export const CALIB_STATUS_SEVERITY: Record<string, string> = {
   draft: 'secondary',
   scheduled: 'info',
-  in_progress: 'contrast',
+  in_progress: 'warn',
   finalizing: 'warn',
   closed: 'success',
   cancelled: 'danger',

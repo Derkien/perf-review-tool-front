@@ -123,8 +123,6 @@
             <Button v-if="draft.conflicts.length" icon="pi pi-download" label="Скачать ошибки" size="small"
                     severity="secondary" :loading="downloading" data-testid="import-errors-file"
                     @click="downloadErrors" />
-            <Button icon="pi pi-trash" label="Удалить черновик" size="small" severity="danger" text
-                    data-testid="import-delete" @click="remove" />
             <span class="spacer" />
             <Button icon="pi pi-arrow-right" :label="nextLabel" size="small" :disabled="maxIndex === 0"
                     data-testid="import-check-next" @click="goTo(num(maxStep))" />

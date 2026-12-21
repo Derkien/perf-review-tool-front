@@ -778,6 +778,8 @@ describe('Мастер импорта — закрытые пакеты', () => 
   it('«Удалить черновик» — в шапке мастера, доступна с любой ступени: модалка → запрос remove с id → событие removed; отмена — без запроса', async () => {
     const w = wizard(draftOf())
     await settle()
+    // ровно одна кнопка удаления — шапка мастера (строгий e2e-локатор падает на дубле)
+    expect(w.findAll('[data-testid="import-delete"]')).toHaveLength(1)
     await el(w, 'import-delete').trigger('click')
     await settle()
     expect(ask.mock.calls[0][0].header).toBe('Удалить черновик #5?')

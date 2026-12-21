@@ -60,8 +60,10 @@ export class CalibrationDraftPage extends AdminPage {
     await expect(this.saveState).toContainText('Сохранено')
   }
 
-  /** Вкладка «Участники»: добавить пользователя с учёткой в бакет (поиск в окне). */
-  async addParticipant(bucketTitle: string, search: string) {
+  /** Вкладка «Участники»: добавить пользователя в бакет. Каталог отдаёт
+   *  {user_id, full_name} без почт — поиск в окне по имени, клик по точному
+   *  testid кандидата (userId обязателен: имя может быть неуникальным). */
+  async addParticipant(bucketTitle: string, search: string, userId: number) {
     await this.wizard.getByTestId('draft-tab-participants').click()
     await this.participantsTable.waitFor()
     await this.page.getByTestId('draft-add-participants').click()
@@ -70,10 +72,9 @@ export class CalibrationDraftPage extends AdminPage {
     await dialog.getByTestId('draft-add-part-bucket').click()
     await this.page.getByRole('option', { name: bucketTitle, exact: true }).click()
     await dialog.getByTestId('draft-add-part-q').fill(search)
-    // поиск по уникальному email: ровно одна строка-кандидат — искомый пользователь
-    await expect(dialog.getByTestId('draft-add-part-list')).toContainText(search)
-    await dialog.getByTestId('draft-add-part-list').getByRole('button', { name: 'Добавить' })
-      .click()
+    const addBtn = dialog.getByTestId(`draft-add-part-user-${userId}`)
+    await expect(addBtn).toBeVisible()
+    await addBtn.click()
     await dialog.getByTestId('draft-add-part-done').click()
     await expect(this.saveState).toContainText('Сохранено')
   }

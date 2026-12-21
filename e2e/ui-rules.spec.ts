@@ -945,19 +945,16 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     const layout = new LayoutPage(page)
     // множество адресов пунктов меню — с живого меню: колонка единственный источник
     // истины, крошка обязана вести в то самое меню, которое видит пользователь.
-    // Каркас и меню монтируются асинхронно после логина — ждём колонку; группы свёрнуты
-    // по умолчанию — раскрываем каждую заголовком, иначе пунктов в DOM не собрать
+    // Каркас и меню монтируются асинхронно после логина — ждём пункты. Пункты всех
+    // групп, включая свёрнутые, уже в DOM (PanelMenu прячет их стилями; aria-expanded
+    // есть только у раскрытой группы) — раскрывать ничего не нужно
     const menu = page.locator('[data-testid="main-menu"]')
     await menu.waitFor()
-    const headers = menu.locator('[role="button"][aria-expanded]')
-    const headerCount = await headers.count()
-    expect(headerCount, 'группы меню отрисованы').toBeGreaterThan(5)
-    for (let i = 0; i < headerCount; i++) {
-      const header = headers.nth(i)
-      if ((await header.getAttribute('aria-expanded')) === 'false') await header.click()
-    }
+    const links = menu.locator('.p-panelmenu-item-link')
+    await links.first().waitFor({ state: 'attached' })
+    expect(await menu.locator('.p-panelmenu-header').count(), 'группы меню отрисованы').toBeGreaterThan(5)
     const menuAddresses = new Set<string>()
-    for (const a of await menu.locator('.p-panelmenu-item-link').all()) {
+    for (const a of await links.all()) {
       const href = await a.getAttribute('href')
       if (href) menuAddresses.add(href.replace(/^#/, '').split('?')[0]!)
     }

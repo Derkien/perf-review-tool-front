@@ -81,21 +81,18 @@ export class CycleLaunchPage extends AdminPage {
       .then(async (r) => await r.json())
   }
 
-  /** Активная ступень мастера — по видимой панели. Не мгновенный опрос:
-   *  возобновление черновика выставляет ступень после загрузки card+preview,
-   *  а панели Stepper переключаются анимацией out-in — в окне перехода не видна
-   *  ни одна; ждём ступень с дедлайном. */
-  async activeStep(): Promise<'composition' | 'check' | 'settings' | 'launch'> {
-    const keys = ['launch', 'settings', 'check', 'composition'] as const
-    const deadline = Date.now() + 10_000
-    for (;;) {
-      for (const key of keys) {
-        if (await this.scope.getByTestId(`cl-step-${key}`).isVisible()) return key
-      }
-      if (Date.now() > deadline) {
-        throw new Error('ни одна ступень мастера не видима')
-      }
-      await this.page.waitForTimeout(100)
+  /** Ждём КОНКРЕТНУЮ ступень мастера (мгновенный «первый видимый» не годится:
+   *  после reload мастер мигает «Составом», пока resume загрузит card+preview и
+   *  применит подтверждённую ступень, а панели Stepper переключаются анимацией).
+   *  stableMs — пауза с повторной проверкой: ловит случай, когда после флеша
+   *  «Состава» ступень ушла на другую (подтверждённую). */
+  async awaitStep(step: 'composition' | 'check' | 'settings' | 'launch', stableMs = 0) {
+    const panel = this.scope.getByTestId(`cl-step-${step}`)
+    await expect(panel, `ступень «${step}» не стала видимой`).toBeVisible({ timeout: 10_000 })
+    if (stableMs > 0) {
+      await this.page.waitForTimeout(stableMs)
+      await expect(panel, `ступень «${step}» не устоялась — мастер переключился на другую`)
+        .toBeVisible({ timeout: 10_000 })
     }
   }
 

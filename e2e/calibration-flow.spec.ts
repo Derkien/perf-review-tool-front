@@ -144,9 +144,20 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
           [`${qaBucket.key}:${qaBucket.employee_ids[0]}`, `${qaBucket.key}:${qaBucket.employee_ids[1]}`], /·/)
       }
 
-      // --- участники android-бакета: голосующие и line-руководитель (фиксирует) ---
-      for (const email of [USERS.admin.email, USERS.lineManager.email, CTO.email, KOVALEV.email]) {
-        await wizard.addParticipant(mainBucket!.title, email)
+      // --- участники android-бакета: голосующие и line-руководитель (фиксирует).
+      // Предложение уже тащит руководителей зоны (CTO/Ковалёв могут быть там) —
+      // добавляем только недостающих: каталог ({user_id, full_name}, без почт)
+      // минус состав бакета, поиск в окне по имени, клик по точному testid.
+      // Админ — ведущий бакета: в состав сессии попадает сам ---
+      const catalog = (await (await request.get('/api/v1/calibration/participants-catalog',
+        { headers: auth })).json()) as { user_id: number; full_name: string }[]
+      const inBucket = new Set((mainBucket!.participants || []).map((p) => p.user_id))
+      for (const email of [USERS.lineManager.email, CTO.email, KOVALEV.email]) {
+        const uid = await userIdByEmail(request, auth, email)
+        if (inBucket.has(uid)) continue // уже участник предложением — не дублируем
+        const name = catalog.find((u) => u.user_id === uid)?.full_name
+        expect(name, `${email} в каталоге участников`).toBeTruthy()
+        await wizard.addParticipant(mainBucket!.title, name!, uid)
       }
 
       // --- параметры: ведущий admin (email = full_name у dev-пользователя), дата

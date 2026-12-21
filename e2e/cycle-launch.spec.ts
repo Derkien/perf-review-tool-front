@@ -58,7 +58,7 @@ Promise<CheckReport> {
       await wizard.excludeFromCheck(id, 'e2e: блокирующая проблема')
       fresh = await recheck
       // ступень не сменилась, находка ушла из свежего отчёта
-      expect(await wizard.activeStep()).toBe('check')
+      await wizard.awaitStep('check')
       expect(fresh.blocking.find((b) => b.employee_ids.includes(id))).toBeUndefined()
     }
   }
@@ -272,7 +272,9 @@ test('черновик помнит подтверждённый этап (З.2)
       // «Проверка»), имя на месте — не «первый пункт состав»
       await page.reload()
       await wizard.wizard.waitFor()
-      expect(await wizard.activeStep(), 'возврат в черновик — после подтверждённого этапа').toBe('settings')
+      // после reload мастер мигает «Составом», пока resume применит подтверждённую
+      // «Проверку» — ждём именно «Настройку», а не первый видимый шаг
+      await wizard.awaitStep('settings')
       await expect(wizard.scope.getByTestId('cl-name')).toHaveValue(draftName)
 
       // явный возврат назад («← К проверке» → «← К составу») и правка состава
@@ -287,7 +289,9 @@ test('черновик помнит подтверждённый этап (З.2)
       await resaved
       await page.reload()
       await wizard.wizard.waitFor()
-      expect(await wizard.activeStep(), 'правка состава — этап снова «Состав»').toBe('composition')
+      // правка состава сбросила подтверждение — «Состав» должен УСТОЯТЬСЯ: если бы
+      // resume ушёл на подтверждённую ступень (баг З.2), флеш «Состава» бы замёл
+      await wizard.awaitStep('composition', 700)
 
       // список: «Продолжить» открывает тот же черновик с составом и именем
       await wizard.open()
@@ -295,7 +299,7 @@ test('черновик помнит подтверждённый этап (З.2)
       await wizard.rowContinue(draftId).click()
       await wizard.wizard.waitFor()
       await expect(page).toHaveURL(new RegExp(`draft=${draftId}$`))
-      expect(await wizard.activeStep()).toBe('composition')
+      await wizard.awaitStep('composition')
       await expect(wizard.scope.getByTestId('cl-tab-composition')).toContainText('(')
       await wizard.toCheck()
       await wizard.backToComposition()
