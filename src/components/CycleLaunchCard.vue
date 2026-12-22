@@ -104,6 +104,12 @@
                           :data-testid="`cl-transition-${trItem.name}`"
                           v-tooltip.top="trItem.reasons.join('; ') || 'недостаточно прав'" />
                 </template>
+                <!-- история цикла — рядом с действиями (Н12): в журнале цикла живёт и
+                     причина отмены (журнал запуска в шапке — о другом) -->
+                <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT') && cycleId"
+                                       label="История цикла →" small
+                                       testid="cycle-cancel-transitions-link"
+                                       :to="{ entityType: 'review_cycle', entityId: cycleId }" />
                 <span v-if="!transitions.length" class="muted small">переходов у стадии нет</span>
               </div>
               <!-- напоминания: пресеты стадии от сервера; «Перейти» — действие-ссылка -->
@@ -123,19 +129,27 @@
           </TabPanel>
 
           <!-- состав запуска: числа-ссылки (Т5) на вкладки списков; разбивки —
-               «значение — число», клик открывает состав с фильтром в адресе -->
+               «значение — число», клик открывает состав с фильтром в адресе.
+               На подготовке состав правится с карточки (order:25): добавить
+               участников, исключить с причиной, вернуть исключённых -->
           <TabPanel value="composition">
             <div data-testid="cycle-launch-composition">
-            <div class="settings-grid">
-              <div><span class="label">В составе</span>
-                <RouterLink :to="tabLink('composition')" class="ulink"
-                            data-testid="cycle-launch-employees">{{ totals.composition }}</RouterLink></div>
-              <div><span class="label">Вне состава (исключены запуском)</span>
-                <RouterLink :to="tabLink('out')" class="ulink"
-                            data-testid="cycle-launch-out">{{ totals.out }}</RouterLink></div>
-              <div><span class="label">Исключены вручную</span>
-                <RouterLink :to="tabLink('excluded')" class="ulink"
-                            data-testid="cycle-launch-excluded-count">{{ totals.excluded }}</RouterLink></div>
+            <div class="comp-head">
+              <div class="settings-grid">
+                <div><span class="label">В составе</span>
+                  <RouterLink :to="tabLink('composition')" class="ulink"
+                              data-testid="cycle-launch-employees">{{ totals.composition }}</RouterLink></div>
+                <div><span class="label">Вне состава (исключены запуском)</span>
+                  <RouterLink :to="tabLink('out')" class="ulink"
+                              data-testid="cycle-launch-out">{{ totals.out }}</RouterLink></div>
+                <div><span class="label">Исключены вручную</span>
+                  <RouterLink :to="tabLink('excluded')" class="ulink"
+                              data-testid="cycle-launch-excluded-count">{{ totals.excluded }}</RouterLink></div>
+              </div>
+              <Button v-if="canEditComposition" icon="pi pi-user-plus" label="Добавить участников"
+                      size="small" data-testid="cl-add-participants"
+                      v-tooltip.top="'Выбрать исключённых и вне состава — включить в цикл одним запросом'"
+                      @click="addVisible = true" />
             </div>
             <div v-if="overview?.facets" class="facets">
               <span v-for="f in overview.facets.org_units" :key="`u${f.id}`" class="facet">
@@ -187,6 +201,17 @@
               <Column header="Должность" field="position" sortable style="min-width: 150px">
                 <template #body="{ data: r }">{{ r.position || '—' }}</template>
               </Column>
+              <!-- действия — только на подготовке и только держателю права (Ф2);
+                   после старта состав правят до-джойном на вкладке «Проверка» -->
+              <Column v-if="canEditComposition" header="Действия" style="width: 90px"
+                      frozen align-frozen="right">
+                <template #body="{ data: r }">
+                  <Button icon="pi pi-user-minus" text rounded size="small" severity="danger"
+                          aria-label="Исключить"
+                          v-tooltip.top="'Исключить из цикла — с причиной (пресет + комментарий)'"
+                          :data-testid="`cl-exclude-${r.employee_id}`" @click="openExclude(r)" />
+                </template>
+              </Column>
             </AppTable>
             </div>
           </TabPanel>
@@ -227,6 +252,16 @@
               </Column>
               <Column header="Подразделение" field="org_unit" sortable style="min-width: 160px">
                 <template #body="{ data: r }">{{ r.org_unit || '—' }}</template>
+              </Column>
+              <Column v-if="canEditComposition" header="Действия" style="width: 90px"
+                      frozen align-frozen="right">
+                <template #body="{ data: r }">
+                  <Button icon="pi pi-replay" text rounded size="small" severity="success"
+                          aria-label="Вернуть в цикл"
+                          v-tooltip.top="'Снять исключение — сотрудник снова участник цикла'"
+                          :data-testid="`cl-include-${r.employee_id}`"
+                          @click="includeParticipants([r.employee_id])" />
+                </template>
               </Column>
             </AppTable>
           </TabPanel>
@@ -270,6 +305,16 @@
               <Column header="Причина" style="width: 200px">
                 <template #body="{ data: r }">{{ r.reason || '—' }}</template>
               </Column>
+              <Column v-if="canEditComposition" header="Действия" style="width: 90px"
+                      frozen align-frozen="right">
+                <template #body="{ data: r }">
+                  <Button icon="pi pi-replay" text rounded size="small" severity="success"
+                          aria-label="Вернуть в состав"
+                          v-tooltip.top="'Вернуть в состав запуска — из пометки «вне состава запуска»'"
+                          :data-testid="`cl-include-${r.employee_id}`"
+                          @click="includeParticipants([r.employee_id])" />
+                </template>
+              </Column>
             </AppTable>
           </TabPanel>
 
@@ -292,8 +337,10 @@
           </TabPanel>
 
           <!-- проверка: живая — по составу цикла сейчас (находка называет сотрудников,
-               пиры правятся на месте для ЭТОГО цикла — приказ 21.12), ниже — снимок
-               на момент запуска (история; П2: работающее не выпиливается) -->
+               пиры правятся на месте для ЭТОГО цикла — приказ 21.12). Снимок «при
+               запуске» убран (order:37 «проверка состава дублирует блок проверка при
+               запуске — не дублируй»): одна информация — один блок, актуальные
+               находки живой проверки их покрывают -->
           <TabPanel value="check">
             <section class="block" data-testid="cycle-launch-live-check">
               <h3>Проверка состава</h3>
@@ -331,8 +378,7 @@
                         </RouterLink>
                       </template>
                     </Column>
-                    <!-- действия — только там, где применимы (нет пиров); исключения
-                         на карточке нет — состав цикла правят до запуска -->
+                    <!-- действия — только там, где применимы (нет пиров) -->
                     <Column v-if="issue.code === 'no_peers'" header="Действия" style="width: 130px"
                             frozen align-frozen="right">
                       <template #body="{ data: p }">
@@ -360,55 +406,19 @@
               </div>
             </section>
 
-            <!-- ассесменты участников — управление составом начатого цикла отсюда,
-                 с карточки (Н10, приказ 21.12: «все, что касается цикла, делается
-                 из карточки циклов»): preflight-отчёт с решением по строке,
-                 до-джойн возвращает отложенного в состав -->
+            <!-- ассесменты участников — состав ассесментов цикла ведут отсюда, с
+                 карточки (Н10), с подготовки до закрытия (order:36): отчёт
+                 показывает только решения, возможные в состоянии сотрудника -->
             <section v-if="canDoJoin" class="block" data-testid="cycle-launch-dojoin">
-              <h3>Ассесменты участников (preflight)</h3>
+              <h3>Ассесменты участников</h3>
               <p class="muted small" style="margin:0 0 8px">
-                Хвосты, свежие результаты и дубли по каждому участнику — с решением:
-                «Зачесть», «Запустить», «Не включать», «Оповестить».
+                Хвосты, свежие результаты и дубли по каждому участнику — с решением,
+                которое сейчас можно сделать, и пояснением, что произойдёт.
               </p>
-              <Button icon="pi pi-user-plus" label="Ассесменты цикла (до-джойн)" size="small" text
+              <Button icon="pi pi-user-plus" label="Открыть ассесменты участников" size="small" text
                       data-testid="cl-dojoin-btn"
-                      v-tooltip.top="'Preflight-отчёт по участникам; применить решение одному — включить его в начатый цикл'"
+                      v-tooltip.top="'Решение по каждому участнику: включить открытую сессию в цикл, зачесть свежий результат, запустить новый, оповестить о хвосте или не включать'"
                       @click="dojoinVisible = true" />
-            </section>
-
-            <!-- снимок отчёта проверки на момент запуска: поимённо, имена — на тот
-                 момент (хранится в summary.check); у запусков до 21.12 снимка нет —
-                 осталась гарантия сервера -->
-            <section class="block" data-testid="cycle-launch-check">
-              <h3>Проверка при запуске</h3>
-              <template v-if="checkSnapshot">
-                <div v-for="issue in checkSnapshot.blocking" :key="`b${issue.code}`"
-                     class="issue issue-blocking" data-testid="cycle-launch-check-blocking">
-                  <div class="issue-text">{{ issue.text }}</div>
-                  <div class="issue-people">
-                    <template v-for="(p, i) in issue.employees" :key="p.id">
-                      <RouterLink :to="`/staff/${p.id}`" target="_blank" rel="noopener" class="ulink">{{ p.name }}{{ i < issue.employees.length - 1 ? ',' : '' }}</RouterLink>{{ ' ' }}
-                    </template>
-                  </div>
-                </div>
-                <div v-for="issue in checkSnapshot.warnings" :key="`w${issue.code}`"
-                     class="issue issue-warning" data-testid="cycle-launch-check-warning">
-                  <div class="issue-text">{{ issue.text }}</div>
-                  <div class="issue-people">
-                    <template v-for="(p, i) in issue.employees" :key="p.id">
-                      <RouterLink :to="`/staff/${p.id}`" target="_blank" rel="noopener" class="ulink">{{ p.name }}{{ i < issue.employees.length - 1 ? ',' : '' }}</RouterLink>{{ ' ' }}
-                    </template>
-                  </div>
-                </div>
-                <p v-if="!checkSnapshot.blocking.length && !checkSnapshot.warnings.length"
-                   class="state-ok" data-testid="cycle-launch-check-clean">
-                  Проблем не было: у каждого в составе есть руководитель, оценивающие по типам и пиры.
-                </p>
-              </template>
-              <p v-else class="muted small" data-testid="cycle-launch-check-legacy">
-                Отчёт проверки на момент запуска не сохранялся (запуски до 21.12):
-                сервер не выпускает цикл с блокирующими проблемами — их было 0.
-              </p>
             </section>
           </TabPanel>
         </TabPanels>
@@ -431,6 +441,65 @@
       <PeerEditDialog v-if="peersTarget && cycleId" :employee-id="peersTarget.id"
                       :employee-name="peersTarget.name" :cycle-id="cycleId"
                       @close="peersTarget = null" @saved="void loadLiveCheck()" />
+
+      <!-- отмена цикла — с причиной (order:79/Ф6): пресет из справочника +
+           комментарий; причину требует и хранит сервер (журнал переходов) -->
+      <ReasonDialog v-model:visible="cancelVisible" header="Отменить цикл"
+                    dict-code="cycle-cancel-reason" confirm-label="Отменить цикл"
+                    test-id="cycle-cancel-reason-dialog" :busy="busy && busyTransition === 'cancel'"
+                    @confirm="confirmCancel">
+        <!-- модалка называет последствия (решение 12, ночь-3; гайд-схема — в FAQ) -->
+        <p style="margin:0" data-testid="cycle-cancel-effects">
+          Открытые задания цикла — анкеты, возвраты, оценки пиров — будут отменены, запуски
+          ассесментов отменяются (сессии без открытых заданий — целиком). Выполненное остаётся
+          в истории. Калибровочные сессии отмена не трогает — их закрывает ведущий. Повторное
+          открытие и новый старт поставят задания заново.
+        </p>
+      </ReasonDialog>
+
+      <!-- исключение участника на подготовке — с причиной (order:25/Ф6) -->
+      <ReasonDialog v-model:visible="excludeVisible" header="Исключить из цикла"
+                    dict-code="cycle-exclude-reason" confirm-label="Исключить"
+                    test-id="cycle-exclude-reason-dialog" :busy="busyExclude"
+                    @confirm="confirmExclude" />
+
+      <!-- добавить участников (order:25): выбор из исключённых и вне состава,
+           включение одним запросом (Т7) -->
+      <Dialog v-model:visible="addVisible" modal header="Добавить участников"
+              :style="{ width: 'min(760px, 94vw)' }" data-testid="cl-add-dialog">
+        <p class="muted small" style="margin:0 0 8px">
+          Сотрудники вне состава цикла: исключённые вручную и вне состава запуска.
+          Выбранные вернутся в состав одним действием.
+        </p>
+        <p v-if="addBusy && !addRows.length" class="muted small" data-testid="cl-add-loading">
+          Загружаем список…
+        </p>
+        <AppTable v-else :value="addRows" row-key="employee_id" size="small"
+                  table-testid="cl-add-rows" :exportable="false"
+                  :selected-keys="addSelectedSet" @toggle-key="toggleAdd"
+                  filters-exempt="выбор в модалке — короткий список вне состава, не реестр"
+                  empty-text="Вне состава никого нет — все активные уже в составе">
+          <Column header="Сотрудник" style="min-width: 220px">
+            <template #body="{ data: r }">
+              <RouterLink :to="`/staff/${r.employee_id}`" target="_blank" rel="noopener" class="ulink">
+                <b>{{ r.name }}</b>
+              </RouterLink>
+            </template>
+          </Column>
+          <Column header="Группа" style="width: 180px">
+            <template #body="{ data: r }">{{ r.group === 'excluded' ? 'исключён' : 'вне состава запуска' }}</template>
+          </Column>
+          <Column header="Причина" style="min-width: 180px">
+            <template #body="{ data: r }">{{ r.reason || '—' }}</template>
+          </Column>
+        </AppTable>
+        <template #footer>
+          <Button label="Отмена" text @click="addVisible = false" />
+          <Button :label="`Включить выбранных (${addSelected.length})`" severity="success"
+                  :disabled="!addSelected.length" :loading="busyInclude"
+                  data-testid="cl-add-ok" @click="confirmAdd" />
+        </template>
+      </Dialog>
     </template>
   </div>
 </template>
@@ -442,6 +511,7 @@ import CycleGuideCard from './CycleGuideCard.vue'
 import type { CycleGuide } from './CycleGuideCard.vue'
 import CyclePreflightDialog from './CyclePreflightDialog.vue'
 import PeerEditDialog from './PeerEditDialog.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import Message from 'primevue/message'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
@@ -453,6 +523,7 @@ import InputText from 'primevue/inputtext'
 import Column from 'primevue/column'
 import Tag from 'primevue/tag'
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -461,7 +532,6 @@ import { cycleLaunchApi, positionsApi, reviewsApi,
          type CycleTransition, type PositionOut } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { usePageLabel } from '../composables/usePageLabel'
-import { useAppConfirm } from '../composables/useAppConfirm'
 import { CYCLE_LAUNCH_STATUS_LABELS, CYCLE_LAUNCH_STATUS_SEVERITY, CYCLE_STAGE_HINTS,
          launchTitle, launchWhen } from '../domain/cycleLaunch'
 import { CYCLE_STAGE_NAMES } from '../domain/cycle'
@@ -475,7 +545,6 @@ const route = useRoute()
 // возврат к списку — родительская крошка каркаса, отдельной стрелки у карточки нет
 const pageLabel = usePageLabel()
 const auth = useAuth()
-const confirmDialog = useAppConfirm()
 const toast = useToast()
 
 const launch = ref<Card | null>(null)
@@ -500,8 +569,10 @@ const stageLabel = computed(() => {
   return stage ? (CYCLE_STAGE_NAMES[stage] || stage) : '—'
 })
 const stageHint = computed(() => CYCLE_STAGE_HINTS[cycleStage.value] || '—')
-/** снимок проверки на момент запуска (старые запуски — без него) */
-const checkSnapshot = computed(() => launch.value?.summary?.check ?? null)
+/** право правки состава на подготовке (Ф2): после старта состав ведут
+ *  ассесментами участников на вкладке «Проверка» */
+const canEditComposition = computed(() =>
+  cycleStage.value === 'preparation' && auth.can('ROLE_U_CYCLE_PARTICIPANTS'))
 
 // --- вкладки карточки: управление / состав / исключены / вне состава / настройки / проверка
 type TabKey = 'manage' | 'composition' | 'excluded' | 'out' | 'settings' | 'check'
@@ -568,6 +639,14 @@ function switchTab(v: string | number) {
     void router.replace(tabLink(next))
   }
 }
+// ссылки гайда («Состав», «Настройки») меняют только ?tab= (order:24: «ссылки …
+// не открывают соответствующие табы») — компонент не перемонтируется, вкладку
+// переключает адрес
+watch(() => route.query.tab, (v) => {
+  const key = String(v || '')
+  if (!key || key === tab.value || !(TABS as string[]).includes(key)) return
+  tab.value = key as TabKey
+})
 
 function peopleParams(): Parameters<typeof cycleLaunchApi.people>[1] {
   return {
@@ -698,28 +777,35 @@ async function applyTransition(trItem: CycleTransition) {
     preflightVisible.value = true
     return
   }
+  // отмена — только через модалку причины (order:79/Ф6: «если отмена, то почему»)
   if (trItem.name === 'cancel') {
-    const okCancel = await confirmDialog.ask({
-      header: 'Отменить цикл',
-      message: `Отменить цикл «${cycleName.value}»? Открытые задания цикла (анкеты, оценки ` +
-        'пиров) и запуски ассесментов закроются, выполненное останется в истории; всем ' +
-        'придёт уведомление. Ошибку можно откатить переходом «Вернуть в подготовку».',
-      okLabel: 'Отменить цикл',
-      danger: true,
-    })
-    if (okCancel === null) return
+    cancelVisible.value = true
+    return
   }
+  await doApplyTransition(trItem.name, trItem.to)
+}
+
+/** применение перехода после модалки: причина уходит в журнал сущности */
+async function doApplyTransition(name: string, to: string,
+                                 reason?: string, comment?: string) {
+  if (!cycleId.value) return
   busy.value = true
-  busyTransition.value = trItem.name
+  busyTransition.value = name
   try {
-    await reviewsApi.applyTransition(cycleId.value, trItem.name)
-    toast.add({ severity: 'success', summary: `Стадия: ${CYCLE_STAGE_NAMES[trItem.to] || trItem.to}`, life: 4000 })
+    await reviewsApi.applyTransition(cycleId.value, name, undefined, reason, comment)
+    toast.add({ severity: 'success', summary: `Стадия: ${CYCLE_STAGE_NAMES[to] || to}`, life: 4000 })
     await onStageChanged()
   } catch {
     // причину отказа показывает глобальный канал (raise); карточка лишь перечитывает
     // доступность переходов — кнопка гаснет вместе со свежим отчётом
     await loadControl()
   } finally { busy.value = false; busyTransition.value = '' }
+}
+
+/** подтверждённая в ReasonDialog отмена: пресет + комментарий — на сервер */
+async function confirmCancel({ reason, comment }: { reason: string; comment: string }) {
+  await doApplyTransition('cancel', 'cancelled', reason, comment)
+  cancelVisible.value = false
 }
 
 async function runAction(a: CycleAction) {
@@ -736,11 +822,93 @@ async function runAction(a: CycleAction) {
 // --- preflight перед стартом сбора ачивок (change 5): решения в диалоге -----------
 const preflightVisible = ref(false)
 
-// --- до-джойн (Н10): управление составом начатого цикла — с карточки -------------
-// видимость: право и идущий цикл — подготовка собирает состав мастером запуска,
-// отменённый и закрытый только читаются (тот же список стадий держит сервер)
+// --- отмена и правка состава ------------------------------------------------------
+/** модалки причины: отмена цикла (order:79) и исключение участника (order:25) */
+const cancelVisible = ref(false)
+const excludeVisible = ref(false)
+const busyExclude = ref(false)
+const excludeTarget = ref<{ id: number; name: string } | null>(null)
+function openExclude(r: { employee_id: number; name: string }) {
+  excludeTarget.value = { id: r.employee_id, name: r.name }
+  excludeVisible.value = true
+}
+
+/** исключение с причиной: пресет и комментарий — одной строкой note (сервер
+ *  хранит её на строке исключения и в журнале) */
+async function confirmExclude({ reason, comment }: { reason: string; comment: string }) {
+  if (!excludeTarget.value || !cycleId.value) return
+  busyExclude.value = true
+  try {
+    // единая форма причины (Ф6): пресет и комментарий уходят раздельно —
+    // сверку со справочником и хранение делает сервер
+    await reviewsApi.excludeParticipants(cycleId.value, [excludeTarget.value.id], reason, comment)
+    toast.add({ severity: 'success',
+                summary: `${excludeTarget.value.name} исключён из цикла`, life: 4000 })
+    excludeVisible.value = false
+    void loadPeople()
+    void loadOverview()
+    void loadLiveCheck()
+  } catch { /* отказ API тостит глобальный канал */ } finally { busyExclude.value = false }
+}
+
+/** включение выбранных — один запрос (Т7); после — перечитываем списки и числа */
+async function includeParticipants(ids: number[]) {
+  if (!cycleId.value || !ids.length) return
+  try {
+    const r = await reviewsApi.includeParticipants(cycleId.value, ids)
+    toast.add({ severity: 'success', summary: `В цикл возвращено: ${r.included}`, life: 4000 })
+    addSelected.value = []
+    void loadPeople()
+    void loadOverview()
+    void loadLiveCheck()
+  } catch { /* отказ API тостит глобальный канал */ }
+}
+
+// --- добавить участников (order:25): выбор из исключённых и вне состава -----------
+const addVisible = ref(false)
+const addRows = ref<{ employee_id: number; name: string; group: 'excluded' | 'out';
+                      reason: string | null }[]>([])
+const addSelected = ref<number[]>([])
+const busyInclude = ref(false)
+const addBusy = ref(false)
+/** выбор — встроенный выбор AppTable (Set ключей строк) */
+const addSelectedSet = computed(() =>
+  new Set(addSelected.value.map(String)))
+function toggleAdd(key: string) {
+  const id = Number(key)
+  addSelected.value = addSelected.value.includes(id)
+    ? addSelected.value.filter((x) => x !== id) : [...addSelected.value, id]
+}
+
+async function confirmAdd() {
+  if (!cycleId.value || !addSelected.value.length) return
+  busyInclude.value = true
+  try {
+    await includeParticipants([...addSelected.value])
+    addVisible.value = false
+  } finally { busyInclude.value = false }
+}
+
+// окно открылось — составляем список вне состава (оба списка целиком: страницы по 200)
+watch(addVisible, (open) => {
+  if (!open) { addRows.value = []; addSelected.value = []; return }
+  addBusy.value = true
+  Promise.all([
+    cycleLaunchApi.people(props.launchId, { group: 'excluded', offset: 0, limit: 200 }),
+    cycleLaunchApi.people(props.launchId, { group: 'out_of_scope', offset: 0, limit: 200 }),
+  ]).then(([excluded, out]) => {
+    addRows.value = [
+      ...excluded.rows.map((r) => ({ ...r, group: 'excluded' as const })),
+      ...out.rows.map((r) => ({ ...r, group: 'out' as const })),
+    ]
+  }).catch(() => { /* raise уже показал ошибку */ }).finally(() => { addBusy.value = false })
+})
+
+// --- до-джойн (Н10): управление ассесментами участников — с карточки --------------
+// видимость: право и живой цикл — с подготовки (order:36) до закрытия; отменённый
+// и закрытый только читаются (тот же список стадий держит сервер)
 const canDoJoin = computed(() =>
-  !!cycleStage.value && !['preparation', 'cancelled', 'closed'].includes(cycleStage.value)
+  !!cycleStage.value && !['cancelled', 'closed'].includes(cycleStage.value)
   && auth.can('ROLE_U_CYCLE_STAGE'))
 const dojoinVisible = ref(false)
 
@@ -817,7 +985,10 @@ watch(() => props.launchId, load, { immediate: true })
 .stage-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .deadlines { display: flex; gap: 14px; flex-wrap: wrap; margin-top: -6px; }
 .block { border: 1px solid var(--t-border); border-radius: 10px; padding: var(--sp-3); background: var(--t-surface); }
+/* блоки не склеены: между собой ≥ 16 px (order:37, К2) */
+.block + .block { margin-top: 16px; }
 .block h3 { margin: 0 0 8px; font-size: 1rem; }
+.comp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .settings-grid { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 12px; }
 .settings-grid > div { display: flex; flex-direction: column; gap: 2px; font-size: 0.9rem; }
 .label { font-size: 0.78rem; color: var(--t-text-subtle); }

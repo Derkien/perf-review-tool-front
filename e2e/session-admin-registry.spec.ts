@@ -93,8 +93,8 @@ test('аннулирование активной сессии из реестр
   await sessionsPage.openAnnulDialog()
   // одна сессия названа в заголовке — номер, сотрудник, дата; состава «кого» в теле нет;
   // кнопка недоступна без причины из справочника
-  await expect(sessionsPage.dialog).toContainText(`Аннулировать сессию #${sessionId} — Дзюба`)
-  await expect(sessionsPage.dialog).toContainText(/, от \d{2}\.\d{2}\.\d{4}/)
+  await expect(sessionsPage.annulDialog).toContainText(`Аннулировать сессию #${sessionId} — Дзюба`)
+  await expect(sessionsPage.annulDialog).toContainText(/, от \d{2}\.\d{2}\.\d{4}/)
   await expect(sessionsPage.annulImpact).toHaveCount(0)
   await expect(sessionsPage.annulResultsNote).toHaveCount(0)
   await expect(sessionsPage.annulConfirm).toBeDisabled()
@@ -112,7 +112,7 @@ test('аннулирование активной сессии из реестр
   // в соседней вкладке — реестр заданий этой сессии с чипом-снятием
   await expect(tasksTab.getByTestId('filter-sessions-chip')).toContainText(`сессия #${sessionId}`)
   await tasksTab.close()
-  await expect(sessionsPage.dialog).toBeVisible()
+  await expect(sessionsPage.annulDialog).toBeVisible()
 
   // комментарий сам по себе кнопку не включает
   await sessionsPage.annulComment.fill(COMMENT)

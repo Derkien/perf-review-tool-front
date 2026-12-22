@@ -11,8 +11,9 @@ export type ImportStatus = 'draft' | 'applied' | 'failed' | 'expired'
 export type ImportStep = 'check' | 'settings' | 'review' | 'result' | 'closed'
 
 /** настройки ступени «Настройки» — хранятся на пакете (мастер продолжается с того же
- *  места); состав — по типу импорта */
-export type ImportSettings = { deactivate_missing?: boolean; cycle_name?: string; force?: boolean }
+ *  места); состав — по типу импорта. force схем удалён (приказ 22.12): файл,
+ *  совпадающий с активной версией, черновика не создаёт — настраивать нечего */
+export type ImportSettings = { deactivate_missing?: boolean; cycle_name?: string }
 
 /** Пакет импорта — запись истории (change external-hr-events, импорт как quality gate) */
 export type ImportBatchRow = {
@@ -82,7 +83,8 @@ export type ImportChanges = {
 }
 
 /** пара (тип, роль) файла схем: создать (нет активной), изменить (активная отличается —
- *  с диффом пунктов) или «не изменится» (совпадает — версия не поднимется, кроме force);
+ *  с диффом пунктов) или «не изменится» (совпадает — версии не будет; файл, где все
+ *  пары такие, черновика не создаёт вовсе — приказ 22.12);
  *  activeId — ссылка на карточку активной версии в «Матрицах компетенций» */
 export type SchemaChanges = {
   create: { type_code: string; specialty: string; items_count: number; next_version: number }[]
@@ -252,4 +254,11 @@ export function saveBlob(blob: Blob, filename: string): void {
   a.download = filename
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/** Имя файла выгрузки версии схемы — одно на все входы («Скачать текущую схему»
+ *  в карточке матрицы, «Скачать активную версию» в окне «менять нечего»):
+ *  один файл — одно имя (досборка №2). */
+export function schemaExportFilename(typeCode: string, specialty: string, version: number): string {
+  return `schema-${typeCode}-${specialty}-v${version}.xlsx`
 }

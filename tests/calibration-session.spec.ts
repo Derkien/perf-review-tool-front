@@ -20,11 +20,19 @@ const packBase = {
   achievements: [{ text: 'Сделал фичу' }],
   peer_stats: { num_of_answers: 3, num_of_peers: 4, avg_rating: 'B', avg_rating_num: '3.2' },
   manager_reviews: [{ role: 'line-manager', ratings: [{ letter: 'B' }], submitted: true }],
-  competency_radar: { axis: [], self: [], manager: [], norm: [] },
+  competency_radar: { axis: [], self: [], manager: [], norm: [],
+    categories: [
+      { name: 'Backend', items: [
+        { name: 'API дизайн', self: 4, manager: 3, norm: 3 },
+        { name: 'Базы данных', self: 4, manager: 3, norm: 3 },
+      ] },
+      { name: 'Soft', items: [{ name: 'Коммуникации', self: 3, manager: 3, norm: 3 }] },
+    ] },
   assessed_type_ids: [1, 2], assessed_type_codes: ['hard', 'soft'],
   efficiency: [], traffic: [],
   rule_recommendation: { letter: 'B', borderline: '', components: [] },
   ai_predictions: [],
+  assessment_session: { id: 9, status: 'open' },
 }
 
 function makeSession(overrides: Record<string, unknown> = {}, itemOverrides: Record<string, unknown> = {}) {
@@ -48,14 +56,48 @@ function makeSession(overrides: Record<string, unknown> = {}, itemOverrides: Rec
         fixed_comment: '', fixed_by_user_id: null, fixed_by: '', fixed_at: null,
         can_fix: false, viewed: true },
     ].map((i) => ({ ...i, ...itemOverrides })),
+    items_total: 2,
     closed_at: null, close_summary: null,
     ...overrides,
   }
 }
 
+/** мир сессии для дефолтного detail: полный ответ и серверные страницы очереди
+ *  (page/page_size + фильтры) из одного источника */
+let sessionState = makeSession()
+
+function filterItems(params: { q?: string; my_vote?: string; unfixed?: boolean;
+                             sort_by?: string; sort_order?: string }) {
+  let items = [...sessionState.items]
+  if (params.q) {
+    const needle = params.q.toLowerCase()
+    items = items.filter((i) => i.employee.toLowerCase().includes(needle))
+  }
+  if (params.my_vote) items = items.filter((i) => (i.my_vote || 'none') === params.my_vote)
+  if (params.unfixed) items = items.filter((i) => i.status !== 'fixed')
+  if (params.sort_by === 'employee') {
+    items.sort((a, b) => a.employee.localeCompare(b.employee))
+  }
+  return items
+}
+
+function setSession(next: ReturnType<typeof makeSession>) {
+  sessionState = next
+  ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockImplementation(
+    async (_id: unknown, params: { page?: number; page_size?: number; q?: string;
+                                   my_vote?: string; unfixed?: boolean;
+                                   sort_by?: string } = {}) => {
+      if (!params?.page_size) return sessionState
+      const items = filterItems(params)
+      const start = ((params.page || 1) - 1) * params.page_size
+      return { ...sessionState, items: items.slice(start, start + params.page_size),
+               items_total: items.length }
+    })
+}
+
 vi.mock('../src/api/endpoints', () => ({
   calibrationApi: {
-    detail: vi.fn(async () => makeSession()),
+    detail: vi.fn(),
     pack: vi.fn(async () => JSON.parse(JSON.stringify(packBase))),
     progress: vi.fn(async () => ({ viewed: 1, total: 2 })),
     markViewed: vi.fn(async () => ({ ok: true })),
@@ -86,6 +128,9 @@ vi.mock('../src/api/endpoints', () => ({
       { voter: 'Учасник Уча', voter_group: 'backend', votes: 5, flips: 1,
         own_avg: 3.2, others_avg: 3.0, bias: 0.2 },
     ] })),
+  },
+  dictionariesApi: {
+    items: vi.fn(async () => [{ value: 'Сессия не нужна' }, { value: 'Дубликат сессии' }]),
   },
   trackAction: vi.fn(),
 }))
@@ -126,41 +171,66 @@ describe('CalibrationSessionView: очередь и пакет (4.1)', () => {
     vi.clearAllMocks()
     routeMock.params = { id: '5' }
     routeMock.query = {}
+    setSession(makeSession())
   })
 
-  it('строка — не кнопка; пакет открывается действием, просмотр отмечается (Т4)', async () => {
+  it('мастер-деталь: очередь серверными страницами, пакет открывается действием (Т4)', async () => {
     const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
-    expect(w.findAll('[data-testid="calibration-queue"] tbody tr')).toHaveLength(2)
-    await w.find('[data-testid="calibration-queue"] tbody tr').trigger('click')
-    expect(routerPush).not.toHaveBeenCalled()
-    // первый незафиксированный открыт мастером автоматически (единый интерфейс:
-    // вошёл — видишь, где остановился), просмотр отмечен, прогресс виден
+    // очередь — список сотрудников (долг 2): запрос ушёл с page/page_size
+    expect(calibrationApi.detail).toHaveBeenCalledWith('5',
+      expect.objectContaining({ page: 1, page_size: 30 }))
+    const rows = () => w.findAll('[data-testid="calibration-queue"] li')
+    expect(rows()).toHaveLength(2)
+    expect(rows()[0].text()).toContain('Дзюба Владимир')
+    // первый незафиксированный открыт мастером автоматически, просмотр отмечен
     expect(calibrationApi.pack).toHaveBeenCalledWith('5', 6)
     expect(calibrationApi.markViewed).toHaveBeenCalledWith('5', 11)
     expect(w.find('[data-testid="calibration-progress"]').text()).toContain('просмотрено 1 из 2')
-    // к следующему — действием из очереди
+    // к следующему — действием из очереди (значок, Т4); клик по ряду тоже выбирает
     await w.find('[data-testid="calibration-open-pack-12"]').trigger('click')
     await settle()
     expect(calibrationApi.pack).toHaveBeenCalledWith('5', 8)
+    expect(routerPush).not.toHaveBeenCalled()
   })
 
-  it('голосование в идущей сессии: клик → запрос с буквой и комментарием', async () => {
+  it('очередь — «Показать ещё» копит страницы сервера (долг 2)', async () => {
+    const many = Array.from({ length: 35 }, (_, i) => ({
+      item_id: 100 + i, employee_id: 200 + i, employee: `Массовый-${String(i).padStart(2, '0')}`,
+      grade: 'C1', order_no: i, status: 'pending', my_vote: null, votes: [], votes_count: 0,
+      final_letter: null, borderline_flag: null, comment: '', fixed_letter: null,
+      fixed_flag: null, fixed_comment: '', fixed_by_user_id: null, fixed_by: '',
+      fixed_at: null, can_fix: false, viewed: false,
+    }))
+    setSession(makeSession({ items: many, items_total: 35 }))
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await settle()
+    expect(w.findAll('[data-testid="calibration-queue"] li')).toHaveLength(30)
+    expect(w.find('[data-testid="calibration-queue-more"]').text()).toContain('Показать ещё')
+    await w.find('[data-testid="calibration-queue-more"]').trigger('click')
+    await settle()
+    expect(w.findAll('[data-testid="calibration-queue"] li')).toHaveLength(35)
+    expect(calibrationApi.detail).toHaveBeenCalledWith('5',
+      expect.objectContaining({ page: 2, page_size: 30 }))
+  })
+
+  it('комментарий к голосу — textarea с авторостом (приказ 22.12: «не текстерия»)', async () => {
     const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
     await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
     await settle()
     ;(w.vm as any).myVote = 'B'
-    await w.find('[data-testid="calibration-vote-comment"]').setValue('крепкий середняк')
+    const comment = w.find('[data-testid="calibration-vote-comment"]')
+    expect(comment.element.tagName).toBe('TEXTAREA')
+    await comment.setValue('крепкий середняк')
     await w.find('[data-testid="calibration-vote"]').trigger('click')
     await settle()
     expect(calibrationApi.vote).toHaveBeenCalledWith('5',
       { item_id: 11, letter: 'B', comment: 'крепкий середняк' })
   })
 
-  it('B4: после вскрытия item.votes виден участнику в очереди — имена и буквы', async () => {
-    // ведущий вскрыл пункт 12: сервер отдаёт голоса всем; до вскрытия — «скрыты»
-    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(makeSession(
+  it('B4: после вскрытия голоса с именами видны в пакете пункта', async () => {
+    setSession(makeSession(
       { status: 'in_progress' },
       { status: 'revealed',
         votes: [{ voter_user_id: 99, voter: 'Хостов Хост', letter: 'B', comment: 'по матрице' }] }))
@@ -168,11 +238,10 @@ describe('CalibrationSessionView: очередь и пакет (4.1)', () => {
     await settle()
     // участник НЕ вызывает reveal (это действие ведущего) — голоса уже в detail
     expect(calibrationApi.reveal).not.toHaveBeenCalled()
-    const queue = w.find('[data-testid="calibration-queue"]')
-    expect(queue.text()).toContain('Хостов Хост')
-    expect(queue.text()).not.toContain('скрыты')
-    // у непокрытого пункта голоса скрыты
-    expect(queue.text()).toContain('Дзюба Владимир')
+    // вскрытый пункт открыт мастером: голоса с именами в карточке «Мой голос»
+    const voteCard = w.find('[data-testid="calibration-vote-card"]')
+    expect(voteCard.text()).toContain('Хостов Хост')
+    expect(voteCard.text()).toContain('по матрице')
   })
 
   it('К.5: участник с employee_id в шапке — ссылка на карточку, без — текст', async () => {
@@ -188,8 +257,7 @@ describe('CalibrationSessionView: очередь и пакет (4.1)', () => {
   })
 
   it('«Запланирована»: дата и состав без пакетов (решение заказчика)', async () => {
-    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
-      makeSession({ status: 'scheduled' }))
+    setSession(makeSession({ status: 'scheduled' }))
     const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
     expect(w.find('[data-testid="calibration-scheduled-note"]').text())
@@ -208,6 +276,7 @@ describe('CalibrationSessionView: «Переходы» в шапке — за п
     routeMock.params = { id: '5' }
     routeMock.query = {}
     useEntityTransitions().state.value = null
+    setSession(makeSession())
   })
 
   it('с правом — клик открывает окно переходов этой сессии; без права — ссылки нет', async () => {
@@ -228,6 +297,7 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
     vi.clearAllMocks()
     routeMock.params = { id: '5' }
     routeMock.query = {}
+    setSession(makeSession())
   })
 
   it('ведущий в идущей сессии: «Завершить обсуждение» → end-discussion', async () => {
@@ -249,8 +319,38 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
     expect(w.find('[data-testid="calibration-cancel"]').exists()).toBe(false)
   })
 
+  it('отмена сессии — с причиной (Ф6): ReasonDialog, клик → cancel с пресетом и комментарием',
+    async () => {
+      const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_HOST_ANY'])
+      await settle()
+      await w.find('[data-testid="calibration-cancel"]').trigger('click')
+      await settle()
+      const dialog = w.findComponent({ name: 'ReasonDialog' })
+      expect(dialog.exists()).toBe(true)
+      await dialog.vm.$emit('confirm', { reason: 'Сессия не нужна', comment: 'цикл отменили' })
+      await settle()
+      expect(calibrationApi.cancel).toHaveBeenCalledWith('5',
+        { reason: 'Сессия не нужна', comment: 'цикл отменили' })
+    })
+
+  it('«Завершить» — тоже с причиной (приказ 22.12: «сессию калибровок я закрыл без причины»)',
+    async () => {
+      setSession(makeSession({ status: 'finalizing' }))
+      const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_HOST_ANY'])
+      await settle()
+      await w.find('[data-testid="calibration-close"]').trigger('click')
+      await settle()
+      const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+        .find((d) => d.props('testId') === 'calibration-close-reason-dialog')
+      expect(dlg).toBeTruthy()
+      await dlg!.vm.$emit('confirm', { reason: 'Все решения согласованы', comment: '' })
+      await settle()
+      expect(calibrationApi.close).toHaveBeenCalledWith('5',
+        { reason: 'Все решения согласованы', comment: '' })
+    })
+
   it('«Итоги»: фиксация там, где сервер разрешил (can_fix) — модалкой, клик → fixItem с буквой', async () => {
-    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(makeSession(
+    setSession(makeSession(
       { status: 'finalizing' }, { can_fix: true }))
     // обычный участник без специальных прав: can_fix=true — кнопка есть (B5)
     const w = mountPage(['ROLE_V_REVIEW_RESULT'])
@@ -271,8 +371,7 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
 
   it('can_fix=false — кнопки фиксации нет, как бы ни был пользователь (Ф2/B5)', async () => {
     // держатель права на чужой сессии: сервер не разрешил пункт — действия нет
-    ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(
-      makeSession({ status: 'finalizing' }))
+    setSession(makeSession({ status: 'finalizing' }))
     const w = mountPage(['ROLE_V_REVIEW_RESULT', 'ROLE_U_CALIBRATION_FINAL'])
     await settle()
     await w.find('[data-testid="calibration-open-pack-11"]').trigger('click')
@@ -281,11 +380,61 @@ describe('CalibrationSessionView: роли и действия (4.2)', () => {
   })
 })
 
+// --- пакет сотрудника: табы по сотруднику (редизайн, приказ 22.12) ---
+describe('CalibrationSessionView: пакет — табы, достижения, сессия ассесмента', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.params = { id: '5' }
+    routeMock.query = {}
+    setSession(makeSession())
+  })
+
+  /** пакет открывается мастером асинхронно (pack GET + markViewed) — ждём табы */
+  async function waitPack(w: ReturnType<typeof mountPage>) {
+    await vi.waitFor(() => {
+      expect(w.find('[data-testid="pack-tab-achievements"]').exists()).toBe(true)
+    })
+  }
+
+  it('достижения — на своём табе с текстами (приказ 22.12: «чтобы было видно»)', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await waitPack(w)
+    // таб «Достижения» — ленивый: открываем кликом
+    await w.find('[data-testid="pack-tab-achievements"]').trigger('click')
+    await settle()
+    const ach = w.find('[data-testid="calibration-pack-achievements"]')
+    expect(ach.exists()).toBe(true)
+    expect(ach.text()).toContain('Сделал фичу')
+  })
+
+  it('таб «Сессия ассесмента»: статус и переход к сессии (Н4/Н5) — роутером', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+    await waitPack(w)
+    await w.find('[data-testid="pack-tab-assessment"]').trigger('click')
+    await settle()
+    const btn = w.find('[data-testid="calibration-open-assessment"]')
+    expect(btn.exists()).toBe(true)
+    await btn.trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/staff/6/comp?session=9')
+  })
+
+  it('компетенции: детализация радара таблицей (категория, самооценка, руководитель, норма)',
+    async () => {
+      const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+      await waitPack(w)
+      const table = w.find('[data-testid="calibration-pack-competencies"]')
+      expect(table.exists()).toBe(true)
+      expect(table.text()).toContain('API дизайн')
+      expect(table.text()).toContain('Коммуникации')
+    })
+})
+
 describe('CalibrationSessionView: «Результаты» (4.3)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.params = { id: '5' }
     routeMock.query = { tab: 'results' }
+    setSession(makeSession())
   })
 
   it('голоса с именами и сменами, фиксации с именем и временем — таблицей', async () => {
@@ -352,13 +501,12 @@ describe('CalibrationSessionView: «Запланирована» — полли�
     vi.clearAllMocks()
     routeMock.params = { id: '5' }
     routeMock.query = {}
+    setSession(makeSession({ status: 'scheduled' }))
   })
 
   it('перечитывает деталь раз в 10 секунд; статус сменился — таймер снят', async () => {
     vi.useFakeTimers()
     try {
-      const scheduled = makeSession({ status: 'scheduled' })
-      ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(scheduled)
       const w = mountPage(['ROLE_V_REVIEW_RESULT'])
       await vi.advanceTimersByTimeAsync(0)
       const callsAfterLoad = (calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length
@@ -368,14 +516,34 @@ describe('CalibrationSessionView: «Запланирована» — полли�
       expect((calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length)
         .toBeGreaterThan(callsAfterLoad)
       // сессия открылась — поллинг снимается: больше вызовов detail нет
-      const opened = makeSession({ status: 'in_progress' })
-      ;(calibrationApi.detail as ReturnType<typeof vi.fn>).mockResolvedValue(opened)
+      setSession(makeSession({ status: 'in_progress' }))
       await vi.advanceTimersByTimeAsync(10_000)
       const callsAfterOpen = (calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length
       expect(w.find('[data-testid="calibration-session-status"]').text()).toBe('Идёт')
       await vi.advanceTimersByTimeAsync(60_000)
       expect((calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls.length)
         .toBe(callsAfterOpen)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('джоба открыла сессию при открытой странице — очередь загружается и первый пакет открыт (без F5)', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = mountPage(['ROLE_V_REVIEW_RESULT'])
+      await vi.advanceTimersByTimeAsync(0)
+      // запланированная: очередь на странице не грузится, пакетов нет
+      expect(w.find('[data-testid="calibration-open-pack-11"]').exists()).toBe(false)
+      setSession(makeSession({ status: 'in_progress' }))
+      await vi.advanceTimersByTimeAsync(10_000)
+      // открытие увидено опросом: очередь запрошена серверной страницей, пакет открыт
+      expect(w.find('[data-testid="calibration-session-status"]').text()).toBe('Идёт')
+      const queueAsked = (calibrationApi.detail as ReturnType<typeof vi.fn>).mock.calls
+        .some((c) => (c[1] as { page_size?: number } | undefined)?.page_size === 30)
+      expect(queueAsked, 'очередь запрошена страницей (page_size)').toBe(true)
+      expect(w.find('[data-testid="calibration-open-pack-11"]').exists()).toBe(true)
+      expect(calibrationApi.pack).toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
@@ -400,32 +568,39 @@ describe('CalibrationSessionView: битая или чужая ссылка (К5
   })
 })
 
-describe('CalibrationSessionView: очередь — «Мой голос» (Т2)', () => {
+describe('CalibrationSessionView: очередь — фильтры и порядок параметрами запроса (Т2, долг 2)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     routeMock.params = { id: '5' }
     routeMock.query = {}
+    setSession(makeSession())
   })
 
-  it('фильтр выбором сужает очередь, колонка сортируемая', async () => {
+  it('«Мой голос» уходит параметром запроса; строки — то, что вернул сервер', async () => {
     const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
-    const rows = () => w.findAll('[data-testid="calibration-queue"] tbody tr')
-    expect(rows()).toHaveLength(2)
-    const sortable = w.findAll('[data-testid="calibration-queue"] th[data-p-sortable-column="true"]')
-      .map((c) => c.text().trim())
-    expect(sortable).toContain('Мой голос')
     const sel = w.findAllComponents(Select)
       .find((c) => c.attributes('data-testid') === 'calibration-queue-my-vote')
     expect(sel).toBeTruthy()
     sel!.vm.$emit('update:modelValue', 'none')
     await settle()
-    expect(rows()).toHaveLength(1)
-    expect(rows()[0].text()).toContain('Дзюба Владимир')
-    sel!.vm.$emit('update:modelValue', 'B')
+    expect(calibrationApi.detail).toHaveBeenCalledWith('5',
+      expect.objectContaining({ page: 1, page_size: 30, my_vote: 'none' }))
+    // сервер ответил одной строкой (мoк-фильтр) — очередь показывает её
+    expect(w.findAll('[data-testid="calibration-queue"] li')).toHaveLength(1)
+    expect(w.find('[data-testid="calibration-queue"]').text()).toContain('Дзюба Владимир')
+  })
+
+  it('порядок очереди — параметром запроса (sort_by)', async () => {
+    const w = mountPage(['ROLE_V_REVIEW_RESULT'])
     await settle()
-    expect(rows()).toHaveLength(1)
-    expect(rows()[0].text()).toContain('Пиров Пир')
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'calibration-queue-sort')
+    expect(sel).toBeTruthy()
+    sel!.vm.$emit('update:modelValue', 'employee')
+    await settle()
+    expect(calibrationApi.detail).toHaveBeenCalledWith('5',
+      expect.objectContaining({ sort_by: 'employee' }))
   })
 })
 

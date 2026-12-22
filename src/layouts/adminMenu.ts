@@ -25,7 +25,8 @@ const section = (key: string, label: string, perm?: string | string[], reads?: s
  *  Заголовок страницы админки не печатают разделы, несущие свой: «Схемы переходов»
  *  (страница машины — с крошкой назад) и мастер запуска */
 export const SECTION_LABELS: Record<string, string> = {
-  users: 'Пользователи и роли', rights: 'Права доступа',
+  users: 'Пользователи и роли', rights: 'Права доступа', roles: 'Роли',
+  sessions: 'Сессии и устройства',
   'cycle-launch': 'Запуски циклов',
   settings: 'Настройки цикла', rules: 'Правила повышений',
   schemas: 'Матрицы компетенций', types: 'Типы компетенций', dictionaries: 'Справочники',
@@ -51,7 +52,13 @@ export const MENU_GROUPS: { key: string; title: string; icon: string; sections: 
     // право чтения пользователей; права, схема и подразделения, настройки и правила —
     // право настроек (уровни — справочник в разделе «Схема оргструктуры»)
     sections: [section('users', 'Пользователи и роли', 'ROLE_R_USERS'),
+      // сессии и устройства (change auth-sessions-admin): входы с устройств и
+      // разлогин — админская функция безопасности, пользователю не показывается
+      section('sessions', 'Сессии и устройства', 'ROLE_R_USER_SESSIONS'),
       section('rights', 'Права доступа', 'ROLE_U_SETTINGS'),
+      // роли — сущность: список → карточка (/admin/roles/<код>) с составом роли
+      // и пересечениями (change access-role-cards); то же право матрицы доступа
+      section('roles', 'Роли', 'ROLE_U_SETTINGS'),
       section('org-scheme', 'Схема оргструктуры', 'ROLE_U_SETTINGS'),
       section('org-structure', 'Подразделения', 'ROLE_U_SETTINGS'),
       // справочники должностей (change position-dictionaries): внутренние должности

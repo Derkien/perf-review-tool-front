@@ -29,7 +29,7 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
     get: vi.fn(),
     preview: vi.fn(async (_type: string, _file: File,
                            _params: { month?: string; replace_of?: number } = {},
-                          ): Promise<Record<string, unknown> & { batch_id: number }> => ({ batch_id: 5 })),
+                          ): Promise<Record<string, unknown> & { batch_id?: number }> => ({ batch_id: 5 })),
     apply: vi.fn(async () => ({ summary: 'Кадровая матрица: загружено 6, деактивировано 1' })),
     remove: vi.fn(async () => undefined),
     errorsFile: vi.fn(async () => new Blob(['x'])),
@@ -38,6 +38,7 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
     amtBandsTemplate: vi.fn(async () => new Blob(['b'])),
     saveSettings: vi.fn(),
     recheck: vi.fn(),
+    schemaExport: vi.fn(async () => new Blob(['s'])),
     audit: vi.fn(async () => ({ items: [] })),
     catalog: vi.fn(async () => ({ types: [] })),
     transitions: vi.fn(async () => ({ items: [], total: 0, facets: {} })),
@@ -49,6 +50,7 @@ vi.mock('../src/api/endpoints', () => ({
   positionsApi: positions,
   adminApi: { audit: api.audit },
   statesApi: { catalog: api.catalog, transitions: api.transitions },
+  competenciesApi: { schemaExport: api.schemaExport },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
   ORG_UNIT_HEAD_SOURCE: { package: 'из книги', derived: 'выведен', manual: 'назначен у нас' },
 }))
@@ -304,6 +306,33 @@ describe('Импорт данных — страница типа импорта
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/5')
   })
 
+  it('файл схем совпал с активными версиями — черновика нет: диалог «менять нечего» вместо мастера (приказ 22.12)',
+    async () => {
+      api.preview.mockResolvedValueOnce({ identical: true, type: 'competency-schema', rows_total: 9,
+        ready: true, conflicts: [], conflicts_count: 0, month: null, preview: [],
+        pairs: [{ type_code: 'hard', specialty: 'backend', items_count: 9, next_version: 3,
+          active: true, status: 'unchanged', active_version: 2, active_id: 3 }],
+        changes: { create: [], update: [],
+          unchanged: [{ type_code: 'hard', specialty: 'backend', items_count: 9,
+            active_version: 2, active_id: 3 }] } })
+      // тип импорта — из адреса (/imports/<тип>): схема
+      route.params = { type: 'competency-schema' }
+      route.path = '/imports/competency-schema'
+      const w = mount(ImportDirectionView, MOUNT)
+      await settle()
+      w.findComponent(FileControls).vm.$emit('select', FILE)
+      await settle(40)
+      expect(api.preview).toHaveBeenCalledWith('competency-schema', FILE, {})
+      // перехода в мастер нет — пакета не существует; окно называет совпадение и пару
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(el(w, 'import-identical-dialog').exists()).toBe(true)
+      expect(el(w, 'import-identical-pairs').text()).toContain('backend')
+      expect(el(w, 'import-identical-pairs').text()).toContain('активная v2')
+      w.unmount()
+      route.params = { type: 'staff' }
+      route.path = '/imports/staff'
+    })
+
   it('вкладок «Черновики»/«Пакеты» на странице типа импорта нет (Н.1)', async () => {
     const w = mount(ImportDirectionView, MOUNT)
     await settle()
@@ -441,6 +470,28 @@ describe('Импорт данных — страница пакета', () => {
       await settle(40)
       expect(api.preview).toHaveBeenCalledWith('staff', FILE_2, { replace_of: 5 })
       expect(replaceMock).toHaveBeenCalledWith('/imports/staff/9')
+    })
+
+  it('замена файлом, совпавшим с активной версией, — черновик не тронут, окно «менять нечего» (приказ 22.12)',
+    async () => {
+      batchRoute(5)
+      api.get.mockResolvedValue(draftOf({ conflicts: [GRADE_ERROR], type: 'competency-schema' }))
+      api.preview.mockResolvedValue({ identical: true, type: 'competency-schema', rows_total: 9,
+        ready: true, conflicts: [], conflicts_count: 0, month: null, preview: [],
+        pairs: [{ type_code: 'hard', specialty: 'backend', items_count: 9, next_version: 3,
+          active: true, status: 'unchanged', active_version: 2, active_id: 3 }],
+        changes: { create: [], update: [],
+          unchanged: [{ type_code: 'hard', specialty: 'backend', items_count: 9,
+            active_version: 2, active_id: 3 }] } })
+      const w = mount(ImportBatchView, MOUNT)
+      await settle(40)
+      w.findComponent(FileControls).vm.$emit('select', FILE_2)
+      await settle(40)
+      expect(api.preview).toHaveBeenCalledWith('competency-schema', FILE_2, { replace_of: 5 })
+      // прежний черновик не заменяется и не удаляется — остаёмся на его странице
+      expect(replaceMock).not.toHaveBeenCalled()
+      expect(api.remove).not.toHaveBeenCalled()
+      expect(el(w, 'import-identical-dialog').exists()).toBe(true)
     })
 
   it('черновик удалён — возврат в список раздела (заменой записи истории)', async () => {
@@ -910,7 +961,7 @@ describe('Мастер импорта — обзор «Что изменится
     expect(table.text()).toContain('изменится: Код-ревью — норма «Стажёр»: 2 → 3')
     await el(w, 'schema-changes-chip-unchanged').trigger('click')
     expect(el(w, 'schema-active-link').attributes('data-to')).toBe('/admin/schemas/88')
-    expect(table.text()).toContain('версия не поднимется')
+    expect(table.text()).toContain('менять нечего, версии не будет')
     // колонка «Тип» — фильтр выбором (Т2): перечислимое — Select со снятием
     expect(el(w, 'schema-changes-kind').exists()).toBe(true)
     await el(w, 'schema-changes-chip-update').trigger('click')
@@ -923,14 +974,12 @@ describe('Мастер импорта — обзор «Что изменится
     expect(table.text()).toContain('frontend')
   })
 
-  it('флаг force — настройка ступени обзора: переключение сохраняет настройки на пакете', async () => {
+  it('флага force у схем больше нет — дубль активной версии не заводится (приказ 22.12)', async () => {
     api.saveSettings.mockResolvedValue(schemaDraft(SCHEMA))
     const w = wizard(schemaDraft(SCHEMA))
     await settle()
-    await w.find('#schema-force').setValue(true)
-    await settle()
-    expect(api.saveSettings).toHaveBeenCalledWith(5, { force: true }, true)
-    expect(w.emitted('changed')).toBeTruthy()
+    expect(w.find('#schema-force').exists()).toBe(false)
+    expect(api.saveSettings).not.toHaveBeenCalled()
   })
 
   it('модалка применения схем называет пары и флаг; запрос с id', async () => {

@@ -99,11 +99,8 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import ProgressBar from 'primevue/progressbar'
 import { decisionsApi, reviewsApi, staffApi } from '../api/endpoints'
-import { errMsg } from '../api/errors'
-import { useToast } from 'primevue/usetoast'
 import { letterColor } from '../domain/gradeColors'
 
-const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const cycles = ref<any[]>([])
@@ -162,7 +159,7 @@ async function patch(d: any) {
     })
     d.warnings = r.warnings || d.warnings
     await load()
-  } catch (e) { toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 }) }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
 }
 
 async function create() {
@@ -171,7 +168,7 @@ async function create() {
     await decisionsApi.create(cycleId.value!, newDecision.value)
     createDialog.value = false
     await load()
-  } catch (e) { toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 }) }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
   finally { busy.value = false }
 }
 

@@ -64,6 +64,19 @@ vi.mock('../src/api/endpoints', () => ({
       sessions: [{ id: 11, title: 'Backend', status: 'scheduled' },
                  { id: 12, title: 'Frontend', status: 'scheduled' }],
     })),
+    // состав черновика — страницами с сервера (долг 2): строки «сотрудник × бакет»
+    draftEmployees: vi.fn(async () => ({
+      items: [
+        { employee_id: 6, name: 'Бэкендов Бэк', grade: 'C1', zone: 'backend',
+          bucket_key: 'backend', bucket_title: 'Backend' },
+        { employee_id: 7, name: 'Бэкендов Второй', grade: 'B2', zone: 'backend',
+          bucket_key: 'backend', bucket_title: 'Backend' },
+        { employee_id: 8, name: 'Фронтов Фрон', grade: 'A1', zone: 'frontend',
+          bucket_key: 'frontend', bucket_title: 'Frontend' },
+      ],
+      total: 3,
+      facets: { backend: 2, frontend: 1 },
+    })),
     participantsCatalog: vi.fn(async () => users),
   },
   staffApi: { listEmployees: vi.fn(async () => staff) },
@@ -121,9 +134,11 @@ describe('CalibrationDraftWizard: шаг «Состав»', () => {
     routeMock.query = {}
   })
 
-  it('таблица сотрудников: имена из кадров, плашки бакетов с числами (Т5/Т9)', async () => {
+  it('таблица сотрудников — страницами с сервера (долг 2); плашки — фасеты (Т5/Т9)', async () => {
     const w = mountWizard()
     await flushSave()
+    expect(calibrationApi.draftEmployees).toHaveBeenCalledWith(7,
+      expect.objectContaining({ page: 1, page_size: 50 }))
     const rows = w.findAll('[data-testid="draft-employees"] tbody tr')
     expect(rows).toHaveLength(3)
     expect(rows[0].text()).toContain('Бэкендов Бэк')

@@ -12,12 +12,18 @@ const SECTIONS: { base: string; title: string }[] = [
   { base: '/assessments', title: 'Оценки' },
   { base: '/questionnaires', title: 'Анкеты ассесментов' },
   { base: '/self-reviews', title: 'Анкеты цикла' },
+  // история сессии ассесмента (/sessions/6): раздел-родитель крошки — реестр
+  // «Ассесмент-сессии», страницу называет сама view (change session-history)
+  { base: '/sessions', title: 'Ассесмент-сессии' },
   { base: '/calibration', title: 'Калибровки' },
   { base: '/decisions', title: 'Решения и бюджет' },
   { base: '/nominations', title: 'Номинации' },
   { base: '/imports', title: 'Импорт данных' },
   { base: '/notifications', title: 'Уведомления' },
   { base: '/errors', title: 'Журнал ошибок' },
+  { base: '/my-rights', title: 'Мои права' },
+  // FAQ (change faq): мини-гайды, статья — /faq/<id>, страница называет себя (usePageLabel)
+  { base: '/faq', title: 'FAQ' },
 ]
 
 /** адрес — сам раздел или страница внутри него (не другой раздел с тем же началом) */

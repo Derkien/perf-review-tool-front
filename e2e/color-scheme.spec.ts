@@ -10,6 +10,11 @@ import { login, USERS } from './helpers'
  */
 
 const SHOT_DIR = 'e2e/screenshots/color-scheme'
+
+// маркер первого кадра живёт в странице (addInitScript пишет в window): тип — для компилятора
+declare global {
+  interface Window { __firstFrameDark?: boolean | null }
+}
 // каркас, таблицы, формы, диаграммы, админка
 const ROUTES = ['/dashboard', '/staff', '/notifications', '/admin/users', '/admin/rights',
   '/admin/state-machines', '/calibration', '/decisions', '/imports']

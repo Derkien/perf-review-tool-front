@@ -175,16 +175,18 @@ test('схемы: переключатель машин на одной стра
   await expect(sm.legendItem('gate-on')).toContainText('Гейт включён — переход заблокирован, пока условие не выполнено')
   await expect(sm.legendItem('gate-off')).toContainText('Гейт выключен — условие не проверяется')
   await expect(sm.legendItem('assignments')).toContainText('Переход создаёт задания')
-  const gate = sm.badge('gate', 'start_peer_review')
+  // настраиваемый гейт — значок на переходе в калибровку; переход в оценки пиров
+  // держит постоянное условие «анкеты приняты» (волна R4) — без значка-гейта
+  const gate = sm.badge('gate', 'start_calibration')
   await gate.click()
-  await expect(sm.pop).toContainText('Гейт «ачивки у всех»')
+  await expect(sm.pop).toContainText('Гейт «предоценки у всех»')
   // info-пояснение перехода с заданиями перечисляет их (canon assignments-guide)
   await sm.badge('assignments', 'start_self_review').click()
   await expect(sm.pop).toContainText('Создаёт задания: карточка селф-ревью')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-type-cycle.png` })
 })
 
-test('ссылки из интерфейсов: реестр и настройки — в раздел схем; «Переходы» из карточки — окно переходов над страницей', async ({ page, request }) => {
+test('ссылки из интерфейсов: реестр и настройки — в раздел схем; «История» из карточки — страница-агрегат сессии', async ({ page, request }) => {
   const eid = await employeeId(request, SUBJECT.email)
   const sessionId = await freshSession(request, eid)
 
@@ -204,31 +206,19 @@ test('ссылки из интерфейсов: реестр и настройк
   await sm.diagram.waitFor()
   expect(page.url()).toContain('/admin/state-machines/review_cycle')
 
-  // из карточки сотрудника — «Переходы» открывает окно над карточкой, не страницу:
-  // запрос журнала — с типом и номером именно этой сессии
+  // из карточки сотрудника — «История →» ведёт на страницу-агрегат всех действий
+  // сессии (приказ 22.12 order:21, Н12): лента с типами, акторами и сущностями
   const card = new EmployeeCardPage(page)
   await card.openComp(eid)
-  const cardUrl = page.url()
-  const resp = page.waitForResponse((r) => {
-    if (!r.url().includes('/admin/state-transitions')) return false
-    const q = new URL(r.url()).searchParams
-    return q.get('entity_type') === 'assessment_session' && q.get('entity_id') === String(sessionId)
-  })
+  const historyResp = page.waitForResponse((r) =>
+    r.url().includes(`/api/v1/competencies/assessment-sessions/${sessionId}/history`))
   await card.sessionCard.getByTestId('session-transitions-link').click()
-  expect((await resp).status()).toBe(200)
-  await sm.entityDialog.waitFor()
-  await expect(sm.entityDialog).toContainText(`Переходы · Ассесмент-сессия #${sessionId}`)
-  await expect(sm.entityJournal).toContainText(SUBJECT.name)
-  // карточка не закрыта: адрес тот же, окно поверх неё; закрыл — там же, где был
-  expect(page.url(), 'ссылка не уводит из карточки').toBe(cardUrl)
-  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-entity-dialog.png` })
-  // ссылка «изучить» — на раздел журнала с этой сущностью, в соседней вкладке
-  await expect(sm.entityJournalLink).toHaveAttribute('target', '_blank')
-  await expect(sm.entityJournalLink).toHaveAttribute('href',
-    new RegExp(`#/admin/transitions-journal\\?entity_type=assessment_session&entity_id=${sessionId}$`))
-  await sm.entityDialog.locator('.p-dialog-close-button').click()
-  await sm.entityDialog.waitFor({ state: 'hidden' })
-  expect(page.url()).toBe(cardUrl)
+  expect((await historyResp).status()).toBe(200)
+  await expect(page).toHaveURL(new RegExp(`#/sessions/${sessionId}$`))
+  const historyTable = page.getByTestId('session-history-table')
+  await historyTable.waitFor()
+  await expect(page.getByTestId('session-history-subject')).toContainText(SUBJECT.name)
+  await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-session-history.png` })
 
   // раздел журнала по адресу из окна — журнал сужен до сущности; снятие чипа возвращает тип
   const entityResp = sm.waitForJournalParam('entity_id', String(sessionId))

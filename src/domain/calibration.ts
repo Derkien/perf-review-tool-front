@@ -184,6 +184,10 @@ export function scheduledAtLabel(iso: string | null | undefined): string {
 
 // --- пакет сотрудника: схема endpoints возвращает словари — один разбор на виде ---
 
+/** Строка детализации компетенции (competency_radar.categories[].items). */
+export type CalibRadarItem = { name: string; self: number | null;
+                                manager: number | null; norm: number }
+
 /** Вид пакета для рендера (CalibrationPackOut с развёрнутыми словарями). */
 export type CalibPackView = {
   employee: S['CalibrationPackEmployeeOut']
@@ -191,13 +195,16 @@ export type CalibPackView = {
   peerStats: { answers: number; peers: number; avg: string; avgNum: string } | null
   managerReviews: { role: string; letter: string; submitted: boolean }[]
   radar: { axis: string[]; self: (number | null)[]; manager: (number | null)[];
-           norm: (number | null)[] }
+           norm: (number | null)[];
+           categories?: { name: string; items: CalibRadarItem[] }[] }
   assessedTypeCodes: string[]
   efficiency: { month: string; value: number }[]
   traffic: { month: string; value: number; label: string | null }[]
   recommendation: { letter: string; borderline: string;
                     components: { name: string; value: number | null }[] }
   aiPredictions: S['CalibrationPackAiPredictionOut'][]
+  /** сессия ассесмента сотрудника — цель перехода из калибровки; null — ссылки нет */
+  assessmentSession: { id: number; status: string } | null
 }
 
 /** CalibrationPackOut → CalibPackView: словари endpoints читаются один раз здесь. */
@@ -237,6 +244,8 @@ export function packView(pack: S['CalibrationPackOut']): CalibPackView {
       components: rec.components ?? [],
     },
     aiPredictions: pack.ai_predictions ?? [],
+    assessmentSession: (pack.assessment_session as { id: number; status: string } | null)
+      ?? null,
   }
 }
 

@@ -5,6 +5,7 @@ import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   competenciesApi: {
     schemasCoverage: vi.fn(async () => [
       { type_code: 'hard', specialty: 'backend', status: 'active', active_version: 2,
@@ -97,7 +98,7 @@ describe('SchemasCoverageTab: таблица покрытия и масс-дей
     expect(competenciesApi.coverageExport).toHaveBeenCalledWith(['hard:backend', 'hard:qa'])
   })
 
-  it('исключение: подтверждение с парами → POST exclude только не-исключённых; отмена — нет запроса', async () => {
+  it('исключение — с причиной (Ф6): окно причины, POST exclude с пресетом; выбор не влияет', async () => {
     const w = mount(SchemasCoverageTab, { global: { stubs: { teleport: true } } })
     await settle()
     const vm: any = w.vm
@@ -105,24 +106,13 @@ describe('SchemasCoverageTab: таблица покрытия и масс-дей
     await settle()
     const saving = vm.excludeSelected()
     await settle()
-    const { useAppConfirm } = await import('../src/composables/useAppConfirm')
-    expect(useAppConfirm().state.value?.header).toContain('Исключить из квалификации')
-    expect(useAppConfirm().state.value?.message).toContain('hard: backend')
-    useAppConfirm().state.value?.resolve('')   // подтверждение
-    ;(await import('../src/composables/useAppConfirm'))._release()  // диалог закрылся
-    await saving
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    await dialog.vm.$emit('confirm', { reason: 'Пара не подтверждена матрицей', comment: '' })
+    ;(await saving)
     await settle()
-    expect(competenciesApi.coverageExclude).toHaveBeenCalledWith(['hard:backend', 'hard:qa'])
-
-    // отмена: запрос не уходит
-    vm.withKeys.slice(0, 1).forEach((r: any) => vm.toggleKey(r.key))
-    const cancelled = vm.excludeSelected()
-    await settle()
-    useAppConfirm().state.value?.resolve(null) // отмена
-    ;(await import('../src/composables/useAppConfirm'))._release()
-    await cancelled
-    await settle()
-    expect(competenciesApi.coverageExclude).toHaveBeenCalledTimes(1)
+    expect(competenciesApi.coverageExclude).toHaveBeenCalledWith(
+      ['hard:backend', 'hard:qa'], 'Пара не подтверждена матрицей', '')
   })
 
 
@@ -214,14 +204,14 @@ describe('SchemasCoverageTab: таблица покрытия и масс-дей
     ;(await import('../src/composables/useAppConfirm'))._release()
     await settle()
     expect(competenciesApi.coverageInclude).toHaveBeenCalledWith(['soft:Разработчик бэкенд'])
-    // не-исключённая пара — кнопка «Исключить»
+    // не-исключённая пара — кнопка «Исключить»: окно причины (Ф6)
     await w.find('[data-testid="coverage-row-exclude-hard:backend"]').trigger('click')
     await settle()
-    expect(useAppConfirm().state.value?.header).toContain('Исключить')
-    useAppConfirm().state.value?.resolve('')
-    ;(await import('../src/composables/useAppConfirm'))._release()
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    await dialog.vm.$emit('confirm', { reason: 'Пара не подтверждена матрицей', comment: '' })
     await settle()
-    expect(competenciesApi.coverageExclude).toHaveBeenCalledWith(['hard:backend'])
+    expect(competenciesApi.coverageExclude).toHaveBeenCalledWith(
+      ['hard:backend'], 'Пара не подтверждена матрицей', '')
   })
 
   it('возврат: только исключённые выбранные уходят в include', async () => {

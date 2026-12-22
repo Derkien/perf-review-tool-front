@@ -25,7 +25,7 @@
           <router-link v-if="auth.canAny('ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE')"
                        to="/admin/state-machines/review_cycle" class="ulink small"
                        data-testid="cycle-machine-link" style="margin-left: 8px; white-space: nowrap">Стейт-машина →</router-link>
-          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px; white-space: nowrap"
+          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="История цикла →" style="margin-left: 8px; white-space: nowrap"
                                  testid="cycle-transitions-link"
                                  :to="{ entityType: 'review_cycle', entityId: cycle.id }" />
           <div v-for="(d, s) in cycle.stage_deadlines" :key="s" class="muted" style="margin-top:4px">

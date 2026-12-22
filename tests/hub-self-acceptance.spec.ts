@@ -15,11 +15,11 @@ const { ask, toastAdd, push, replaceMock, state } = vi.hoisted(() => ({
   push: vi.fn(),
   replaceMock: vi.fn(async () => undefined),
   /** мутабельный мир теста: очередь to_accept перечитывается load() после действий */
-  state: { items: [] as Record<string, unknown>[] },
+  state: { items: [] as Record<string, unknown>[], mine: [] as Record<string, unknown>[] },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
-  assignmentsApi: { mine: vi.fn(async () => []) },
+  assignmentsApi: { mine: vi.fn(async () => state.mine) },
   reviewsApi: {
     cycles: vi.fn(async () => [{ id: 3, name: 'Цикл 2026', stage: 'self-review' }]),
     // сервер режет страницу по page_size (дефолт 50, кап 200) — как настоящий:
@@ -39,6 +39,16 @@ vi.mock('../src/api/endpoints', () => ({
       return { id, status: 'draft' }
     }),
     managerEditPeers: vi.fn(async () => ({ merged: { final: [7] } })),
+    // диалог пиров ночь-4 читает выбор по области (база / цикл)
+    peerBase: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [7], manager_added_ids: [],
+      merged: { final: [{ id: 7, name: 'Пир П.П.', locked: false }] } })),
+    peerSelections: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [7], manager_added_ids: [],
+      merged: { final: [{ id: 7, name: 'Пир П.П.', locked: false }] } })),
+    savePeerBase: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [7], manager_added_ids: [],
+      merged: { final: [{ id: 7, name: 'Пир П.П.', locked: false }] } })),
     savePeers: vi.fn(async () => ({ ok: true })),
   },
   competenciesApi: {
@@ -100,6 +110,7 @@ const rowOf = (w: ReturnType<typeof mount>, name: string) =>
 beforeEach(() => {
   vi.clearAllMocks()
   state.items = [selfRow(101, 'Сидоров С.С.', true), selfRow(102, 'Орлов О.О.', false)]
+  state.mine = []
 })
 
 describe('Хаб «Оценки»: анкеты подчинённых на принятие', () => {
@@ -191,10 +202,9 @@ describe('Хаб «Оценки»: анкеты подчинённых на пр
     const w = await mountHub()
     await w.find('[data-testid="hub-act-self-peers"]').trigger('click')
     await flushPromises()
-    // PeerEditDialog открылся для анкеты этого сотрудника
+    // PeerEditDialog открылся для анкеты этого сотрудника в области её цикла
     expect(w.text()).toContain('Пиры: Сидоров С.С.')
-    expect(reviewsApi.managerEditPeers).toHaveBeenCalledWith(101,
-      { cycle_id: 3, add_ids: [], remove_ids: [] })
+    expect(reviewsApi.peerSelections).toHaveBeenCalledWith(101, 3)
     expect(staffApi.listEmployees).toHaveBeenCalledWith({ scope: 'all' })
   })
 
@@ -205,16 +215,14 @@ describe('Хаб «Оценки»: анкеты подчинённых на пр
     ])
     state.items = [selfRow(101, 'Сидоров С.С.', true)]
     state.items[0]!.cycle_id = 4
-    vi.mocked(reviewsApi.managerEditPeers).mockResolvedValue(
-      { merged: { selected: [], added: [], removed: [], final: [] } })
     const w = await mountHub()
     await w.find('[data-testid="hub-act-self-peers"]').trigger('click')
     await flushPromises()
-    expect(reviewsApi.managerEditPeers).toHaveBeenCalledWith(101,
-      { cycle_id: 4, add_ids: [], remove_ids: [] })
+    // выбор пиров читается из цикла анкеты (4), не из «первого живого» (3)
+    expect(reviewsApi.peerSelections).toHaveBeenCalledWith(101, 4)
     // сотрудник без пиров — тот самый случай находки «нет пиров»: блок добавления на месте
     expect(w.text()).toContain('Добавить сотрудника')
-    expect(w.find('button[data-testid="peer-add"], .peer-grid').exists()).toBe(true)
+    expect(w.find('.peer-grid').exists()).toBe(true)
   })
 
   it('очередь >50 подчинённых — целиком (П1): запрос с page_size=200, плашка считает все строки', async () => {
@@ -243,5 +251,44 @@ describe('Хаб «Оценки»: анкеты подчинённых на пр
     expect(reviewsApi.selfReviews).not.toHaveBeenCalledWith(5, expect.anything())
     expect(w.find('[data-testid="hub-state-action"]').text()).toBe('Требует действия · 2')
     expect(rowOf(w, 'Сидоров').text()).toContain('Цикл 2026')
+  })
+})
+
+describe('Хаб «Оценки»: стороны самооценки различимы (К5, ночь-4)', () => {
+  /** задание самооценки одной стороны: контекст называет сторону, прогресс — полноту */
+  const selfTask = (id: number, side: string, covered: number) => ({
+    id, kind: 'competency-self', kind_title: 'Самооценка компетенций', status: 'pending',
+    due_date: null, overdue: false, blocked_reason: null,
+    session_id: null, session_status: null, session_goal: null, session_deadline: null,
+    return_comment: null, session_waiting: null, side_returned: false, by_permission: false,
+    reconfirmation: null,
+    assignee: { id, name: 'Бэкендов Борис' },
+    subject: { id: 900 + id, name: 'Бэкендов Борис', grade: 'Основной 1',
+      functional_group: 'backend', org_unit: 'Backend', position: 'Разработчик' },
+    context: { side_label: side },
+    created_at: null, done_at: null, launch_id: null,
+    progress: { matrices: [{ covered, total: 13 }] },
+  })
+
+  it('два задания самооценки показаны оба и различаются стороной («харды» / «софты»)', async () => {
+    // 21.12: «два из которых Самооценка компетенций… нихера не ясно… может одни
+    // харды, другие софты? из таблицы это не понятно нифига» — теперь сторона в строке
+    state.mine = [selfTask(1, 'харды', 13), selfTask(2, 'софты', 7)]
+    const w = await mountHub()
+    const rows = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .filter((r) => r.text().includes('Самооценка компетенций'))
+    expect(rows.length).toBe(2)
+    const sides = rows.map((r) => r.find('[data-testid="task-side"]').text()).sort()
+    expect(sides).toEqual(['софты', 'харды'])
+  })
+
+  it('«N из M» с расшифровкой: заполнено/всего — что это за числа понятно без догадок', async () => {
+    state.mine = [selfTask(1, 'харды', 13), selfTask(2, 'софты', 7)]
+    const w = await mountHub()
+    const rows = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .filter((r) => r.text().includes('Самооценка компетенций'))
+    expect(rows[0]!.text()).toContain('заполнено 13 из 13 пунктов')
+    expect(rows[1]!.text()).toContain('заполнено 7 из 13 пунктов')
+    w.unmount()
   })
 })

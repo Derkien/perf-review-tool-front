@@ -96,6 +96,7 @@ const reviewRow = {
 const RouterLinkStub = { template: '<a :href="to"><slot /></a>', props: ['to'] }
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   assignmentsApi: {
     mine: vi.fn(async () => mine),
     subordinates: vi.fn(async () => []),
@@ -1260,7 +1261,7 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     expect(sel.classes()).toContain('p-disabled')
   })
 
-  it('удаление сессии: confirm → DELETE с id сессии (v2)', async () => {
+  it('удаление сессии — с причиной (Ф6): confirm режима → окно причины → DELETE с reason', async () => {
     setAuth(['ROLE_D_COMPETENCY_SESSION'])
     const w = mount(CompetenciesTab, { props: { employeeId: 5, perms, gradeOptions: grades } })
     await settle()
@@ -1268,8 +1269,14 @@ describe('CompetenciesTab: единый блок сессии (v4)', () => {
     const icon = w.find('[data-testid="session-delete"]')
     await icon.trigger('click')
     await settle()
-    // useAppConfirm в спеке замокан (возвращает 'soft') — уходит soft-удаление по id
-    expect(competenciesApi.deleteSession).toHaveBeenCalledWith(3, false)
+    // useAppConfirm в спеке замокан (возвращает 'soft') → окно причины → soft-удаление
+    const dialog = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => (d.props('dictCode') as string) === 'session-delete-reason')!
+    expect(dialog).toBeTruthy()
+    await dialog.vm.$emit('confirm', { reason: 'Сессия создана по ошибке', comment: '' })
+    await settle()
+    expect(competenciesApi.deleteSession).toHaveBeenCalledWith(
+      3, false, 'Сессия создана по ошибке', '')
   })
 
   it('форма разметки — внутри блока сессии; дата не выбирается; маркеры заполненности', async () => {

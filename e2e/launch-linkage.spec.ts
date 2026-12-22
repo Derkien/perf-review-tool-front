@@ -1,5 +1,5 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
-import { USERS, login, adminAuth, resetFreshSessions } from './helpers'
+import { USERS, login, adminAuth, resetFreshSessions, REASON } from './helpers'
 import { ReassessmentPage } from './pages/ReassessmentPage'
 import { LayoutPage } from './pages/LayoutPage'
 import { LaunchWizardPage } from './pages/LaunchWizardPage'
@@ -180,7 +180,9 @@ test('список запусков: сортировка заголовком, 
   await launches.open()
   await expect(launches.launchRow(launchId)).toContainText('в работе')
 
-  // сортировка — кликом по заголовку: номер запуска по возрастанию, затем по убыванию
+  // сортировка — кликом по заголовку: номер запуска по возрастанию, затем по убыванию;
+  // список — целиком на одной странице (иначе сравниваются первые страницы разных порядков)
+  await launches.showAllLaunches()
   const ids = await launches.launchIds()
   if (ids.length > 1) {
     await launches.header('Запуск').click()
@@ -192,15 +194,18 @@ test('список запусков: сортировка заголовком, 
   }
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/launch-linkage/05-launches-list.png', fullPage: true })
 
-  // галочка — у активного запуска; «Отменить» на массовой панели: модалка называет
-  // запуск и объём до нажатия, ОК — отмена тем же правилом, что и в карточке
+  // галочка — у активного запуска; «Отменить» на массовой панели: окно причины
+  // называет запуск и объём до нажатия, подтверждение — пресет + запрос с ним
   await launches.checkLaunch(launchId).click()
   await expect(launches.bulkCancel()).toBeVisible()
   await launches.bulkCancel().click()
   await expect(launches.dialog()).toContainText(`Что: запуск #${launchId}`)
-  await expect(launches.dialog()).toContainText('открытые задания отменяются')
+  await expect(launches.dialog()).toContainText('Выполненные задания и оценки сохранятся')
   await expect(launches.dialog()).toContainText('сотрудников в запусках — 1')
-  await launches.confirmCancel()
+  const cancelling = launches.cancelRequest(launchId)
+  await launches.confirmCancel(REASON.launchCancel)
+  expect((await cancelling).body.reason, 'запрос отмены несёт выбранный пресет (Ф6)')
+    .toBe(REASON.launchCancel)
   await expect(launches.launchRow(launchId)).toContainText('отменён')
   // выбор снят, панели нет; у отменённого запуска галочки нет
   await expect(launches.bulkCancel()).toHaveCount(0)
@@ -347,12 +352,14 @@ test('отмена запуска из карточки: модалка назы
   await launches.openLaunch(launchId)
   await expect(launches.card.getByTestId('launch-status')).toHaveText('в работе')
   await launches.openCancel()
-  // действие названо результатом; модалка объясняет каскад и называет объём
-  await expect(launches.dialog()).toContainText(`Отменить запуск #${launchId}?`)
-  await expect(launches.dialog()).toContainText(`Что: запуск #${launchId}`)
-  await expect(launches.dialog()).toContainText('Вернуть запуск в работу нельзя')
-  await expect(launches.dialog()).toContainText(emp.full_name)
-  await launches.confirmCancel()
+  // действие названо результатом; окно причины объясняет каскад и называет объём
+  await expect(launches.dialog()).toContainText('Отменить запуск')
+  await expect(launches.dialog()).toContainText(`Запуск #${launchId} — открытые задания отменяются`)
+  await expect(launches.dialog()).toContainText('вернуть в работу нельзя')
+  const cancelling = launches.cancelRequest(launchId)
+  await launches.confirmCancel(REASON.launchCancel)
+  expect((await cancelling).body.reason, 'запрос отмены несёт выбранный пресет (Ф6)')
+    .toBe(REASON.launchCancel)
   await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
   // у отменённого запуска действия нет
   await expect(launches.card.getByTestId('launch-cancel')).toHaveCount(0)
@@ -373,9 +380,13 @@ test('отмена запуска строкой списка: иконка с �
   // действие — только у запуска в работе; слово действия — в доступном имени
   await expect(launches.rowCancel(launchId)).toHaveAttribute('aria-label', 'Отменить запуск')
   await launches.openRowCancel(launchId)
-  await expect(launches.dialog()).toContainText(`Отменить запуск #${launchId}?`)
-  await expect(launches.dialog()).toContainText('открытые задания отменяются')
-  await launches.confirmCancel()
+  await expect(launches.dialog()).toContainText('Отменить запуск')
+  await expect(launches.dialog()).toContainText(`Что: запуск #${launchId}`)
+  await expect(launches.dialog()).toContainText('Вернуть запуски в работу нельзя')
+  const cancelling = launches.cancelRequest(launchId)
+  await launches.confirmCancel(REASON.launchCancel)
+  expect((await cancelling).body.reason, 'запрос отмены несёт выбранный пресет (Ф6)')
+    .toBe(REASON.launchCancel)
   await expect(launches.launchRow(launchId)).toContainText('отменён')
   // у отменённого запуска действия в строке нет
   await expect(launches.rowCancel(launchId)).toHaveCount(0)
@@ -457,7 +468,14 @@ test('повторить запуск: строкой списка и из ка�
   await resetFreshSessions(request, auth, emp.id)
   const launchId = await launchFor(request, auth, emp.id)
   // реактивации нет (заказчик 16.12): отмена — исход для «Повторить запуск»
-  const cancelled = await request.post(`/api/v1/admin/launches/${launchId}/cancel`, { headers: auth })
+  // (Ф6: без причины и с чужим пресетом сервер отказывает — регресс одной строкой)
+  const noReason = await request.post(`/api/v1/admin/launches/${launchId}/cancel`, { headers: auth })
+  expect(noReason.status(), 'отмена запуска без причины — 422 (Ф6)').toBe(422)
+  const wrongPreset = await request.post(`/api/v1/admin/launches/${launchId}/cancel`,
+    { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
+  expect(wrongPreset.status(), 'отмена запуска чужим пресетом — 422 (Ф6)').toBe(422)
+  const cancelled = await request.post(`/api/v1/admin/launches/${launchId}/cancel`,
+    { headers: auth, data: { reason: REASON.launchCancel } })
   expect(cancelled.status(), 'отмена запуска миром').toBe(200)
 
   await login(page, USERS.admin)

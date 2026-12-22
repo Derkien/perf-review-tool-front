@@ -8,7 +8,8 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
  * создание типа в админке → импорт схемы нового типа → вкладка у сотрудника;
  * реимпорт без изменений не поднимает версию; селектор версий переключает графики.
  * Перезапускаемость: активная product-схема живёт в БД — повторный прогон
- * видит «без изменений» и уходит в skip после проверки, что версия не выросла.
+ * проверяет тот же инвариант с другой стороны (реимпорт не поднимает версию) и
+ * завершается после него утверждениями, не пропуском.
  */
 test.describe.serial('Реестр типов: e2e', () => {
   test('админ: тип product → импорт схемы нового типа → активация', async ({ page }) => {
@@ -31,14 +32,22 @@ test.describe.serial('Реестр типов: e2e', () => {
     await schemas.open()
     await schemas.importSchema('e2e/fixtures/schema-product-e2e.xlsx')
     await expect(page.getByRole('dialog')).toContainText('product')
+    // повторный прогон без пересева: реимпорт того же содержимого — «менять нечего»
+    // (приказ 22.12), черновик-дубль не создаётся; микс пар — отмена БЕЗ apply.
+    // Это и есть проверка повторного входа: версия не выросла — инвариант утверждениями,
+    // сценарий завершается здесь (активация и разметка исполнены первым прогоном)
+    if (await schemas.isIdentical()) {
+      await schemas.closeIdentical()
+      await schemas.openCard('backend', 'product')
+      await expect(schemas.versionRows()).toHaveCount(1)
+      return
+    }
     if (await schemas.isUnchanged()) {
-      // повторный прогон: реимпорт идентичного содержимого — версия не поднимается;
-      // отмена БЕЗ apply: у пары остаётся единственная версия без черновика
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-unchanged.png' })
       await schemas.cancel()
       await schemas.openCard('backend', 'product')
       await expect(schemas.versionRows()).toHaveCount(1)
-      test.skip(true, 'product-схема уже активна с прошлого прогона — версия не выросла')
+      return
     }
     await expect(page.getByRole('dialog')).toContainText('новая') // пара (product, backend) без активной версии
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/type-registry/02-import-preview.png' })

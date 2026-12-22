@@ -169,12 +169,15 @@ vi.mock('../src/api/endpoints', () => ({
     // гайд стадии с сервера (контракт Г): описание, «кто что делает», рабочие места
     cycleGuide: vi.fn(async () => ({
       stage: 'preparation', stage_label: 'подготовка',
-      description: 'Состав зафиксирован: доводим его до готовности.',
-      who_does_what: ['Админ доводит состав до готовности: исключения и руководители.',
+      description: 'Состав ещё правится: доводим его до готовности.',
+      who_does_what: ['Админ правит состав во вкладке «Состав».',
                       'Вперёд — кнопкой «Начать сбор ачивок» на карточке.'],
+      // ссылки на вкладки карточки — с ?tab= (order:24: «ссылки … не открывают табы»)
       workbench: [
-        { title: 'Состав', route: '/admin/cycle-launch/301', perm: 'ROLE_C_CYCLE', count: 25 },
-        { title: 'Настройки', route: '/admin/cycle-launch/301', perm: 'ROLE_C_CYCLE', count: null },
+        { title: 'Состав', route: '/admin/cycle-launch/301?tab=composition',
+          perm: 'ROLE_C_CYCLE', count: 25 },
+        { title: 'Настройки', route: '/admin/cycle-launch/301?tab=settings',
+          perm: 'ROLE_C_CYCLE', count: null },
       ],
     })),
     // живая проверка состава запущенного цикла (вкладка «Проверка» карточки)
@@ -186,17 +189,38 @@ vi.mock('../src/api/endpoints', () => ({
       cycle_id: 44, freshness_days: 30,
       rows: [
         { employee_id: 101, name: 'Тестов Тест Тестович', grade: 'Средний', suggested: 'run',
+          allowed_decisions: [
+            { decision: 'run', effect: 'Запустить — новая сессия ассесмента в цикле' },
+            { decision: 'exclude', effect: 'Не включать — Тестов не входит в состав цикла' }],
+          blocked_decisions: [
+            { decision: 'accept', reason: 'зачесть нечего — нет завершённого результата' }],
           open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
           duplicates_outside_cycle: 0 },
         { employee_id: 102, name: 'Бэкендов Борис', grade: 'Младший', suggested: 'exclude',
+          allowed_decisions: [
+            { decision: 'accept', effect: 'Зачесть — результат сессии от 01.12.2026 станет результатом цикла' },
+            { decision: 'exclude', effect: 'Не включать — Бэкендов не входит в состав цикла' }],
+          blocked_decisions: [{ decision: 'run', reason: 'сначала закройте открытую сессию' }],
           open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
           duplicates_outside_cycle: 0 },
       ],
     })),
     preflightApply: vi.fn(async () => ({ applied: { run: [101] } })),
-    managerEditPeers: vi.fn(async () => ({
+    // правка состава на подготовке (order:25): исключение с причиной, возврат
+    excludeParticipants: vi.fn(async () => ({ cycle_id: 44, excluded: 1 })),
+    includeParticipants: vi.fn(async () => ({ cycle_id: 44, included: 1 })),
+    peerSelections: vi.fn(async () => ({
       // baseline с человеком из справочника — сетка пиров в модалке отрисована
-      merged: { selected: [101], added: [], removed: [], final: [101] } })) },
+      merged: { selected: [101], added: [], removed: [],
+                final: [{ id: 101, name: 'Тестов Тест Тестович', locked: true }] } })),
+    managerEditPeers: vi.fn(async () => ({
+      merged: { selected: [101], added: [], removed: [],
+                final: [{ id: 101, name: 'Тестов Тест Тестович', locked: true }] } })) },
+  // справочники причин (order:79/25): пресеты модалок отмены и исключения
+  dictionariesApi: {
+    items: vi.fn(async () => [{ id: 1, value: 'Ошибка запуска' },
+                              { id: 2, value: 'Дубликат цикла' }]),
+  },
   // дашборд (тест «Новый цикл») смонтируется целиком: хвосты и цели — пустыми
   competenciesApi: {
     sessionGoals: vi.fn(async () => []),
@@ -242,6 +266,7 @@ import CycleLaunchWizard from '../src/components/CycleLaunchWizard.vue'
 import CycleDashboardView from '../src/views/CycleDashboardView.vue'
 import AppTable from '../src/components/AppTable.vue'
 import PeerEditDialog from '../src/components/PeerEditDialog.vue'
+import ReasonDialog from '../src/components/ReasonDialog.vue'
 import OrgUnitTreeSelect from '../src/components/OrgUnitTreeSelect.vue'
 import { cycleLaunchApi, reviewsApi } from '../src/api/endpoints'
 import { labelFor, pageLabel } from '../src/composables/usePageLabel'
@@ -439,10 +464,11 @@ describe('CycleLaunchCard: карточка цикла — центр управ
       .toContain('Запустил: Рукля Рукля Рукляевна')
     // стадия — плашкой (как на дашборде) и словами (К5), период и дедлайны рядом
     expect(w.find('[data-testid="cycle-launch-stage"]').text()).toBe('подготовка')
-    expect(w.find('[data-testid="cycle-launch-stage-hint"]').text()).toContain('Состав зафиксирован')
+    // состав на подготовке правится (order:25) — подсказка об этом честно говорит
+    expect(w.find('[data-testid="cycle-launch-stage-hint"]').text()).toContain('Состав ещё правится')
     // К5/Н10: подсказка стадии называет карточку местом управления, не дашборд
     expect(w.find('[data-testid="cycle-launch-stage-hint"]').text())
-      .toContain('с этой карточки')
+      .toContain('Управление')
     expect(w.find('[data-testid="cycle-launch-period"]').text()).toContain('2027-01-01 — 2027-06-30')
     expect(w.find('[data-testid="cycle-launch-deadlines"]').text()).toContain('сбор ачивок: до 2027-02-01')
 
@@ -452,17 +478,18 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     // гайд — с сервера: запрос при загрузке карточки, описание и «кто что делает»
     expect(reviewsApi.cycleGuide).toHaveBeenCalledWith(44)
     const guideBlock = w.find('[data-testid="cycle-guide"]')
-    expect(guideBlock.text()).toContain('Состав зафиксирован')
-    expect(guideBlock.text()).toContain('Админ доводит состав')
+    expect(guideBlock.text()).toContain('Состав ещё правится')
+    expect(guideBlock.text()).toContain('Админ правит состав')
 
     // «С чем работает администратор» — из guide.workbench: адрес — строка из
     // ответа (роутер строит ссылку), число рядом со ссылкой (Т5)
     const wb = w.find('[data-testid="cycle-launch-workbench"]')
     const composition = wb.findAll('a').find((a) => a.text() === 'Состав')!
-    expect(composition.attributes('href')).toBe('/admin/cycle-launch/301')
+    // ссылки на вкладки карточки — с ?tab= (order:24: переход не осуществляется без него)
+    expect(composition.attributes('href')).toBe('/admin/cycle-launch/301?tab=composition')
     expect(wb.text()).toContain('25')
     expect(wb.findAll('a').find((a) => a.text() === 'Настройки')!.attributes('href'))
-      .toBe('/admin/cycle-launch/301')
+      .toBe('/admin/cycle-launch/301?tab=settings')
 
     // «Действия»: переходы стадии и пресеты напоминаний — данные сервера
     expect(reviewsApi.transitions).toHaveBeenCalledWith(44)
@@ -578,8 +605,9 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     expect(warning.text()).toContain('На запуск не влияет')
     expect(warning.find('[data-testid="cl-live-peers-102"]').exists()).toBe(true)
     expect(warning.find('[data-testid="cl-live-staff-102"]').exists()).toBe(true)
-    // снимок при запуске остался рядом (П2: работающее не выпиливается)
-    expect(w.find('[data-testid="cycle-launch-check"]').exists()).toBe(true)
+    // снимок «при запуске» убран (order:37: «проверка состава дублирует блок
+    // проверка при запуске — не дублируй») — актуальные находки покрывает живая
+    expect(w.find('[data-testid="cycle-launch-check"]').exists()).toBe(false)
     w.unmount()
   })
 
@@ -603,8 +631,8 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     expect(dialog.props('employeeId')).toBe(102)
     // цикл передан явно: пиры лягут в цикл 44, а не в «активный/первый»
     expect(dialog.props('cycleId')).toBe(44)
-    expect(reviewsApi.managerEditPeers).toHaveBeenCalledWith(102, expect.objectContaining({
-      cycle_id: 44, add_ids: [], remove_ids: [] }))
+    // чтение набора — GET выбора этого цикла (контракт PeerEditDialog 22.12)
+    expect(reviewsApi.peerSelections).toHaveBeenCalledWith(102, 44)
     // добавили Активова (106) и сохранили
     dialog.findComponent(Select).vm.$emit('update:modelValue', 106)
     await settle()
@@ -651,7 +679,8 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     expect(no.find('[data-testid="cycle-launch-dojoin"]').exists()).toBe(false)
     no.unmount()
 
-    // на подготовке кнопки нет — цикл ещё не начат; с правом и на начатом — есть
+    // на подготовке кнопка есть (order:36: «на этапе подготовки добор тоже должен
+    // работать») — решения сохраняются до запуска
     const selfReview = {
       ...(await launchMock.card()),
       cycle: { id: 44, name: 'H1 2027', stage: 'self-review',
@@ -661,7 +690,9 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     const prep = mount(CycleLaunchCard, { props: { launchId: 301 },
                                           global: { stubs: { teleport: true } } })
     await settle()
-    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    await prep.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(true)
     prep.unmount()
 
     // закрытый цикл — только чтение (гайд стадии): на вкладке «Проверка» кнопки нет;
@@ -692,9 +723,12 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     const dialog = w.find('[data-testid="preflight-dialog"]')
     expect(dialog.exists()).toBe(true)
     await expect(w.find('[data-testid="preflight-start"]').exists()).toBe(false)
-    // решение по строке: применённому — его выбор, уход в API с id цикла и сотрудника
-    await w.findAll('[data-testid="preflight-decision-102"] button')
-      .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    // решение по строке: только допустимые (allowed_decisions сервера), у каждого —
+    // строка «что произойдёт»; недопустимый run не показывается (order:35)
+    const decisions = w.find('[data-testid="preflight-decision-102"]')
+    expect(decisions.text()).toContain('Зачесть — результат сессии от 01.12.2026')
+    expect(decisions.text()).not.toContain('Запустить')
+    await decisions.find('#pd-102-accept').setValue(true)
     await settle()
     const cardCalls = vi.mocked(cycleLaunchApi.card).mock.calls.length
     await w.find('[data-testid="preflight-apply-102"]').trigger('click')
@@ -740,7 +774,8 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     expect(reviewsApi.applyTransition).not.toHaveBeenCalled()
     await w.find('[data-testid="cl-transition-finish"]').trigger('click')
     await settle()
-    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'finish')
+    // причина/комментарий у линейного перехода не передаются (undefined в теле)
+    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'finish', undefined, undefined, undefined)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Стадия: закрыт' }))
     // стадия сменилась — карточка перечитала запуск и действия
@@ -750,27 +785,25 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     vi.mocked(reviewsApi.applyTransition).mockClear()
   })
 
-  it('«Отменить цикл» — подтверждение; отказ в модалке запрос не шлёт', async () => {
+  it('«Отменить цикл» — модалка причины (order:79/Ф6); без причины запрос не уходит', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
     await settle()
     await w.find('[data-testid="cl-transition-cancel"]').trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Отменить цикл', okLabel: 'Отменить цикл', danger: true }))
-    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(44, 'cancel')
+    // клик открывает модалку причины — запрос пока не уходит
+    const reasonDialog = w.findComponent(ReasonDialog)
+    expect(reasonDialog.exists()).toBe(true)
+    expect(reasonDialog.props('dictCode')).toBe('cycle-cancel-reason')
+    expect(vi.mocked(reviewsApi.applyTransition)).not.toHaveBeenCalledWith(44, 'cancel')
+    // подтверждение с пресетом и комментарием — переход с причиной
+    reasonDialog.vm.$emit('confirm', { reason: 'Ошибка запуска', comment: 'не тот состав' })
+    await settle()
+    expect(reviewsApi.applyTransition).toHaveBeenCalledWith(
+      44, 'cancel', undefined, 'Ошибка запуска', 'не тот состав')
     w.unmount()
     vi.mocked(reviewsApi.applyTransition).mockClear()
-
-    const w2 = mount(CycleLaunchCard, { props: { launchId: 301 },
-                                        global: { stubs: { teleport: true } } })
-    await settle()
-    confirmAsk.mockResolvedValueOnce(null)
-    await w2.find('[data-testid="cl-transition-cancel"]').trigger('click')
-    await settle()
-    expect(reviewsApi.applyTransition).not.toHaveBeenCalledWith(44, 'cancel')
-    w2.unmount()
   })
 
   it('старт сбора ачивок — через preflight: отчёт запрошен, старт шлёт переход с картой решений', async () => {
@@ -839,7 +872,7 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     w.unmount()
   })
 
-  it('настройки и снимок проверки — вкладками; ссылка на дашборд осталась', async () => {
+  it('настройки — вкладкой; снимок проверки при запуске убран (не дублирует живую); дашборд остался', async () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
@@ -853,15 +886,12 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     expect(settings).not.toContain('#7')
     expect(settings).not.toContain('Предыдущий')
 
-    // снимок проверки при запуске: предупреждение поимённо, ссылка в карточку
+    // снимок «Проверка при запуске» убран (order:37 «не дублируй»): на «Проверке»
+    // только живая проверка и ассесменты участников
     await w.find('[data-testid="cl-tab-check"]').trigger('click')
     await settle()
-    const check = w.find('[data-testid="cycle-launch-check"]')
-    expect(check.find('[data-testid="cycle-launch-check-warning"]').text()).toContain('Нет пиров')
-    const person = check.find('[data-testid="cycle-launch-check-warning"] a')
-    expect(person.attributes('href')).toBe('/staff/102')
-    expect(person.attributes('target')).toBe('_blank')
-    expect(person.text()).toBe('Бэкендов Борис')
+    expect(w.find('[data-testid="cycle-launch-check"]').exists()).toBe(false)
+    expect(w.find('[data-testid="cycle-launch-live-check"]').exists()).toBe(true)
 
     // дашборд — просмотр, ссылка на него осталась (RouterLink печатает `to`)
     expect(w.find('[data-testid="cycle-launch-dashboard"]').attributes('href')).toBe('/dashboard')
@@ -885,19 +915,105 @@ describe('CycleLaunchCard: карточка цикла — центр управ
     w.unmount()
   })
 
-  it('запуск без снимка проверки (до 21.12) — честная строка вместо снимка', async () => {
-    setAuth(['ROLE_C_CYCLE'])
-    launchMock.card.mockResolvedValueOnce({
-      ...(await launchMock.card()),
-      summary: { employees: 25, out_of_scope: 6, excluded: 1, check: null },
-    } as CycleLaunchCardData)
+  it('состав на подготовке: «Исключить» — модалка причины, запрос с причиной (order:25)', async () => {
+    // право управления составом — ROLE_U_CYCLE_PARTICIPANTS (Ф2: без него кнопок нет)
+    setAuth(['ROLE_C_CYCLE', 'ROLE_U_CYCLE_PARTICIPANTS'])
     const w = mount(CycleLaunchCard, { props: { launchId: 301 },
                                        global: { stubs: { teleport: true } } })
     await settle()
-    await w.find('[data-testid="cl-tab-check"]').trigger('click')
+    await w.find('[data-testid="cl-people-composition"]').trigger('click')
     await settle()
-    expect(w.find('[data-testid="cycle-launch-check-legacy"]').text())
-      .toContain('не сохранялся')
+    // действие строки — значком в колонке «Действия» (Т4)
+    await w.find('[data-testid="cl-exclude-101"]').trigger('click')
+    await settle()
+    // в карточке две модалки причины (отмена и исключение) — берём исключение
+    const reasonDialog = w.findAllComponents(ReasonDialog)
+      .find((d) => d.props('dictCode') === 'cycle-exclude-reason')!
+    expect(reasonDialog.exists()).toBe(true)
+    expect(reviewsApi.excludeParticipants).not.toHaveBeenCalled()
+    // подтверждение: пресет и комментарий уходят раздельно (единая форма Ф6 —
+    // сверку со словарём и хранение делает сервер)
+    reasonDialog.vm.$emit('confirm', { reason: 'Ошибка запуска', comment: 'дубль' })
+    await settle()
+    expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(
+      44, [101], 'Ошибка запуска', 'дубль')
+    w.unmount()
+
+    // без права — значка нет (право раньше списка, Ф2)
+    setAuth(['ROLE_C_CYCLE'])
+    const no = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                        global: { stubs: { teleport: true } } })
+    await settle()
+    expect(no.find('[data-testid="cl-exclude-101"]').exists()).toBe(false)
+    no.unmount()
+  })
+
+  it('состав на подготовке: «Добавить участников» — выбор вне состава, один запрос (Т7)', async () => {
+    setAuth(['ROLE_C_CYCLE', 'ROLE_U_CYCLE_PARTICIPANTS'])
+    // списки «исключены» и «вне состава» — по одному на группу
+    vi.mocked(cycleLaunchApi.people)
+      .mockResolvedValueOnce({ total: 1, facets: { org_units: [], grades: [],
+                                                   functional_groups: [], reasons: [] },
+                               rows: [{ employee_id: 106, name: 'Активов Акт Активович',
+                                        reason: 'вне состава запуска', org_unit: 'QA',
+                                        org_unit_id: 3, grade: 'Младший',
+                                        functional_group: 'qa', position: 'Тестировщик' }] })
+      .mockResolvedValueOnce({ total: 1, facets: { org_units: [], grades: [],
+                                                   functional_groups: [], reasons: [] },
+                               rows: [{ employee_id: 107, name: 'Новиков Нов Нович',
+                                        reason: null, org_unit: 'QA', org_unit_id: 3,
+                                        grade: 'Младший', functional_group: 'qa',
+                                        position: 'Тестировщик' }] })
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    // кнопка «Добавить участников» — на вкладке состава
+    await w.find('[data-testid="cl-people-composition"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="cl-add-participants"]').trigger('click')
+    await settle()
+    const dialog = w.find('[data-testid="cl-add-dialog"]')
+    expect(dialog.exists()).toBe(true)
+    // выбор двух строк встроенным выбором AppTable — включение одним запросом
+    await dialog.findAll('input.p-checkbox-input').forEach((c) => c.setValue(true))
+    await dialog.find('[data-testid="cl-add-ok"]').trigger('click')
+    await settle()
+    expect(reviewsApi.includeParticipants).toHaveBeenCalledWith(44, [106, 103])
+    w.unmount()
+  })
+
+  it('исключённые и вне состава: «Вернуть в цикл» значком строки — include одним сотрудником', async () => {
+    setAuth(['ROLE_C_CYCLE', 'ROLE_U_CYCLE_PARTICIPANTS'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('[data-testid="cl-people-excluded"]').trigger('click')
+    await settle()
+    // в списке исключённых мока — Активов (106) с причиной
+    await w.find('[data-testid="cl-include-106"]').trigger('click')
+    await settle()
+    expect(reviewsApi.includeParticipants).toHaveBeenCalledWith(44, [106])
+    w.unmount()
+  })
+
+  it('ссылки гайда («Состав», «Настройки») открывают вкладки карточки (order:24)', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const w = mount(CycleLaunchCard, { props: { launchId: 301 },
+                                       global: { stubs: { teleport: true } } })
+    await settle()
+    // ссылки на вкладки в адресе (?tab=): адрес строит роутер, не строка
+    const composition = w.find('[data-testid="cl-wb-0"]')
+    expect(composition.attributes('href')).toBe('/admin/cycle-launch/301?tab=composition')
+    const settingsLink = w.find('[data-testid="cl-wb-1"]')
+    expect(settingsLink.attributes('href')).toBe('/admin/cycle-launch/301?tab=settings')
+    // переход по ссылке меняет только ?tab= — карточка не перемонтируется,
+    // вкладку переключает адрес
+    routeMock.query = { tab: 'composition' }
+    await settle()
+    expect(w.find('[data-testid="cycle-launch-composition"]').exists()).toBe(true)
+    routeMock.query = { tab: 'settings' }
+    await settle()
+    expect(w.find('[data-testid="cycle-launch-settings"]').exists()).toBe(true)
     w.unmount()
   })
 

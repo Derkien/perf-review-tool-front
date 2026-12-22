@@ -24,7 +24,7 @@ type PreflightRow = { employee_id: number; name: string; suggested: string
  * на сидовом цикле «self-review» — его хвост живёт только в API-данных.
  * Кадры — e2e/screenshots/preflight/.
  */
-test('preflight (до-джойн с карточки): хвост назван с дублями вне цикла, решение по умолчанию — «Оповестить»',
+test('preflight (до-джойн с карточки): хвост назван с дублями вне цикла; при открытой сессии — «Включить в цикл» по умолчанию, «Оповестить» доступно',
   async ({ page, request }) => {
     const auth = await adminAuth(request)
     // сидовый мир: хвост Ванкова (устаревшая hard v1) назван в отчёте поимённо —
@@ -45,7 +45,10 @@ test('preflight (до-джойн с карточки): хвост назван �
       expect.objectContaining({ type_code: 'hard', role: 'functional-manager',
                                 version: 1, status: 'deprecated' })])
     expect(vankovRow.duplicates_outside_cycle).toBeGreaterThan(0)
-    expect(vankovRow.suggested).toBe('notify')
+    // order:35: «…даже открытый асессмент, который проходит, его нужно уже как бы
+    // включать в цикл, чтобы он был результатом цикла» — по умолчанию «Включить в
+    // цикл»; «Оповестить» остаётся доступным решением, «Запустить» не предлагают
+    expect(vankovRow.suggested).toBe('adopt')
 
     // мир спеки: свой запуск (все активные без блокирующих), старт с картой
     // «Оповестить» по каждому — без создания сессий и отложенных
@@ -56,11 +59,14 @@ test('preflight (до-джойн с карточки): хвост назван �
       `/api/v1/admin/cycles/${cycleId}/competency-preflight`, { headers: auth })).json()) as
       { rows: PreflightRow[] }
     const target = report.rows.find((r) => r.open_sessions.length === 0 && r.suggested === 'run')!
-    // старт: «Оповестить» по каждому участнику — цикл в self-review, состав без изменений
+    // старт с картой решений: сервер принимает только возможные решения (order:35:
+    // «не выводить те действия, которые нельзя сделать») — с открытой сессией
+    // «Оповестить», остальным «Не включать» (цикл теста отменяется в finally;
+    // «Запустить» создал бы сессии участникам — мусор в общем мире стека)
     const started = await request.post(`/api/v1/reviews/cycles/${cycleId}/transition/start_self_review`,
       { headers: auth,
         data: { preflight_decisions: report.rows.map((r) =>
-          ({ employee_id: r.employee_id, decision: 'notify' })) } })
+          ({ employee_id: r.employee_id, decision: r.open_sessions.length ? 'notify' : 'exclude' })) } })
     expect(started.status(), `старт: ${await started.text()}`).toBeLessThan(300)
 
     // хвост цели: открытая сессия вне цикла — дубль, запуск закрыт
@@ -85,10 +91,15 @@ test('preflight (до-джойн с карточки): хвост назван �
       await expect(rowLoc).toContainText('открыта: regular')
       await expect(rowLoc.getByTestId('duplicates-outside-cycle'))
         .toHaveText(`дублей вне цикла: ${row.duplicates_outside_cycle}`)
-      // решение по умолчанию — «Оповестить»: запуск при открытой сессии не предлагают
+      // при открытой сессии запуск не предлагают; по умолчанию — «Включить в цикл»
+      // (order:35), «Оповестить» — доступное решение с пояснением «что произойдёт»
       const decision = launcher.preflightDialog.getByTestId(`preflight-decision-${target.employee_id}`)
+      // варианта-строки «Запустить» нет (слова нет и среди подписей решений)
+      await expect(decision.getByText(/^Запустить/)).toHaveCount(0)
       await expect(decision).toContainText('Оповестить')
-      await expect(decision).not.toContainText('Запустить')
+      await expect(launcher.preflightDialog.getByTestId(`preflight-effect-${target.employee_id}-adopt`))
+        .toContainText('Включить в цикл')
+      await expect(decision.locator('label', { hasText: 'Включить в цикл' })).toContainText('— предложено')
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/preflight/00-findings.png',
                               fullPage: true })
 
@@ -103,7 +114,7 @@ test('preflight (до-джойн с карточки): хвост назван �
       // мир: хвост цели закрывается как у остальных спек (сидовые хвосты других
       // сотрудников не трогаются), цикл отменяется — не остаётся «первым активным»
       await resetFreshSessions(request, auth, target.employee_id)
-      const cancelled = await request.post(`/api/v1/reviews/cycles/${cycleId}/cancel`, { headers: auth })
+      const cancelled = await request.post(`/api/v1/reviews/cycles/${cycleId}/cancel`, { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
       expect(cancelled.status(), `цикл #${cycleId} отменён после теста`).toBeLessThan(300)
     }
   })

@@ -62,6 +62,19 @@
       <AssessmentSessionsTab v-if="isReassessment" :key="revision" embedded :launch-id="launch.id" />
       <AdminAssignmentsTab v-else :key="revision" embedded :launch-id="launch.id" peer />
     </template>
+
+    <!-- отмена запуска — с причиной (Ф6): пресет + комментарий, сервер хранит
+         в журнале запуска; «что будет» — кого затронет -->
+    <ReasonDialog v-model:visible="cancelVisible" header="Отменить запуск"
+                  dict-code="reassessment-cancel-reason" confirm-label="Отменить запуск"
+                  test-id="launch-card-cancel-reason-dialog" :busy="busy"
+                  @confirm="confirmCancelLaunch">
+      <p class="muted small" style="margin:0; white-space:pre-line">
+        Запуск #{{ cancelLaunchId }} — открытые задания отменяются, сессии без
+        открытых заданий переходят в «отменена». Выполненное сохранится;
+        вернуть в работу нельзя.
+      </p>
+    </ReasonDialog>
   </div>
 </template>
 
@@ -69,6 +82,7 @@
 import AssessmentSessionsTab from './AssessmentSessionsTab.vue'
 import AdminAssignmentsTab from './AdminAssignmentsTab.vue'
 import LaunchBlockInfo from './LaunchBlockInfo.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
@@ -76,10 +90,8 @@ import Tag from 'primevue/tag'
 import { useToast } from 'primevue/usetoast'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { adminAssignmentsApi, reassessmentApi, type LaunchCard } from '../api/endpoints'
-import { useAppConfirm } from '../composables/useAppConfirm'
+import { reassessmentApi, type LaunchCard } from '../api/endpoints'
 import { usePageLabel } from '../composables/usePageLabel'
-import { staffDetails } from '../domain/confirmDetails'
 import { useAuth } from '../stores/auth'
 import {
   LAUNCH_KIND_LABELS, LAUNCH_SOURCE_LABELS, LAUNCH_STATUS_LABELS, LAUNCH_STATUS_SEVERITY,
@@ -92,7 +104,6 @@ const router = useRouter()
 // к списку — родительская крошка каркаса (useBack), отдельной стрелки у карточки нет
 const pageLabel = usePageLabel()
 const toast = useToast()
-const confirmDialog = useAppConfirm()
 const auth = useAuth()
 
 const launch = ref<LaunchCard | null>(null)
@@ -134,44 +145,27 @@ function when(iso: string | null): string {
     : '—'
 }
 
-/** отмена запуска — каскад по правилу машины состояний: открытые задания запуска
- *  отменяются, сессии без открытых заданий переходят в «отменена», запуск получает
- *  статус «отменён»; выполненные задания и оценки сохраняются */
-async function cancelLaunch() {
+/** отмена запуска — с причиной (Ф6): окно причины, запрос после подтверждения;
+ *  каскад по правилу машины состояний: открытые задания отменяются, сессии без
+ *  открытых заданий — «отменена», выполненное сохраняется */
+const cancelVisible = ref(false)
+const cancelLaunchId = ref(0)
+
+function cancelLaunch() {
   if (!launch.value) return
-  const current = launch.value
+  cancelLaunchId.value = launch.value.id
+  cancelVisible.value = true
+}
+
+async function confirmCancelLaunch({ reason, comment }: { reason: string; comment: string }) {
   busy.value = true
-  // кого затронет — сотрудник задания (объект), без него — исполнитель; выполненные
-  // задания не в счёт. Список — общим блоком «детали» (карточки ссылками)
-  let people: { id: number; name: string }[] = []
   try {
-    const res = await adminAssignmentsApi.list({ launch_id: current.id, page_size: 200 })
-    people = [...new Map(res.items
-      .filter((a) => ['pending', 'notified'].includes(a.status))
-      .map((a) => ({ id: a.subject?.id ?? a.assignee?.id, name: a.subject?.name || a.assignee?.name }))
-      .filter((p): p is { id: number; name: string } => Boolean(p.id && p.name))
-      .map((p) => [p.id, p] as [number, { id: number; name: string }])).values()]
-  } finally {
-    busy.value = false
-  }
-  const ok = await confirmDialog.ask({
-    header: `Отменить запуск #${current.id}?`,
-    message: `Что: запуск #${current.id} — ${LAUNCH_KIND_LABELS[current.kind] || current.kind}`
-      + `, сотрудников: ${current.counts.employees}`
-      + `\nОткрытые задания (${current.counts.tasks_open}) отменяются; сессии без открытых заданий`
-      + ' переходят в «отменена» — их оценки не учитываются'
-      + '\nВыполненные задания и оценки сохранятся. Запуск получит статус «отменён».'
-      + '\nВернуть запуск в работу нельзя.',
-    details: [staffDetails('Кого затронет:', people)],
-    okLabel: 'Отменить запуск', danger: true,
-  })
-  if (ok === null) return
-  try {
-    await reassessmentApi.cancelLaunch(current.id)
-    toast.add({ severity: 'success', summary: `Запуск #${current.id} отменён`, life: 4000 })
+    await reassessmentApi.cancelLaunch(cancelLaunchId.value, reason, comment)
+    toast.add({ severity: 'success', summary: `Запуск #${cancelLaunchId.value} отменён`, life: 4000 })
+    cancelVisible.value = false
     revision.value += 1
     await load()
-  } catch { /* raise уже показал ошибку */ }
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 </script>
 

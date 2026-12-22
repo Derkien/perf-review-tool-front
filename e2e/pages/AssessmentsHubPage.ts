@@ -77,6 +77,13 @@ export class AssessmentsHubPage {
     return Number(label!.match(/(\d+)\s*$/)?.[1])
   }
 
+  /** Число строк раздела — по подписи таблицы («строк: N»): раздел длиннее страницы
+   *  (20 строк) в DOM целиком не рендерится — каунт «tbody tr» меньше числа плашки. */
+  async rowsTotal(): Promise<number> {
+    const label = await this.page.locator('.app-table .app-table-count').first().textContent()
+    return Number(label!.match(/\d+/)![0])
+  }
+
   /** Строка таблицы по подстроке (ФИО, тип задания, номер сессии). */
   row(text: string | RegExp): Locator {
     return this.table.getByRole('row').filter({ hasText: text }).first()

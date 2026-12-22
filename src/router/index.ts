@@ -3,6 +3,7 @@ import { useAuth } from '../stores/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { ADMIN_ENTRY_PERMS } from '../layouts/adminMenu'
 import { homeForAuth } from '../layouts/breadcrumbs'
+import { resolveDeepLink } from './deepLink'
 
 // реализация живёт в breadcrumbs.ts (первая крошка — на стартовую страницу пользователя)
 export { homeForAuth }
@@ -35,6 +36,11 @@ const routes = [
       // сервер (подчинённые; держателю ROLE_R_SELF_REVIEWS — все); без meta.perm —
       // как /questionnaires: видимость ведут меню (managerOnly) и сервер (403)
       { path: 'self-reviews', component: () => import('../views/SelfReviewsView.vue') },
+      // история сессии ассесмента (change session-history, приказ 22.12 order:21):
+      // агрегирующая лента всех действий сессии — верхний уровень (не /admin/…),
+      // доступ — право управления матрицами (Ф2: без права страницы и запроса нет)
+      { path: 'sessions/:id', component: () => import('../views/SessionHistoryView.vue'),
+        meta: { perm: 'ROLE_U_COMPETENCY_MATRIX' } },
       { path: 'peer-review', redirect: '/assessments' },
       { path: 'calibration', component: () => import('../views/CalibrationListView.vue'),
         meta: { perm: 'ROLE_V_REVIEW_RESULT' } },
@@ -87,6 +93,12 @@ const routes = [
       { path: 'notifications', component: () => import('../views/NotificationsView.vue') },
       // журнал ошибок сессии (openspec: error-journal) — любому вошедшему
       { path: 'errors', component: () => import('../views/ErrorLogView.vue') },
+      // «Мои права» (change access-role-cards) — страница профиля, любому вошедшему;
+      // вход — кнопка в шапке рядом с «Выйти» (Н11), пункта в меню нет
+      { path: 'my-rights', component: () => import('../views/MyRightsView.vue') },
+      // FAQ (change faq, приказ 22.12 order:87): мини-гайды с поиском и ссылками на
+      // разделы — любому вошедшему; статьи с меткой аудитории фильтрует view (Ф2)
+      { path: 'faq/:id?', component: () => import('../views/FaqView.vue') },
     ],
   },
 ]
@@ -113,6 +125,10 @@ router.afterEach((to) => {
 
 router.beforeEach(async (to) => {
   const auth = useAuth()
+  // диплинк приёмки (?as=<email>&role=<роль>): вход под нужным пользователем и раздел
+  // ссылки (П6) — до проверок авторизации, дальше guard идёт по обычным правилам
+  const deep = await resolveDeepLink(to, auth, () => homeForAuth(auth.can))
+  if (deep !== null) return deep
   // прямая ссылка без авторизации: исходный путь возвращается после логина
   if (to.path !== '/login' && !auth.isAuthed) {
     return { path: '/login', query: { redirect: to.fullPath } }
@@ -124,11 +140,17 @@ router.beforeEach(async (to) => {
   }
   // старая сессия без пермишенов — обновляем me (там теперь список прав)
   if (auth.isAuthed && !Array.isArray(auth.me?.permissions)) await auth.ensurePermissions()
-  // раздел закрыт без пермишена → домашняя страница (никаких красных экранов);
+  // раздел закрыт без пермишена → перечитываем me (роль могли снять или выдать, пока
+  // пользователь сидел в системе — приказ 22.12, order:92: без перелогина) и повторяем
+  // проверку; не пустило — домашняя страница (никаких красных экранов). Право раньше
+  // запроса (Ф2): до монтирования раздела данные не запрашиваются.
   // perm может быть массивом — доступ при любом из списка (вкладки /admin)
   const perm = to.meta?.perm as string | string[] | undefined
   const required = Array.isArray(perm) ? perm : perm ? [perm] : []
-  if (required.length && !required.some((p) => auth.can(p))) return homeForAuth(auth.can)
+  if (required.length && !required.some((p) => auth.can(p))) {
+    await auth.refreshMe()
+    if (!required.some((p) => auth.can(p))) return homeForAuth(auth.can)
+  }
 })
 
 export default router

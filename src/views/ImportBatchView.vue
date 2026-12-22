@@ -38,6 +38,8 @@
         Журнал переходов и аудит пакета — с правом чтения аудита.
       </Message>
     </template>
+    <!-- файл, совпавший с активными версиями, черновик не заменяет (приказ 22.12) -->
+    <ImportIdenticalDialog v-model:visible="identicalVisible" :pairs="identicalPairs" />
   </div>
 </template>
 
@@ -46,8 +48,9 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import HrEventsBlock from '../components/HrEventsBlock.vue'
 import ImportBatchTracking from '../components/ImportBatchTracking.vue'
+import ImportIdenticalDialog from '../components/ImportIdenticalDialog.vue'
 import ImportWizard from '../components/ImportWizard.vue'
-import { importsApi } from '../api/endpoints'
+import { importsApi, type SchemaDiffPair } from '../api/endpoints'
 import { importWhen, IMPORT_STEPS, type ImportDraft } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
 import { usePageLabel } from '../composables/usePageLabel'
@@ -124,14 +127,23 @@ function onRemoved() {
 }
 
 /** исправленный файл — замена черновика (или пересборка истёкшего): новый пакет открывается
- *  заменой записи истории — «назад» из него ведёт к списку раздела, а не к удалённому */
+ *  заменой записи истории — «назад» из него ведёт к списку раздела, а не к удалённому.
+ *  Файл схем, совпавший с активными версиями (приказ 22.12), черновик не заменяет —
+ *  прежний остаётся как был, экран «менять нечего» объясняет, что продолжать нечем */
+const identicalVisible = ref(false)
+const identicalPairs = ref<SchemaDiffPair[]>([])
 async function replaceDraft(file: File) {
   const d = draft.value
   if (!d) return
   const params: { month?: string; replace_of: number } = { replace_of: d.id }
   if (d.month) params.month = d.month
-  const { batch_id } = await importsApi.preview(d.type, file, params)
-  void router.replace(`/imports/${d.type}/${batch_id}`)
+  const r = await importsApi.preview(d.type, file, params)
+  if (r.identical) {
+    identicalPairs.value = (r.pairs as SchemaDiffPair[]) ?? []
+    identicalVisible.value = true
+    return
+  }
+  void router.replace(`/imports/${d.type}/${r.batch_id}`)
 }
 </script>
 

@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test'
+import { pickReasonPreset } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -30,6 +31,16 @@ export class ReassessmentPage extends AdminPage {
   async open() {
     await this.gotoSection('/admin/reassessment')
     await this.launchesTable.waitFor()
+  }
+
+  /** Список запусков целиком на одной странице: пагинатор (по умолчанию 20 строк)
+   *  разрезает список, и первая страница сортировки «по возрастанию» — другое
+   *  множество строк, чем первая страница порядка по умолчанию. */
+  async showAllLaunches() {
+    const pager = this.launchesTable.locator('.p-paginator')
+    if (!await pager.count()) return
+    await pager.locator('.p-select').click()
+    await this.page.getByRole('option', { name: '100', exact: true }).click()
   }
 
   async openWizard() {
@@ -214,8 +225,17 @@ export class ReassessmentPage extends AdminPage {
     await this.dialog().waitFor()
   }
 
-  /** Подтверждение «Отменить запуск» — то же имя действия, что у кнопок карточки и строки. */
-  async confirmCancel() {
+  /** Подтверждение «Отменить запуск» (ReasonDialog, Ф6): пресет из справочника
+   *  reassessment-cancel-reason обязателен — confirm неактивен без выбора. */
+  async confirmCancel(preset = 'Запуск создан по ошибке') {
+    await pickReasonPreset(this.page, preset)
     await this.dialog().getByRole('button', { name: 'Отменить запуск', exact: true }).click()
+  }
+
+  /** Тело уходящего запроса отмены запуска (точные аргументы ассертит спек). */
+  cancelRequest(launchId: number): Promise<{ url: string; body: Record<string, unknown> }> {
+    return this.page.waitForRequest((r) => r.method() === 'POST'
+      && r.url().endsWith(`/admin/launches/${launchId}/cancel`))
+      .then((r) => ({ url: r.url(), body: r.postDataJSON() as Record<string, unknown> }))
   }
 }

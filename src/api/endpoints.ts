@@ -130,12 +130,18 @@ export type SchemasOverview = {
 export type SchemaDiffPair = {
   type_code: string; specialty: string; items_count: number; next_version: number
   active: boolean; status: 'new' | 'changed' | 'unchanged'; active_version?: number
+  /** активная версия — для скачивания из экрана «менять нечего» и ссылок обзора */
+  active_id?: number
   diff?: { added: { category: string; name: string }[]; removed: { category: string; name: string }[]
           changed: { category: string; name: string; changes: string[] }[] } | null
   content_hash?: string
 }
 export type SchemaPreview = {
-  batch_id: number; type: string; rows_total: number
+  /** есть не у всех ответов: файл, совпадающий с активными версиями, черновик не
+   *  создаёт (приказ 22.12) — тогда вместо batch_id приходит identical: true */
+  batch_id?: number; type: string; rows_total: number
+  /** файл совпадает с активными версиями всех пар — менять нечего */
+  identical?: boolean
   /** quality gate импорта: false — ошибки строк блокируют файл целиком (схемы) */
   ready?: boolean
   conflicts: { row?: number; error?: string; sheet?: string; reason?: string }[]
@@ -196,7 +202,25 @@ export type PermissionsCatalog = {
   permissions: PermissionDef[]
   /** явные значения матрицы по ролям (кроме суперпользователя) */
   matrix: Record<string, Record<string, boolean>>
+  /** реестр пересечений ролей (change access-role-cards): подсказки в матрице */
+  intersections: { key: string; trigger_roles: string[]; restriction: string
+    applies_to: string }[]
 }
+// --- карточка роли и «Мои права» (change access-role-cards) ---
+export type RightInfo = { code: string; title: string; group: string; description: string }
+/** правило пересечения ролей: part «trigger» — роль сама несёт ограничение,
+ *  «other» — ограничение включается в паре с триггерной ролью */
+export type RoleIntersectionInfo = { key: string; trigger_roles: string[]
+  with_any_other: boolean; restriction: string; applies_to: string
+  part: 'trigger' | 'other' }
+export type AdminRoleRow = { code: string; description: string; users_count: number
+  permissions_count: number; intersections: RoleIntersectionInfo[] }
+export type RolesOverview = { superuser_role: string; roles: AdminRoleRow[] }
+export type RoleComposition = { role: string; description: string; is_superuser: boolean
+  users_count: number; permissions: RightInfo[]; intersections: RoleIntersectionInfo[] }
+export type MyRightsData = { roles: { code: string; description: string }[]
+  is_superuser: boolean; permissions: RightInfo[]
+  intersections: RoleIntersectionInfo[] }
 /** остаток после смены роли/блокировки: что и сколько осталось на человеке, где решается */
 export type UserImpactLeftover = { key: string; label: string; count: number; to: string
   /** пересчитается автоматически (стороны сессий разметки) */
@@ -309,6 +333,13 @@ export const authApi = {
   async me(): Promise<Me> {
     const { data, error } = await client.GET('/auth/me')
     if (error) raise(error, '/auth/me')
+    return data as never
+  },
+  /** сводка собственных прав (change access-role-cards): любой вошедший —
+   *  но только свои права (Ф2) */
+  async myRights(): Promise<MyRightsData> {
+    const { data, error } = await client.GET('/auth/my-rights')
+    if (error) raise(error, '/auth/my-rights')
     return data as never
   },
 }
@@ -427,6 +458,11 @@ export const staffApi = {
   },
 }
 
+/** Выбор пиров сотрудника — один формат у базы и у выбора цикла (контракт ночь-4):
+ *  selected — что выбрал сам сотрудник, manager_added — что добавил руководитель
+ *  (у них locked=true — сотрудник снять не может), merged.final — итоговый набор. */
+type PeerSelection = components['schemas']['PeerSetOut']
+
 export const reviewsApi = {
   async cycles(): Promise<Cycle[]> {
     const { data, error } = await client.GET('/reviews/cycles')
@@ -460,23 +496,32 @@ export const reviewsApi = {
     return data as never
   },
   async applyTransition(cycleId: number, name: string,
-                        preflightDecisions?: { employee_id: number; decision: string }[])
+                        preflightDecisions?: { employee_id: number; decision: string }[],
+                        reason?: string, comment?: string)
     : Promise<{ id: number; stage: string; transition: string }> {
     const { data, error } = await client.POST('/reviews/cycles/{cycle_id}/transition/{name}', {
       params: { path: { cycle_id: cycleId, name } },
-      body: (preflightDecisions
-        ? { preflight_decisions: preflightDecisions } : undefined) as never,
+      body: {
+        ...(preflightDecisions ? { preflight_decisions: preflightDecisions } : {}),
+        ...(reason ? { reason } : {}),
+        ...(comment ? { comment } : {}),
+      } as never,
     })
     if (error) raise(error, '/reviews/cycles/{cycle_id}/transition/{name}')
     return data as never
   },
-  /** Preflight-отчёт по ассесментам участников цикла (change 5). */
+  /** Preflight-отчёт по ассесментам участников цикла (change 5): решения —
+   * только возможные в состоянии сотрудника (приказ 22.12). */
   async competencyPreflight(cycleId: number): Promise<{
     cycle_id: number; freshness_days: number
     rows: { employee_id: number; name: string; grade: string
             suggested: string; min_period_blocked?: boolean; no_assessor_types?: string[]
             /** отложен решением «не включать сейчас» — вне состава цикла, но в отчёте (до-джойн) */
             deferred?: boolean
+            /** решения, возможные в состоянии сотрудника, со строкой «что произойдёт» */
+            allowed_decisions: { decision: string; effect: string }[]
+            /** недопустимые решения — с причиной (интерфейс их не показывает) */
+            blocked_decisions: { decision: string; reason: string }[]
             /** активные сессии — в работе и на утверждении (запуск при любой отклоняется) */
             open_sessions: { session_id: number; goal: string; status: string; deadline: string
                              age_days: number | null
@@ -498,7 +543,8 @@ export const reviewsApi = {
     if (error) raise(error, '/admin/cycles/{cycle_id}/competency-preflight')
     return data as never
   },
-  /** До-джойн: применить решение preflight одному сотруднику в начатый цикл. */
+  /** До-джойн: применить решение preflight одному сотруднику в идущий цикл
+   * (с подготовки — order:36; недопустимое в состоянии решение — 422 сервера). */
   async preflightApply(cycleId: number, employeeId: number,
                        decision: string): Promise<{ applied: Record<string, number[]> }> {
     const { data, error } = await client.POST('/admin/cycles/{cycle_id}/competency-preflight/apply', {
@@ -525,16 +571,17 @@ export const reviewsApi = {
     if (error) raise(error, '/reviews/cycles/{cycle_id}/participants')
     return data as never
   },
-  async excludeParticipants(cycleId: number, employeeIds: number[], note = ''): Promise<{ cycle_id: number; excluded: number }> {
+  async excludeParticipants(cycleId: number, employeeIds: number[], reason: string, comment = ''): Promise<{ cycle_id: number; excluded: number }> {
     const { data, error } = await client.POST('/reviews/cycles/{cycle_id}/participants/exclude', {
-      params: { path: { cycle_id: cycleId } }, body: { employee_ids: employeeIds, note },
+      params: { path: { cycle_id: cycleId } }, body: { employee_ids: employeeIds, reason, comment },
     })
     if (error) raise(error, '/reviews/cycles/{cycle_id}/participants/exclude')
     return data as never
   },
   async includeParticipants(cycleId: number, employeeIds: number[]): Promise<{ cycle_id: number; included: number }> {
     const { data, error } = await client.POST('/reviews/cycles/{cycle_id}/participants/include', {
-      params: { path: { cycle_id: cycleId } }, body: { employee_ids: employeeIds, note: '' },
+      params: { path: { cycle_id: cycleId } },
+      body: { employee_ids: employeeIds, reason: '', comment: '' },
     })
     if (error) raise(error, '/reviews/cycles/{cycle_id}/participants/include')
     return data as never
@@ -554,8 +601,12 @@ export const reviewsApi = {
     return data as never
   },
   // return_comment / returned_at — анкета возвращена руководителем: что доработать
-  // (change self-review-acceptance)
-  async mySelf(cycleId: number): Promise<{ id?: number; achievements: { text: string; self_rating?: string | null }[]; status: string; return_comment: string | null; returned_at: string | null }> {
+  // (change self-review-acceptance); peers / can_submit / submit_blockers /
+  // closed_reason — контракт ночь-4: пиры видны и у отправленной анкеты, отправку
+  // гейтит сервер (клиент не подменяет), до старта сбора — причина закрытия формы
+  async mySelf(cycleId: number): Promise<{ id?: number; achievements: { text: string; self_rating?: string | null }[]; status: string; return_comment: string | null; returned_at: string | null;
+    peers: { id: number; name: string; locked: boolean }[]; can_submit: boolean;
+    submit_blockers: string[]; closed_reason: string | null }> {
     const { data, error } = await client.GET('/reviews/self/mine', {
       params: { query: { cycle_id: cycleId } },
     })
@@ -598,9 +649,9 @@ export const reviewsApi = {
     if (error) raise(error, '/reviews/self-reviews/{self_review_id}/return')
     return data as never
   },
-  async reopenSelfReview(id: number, comment: string): Promise<{ id: number; status: string }> {
+  async reopenSelfReview(id: number, reason: string, comment = ''): Promise<{ id: number; status: string }> {
     const { data, error } = await client.POST('/reviews/self-reviews/{self_review_id}/reopen', {
-      params: { path: { self_review_id: id } }, body: { comment },
+      params: { path: { self_review_id: id } }, body: { reason, comment },
     })
     if (error) raise(error, '/reviews/self-reviews/{self_review_id}/reopen')
     return data as never
@@ -655,6 +706,34 @@ export const reviewsApi = {
     })
     if (error) raise(error, '/reviews/peer-selections/{employee_id}')
     return data as never
+  },
+  /** База пиров сотрудника — источник для новых циклов (приказ 22.12: «базовые
+   *  значения пиров… в цикле набор может корректироваться»); PUT несёт итоговый
+   *  список целиком (PeerBaseIn). Права решает сервер: свой — сотрудник,
+   *  подчинённых — рукль */
+  async peerBase(employeeId: number): Promise<PeerSelection> {
+    const { data, error } = await client.GET('/reviews/peer-base', {
+      params: { query: { employee_id: employeeId } },
+    })
+    if (error) raise(error, '/reviews/peer-base')
+    return data as PeerSelection
+  },
+  async savePeerBase(employeeId: number, selectedPeerIds: number[]): Promise<PeerSelection> {
+    const { data, error } = await client.PUT('/reviews/peer-base', {
+      params: { query: { employee_id: employeeId } },
+      body: { selected_peer_ids: selectedPeerIds },
+    })
+    if (error) raise(error, '/reviews/peer-base')
+    return data as PeerSelection
+  },
+  /** Выбор пиров конкретного цикла — тот же формат, что у базы; правки цикла
+   *  идут прежними savePeers (сам сотрудник) / managerEditPeers (руководитель) */
+  async peerSelections(employeeId: number, cycleId: number): Promise<PeerSelection> {
+    const { data, error } = await client.GET('/reviews/peer-selections', {
+      params: { query: { employee_id: employeeId, cycle_id: cycleId } },
+    })
+    if (error) raise(error, '/reviews/peer-selections')
+    return data as PeerSelection
   },
   async sendAssignments(body: { cycle_id: number; employee_ids: number[] }): Promise<{ created: number; notified: number }> {
     const { data, error } = await client.POST('/reviews/peer-assignments/send', { body })
@@ -844,9 +923,10 @@ export const competenciesApi = {
     if (error) raise(error, 'GET /competencies/assessment-sessions/{session_id}')
     return data as never
   },
-  async deleteSession(sessionId: number, hard = false): Promise<{ ok: boolean; action: string }> {
+  async deleteSession(sessionId: number, hard = false, reason = '', comment = ''): Promise<{ ok: boolean; action: string }> {
     const { data, error } = await client.DELETE('/competencies/assessment-sessions/{session_id}', {
       params: { path: { session_id: sessionId }, query: { hard } },
+      body: { reason, comment },
     })
     if (error) raise(error, 'DELETE /competencies/assessment-sessions/{session_id}')
     return data as never
@@ -1003,13 +1083,13 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/assessment-sessions/{session_id}/permission')
     return data as never
   },
-  /** Отмена разрешения: сторона снова «под угрозой срыва», задание исполнителя
-   *  отменяется; 409 — действующего разрешения нет. */
-  async revokePermission(sessionId: number, typeCode: string):
+  /** Отмена разрешения — с причиной (Ф6): сторона снова «под угрозой срыва»,
+   *  задание исполнителя отменяется; 409 — действующего разрешения нет. */
+  async revokePermission(sessionId: number, typeCode: string, reason: string, comment = ''):
     Promise<{ side: SessionSide | null; cancelled: boolean }> {
     const { data, error } = await client.POST('/competencies/assessment-sessions/{session_id}/permission/revoke', {
       params: { path: { session_id: sessionId } },
-      body: { type_code: typeCode } as never,
+      body: { type_code: typeCode, reason, comment } as never,
     })
     if (error) raise(error, '/competencies/assessment-sessions/{session_id}/permission/revoke')
     return data as never
@@ -1049,10 +1129,20 @@ export const competenciesApi = {
     if (error) raise(error, 'GET /competencies/assessment-sessions/{session_id}')
     return data as never
   },
+  /** Лента всех событий сессии (приказ 22.12, order:21): переходы статуса и
+   *  сторон, отметки, комментарии, ответственные, дедлайн — кто, когда и что. */
+  async assessmentSessionHistory(sessionId: number): Promise<SessionHistory> {
+    const { data, error } = await client.GET('/competencies/assessment-sessions/{session_id}/history', {
+      params: { path: { session_id: sessionId } },
+    })
+    if (error) raise(error, 'GET /competencies/assessment-sessions/{session_id}/history')
+    return data as never
+  },
 
-  /** Исключить пары тип:role из квалификации (задания разметки их не требуют). */
-  async coverageExclude(pairs: string[]): Promise<{ excluded: string[] }> {
-    const { data, error } = await client.POST('/competencies/schemas/coverage/exclude', { body: { pairs } })
+  /** Исключить пары тип:role из квалификации — с причиной (Ф6, задания разметки
+   *  их не требуют); причина хранится в настройках рядом с парой. */
+  async coverageExclude(pairs: string[], reason: string, comment = ''): Promise<{ excluded: string[] }> {
+    const { data, error } = await client.POST('/competencies/schemas/coverage/exclude', { body: { pairs, reason, comment } })
     if (error) raise(error, '/competencies/schemas/coverage/exclude')
     return data as never
   },
@@ -1239,13 +1329,14 @@ export const competenciesApi = {
     if (error) raise(error, '/competencies/types')
     return data as never
   },
-  /** Предпросмотр импорта схемы: дифф по парам (тип, роль) против активных версий. */
+  /** Предпросмотр импорта схемы: дифф по парам (тип, роль) против активных версий;
+   *  файл, совпадающий с активными версиями, — {identical: true} без batch_id. */
   async previewSchemaImport(file: File): Promise<SchemaPreview> {
     return importsApi.preview('competency-schema', file, {}) as Promise<SchemaPreview>
   },
-  /** force — черновик даже для неизменившихся пар (явное решение администратора). */
-  async applySchemaImport(batchId: number, force = false): Promise<Record<string, unknown>> {
-    return importsApi.apply(batchId, force ? { force: true } : {})
+  /** Применить предпросмотренный импорт схемы (черновики изменившихся пар). */
+  async applySchemaImport(batchId: number): Promise<Record<string, unknown>> {
+    return importsApi.apply(batchId)
   },
   /** неготовый черновик схемы (ошибки строк) убрать: файл не принят целиком */
   async discardSchemaImport(batchId: number): Promise<void> { return importsApi.remove(batchId) },
@@ -1445,6 +1536,21 @@ export const calibrationApi = {
     if (error) raise(error, '/calibration/drafts/{draft_id}')
     return data
   },
+  /** Состав черновика страницами с сервера (долг 2): фильтры и сортировка —
+   *  параметры запроса; facets — числа плашек бакетов под остальными фильтрами (Т9). */
+  async draftEmployees(id: number | string,
+                       params: { q?: string; bucket?: string; zone?: string; grade?: string;
+                                 emp_ids?: string; page?: number; page_size?: number;
+                                 sort_by?: string; sort_order?: 'asc' | 'desc' } = {}):
+    Promise<{ items: { employee_id: number; name: string; grade: string; zone: string;
+                       bucket_key: string; bucket_title: string }[]; total: number;
+              facets: Record<string, number> }> {
+    const { data, error } = await client.GET('/calibration/drafts/{draft_id}/employees', {
+      params: { path: { draft_id: Number(id) }, query: params as never },
+    })
+    if (error) raise(error, '/calibration/drafts/{draft_id}/employees')
+    return data
+  },
   /** Запуск: гард проверки, блокеры — 409 (причины показывает глобальный канал). */
   async launchDraft(id: number | string): Promise<CalibLaunch> {
     const { data, error } = await client.POST('/calibration/drafts/{draft_id}/launch', {
@@ -1456,9 +1562,16 @@ export const calibrationApi = {
 
   // --- карточка сессии -------------------------------------------------------------
 
-  async detail(id: number | string): Promise<CalibSessionDetail> {
+  /** Карточка сессии. Очередь — серверной пагинацией (долг 2): page/page_size +
+   *  фильтры (q, my_vote, unfixed) и сортировка; items_total — число под фильтрами.
+   *  Без page_size — все пункты (scheduled-состав и старые вызовы). */
+  async detail(id: number | string,
+               params: { page?: number; page_size?: number; q?: string;
+                         my_vote?: string; unfixed?: boolean;
+                         sort_by?: string; sort_order?: 'asc' | 'desc' } = {}):
+    Promise<CalibSessionDetail> {
     const { data, error } = await client.GET('/calibration/sessions/{session_id}', {
-      params: { path: { session_id: Number(id) } },
+      params: { path: { session_id: Number(id) }, query: params as never },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}')
     return data
@@ -1559,17 +1672,23 @@ export const calibrationApi = {
     return data
   },
   /** «Завершить» — тот же переход complete, что и последней фиксацией (гард
-   *  «все финалы зафиксированы»; отказ — 409 с причинами). */
-  async close(sessionId: number | string): Promise<CalibCloseOut> {
+   *  «все финалы зафиксированы»; отказ — 409 с причинами). Причина обязательна
+   *  (Ф6, ReasonDialog): 422 без неё. */
+  async close(sessionId: number | string,
+              body: { reason: string; comment?: string }): Promise<CalibCloseOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/close', {
       params: { path: { session_id: Number(sessionId) } },
+      body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/close')
     return data
   },
-  async cancel(sessionId: number | string): Promise<CalibStatusOut> {
+  /** Отменить сессию — причина обязательна (Ф6, ReasonDialog): 422 без неё. */
+  async cancel(sessionId: number | string,
+               body: { reason: string; comment?: string }): Promise<CalibStatusOut> {
     const { data, error } = await client.POST('/calibration/sessions/{session_id}/cancel', {
       params: { path: { session_id: Number(sessionId) } },
+      body: { comment: '', ...body },
     })
     if (error) raise(error, '/calibration/sessions/{session_id}/cancel')
     return data
@@ -1642,9 +1761,9 @@ export const decisionsApi = {
     if (error) raise(error, 'POST /decisions/nominations')
     return data as never
   },
-  async patchNomination(id: number, body: { status: string; decision_comment?: string }): Promise<{ id: number; status: string }> {
+  async patchNomination(id: number, body: { status: string; reason: string; comment: string }): Promise<{ id: number; status: string }> {
     const { data, error } = await client.PATCH('/decisions/nominations/{nomination_id}', {
-      params: { path: { nomination_id: id } }, body: { decision_comment: '', ...body },
+      params: { path: { nomination_id: id } }, body,
     })
     if (error) raise(error, '/decisions/nominations/{nomination_id}')
     return data as never
@@ -1715,6 +1834,22 @@ export const adminApi = {
     if (error) raise(error, '/admin/permissions')
     return data as PermissionsCatalog
   },
+  /** список ролей для вкладки «Роли» (change access-role-cards): состав считает
+   *  сервер effective_codes — тот же источник, что матрица и /auth/me */
+  async roles(): Promise<RolesOverview> {
+    const { data, error } = await client.GET('/admin/roles')
+    if (error) raise(error, '/admin/roles')
+    return data as RolesOverview
+  },
+  /** карточка роли: что собралось под ролью (order:54) — права словами,
+   *  пересечения ролей из реестра правил */
+  async roleComposition(code: string): Promise<RoleComposition> {
+    const { data, error } = await client.GET('/admin/roles/{role_code}/composition', {
+      params: { path: { role_code: code } },
+    })
+    if (error) raise(error, '/admin/roles/{role_code}/composition')
+    return data as never
+  },
   async activity(params: { user_email?: string; section?: string; type?: string; q?: string;
                            page?: number; page_size?: number
                            sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<ActivityPage> {
@@ -1732,6 +1867,62 @@ export const adminApi = {
     })
     if (error) raise(error, '/admin/audit')
     return data as AuditPage
+  },
+}
+
+/** Сессия входа с устройства (change auth-sessions-admin): строка раздела
+ *  «Сессии и устройства»; IP и User-Agent показываются только здесь. */
+export type UserSessionRow = {
+  id: number
+  user_id: number
+  user_name: string
+  user_email: string
+  /** карточка сотрудника для ссылки; нет профиля (чистая учётка) — null */
+  employee_id: number | null
+  device: string
+  browser: string
+  os: string
+  ip: string
+  started_at: string
+  last_activity_at: string
+  status: 'active' | 'revoked'
+  revoked_at: string | null
+  revoked_by: string | null
+  revoke_reason: string
+  revoke_comment: string
+}
+
+export type UserSessionsPage = { items: UserSessionRow[]; total: number }
+
+/** Причина завершения (Ф6): пресет из справочника session-revoke-reason + комментарий */
+export type SessionRevoke = { reason: string; comment: string }
+
+/** Админ-раздел «Сессии и устройства» (приказ 22.12, order:70–72): реестр входов
+ *  с устройств и завершение сессий (разлогин — настоящий: следующий запрос
+ *  завершённой сессии отвечает 401). Самому пользователю раздел не показывается. */
+export const userSessionsApi = {
+  async list(params: { status?: string; device?: string; q?: string
+                       page?: number; page_size?: number
+                       sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<UserSessionsPage> {
+    const { data, error } = await client.GET('/auth/sessions', {
+      params: { query: params as never },
+    })
+    if (error) raise(error, '/auth/sessions')
+    return data as never
+  },
+  async revoke(sessionId: number, body: SessionRevoke): Promise<{ ok: boolean }> {
+    const { data, error } = await client.POST('/auth/sessions/{session_id}/revoke', {
+      params: { path: { session_id: sessionId } }, body,
+    })
+    if (error) raise(error, '/auth/sessions/{session_id}/revoke')
+    return data as never
+  },
+  async revokeUser(userId: number, body: SessionRevoke): Promise<{ revoked: number }> {
+    const { data, error } = await client.POST('/auth/sessions/users/{user_id}/revoke', {
+      params: { path: { user_id: userId } }, body,
+    })
+    if (error) raise(error, '/auth/sessions/users/{user_id}/revoke')
+    return data as never
   },
 }
 
@@ -1821,9 +2012,11 @@ export const notificationsApi = {
 }
 
 /** импорт как quality gate (change external-hr-events, Доработка 20.12): загрузка
- *  всегда создаёт черновик; применение — только готового черновика, с барьером;
- *  параметры применения (месяц, деактивация отсутствующих, force схем) — при apply */
-export type ImportApplyParams = { month?: string; deactivate_missing?: boolean; force?: boolean }
+ *  создаёт черновик (файл схем, совпадающий с активной версией, — нет: ответ
+ *  «менять нечего» без batch_id, приказ 22.12); применение — только готового
+ *  черновика, с барьером; параметры (месяц, деактивация отсутствующих) — при apply.
+ *  force удалён: дубль активной версии не заводится */
+export type ImportApplyParams = { month?: string; deactivate_missing?: boolean }
 
 export const importsApi = {
   /** пакеты — целиком, с фильтром по типу импорта и статусу (страница типа импорта:
@@ -1843,11 +2036,13 @@ export const importsApi = {
     if (error) raise(error, '/imports/{batch_id}')
     return data as ImportDraft
   },
-  /** загрузка файла: черновик создаётся всегда, когда файл разобран; неразобранный —
-   *  422 с причиной (пакета нет); replace_of — этим файлом заменяется черновик.
-   *  Форма ответа зависит от типа пакета (схемы матриц — дифф пар), открытый черновик
-   *  читается get(); обязательный ключ один — id созданного пакета */
-  async preview(importType: string, file: File, params: { month?: string; replace_of?: number } = {}): Promise<Record<string, unknown> & { batch_id: number }> {
+  /** загрузка файла: черновик создаётся, когда файл разобран и есть что менять;
+   *  неразобранный — 422 с причиной (пакета нет); replace_of — этим файлом
+   *  заменяется черновик. Исключение (приказ 22.12): файл схем, совпадающий с
+   *  активными версиями всех пар, — черновика нет, ответ {identical: true} без
+   *  batch_id. Форма ответа зависит от типа пакета (схемы — дифф пар), открытый
+   *  черновик читается get() */
+  async preview(importType: string, file: File, params: { month?: string; replace_of?: number } = {}): Promise<Record<string, unknown> & { batch_id?: number }> {
     const fd = new FormData()
     fd.append('file', file)
     const { data, error } = await client.POST('/imports/{import_type}/preview', {
@@ -1977,10 +2172,12 @@ export const positionsApi = {
     })
     if (error) raise(error, '/staff/positions/{position_id}')
   },
-  /** наши ставки (вилка + маппинг на АМТ); positionId — ставки должности в её карточке */
-  async companyBands(positionId?: number): Promise<CompanyBandOut[]> {
+  /** наши ставки (вилка + маппинг на АМТ); positionId — ставки должности в её карточке,
+   *  amtCode — ставки кода АМТ (карточка должности АМТ, фильтр на сервере — приказ 22.12) */
+  async companyBands(positionId?: number, amtCode?: string): Promise<CompanyBandOut[]> {
     const { data, error } = await client.GET('/staff/company-bands', {
-      params: { query: { ...(positionId ? { position_id: positionId } : {}) } },
+      params: { query: { ...(positionId ? { position_id: positionId } : {}),
+                        ...(amtCode ? { amt_code: amtCode } : {}) } },
     })
     if (error) raise(error, '/staff/company-bands')
     return data as CompanyBandOut[]
@@ -2074,11 +2271,12 @@ export const hrEventsApi = {
     if (error) raise(error, '/admin/hr-events/decisions')
     return data as HrDecision[]
   },
-  async decide(decisionId: number, action: 'apply' | 'skip'): Promise<HrDecision> {
+  async decide(decisionId: number, action: 'apply' | 'skip', reason = '', comment = ''): Promise<HrDecision> {
     const path = action === 'apply' ? '/admin/hr-events/decisions/{decision_id}/apply'
       : '/admin/hr-events/decisions/{decision_id}/skip'
     const { data, error } = await client.POST(path, {
       params: { path: { decision_id: decisionId } },
+      body: action === 'skip' ? { reason, comment } as never : undefined,
     })
     if (error) raise(error, path)
     return data as HrDecision
@@ -2144,8 +2342,11 @@ export type SessionSide = {
   return_comment?: string
   /** сторона «требует повторного подтверждения»: подтвердившего её исполнителя
    *  исключили из оценки, оценки сохранены (change competency-assessor-
-   *  reconfirmation) — только у стороны в работе */
-  reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null
+   *  reconfirmation) — только у стороны в работе; by_name/reason_text — кто и
+   *  почему снял подтверждение, словами и с датой (приказ 22.12) */
+  reconfirmation?: { employee_id: number; employee_name: string | null; at: string
+                     by_user_id?: number | null; by_name?: string | null
+                     reason_text?: string } | null
   responsibles?: ResponsibleRef[]
   /** действующий — первый в списке responsibles */
   acting_employee_id?: number | null
@@ -2215,6 +2416,22 @@ export type QuestionnaireRow = {
   goal: string; deadline: string; status: string
   sides: { role: 'self' | 'manager'; type_code: string | null; status: string
            covered: number; total: number; returned: boolean }[]
+}
+/** Событие ленты «История сессии» (приказ 22.12, order:21): кто, когда и что
+ *  сделал — единый формат бэка; actor null — система. */
+export type SessionHistoryEvent = {
+  at: string
+  type: 'session' | 'side' | 'mark' | 'comment' | 'responsible' | 'deadline'
+        | 'review' | 'approver'
+  actor: { id: number; name: string | null } | null
+  summary: string
+  entity: { kind: string; id: number; label: string }
+}
+/** Ответ ленты истории сессии: шапка сессии + события в порядке времени. */
+export type SessionHistory = {
+  session: { id: number; employee_id: number; employee_name: string | null
+             goal: string; status: string; deadline: string; launch_id: number | null }
+  events: SessionHistoryEvent[]
 }
 export type AssignmentDto = {
   id: number
@@ -2369,9 +2586,9 @@ export const assignmentsApi = {
     if (error) raise(error, '/assignments/{assignment_id}')
     return data as never
   },
-  async cancel(id: number): Promise<{ ok: boolean }> {
+  async cancel(id: number, reason: string, comment = ''): Promise<{ ok: boolean }> {
     const { data, error } = await client.POST('/assignments/{assignment_id}/cancel', {
-      params: { path: { assignment_id: id } },
+      params: { path: { assignment_id: id } }, body: { reason, comment },
     })
     if (error) raise(error, '/assignments/{assignment_id}/cancel')
     return data as never
@@ -2403,10 +2620,11 @@ export const adminAssignmentsApi = {
     if (error) raise(error, '/admin/assignments')
     return data as never
   },
-  /** sessions_cancelled — сессии ассесмента, отменённые вместе с последними открытыми заданиями */
-  async cancel(id: number): Promise<{ ok: boolean; sessions_cancelled: number[] }> {
+  /** sessions_cancelled — сессии ассесмента, отменённые вместе с последними
+   *  открытыми заданиями; причина обязательна (Ф6, пресет assignment-cancel-reason). */
+  async cancel(id: number, reason: string, comment = ''): Promise<{ ok: boolean; sessions_cancelled: number[] }> {
     const { data, error } = await client.POST('/admin/assignments/{assignment_id}/admin-cancel', {
-      params: { path: { assignment_id: id } },
+      params: { path: { assignment_id: id } }, body: { reason, comment },
     })
     if (error) raise(error, '/admin/assignments/{assignment_id}/admin-cancel')
     return data as never
@@ -2418,11 +2636,11 @@ export const adminAssignmentsApi = {
     if (error) raise(error, '/admin/assignments/{assignment_id}/remind')
     return data as never
   },
-  async bulk(action: 'cancel' | 'remind', ids: number[]): Promise<{
+  async bulk(action: 'cancel' | 'remind', ids: number[], reason = '', comment = ''): Promise<{
     ok: boolean; requested: number; applied: number; sessions_cancelled: number[]
   }> {
     const { data, error } = await client.POST('/admin/assignments/bulk', {
-      body: { action, ids } as never,
+      body: { action, ids, reason, comment } as never,
     })
     if (error) raise(error, '/admin/assignments/bulk')
     return data as never
@@ -2520,15 +2738,16 @@ export const reassessmentApi = {
     if (error) raise(error, '/admin/competency-reassessment/launches/{launch_id}')
     return data as never
   },
-  async cancelLaunch(id: number): Promise<{ ok: boolean; cancelled: number }> {
+  async cancelLaunch(id: number, reason: string, comment = ''): Promise<{ ok: boolean; cancelled: number }> {
     const { data, error } = await client.POST('/admin/launches/{launch_id}/cancel', {
-      params: { path: { launch_id: id } },
+      params: { path: { launch_id: id } }, body: { reason, comment },
     })
     if (error) raise(error, '/admin/launches/{launch_id}/cancel')
     return data as never
   },
-  /** side_closed — сторона после закрытия полна и зафиксирована системой */
-  async forceClose(body: { employee_id: number; matrix_id: number; assessor_kind: string }): Promise<{
+  /** side_closed — сторона после закрытия полна и зафиксирована системой;
+   *  причина обязательна (Ф6, пресет markup-force-close-reason). */
+  async forceClose(body: { employee_id: number; matrix_id: number; assessor_kind: string; reason: string; comment?: string }): Promise<{
     system_marks: number; assessed_on: string; closed_assignments: number[]
     side_closed: boolean; session_status: string
   }> {

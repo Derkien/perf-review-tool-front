@@ -325,28 +325,52 @@ describe('CompetencySchemasTab: предпросмотр/apply импорта и
     setAuth(['ROLE_U_COMPETENCY_MATRIX'])
   })
 
-  it('загрузка файла → модалка с диффом пар и предупреждением → apply с batch_id и force', async () => {
-    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
-    await settle()
-    // импорт живёт в общем блоке SchemaUpload (реестр и карточка — одна цепочка)
-    const upload = w.findComponent(SchemaUpload)
-    await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
-    await settle()
-    expect(competenciesApi.previewSchemaImport).toHaveBeenCalled()
-    // статусы пар из API: изменилось/новая/без изменений; счётчики диффа видны без раскрытия
-    expect(w.text()).toContain('изменилось')
-    expect(w.text()).toContain('новая')
-    expect(w.text()).toContain('без изменений — версия не поднимется')
-    expect(w.find('[data-testid="pair-diff-counts"]').text()).toBe('+1 −0 ~1')
-    expect(w.text()).toContain('роль не найдена среди сотрудников') // предупреждение в модалке
-    // unchanged-пара включает явный override администратора
-    await w.find('[data-testid="force-row"] input').setValue(true)
-    await w.find('[data-testid="apply-import"]').trigger('click')
-    await settle()
-    expect(competenciesApi.applySchemaImport).toHaveBeenCalledWith(77, true) // batch_id + force
-    expect(competenciesApi.schemas).toHaveBeenCalledTimes(2)           // реестр перечитан
-    expect(w.text()).toContain('черновик v3')
-  })
+  it('загрузка файла → модалка с диффом пар и предупреждением → apply с batch_id; флага force нет (приказ 22.12)',
+    async () => {
+      const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+      await settle()
+      // импорт живёт в общем блоке SchemaUpload (реестр и карточка — одна цепочка)
+      const upload = w.findComponent(SchemaUpload)
+      await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
+      await settle()
+      expect(competenciesApi.previewSchemaImport).toHaveBeenCalled()
+      // статусы пар из API: изменилось/новая/без изменений; счётчики диффа видны без раскрытия
+      expect(w.text()).toContain('изменилось')
+      expect(w.text()).toContain('новая')
+      expect(w.text()).toContain('без изменений — версия не поднимется')
+      expect(w.find('[data-testid="pair-diff-counts"]').text()).toBe('+1 −0 ~1')
+      expect(w.text()).toContain('роль не найдена среди сотрудников') // предупреждение в модалке
+      // флага force нет — дубль активной версии не заводится (приказ 22.12)
+      expect(w.find('[data-testid="force-row"]').exists()).toBe(false)
+      await w.find('[data-testid="apply-import"]').trigger('click')
+      await settle()
+      expect(competenciesApi.applySchemaImport).toHaveBeenCalledWith(77)
+      expect(competenciesApi.schemas).toHaveBeenCalledTimes(2)           // реестр перечитан
+      expect(w.text()).toContain('черновик v3')
+    })
+
+  it('файл, совпавший с активными версиями, — одно окно «менять нечего» вместо предпросмотра (приказ 22.12)',
+    async () => {
+      ;(competenciesApi.previewSchemaImport as any).mockResolvedValueOnce({
+        type: 'competency-schema', rows_total: 2, ready: true, identical: true, month: null,
+        preview: [], warnings: [], conflicts: [],
+        pairs: [{ type_code: 'hard', specialty: 'backend', items_count: 2, next_version: 2,
+          active: true, status: 'unchanged', active_version: 1, active_id: 3 }],
+      })
+      const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+      await settle()
+      const upload = w.findComponent(SchemaUpload)
+      await (upload.vm as any).onFileSelected(new File(['x'], 'schema.xlsx'))
+      await settle()
+      // то же окно, что у мастера импорта (К15 — без дублей окон): пары и «Закрыть»
+      expect(w.find('[data-testid="import-identical-dialog"]').exists()).toBe(true)
+      expect(w.find('[data-testid="import-identical-pairs"]').text()).toContain('backend')
+      expect(w.find('[data-testid="import-identical-close"]').exists()).toBe(true)
+      expect(w.find('[data-testid="upload-identical-notice"]').exists()).toBe(false)
+      // предпросмотр не открывался — apply неоткуда кликать
+      expect((upload.vm as any).previewVisible).toBe(false)
+      expect(competenciesApi.applySchemaImport).not.toHaveBeenCalled()
+    })
 
   it('фильтры предпросмотра (Т2): тип и статус — выбором, роль — поиск; снятие возвращает', async () => {
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
@@ -631,10 +655,12 @@ describe('AppLayout: группа «Компетенции» по пермише
     const w = mountLayout(['ROLE_R_DASHBOARD'])
     await settle()
     // «Матрицы компетенций» нет; подписи-зоны «Администрирование» без админ-прав
-    // тоже нет (Н7) — «Журнал ошибок» живёт в функциональной группе «Обзор»;
-    // «Анкеты ассесментов» и «Анкеты цикла» — руководителю с подчинёнными без права
+    // тоже нет (Н7); «Анкеты ассесментов» и «Анкеты цикла» — руководителю с
+    // подчинёнными без права; /notifications и /errors в меню нет (приказ 22.12)
     expect(w.text()).not.toContain('Матрицы компетенций')
-    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).toEqual(['Дашборд цикла', 'Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Анкеты цикла', 'Уведомления'])
+    expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
+      // группа «Помощь» (FAQ) видна всем вошедшим — без прав на матрицы остаётся
+      .toEqual(['Дашборд цикла', 'Оценки', 'Анкеты ассесментов', 'Анкеты цикла', 'FAQ'])
   })
 })
 

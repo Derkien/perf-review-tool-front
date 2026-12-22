@@ -92,6 +92,15 @@
         </template>
       </Column>
     </AppTable>
+
+    <!-- исключение пар из квалификации — с причиной (Ф6): пресет обязателен,
+         причина хранится в настройках рядом с исключённой парой -->
+    <ReasonDialog v-model:visible="excludeVisible" header="Исключить из квалификации"
+                  dict-code="coverage-exclude-reason" confirm-label="Исключить"
+                  test-id="coverage-exclude-reason-dialog" :busy="busyExclude"
+                  @confirm="confirmExclude">
+      <p class="muted small" style="margin:0; white-space:pre-line">{{ excludeWhat }}</p>
+    </ReasonDialog>
   </div>
 </template>
 
@@ -100,6 +109,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import AppTable from './AppTable.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import MultiSelect from 'primevue/multiselect'
@@ -228,17 +238,32 @@ async function confirmPairs(header: string, actionLabel: string): Promise<boolea
   return ok !== null
 }
 
-async function excludeOne(r: SchemasCoverageRow & { key: string }) {
-  const ok = await confirmDialog.ask({
-    header: 'Исключить из квалификации?',
-    message: `Кого: ${r.type_code}: ${r.specialty}. Пара перестанет требоваться `
-      + 'в заданиях разметки; схема и история сохранятся.',
-    okLabel: 'Исключить', danger: true,
-  })
-  if (ok === null) return
-  await competenciesApi.coverageExclude([r.key])
-  toast.add({ severity: 'success', summary: 'Исключено из квалификации', life: 4000 })
-  await load()
+/** исключение — с причиной (Ф6): одно окно на одиночную и массовую; возврат —
+ *  обычный confirm (восстановление, причина не нужна) */
+const excludeVisible = ref(false)
+const busyExclude = ref(false)
+const excludePairs = ref<string[]>([])
+const excludeWhat = computed(() => {
+  const rows = selectedRows.value.filter((r) => excludePairs.value.includes(r.key))
+  const list = rows.slice(0, 5).map((r) => `${r.type_code}: ${r.specialty}`).join(', ')
+  return `Кого: ${list}${rows.length > 5 ? ` … (всего ${rows.length})` : ''}.`
+    + ' Пары перестанут требоваться в заданиях разметки; схемы и история сохранятся.'
+})
+
+function excludeOne(r: SchemasCoverageRow & { key: string }) {
+  excludePairs.value = [r.key]
+  excludeVisible.value = true
+}
+
+async function confirmExclude({ reason, comment }: { reason: string; comment: string }) {
+  busyExclude.value = true
+  try {
+    await competenciesApi.coverageExclude(excludePairs.value, reason, comment)
+    excludeVisible.value = false
+    toast.add({ severity: 'success', summary: 'Исключено из квалификации', life: 4000 })
+    if (excludePairs.value.length > 1) clearSelection()
+    await load()
+  } finally { busyExclude.value = false }
 }
 async function includeOne(r: SchemasCoverageRow & { key: string }) {
   const ok = await confirmDialog.ask({
@@ -264,12 +289,10 @@ async function exportOne(key: string) {
 }
 
 async function excludeSelected() {
-  if (!(await confirmPairs('Исключить из квалификации?', 'Кого'))) return
-  await competenciesApi.coverageExclude(
-    selectedRows.value.filter((r) => !r.excluded).map((r) => r.key))
-  toast.add({ severity: 'success', summary: 'Исключено из квалификации', life: 4000 })
-  clearSelection()
-  await load()
+  const rows = selectedRows.value.filter((r) => !r.excluded)
+  if (!rows.length) return
+  excludePairs.value = rows.map((r) => r.key)
+  excludeVisible.value = true
 }
 
 async function includeSelected() {

@@ -1,20 +1,18 @@
 <template>
   <!-- Preflight-отчёт ассесментов (change 5): старт сбора ачивок (mode="start",
        карточка цикла) и до-джойн (mode="dojoin", тоже карточка — Н10: управление
-       циклом из карточки, дашборд только смотрит) — один диалог. Решение по
-       каждому участнику: «Зачесть» / «Запустить» / «Не включать» / «Оповестить»,
-       админу — «Закрыть хвост». Старт — одним переходом с картой решений;
-       до-джойн — по строке в начатый цикл -->
-  <Dialog :visible="visible" modal header="Ассесменты перед стартом ревью"
+       циклом из карточки, дашборд только смотрит) — один диалог. Решения по
+       каждому участнику предлагает сервер — только те, что можно сделать в его
+       состоянии (allowed_decisions), под каждым — что произойдёт; недопустимые
+       не показываются вовсе (приказ 22.12, order:35). Старт — одним переходом
+       с картой решений; до-джойн — по строке в идущий цикл (с подготовки) -->
+  <Dialog :visible="visible" modal header="Ассесменты участников"
           :style="{ width: 'min(1060px, 96vw)' }" data-testid="preflight-dialog"
           @update:visible="$emit('update:visible', $event)">
     <p class="muted small" style="margin-top:0">
-      По каждому участнику — находки (хвосты, свежие результаты, дубли) и ваше
-      решение. «Зачесть» — свежий результат используется без переоценки;
-      «Запустить» — сессия с целью «перф-ревью»; «Не включать» — сотрудник не
-      входит в стартный состав (остаётся в отчёте с пометкой «отложен» —
-      до-джойном возвращается решением «Зачесть» или «Запустить»);
-      «Оповестить» — уведомление о хвосте.
+      По каждому участнику — находки (открытые сессии, свежие результаты, дубли)
+      и решения, которые можно сделать прямо сейчас: под каждым — что произойдёт.
+      Решения, которые противоречат состоянию сотрудника, не предлагаются.
     </p>
     <!-- содержимое грузится запросом (01-TESTING §«Диалог»): лоадер, пока отчёт
          идёт, при отказе — состояние с «Повторить»; никак не «Нет данных» молча.
@@ -44,8 +42,8 @@
         <template #body="{ data: r }">
           <b>{{ r.name }}</b>
           <span v-if="r.grade" class="muted small"> · {{ r.grade }}</span>
-          <Tag v-if="r.deferred" value="отложен" severity="secondary" class="deferred-tag"
-               v-tooltip.top="'«Не включать сейчас»: вне состава цикла; решение до-джойном возвращает его в цикл'" />
+          <Tag v-if="r.deferred" value="не включён" severity="secondary" class="deferred-tag"
+               v-tooltip.top="'Решение «Не включать»: вне состава цикла; решения «Зачесть», «Включить в цикл» или «Запустить» возвращают его'" />
         </template>
       </Column>
       <Column header="Находки" style="min-width: 340px">
@@ -80,23 +78,34 @@
           <Tag v-for="f in r.fresh_sessions" :key="f.session_id"
                :value="`свежая: ${f.goal} (${f.closed_at})`" severity="success"
                v-tooltip.top="freshTip(f)" />
-          <span v-if="r.min_period_blocked || r.no_assessor_types?.length"
-                class="muted small" data-testid="launch-blocked-reason">
-            запуск недоступен: {{ launchBlockReason(r) }}
-          </span>
-          <span v-if="!r.open_sessions.length && !r.fresh_sessions.length
-                       && !r.min_period_blocked && !r.no_assessor_types?.length"
+          <span v-if="!r.open_sessions.length && !r.fresh_sessions.length"
                 class="muted small">ассесментов нет</span>
         </template>
       </Column>
-      <Column header="Решение">
+      <Column header="Решение" style="min-width: 300px">
         <template #body="{ data: r }">
-          <SelectButton v-model="decisions[r.employee_id]"
-                        :options="decisionOptions(r)" option-label="label"
-                        option-value="value" size="small"
-                        :data-testid="`preflight-decision-${r.employee_id}`" />
-          <Button v-if="mode === 'dojoin'" icon="pi pi-user-plus" text rounded size="small"
-                  severity="success" aria-label="Применить решение"
+          <!-- только решения, возможные в состоянии сотрудника (сервер);
+               у каждого — одна строка «что произойдёт» (order:35) -->
+          <div class="decision-list" :data-testid="`preflight-decision-${r.employee_id}`">
+            <template v-for="d in r.allowed_decisions" :key="d.decision">
+              <label class="decision-row" :for="`pd-${r.employee_id}-${d.decision}`">
+                <RadioButton v-model="decisions[r.employee_id]" :value="d.decision"
+                             :input-id="`pd-${r.employee_id}-${d.decision}`"
+                             :data-testid="`preflight-option-${r.employee_id}-${d.decision}`" />
+                <span class="decision-label">
+                  {{ DECISION_LABELS[d.decision] || d.decision }}
+                  <span v-if="d.decision === r.suggested" class="muted small">— предложено</span>
+                </span>
+              </label>
+              <div class="decision-effect muted small"
+                   :data-testid="`preflight-effect-${r.employee_id}-${d.decision}`">
+                {{ d.effect }}
+              </div>
+            </template>
+          </div>
+          <Button v-if="mode === 'dojoin'" icon="pi pi-user-plus" label="Применить" text rounded
+                  size="small" severity="success" class="apply-btn"
+                  aria-label="Применить решение"
                   v-tooltip.top="'До-джойн: применить решение сотруднику и включить его в цикл'"
                   :data-testid="`preflight-apply-${r.employee_id}`"
                   :loading="busy && applyTarget === r.employee_id"
@@ -126,19 +135,28 @@ import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import SelectButton from 'primevue/selectbutton'
+import RadioButton from 'primevue/radiobutton'
 import Tag from 'primevue/tag'
+import { useToast } from 'primevue/usetoast'
 import { reviewsApi } from '../api/endpoints'
 import { CYCLE_STAGE_NAMES } from '../domain/cycle'
 import { roleLabel } from '../domain/roles'
-import { useAuth } from '../stores/auth'
-import { useToast } from 'primevue/usetoast'
 
 type PreflightRow = Awaited<ReturnType<typeof reviewsApi.competencyPreflight>>['rows'][number]
 
+/** русские имена решений — те же слова, что в строках «что произойдёт» */
+const DECISION_LABELS: Record<string, string> = {
+  accept: 'Зачесть',
+  run: 'Запустить',
+  adopt: 'Включить в цикл',
+  exclude: 'Не включать',
+  notify: 'Оповестить',
+  force_close: 'Закрыть хвост',
+}
+
 const props = defineProps<{
   cycleId: number
-  /** start — переход стадии картой решений; dojoin — применение по строке в начатый цикл */
+  /** start — переход стадии картой решений; dojoin — применение по строке в идущий цикл */
   mode: 'start' | 'dojoin'
   /** имя перехода для mode="start" (preflight сопровождает только start_self_review) */
   transitionName?: string
@@ -148,7 +166,6 @@ const emit = defineEmits<{ (e: 'update:visible', v: boolean): void; (e: 'started
                            (e: 'applied'): void }>()
 
 const toast = useToast()
-const auth = useAuth()
 
 const rows = ref<PreflightRow[]>([])
 const decisions = ref<Record<number, string>>({})
@@ -165,31 +182,6 @@ const filteredRows = computed(() => {
   return s ? rows.value.filter((r) => r.name.toLowerCase().includes(s)) : rows.value
 })
 
-function decisionOptions(r: PreflightRow) {
-  const opts = [
-    { label: 'Зачесть', value: 'accept' },
-    { label: 'Не включать', value: 'exclude' },
-    { label: 'Оповестить', value: 'notify' },
-  ]
-  // «Запустить» недоступен при открытой сессии (гейт: одна открытая на
-  // сотрудника — сначала force_close), при неистёкшем мин-периоде и когда по
-  // типу нет исполнителя оценки (гейт покрытия — 422): ответственный не назначен,
-  // не может оценивать или это сам сотрудник
-  if (!r.open_sessions.length && !r.min_period_blocked && !r.no_assessor_types?.length) {
-    opts.splice(1, 0, { label: 'Запустить', value: 'run' })
-  }
-  if (auth.me?.role === 'admin') opts.push({ label: 'Закрыть хвост', value: 'force_close' })
-  return opts
-}
-
-/** почему «Запустить» нет в решениях строки — те же гейты, что на бэке */
-function launchBlockReason(r: PreflightRow): string {
-  return [
-    r.min_period_blocked ? 'не истёк минимальный период между запусками' : '',
-    r.no_assessor_types?.length
-      ? `нет исполнителя оценки по типу: ${r.no_assessor_types.join(', ')}` : '',
-  ].filter(Boolean).join('; ')
-}
 /** свежий результат: чем подтверждена полнота сторон */
 function freshTip(f: PreflightRow['fresh_sessions'][number]): string {
   const side = (name: string, s?: { covered: number; total: number }) =>
@@ -214,8 +206,9 @@ async function loadReport() {
     rows.value = report.rows
     decisions.value = Object.fromEntries(report.rows.map((r) => {
       const kept = prev[r.employee_id]
+      const allowed = (r.allowed_decisions ?? []).some((d) => d.decision === kept)
       return [r.employee_id,
-        props.mode === 'dojoin' && kept && decisionOptions(r).some((o) => o.value === kept) ? kept : r.suggested]
+        props.mode === 'dojoin' && kept && allowed ? kept : r.suggested]
     }))
   } catch {
     reportFailed.value = true // причину тостит глобальный канал (raise)
@@ -230,7 +223,7 @@ watch(() => props.visible, (v) => {
   void loadReport()
 })
 
-/** до-джойн: решение применяется одному в начатый цикл, отчёт перечитывается */
+/** до-джойн: решение применяется одному в идущий цикл, отчёт перечитывается */
 async function applyDoJoin(r: PreflightRow) {
   const decision = decisions.value[r.employee_id]
   if (!decision) return
@@ -239,7 +232,7 @@ async function applyDoJoin(r: PreflightRow) {
   try {
     await reviewsApi.preflightApply(props.cycleId, r.employee_id, decision)
     toast.add({ severity: 'success',
-                summary: `Решение применено (${decision})`, life: 4000 })
+                summary: `Решение применено: ${DECISION_LABELS[decision] || decision}`, life: 4000 })
     // по применённой строке — новое предложение отчёта
     delete decisions.value[r.employee_id]
     await loadReport()  // отчёт обновился (сессия создана/участник включён)
@@ -276,4 +269,9 @@ async function applyStart() {
 .stale-version { display: block; font-weight: 600; }
 .deferred-tag { margin-left: 6px; }
 .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.decision-list { display: flex; flex-direction: column; gap: 6px; }
+.decision-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.decision-label { font-weight: 600; }
+.decision-effect { line-height: 1.35; margin: -2px 0 2px 26px; }
+.apply-btn { margin-top: 6px; align-self: flex-start; }
 </style>

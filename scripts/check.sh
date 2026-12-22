@@ -12,7 +12,14 @@ git diff --exit-code src/api/types.ts \
 echo "== vue-tsc =="
 node_modules/.bin/vue-tsc --noEmit
 
-# e2e/ вне tsconfig (нужен @types/node): спека с синтаксической ошибкой доходила
+# типы e2e: каталог вне основного tsconfig (process/fs/path — dev-зависимость @types/node);
+# без пакета ступень не пропускается — ошибка типов ловится здесь, а не на живом прогоне
+test -d node_modules/@types/node || {
+  echo "НЕТ @types/node — поставь в perf-review-tool-front: npm install --save-dev @types/node@24.19.5"; exit 1; }
+echo "== e2e: типы =="
+node_modules/.bin/tsc -p tsconfig.e2e.json
+
+# спека с синтаксической ошибкой доходила
 # до коммита и падала только на живом прогоне. Список тестов загружает каждый файл
 echo "== e2e: спеки загружаются =="
 node_modules/.bin/playwright test --list > /dev/null

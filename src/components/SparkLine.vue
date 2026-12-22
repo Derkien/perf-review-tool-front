@@ -3,7 +3,11 @@
     <div class="spark-labels muted">
       <span>{{ points[0]?.label }}</span><span>{{ points[points.length-1]?.label }}</span>
     </div>
-    <svg :width="width" :height="height" :viewBox="`0 0 ${width} ${height}`">
+    <!-- ширина 100% контейнера (приказ 22.12: график не выходит за границы блока):
+         width prop — логическая ширина viewBox, точки считает она же; без инлайн
+         px-ширины у svg нет своего min-content — блок не разъезжается -->
+    <svg :viewBox="`0 0 ${width} ${height}`" preserveAspectRatio="none"
+         :style="{ width: '100%', height: `${height}px` }">
       <!-- цвет — через style: значением бывает токен темы (атрибут SVG var() не понимает) -->
       <polyline :points="polyline" fill="none" :style="{ stroke: color }" stroke-width="2" />
       <circle v-for="(p, i) in pts" :key="i" :cx="p.x" :cy="p.y" r="2.5" :style="{ fill: color }">

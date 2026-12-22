@@ -172,14 +172,11 @@
             {{ impactNote }}
           </Message>
 
-          <!-- схема компетенций: force — настройка самой ступени обзора (отдельной
-               ступени настроек у схем нет — Н.4: черновик открывается сразу с обзором) -->
+          <!-- схема компетенций: отдельной ступени настроек у схем нет — Н.4 (черновик
+               открывается сразу с обзором); настраивать нечего (приказ 22.12: черновик-
+               дубль активной версии не заводится, «Создать версии и для пар, которые
+               не изменились» с флагом удалён вместе с механизмом force) -->
           <template v-if="schemaChanges">
-            <div class="setting">
-              <Checkbox v-model="schemaForce" binary input-id="schema-force" :disabled="!isDraft"
-                        data-testid="schema-force" />
-              <label for="schema-force">Создать версии и для пар, которые не изменились</label>
-            </div>
             <AppTable :value="filteredSchemaRows" :rows="20" row-key="key" table-testid="schema-changes-table"
                       empty-text="Пар с таким фильтром нет">
               <template #filters>
@@ -208,8 +205,8 @@
                 <template #body="{ data: r }">
                   <span v-if="r.kind === 'create'">создастся черновик схемы — активная не меняется, публикация в
                     «Матрицах компетенций»</span>
-                  <span v-else-if="r.kind === 'unchanged'">активная версия совпадает с файлом — версия не поднимется<span
-                    v-if="schemaForce">, с флагом поднимется</span></span>
+                  <span v-else-if="r.kind === 'unchanged'">совпадает с активной версией — менять нечего, версии не
+                    будет</span>
                   <details v-else>
                     <summary class="muted small" data-testid="schema-diff-summary">
                       {{ r.added }} добавится · {{ r.removed }} снимется · {{ r.changedCount }} изменится
@@ -801,9 +798,11 @@ const impactNote = computed<string>(() => {
       return 'История прошлого ревью: создастся или дополнится цикл истории — селф-ревью, '
         + 'оценки руководителей, решения и история зарплат сотрудников.'
     case 'competency-schema':
-      return 'Применение создаст черновые версии схем: новые пары (тип, роль) и пары, чья активная '
-        + 'версия отличается от файла. Неизменившиеся пары получат версию только с флагом. '
-        + 'Активные схемы не меняются — публикация в разделе «Матрицы компетенций».'
+      return 'Применение создаст черновые версии только там, где файл отличается от активной '
+        + 'версии пары (тип, роль): новую пару — создаст с нуля, изменившуюся — новой версией. '
+        + 'Пары, где файл совпадает с активной версией, не изменятся вовсе — лишних версий не '
+        + 'появится. Активные схемы останутся прежними: черновики публикуются кнопкой в разделе '
+        + '«Матрицы компетенций» — до публикации ничего не поменяется.'
     case 'competency':
       return 'По файлу создадутся черновые версии схем матриц (soft и hard). Активные схемы не '
         + 'изменятся — публикация в разделе «Матрицы компетенций».'
@@ -875,16 +874,6 @@ const schemaKindOptions = computed<string[]>(() =>
 const filteredSchemaRows = computed(() => schemaRows.value
   .filter((r) => r.kind === schemaType.value
     && (!schemaKind.value || r.type_code === schemaKind.value)))
-
-/** force — настройка ступени обзора (сохранение на пакете — сразу при переключении) */
-const schemaForce = computed({
-  get: () => Boolean(props.draft.settings?.force),
-  set: (v: boolean) => {
-    void importsApi.saveSettings(props.draft.id, { force: v }, true)
-      .then((updated) => emit('changed', updated))
-      .catch(() => { /* отказ (пакет стал неготовым) показал глобальный канал */ })
-  },
-})
 
 // --- 3б. Обзор справочника АМТ: части справочника — создаётся или обновится ---
 const dictChanges = computed<DictionaryChanges | null>(() => {
@@ -1218,15 +1207,11 @@ async function apply() {
   } else {
     const auto = hrEvents.value.flatMap((e) => e.effects).filter((x) => x.status === 'auto').length
     const sc = schemaChanges.value
-    const forced = sc && schemaForce.value ? sc.unchanged.length : 0
     const ok = await confirmDialog.ask({
       header: `Применить пакет — ${importTypeLabel(d.type)}?`,
       message: `Строки пакета: ${rowsTally(d, 'будет применено')}.`
         + (d.type === 'staff' ? ` Создать сотрудников: ${created}, изменить: ${updated}.` : '')
-        + (sc
-          ? ` Пары схем: создать версии ${sc.create.length + forced}, изменить ${sc.update.length}`
-            + (forced ? ` (и у неизменившихся: ${forced})` : '') + '.'
-          : '')
+        + (sc ? ` Пары схем: создать версии ${sc.create.length}, изменить ${sc.update.length}.` : '')
         + (unitHeads.value?.set.length ? ` Руководителями подразделений станут: ${unitHeads.value.set.length}.` : '')
         + (unitHeads.value?.clears_manual.length
           ? ` Назначения у нас снимутся: ${unitHeads.value.clears_manual.length}.` : '')
@@ -1258,9 +1243,12 @@ async function apply() {
 .wizard-head .spacer { flex: 1; }
 /* перечень диффа пары схем внутри ячейки таблицы обзора */
 .diff-list { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); font-size: 0.82rem; }
-/* текст ступени не прижат к границе панели (ui-rules-guard «Блоки с текстом —
-   с внутренними отступами»): минимум 12 px до края */
-.wizard :deep(.p-steppanel-content) { padding: var(--sp-3) var(--sp-4); }
+/* текст ступени не прижат к границе серой панели (К2, приказ 22.12: «прижаты… без
+   отступов» — третий раз): горизонтальный Stepper рендерит контент прямо в .p-steppanel,
+   элемента .p-steppanel-content в DOM нет, прежнее правило по нему было no-op; паддинг
+   темы стоит на .p-steppanels СНАРУЖИ панели — обнуляю его, панель несёт отступы сама */
+.wizard :deep(.p-steppanels) { padding: 0; }
+.wizard :deep(.p-steppanel) { padding: var(--sp-3) var(--sp-4); }
 .step-lead { margin: 0 0 var(--sp-2); }
 .step-note { margin: var(--sp-2) 0 0; }
 .step-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-3); }

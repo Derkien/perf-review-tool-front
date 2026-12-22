@@ -18,7 +18,11 @@
                   v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId"
                   data-testid="calibration-ai-export" @click="exportAi" />
           <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов"
-                      data-testid="calibration-ai-import" @select="importAi" />
+                      data-testid="calibration-ai-import" @select="importAi">
+            <!-- родная подпись выбранного файла («No file chosen») не показывается —
+                 как в FileControls -->
+            <template #filelabel><span /></template>
+          </FileUpload>
         </template>
       </div>
     </div>
@@ -61,6 +65,7 @@
         <FilterChips v-model="dateChips" :options="dateChipOptions" :multiple="false"
                      aria-label="Быстрый фильтр по дате" testid="calibration-date-chip" />
       </template>
+
 
       <Column field="title" header="Калибровка" sortable style="min-width: 220px">
         <template #body="{ data: r }">
@@ -302,7 +307,9 @@ async function createDraft() {
   }
 }
 
-/** удаление черновика — с подтверждением (Ф4); запущенный сервер не отдаёт (409) */
+/** удаление черновика — обычное подтверждение (Ф4), без причины: черновик
+ *  внешнего эффекта не имеет, во всех мастерах удаляется одинаково — один путь;
+ *  запущенный сервер не отдаёт (409) */
 async function removeDraft(r: CalibListRow) {
   const ok = await confirmDialog.ask({
     header: `Удалить черновик #${r.id}?`,

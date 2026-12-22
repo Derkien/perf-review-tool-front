@@ -1,7 +1,14 @@
 import { SECTION_LABELS, adminSectionOf } from './adminMenu'
 import { sectionForPath } from './routeTitles'
+import { visibleGroups } from './mainMenu'
 
 export type Crumb = { label: string; to?: string }
+
+/** адреса пунктов полного меню: крошка-ссылка ведёт только на них (Н6/G14). Разделы
+ *  вне меню — /my-review (Н9), /notifications и /errors (приказ 22.12, order:9–11:
+ *  «вот эти два слева в меню не надо»; страницы — по колокольчику, счётчику ошибок
+ *  и адресу) — крошкой называются, но без ссылки */
+const MENU_ADDRESSES = new Set(visibleGroups(() => true).flatMap((g) => g.items.map((i) => i.to)))
 
 /**
  * Стартовая страница пользователя (дашборд или «Оценки») — адрес первой крошки
@@ -34,8 +41,9 @@ export function trailFor(path: string, home: string, pageLabel: string | null): 
   const section = sectionForPath(path)
   if (!section) return [root]
   // страница пакета импорта (/imports/<тип>/<id>) — как страница сущности: «Perf Review ›
-  // Импорт данных › <пакет>» (change ui-rules-guard): «Раздел» крошки — всегда пункт
-  // меню, всё глубже — подпись страницы без ссылки
-  const trail: Crumb[] = [root, { label: section.title, to: section.base }]
+  // Импорт данных › <пакет>» (change ui-rules-guard): «Раздел» крошки — пункт меню,
+  // всё глубже — подпись страницы без ссылки
+  const trail: Crumb[] = [root, { label: section.title,
+    to: MENU_ADDRESSES.has(section.base) ? section.base : undefined }]
   return path.length > section.base.length ? [...trail, { label: pageLabel ?? 'Карточка' }] : trail
 }

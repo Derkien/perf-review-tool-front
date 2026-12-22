@@ -127,6 +127,15 @@
             v-tooltip.top="'Отменить запуски: открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
             @click="cancelLaunches(selectedLaunches)" />
   </MassActionBar>
+
+  <!-- отмена запуска — с причиной (Ф6): пресет + комментарий, сервер хранит
+       в журнале запуска; «что будет» — числа открытых заданий и сотрудников -->
+  <ReasonDialog v-model:visible="cancelVisible" header="Отменить запуск"
+                dict-code="reassessment-cancel-reason" confirm-label="Отменить запуск"
+                test-id="launch-cancel-reason-dialog" :busy="busy"
+                @confirm="confirmCancelLaunch">
+    <p class="muted small" style="margin:0; white-space:pre-line">{{ cancelWhat }}</p>
+  </ReasonDialog>
 </template>
 
 <script setup lang="ts">
@@ -138,6 +147,7 @@ import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
+import ReasonDialog from './ReasonDialog.vue'
 import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -269,35 +279,40 @@ async function deleteDraft(l: LaunchRow) {
   }
 }
 
-/** отмена запусков — каскад по правилу машины состояний, по одному запуску тем же
- *  эндпоинтом, что кнопка карточки: открытые задания отменяются, сессии без открытых
- *  заданий переходят в «отменена», запуск получает статус «отменён»; выполненные
- *  задания и оценки сохраняются, возврата в работу нет */
-async function cancelLaunches(rows: LaunchRow[]) {
-  if (!rows.length) return
+/** отмена запусков — с причиной (Ф6): одно окно на одиночную и массовую отмену;
+ *  каскад по правилу машины состояний: открытые задания отменяются, сессии без
+ *  открытых заданий переходят в «отменена», выполненное сохраняется */
+const cancelVisible = ref(false)
+const cancelRows = ref<LaunchRow[]>([])
+const cancelWhat = computed(() => {
+  const rows = cancelRows.value
   const tasksOpen = rows.reduce((s, r) => s + r.counts.tasks_open, 0)
   const employees = rows.reduce((s, r) => s + r.counts.employees, 0)
-  const ok = await confirmDialog.ask({
-    header: rows.length === 1 ? `Отменить запуск #${rows[0]?.id}?` : 'Отменить запуски?',
-    message: `Что: ${rows.length === 1 ? `запуск #${rows[0]?.id}` : `запуски #${rows.map((r) => r.id).join(', #')}`}`
-      + ' — открытые задания отменяются, сессии без открытых заданий переходят в «отменена»'
-      + `\nСколько: ${tasksOpen} ${plural(tasksOpen, 'открытое задание', 'открытых задания', 'открытых заданий')}, сотрудников в запусках — ${employees}`
-      + '\nВыполненные задания и оценки сохранятся. Запуски получат статус «отменён».'
-      + '\nВернуть запуски в работу нельзя.',
-    okLabel: 'Отменить запуск', danger: true,
-  })
-  if (ok === null) return
+  return `Что: ${rows.length === 1 ? `запуск #${rows[0]?.id}` : `запуски #${rows.map((r) => r.id).join(', #')}`}`
+    + `\nСколько: ${tasksOpen} ${plural(tasksOpen, 'открытое задание', 'открытых задания', 'открытых заданий')}, сотрудников в запусках — ${employees}`
+    + '\nВыполненные задания и оценки сохранятся. Вернуть запуски в работу нельзя.'
+})
+
+function cancelLaunches(rows: LaunchRow[]) {
+  if (!rows.length) return
+  cancelRows.value = rows
+  cancelVisible.value = true
+}
+
+async function confirmCancelLaunch({ reason, comment }: { reason: string; comment: string }) {
+  const rows = cancelRows.value
   busy.value = true
   let done = 0
   let cancelled = 0
   try {
     for (const l of rows) {
-      cancelled += (await reassessmentApi.cancelLaunch(l.id)).cancelled
+      cancelled += (await reassessmentApi.cancelLaunch(l.id, reason, comment)).cancelled
       done += 1
     }
   } catch { /* raise уже показал ошибку; список ниже перечитывается — часть запусков могла отмениться */ }
   finally {
     busy.value = false
+    cancelVisible.value = false
     clearSelection()
     await load()
   }

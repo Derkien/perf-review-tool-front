@@ -64,6 +64,7 @@ export interface paths {
         /**
          * Bulk Assignments
          * @description Массовые действия по выбранным заданиям: применимы только к открытым.
+         *     Отмена — одним запросом (Т7) с одной причиной на массу (Ф6).
          */
         post: operations["bulk_assignments_api_v1_admin_assignments_bulk_post"];
         delete?: never;
@@ -81,7 +82,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Admin Cancel */
+        /**
+         * Admin Cancel
+         * @description Админ-отмена задания — с причиной (Ф6): пресет assignment-cancel-reason.
+         */
         post: operations["admin_cancel_api_v1_admin_assignments__assignment_id__admin_cancel_post"];
         delete?: never;
         options?: never;
@@ -214,7 +218,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Force Close */
+        /**
+         * Force Close
+         * @description Принудительное закрытие разметки — с причиной (Ф6): пресет
+         *     markup-force-close-reason, причина в end_comment сессии и журнале.
+         */
         post: operations["force_close_api_v1_admin_competency_reassessment_force_close_post"];
         delete?: never;
         options?: never;
@@ -675,9 +683,10 @@ export interface paths {
         /**
          * Competency Preflight
          * @description Preflight-отчёт по ассесментам участников цикла (change 5): хвосты по
-         *     старым версиям, свежие пары, дубли заданий — с предложениями решений.
-         *     Побочных эффектов нет; карту применяет POST transition (start_self_review)
-         *     или /preflight/apply (до-джойн).
+         *     старым версиям, свежие пары, дубли заданий — allowed_decisions по состоянию
+         *     каждого участника (недопустимые решения не предлагаются). Побочных эффектов
+         *     нет; карту применяет POST transition (start_self_review) или /preflight/apply
+         *     (до-джойн).
          */
         get: operations["competency_preflight_api_v1_admin_cycles__cycle_id__competency_preflight_get"];
         put?: never;
@@ -699,9 +708,10 @@ export interface paths {
         put?: never;
         /**
          * Competency Preflight Apply
-         * @description До-джойн: применить решение preflight одному сотруднику в начатый цикл
-         *     (run — сессия цель review + включение, accept — включение, force_close —
-         *     админ: закрыть хвост + запустить, exclude — не включать).
+         * @description До-джойн: применить решение preflight одному сотруднику в идущий цикл
+         *     (run — сессия цель review + включение, adopt — открытая сессия станет
+         *     сессией цикла, accept — включение, force_close — админ: закрыть хвост +
+         *     запустить, exclude — не включать; невозможное в состоянии решение — 422).
          */
         post: operations["competency_preflight_apply_api_v1_admin_cycles__cycle_id__competency_preflight_apply_post"];
         delete?: never;
@@ -828,7 +838,8 @@ export interface paths {
         put?: never;
         /**
          * Skip Decision
-         * @description Пропустить ждущее решение: ничего не меняется, в аудите — кто пропустил.
+         * @description Пропустить ждущее решение — с причиной (Ф6): пресет hr-decision-skip-reason,
+         *     причина — в журнале перехода; в аудите — кто пропустил и почему.
          */
         post: operations["skip_decision_api_v1_admin_hr_events_decisions__decision_id__skip_post"];
         delete?: never;
@@ -950,7 +961,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel Launch */
+        /**
+         * Cancel Launch
+         * @description Отмена запуска — с причиной (Ф6): пресет reassessment-cancel-reason,
+         *     сервер сверяет (422), журнал запуска хранит reason_code/reason_text.
+         */
         post: operations["cancel_launch_api_v1_admin_launches__launch_id__cancel_post"];
         delete?: never;
         options?: never;
@@ -1079,6 +1094,50 @@ export interface paths {
          *     число активных пользователей.
          */
         get: operations["permissions_catalog_api_v1_admin_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Roles Overview
+         * @description Список ролей для вкладки «Роли» (change access-role-cards): состав роли считает
+         *     тот же источник, что матрицу прав и /auth/me — effective_codes по матрице
+         *     role_permissions; пересечения — реестр правил app.auth.permissions.
+         */
+        get: operations["roles_overview_api_v1_admin_roles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/roles/{role_code}/composition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Role Composition
+         * @description Карточка роли (change access-role-cards, order:54): что собралось под ролью —
+         *     права из effective_codes (тот же расчёт, что у матрицы прав и /auth/me),
+         *     пересечения из реестра правил.
+         */
+        get: operations["role_composition_api_v1_admin_roles__role_code__composition_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1325,7 +1384,8 @@ export interface paths {
         put?: never;
         /**
          * Cancel Assignment
-         * @description Отмена задания — только оператор с правом; исполнитель своё задание не отменяет.
+         * @description Отмена задания — только оператор с правом; исполнитель своё задание не
+         *     отменяет. Причина — пресет справочника (Ф6), сервер сверяет (422).
          */
         post: operations["cancel_assignment_api_v1_assignments__assignment_id__cancel_post"];
         delete?: never;
@@ -1384,6 +1444,92 @@ export interface paths {
         get: operations["me_api_v1_auth_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/my-rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Rights
+         * @description Сводка собственных прав (change access-role-cards, order:54): роли с описаниями
+         *     и каталог своих пермишенов словами. Любому вошедшему — но только свои права (Ф2):
+         *     коды — Principal (тот же resolve_permissions, что у /auth/me), человекочитаемый
+         *     текст — общий каталог PERMISSIONS, пересечения — реестр правил.
+         */
+        get: operations["my_rights_api_v1_auth_my_rights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sessions
+         * @description Реестр сессий: страница, сортировка, фильтры по колонкам (Т2). IP и
+         *     User-Agent показываются только здесь, в логи не пишутся.
+         */
+        get: operations["list_sessions_api_v1_auth_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/users/{user_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke User Sessions
+         * @description «Завершить все сессии пользователя» (order:70): все действующие сессии цели.
+         *     Текущая сессия вызывавшего не гасится (бриф п.4) — админ одним нажатием не
+         *     выкидывает сам себя; запрос один на все сессии (Т7).
+         */
+        post: operations["revoke_user_sessions_api_v1_auth_sessions_users__user_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sessions/{session_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Session
+         * @description «Завершить сессию» одной строки: следующий запрос с её токеном — 401.
+         */
+        post: operations["revoke_session_api_v1_auth_sessions__session_id__revoke_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1475,7 +1621,11 @@ export interface paths {
         get: operations["get_draft_api_v1_calibration_drafts__draft_id__get"];
         put?: never;
         post?: never;
-        /** Delete Draft */
+        /**
+         * Delete Draft
+         * @description Удалить черновик — обычное подтверждение, без причины (один путь со
+         *     всеми мастерами); запись остаётся в журнале переходов.
+         */
         delete: operations["delete_draft_api_v1_calibration_drafts__draft_id__delete"];
         options?: never;
         head?: never;
@@ -1485,6 +1635,28 @@ export interface paths {
          *     открывается на подтверждённом этапе; возврат назад — явным действием).
          */
         patch: operations["patch_draft_api_v1_calibration_drafts__draft_id__patch"];
+        trace?: never;
+    };
+    "/calibration/drafts/{draft_id}/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Draft Employees Page
+         * @description Состав черновика страницами с сервера (долг 2, tasks 5.2): строки
+         *     «сотрудник × бакет», фильтры и сортировка — параметрами запроса; facets —
+         *     числа плашек бакетов под остальными фильтрами (Т9).
+         */
+        get: operations["draft_employees_page_api_v1_calibration_drafts__draft_id__employees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/calibration/drafts/{draft_id}/launch": {
@@ -1534,8 +1706,10 @@ export interface paths {
         /**
          * Participants Catalog
          * @description Кто может быть участником калибровки: активные учётные записи —
-         *     {user_id, full_name}, по имени. Право раньше списка (Ф2): мастер не ходит
-         *     за справочником под чужими правами; без почт и ролей — минимум для выбора.
+         *     {user_id, full_name}, по имени (ФИО сотрудника по почте учётки — тем же
+         *     резолвером, что ведущий и голосующие в карточке). Право раньше списка (Ф2):
+         *     мастер не ходит за справочником под чужими правами; без почт и ролей —
+         *     минимум для выбора.
          */
         get: operations["participants_catalog_api_v1_calibration_participants_catalog_get"];
         put?: never;
@@ -1575,7 +1749,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Session Detail */
+        /**
+         * Session Detail
+         * @description Карточка сессии. Очередь — серверной пагинацией (долг 2, tasks 5.2):
+         *     page/page_size + фильтры (q, my_vote, unfixed) и сортировка — параметрами
+         *     запроса; items_total — число пунктов под фильтрами. Без page_size — все
+         *     пункты (прежние клиенты).
+         */
         get: operations["session_detail_api_v1_calibration_sessions__session_id__get"];
         put?: never;
         post?: never;
@@ -1611,7 +1791,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel Session */
+        /**
+         * Cancel Session
+         * @description Отменить сессию — с причиной (пресет + комментарий): 422 без неё.
+         */
         post: operations["cancel_session_api_v1_calibration_sessions__session_id__cancel_post"];
         delete?: never;
         options?: never;
@@ -1630,7 +1813,9 @@ export interface paths {
         put?: never;
         /**
          * Close Session
-         * @description «Завершить» (тот же переход complete, что и последней фиксацией).
+         * @description «Завершить» (тот же переход complete, что и последней фиксацией) —
+         *     с причиной (пресет справочника + комментарий, ReasonDialog): 422 без неё,
+         *     гард состояния — раньше (старые клиенты видят 409 как было).
          */
         post: operations["close_session_api_v1_calibration_sessions__session_id__close_post"];
         delete?: never;
@@ -1948,8 +2133,8 @@ export interface paths {
         post?: never;
         /**
          * Assessment Session Delete
-         * @description Soft delete сессии ассесмента (скрыть отметки). hard=True — окончательное
-         *     удаление (по праву ROLE_D_COMPETENCY_SESSION).
+         * @description Soft delete сессии ассесмента (скрыть отметки) — с причиной (Ф6).
+         *     hard=True — окончательное удаление (по праву ROLE_D_COMPETENCY_SESSION).
          */
         delete: operations["assessment_session_delete_api_v1_competencies_assessment_sessions__session_id__delete"];
         options?: never;
@@ -2039,6 +2224,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/competencies/assessment-sessions/{session_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessment Session History
+         * @description Лента всех событий сессии (приказ 22.12, order:21): переходы статуса сессии
+         *     и сторон, отметки (кто какой уровень проставил и каким он был), комментарии
+         *     этапов, ответственные и разрешения, продления дедлайна, разбор — в едином
+         *     формате {at, type, actor, summary, entity}. Доступ — администратор и
+         *     управляющий сессией: право управления матрицами (Ф2 — по каталогу прав).
+         */
+        get: operations["assessment_session_history_api_v1_competencies_assessment_sessions__session_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/competencies/assessment-sessions/{session_id}/permission": {
         parameters: {
             query?: never;
@@ -2072,8 +2281,10 @@ export interface paths {
         put?: never;
         /**
          * Revoke Session Permission
-         * @description Отмена разрешения: исполнитель теряет возможность действовать по стороне,
-         *     сторона снова «под угрозой срыва»; исполнитель уведомлён; аудит.
+         * @description Отмена разрешения — с причиной (Ф6): пресет side-permission-revoke-reason
+         *     в записи разрешения рядом с revoked_by_user_id; исполнитель теряет возможность
+         *     действовать по стороне, сторона снова «под угрозой срыва»; исполнитель
+         *     уведомлён; аудит.
          */
         post: operations["revoke_session_permission_api_v1_competencies_assessment_sessions__session_id__permission_revoke_post"];
         delete?: never;
@@ -2407,8 +2618,9 @@ export interface paths {
         put?: never;
         /**
          * Coverage Exclude
-         * @description Исключить пары из квалификации (задания разметки их не требуют); модалка
-         *     подтверждения — на вызывающей стороне.
+         * @description Исключить пары из квалификации (задания разметки их не требуют) —
+         *     с причиной (Ф6): пресет coverage-exclude-reason и комментарий хранятся
+         *     в настройках рядом с исключённой парой.
          */
         post: operations["coverage_exclude_api_v1_competencies_schemas_coverage_exclude_post"];
         delete?: never;
@@ -3222,7 +3434,8 @@ export interface paths {
          *     «Как заполнять» и «Справочники» — допустимые значения из системы на момент
          *     скачивания (мастер импорта, доработка 20.12). filled=1 — тот же файл, строки
          *     заполнены текущей кадровой книгой (шаблон с данными, приказ 21.12): в книге
-         *     оклад и премия — это выгрузка кадров, нужно ещё право экспорта.
+         *     оклад и премия — это выгрузка кадров, нужно ещё право экспорта, и тот же срез
+         *     пересечения ролей, что у /exports/staff (change access-role-cards).
          */
         get: operations["staff_template_api_v1_imports_staff_template_get"];
         put?: never;
@@ -3809,6 +4022,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reviews/peer-base": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Peer Base
+         * @description Базовый набор пиров сотрудника: свой — по умолчанию; чужой — по тому же
+         *     праву, что правка пиров руководителем.
+         */
+        get: operations["peer_base_api_v1_reviews_peer_base_get"];
+        /** Save Peer Base */
+        put: operations["save_peer_base_api_v1_reviews_peer_base_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reviews/peer-candidates": {
         parameters: {
             query?: never;
@@ -3816,7 +4051,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Peer Candidates */
+        /**
+         * Peer Candidates
+         * @description Кандидаты в пиры: список один и тот же для цикла и для базы (order:102),
+         *     поэтому cycle_id необязателен — без него это кандидаты для базы.
+         */
         get: operations["peer_candidates_api_v1_reviews_peer_candidates_get"];
         put?: never;
         post?: never;
@@ -3850,7 +4089,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Peer Selection
+         * @description Выбор пиров по циклу на чтение — тот же формат, что база: «Моё ревью»
+         *     показывает выбранных пиров у отправленной анкеты (долг 6).
+         */
+        get: operations["peer_selection_api_v1_reviews_peer_selections_get"];
         /** Save Peer Selection */
         put: operations["save_peer_selection_api_v1_reviews_peer_selections_put"];
         post?: never;
@@ -3927,8 +4171,9 @@ export interface paths {
         put?: never;
         /**
          * Send Self Reviews
-         * @description Отправить принятые анкеты на оценки: без пиров — строка blocked с причиной
-         *     (HTTP 200), не принятые — 422. Право — как у существующей отправки заданий.
+         * @description Дослать принятые анкеты на оценки после перехода start_peer_review
+         *     (сама рассылка — переходом, order:80): до него — 409; без пиров — строка
+         *     blocked с причиной (HTTP 200), не принятые — 422.
          */
         post: operations["send_self_reviews_api_v1_reviews_self_reviews_send_post"];
         delete?: never;
@@ -4011,8 +4256,9 @@ export interface paths {
         put?: never;
         /**
          * Reopen Self Review
-         * @description Отменить принятие (accepted → submitted): причина обязательна, только
-         *     держатель ROLE_U_SELF_REVIEW_ACCEPT.
+         * @description Отменить принятие (accepted → submitted): причина — пресет справочника
+         *     self-review-reopen-reason (422 без него), только держатель
+         *     ROLE_U_SELF_REVIEW_ACCEPT.
          */
         post: operations["reopen_self_review_api_v1_reviews_self_reviews__self_review_id__reopen_post"];
         delete?: never;
@@ -4212,7 +4458,9 @@ export interface paths {
         /**
          * Company Bands
          * @description Наши ставки (вилка + маппинг на АМТ) — зарплатные данные: только по
-         *     деньгам-правам. position_id — ставки должности (карточка должности).
+         *     деньгам-правам. position_id — ставки должности (карточка должности);
+         *     amt_code — ставки с маппингом на код АМТ (карточка должности АМТ, фильтр
+         *     на сервере — приказ 22.12, карточке не нужна вся книга ставок).
          */
         get: operations["company_bands_api_v1_staff_company_bands_get"];
         put?: never;
@@ -4657,6 +4905,19 @@ export interface components {
             /** Employee Ids */
             employee_ids: number[];
         };
+        /** AssignmentCancelIn */
+        AssignmentCancelIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** Body_ai_import_api_v1_calibration_ai_import_post */
         Body_ai_import_api_v1_calibration_ai_import_post: {
             /** File */
@@ -4696,8 +4957,18 @@ export interface components {
         BulkAssignmentsIn: {
             /** Action */
             action: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             /** Ids */
             ids: number[];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** BulkReadIn */
         BulkReadIn: {
@@ -4822,6 +5093,36 @@ export interface components {
             title: string;
             /** Zone */
             zone: string;
+        };
+        /**
+         * CalibrationDraftEmployeeRowOut
+         * @description Строка состава черновика: сотрудник в своём бакете (дубль в двух бакетах —
+         *     две строки, валидные до правки).
+         */
+        CalibrationDraftEmployeeRowOut: {
+            /** Bucket Key */
+            bucket_key: string;
+            /** Bucket Title */
+            bucket_title: string;
+            /** Employee Id */
+            employee_id: number;
+            /** Grade */
+            grade: string;
+            /** Name */
+            name: string;
+            /** Zone */
+            zone: string;
+        };
+        /** CalibrationDraftEmployeesOut */
+        CalibrationDraftEmployeesOut: {
+            /** Facets */
+            facets: {
+                [key: string]: number;
+            };
+            /** Items */
+            items: components["schemas"]["CalibrationDraftEmployeeRowOut"][];
+            /** Total */
+            total: number;
         };
         /** CalibrationDraftLaunchOut */
         CalibrationDraftLaunchOut: {
@@ -5027,6 +5328,17 @@ export interface components {
             /** Rationale */
             rationale: string;
         };
+        /**
+         * CalibrationPackAssessmentOut
+         * @description Сессия ассесмента сотрудника — цель перехода из калибровки
+         *     (`/staff/<id>/comp?session=<id>`); null — сессий нет, ссылку не показываем.
+         */
+        CalibrationPackAssessmentOut: {
+            /** Id */
+            id: number;
+            /** Status */
+            status: string;
+        };
         /** CalibrationPackEfficiencyOut */
         CalibrationPackEfficiencyOut: {
             /** Month */
@@ -5059,6 +5371,7 @@ export interface components {
             assessed_type_codes: string[];
             /** Assessed Type Ids */
             assessed_type_ids: number[];
+            assessment_session?: components["schemas"]["CalibrationPackAssessmentOut"] | null;
             /** Competency Radar */
             competency_radar: {
                 [key: string]: unknown;
@@ -5125,6 +5438,23 @@ export interface components {
             total: number;
             /** Viewed */
             viewed: number;
+        };
+        /**
+         * CalibrationReasonIn
+         * @description Причина отмены/завершения (приказ 22.12: «если отмена, то почему»):
+         *     пресет из справочника причин (ReasonDialog) + комментарий — оба в журнал.
+         */
+        CalibrationReasonIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** CalibrationResultFixOut */
         CalibrationResultFixOut: {
@@ -5277,6 +5607,11 @@ export interface components {
             id: number;
             /** Items */
             items: components["schemas"]["CalibrationItemOut"][];
+            /**
+             * Items Total
+             * @default 0
+             */
+            items_total: number;
             /** Participants */
             participants: components["schemas"]["CalibrationParticipantOut"][];
             /** Scheduled At */
@@ -5528,6 +5863,21 @@ export interface components {
         CompareIn: {
             /** Session Ids */
             session_ids: number[];
+        };
+        /** CoverageExcludeIn */
+        CoverageExcludeIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Pairs */
+            pairs: string[];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** CoveragePairs */
         CoveragePairs: {
@@ -5799,6 +6149,28 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /**
+         * EditApproveIn
+         * @description Подтверждение/отклонение запроса правки: отклонение — с причиной (Ф6,
+         *     пресет edit-request-reject-reason), комментарий необязателен.
+         */
+        EditApproveIn: {
+            /**
+             * Approve
+             * @default true
+             */
+            approve: boolean;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** EmployeeCardOut */
         EmployeeCardOut: {
             /**
@@ -5981,10 +6353,20 @@ export interface components {
         ForceCloseIn: {
             /** Assessor Kind */
             assessor_kind: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             /** Employee Id */
             employee_id: number;
             /** Matrix Id */
             matrix_id: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -6180,6 +6562,19 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** IntersectionOut */
+        IntersectionOut: {
+            /** Applies To */
+            applies_to: string;
+            /** Key */
+            key: string;
+            /** Restriction */
+            restriction: string;
+            /** Trigger Roles */
+            trigger_roles: string[];
+            /** With Any Other */
+            with_any_other: boolean;
+        };
         /** ItemIn */
         ItemIn: {
             /**
@@ -6273,7 +6668,7 @@ export interface components {
              */
             add_ids: number[];
             /** Cycle Id */
-            cycle_id: number;
+            cycle_id?: number | null;
             /**
              * Remove Ids
              * @default []
@@ -6350,6 +6745,17 @@ export interface components {
              */
             roles: string[];
         };
+        /** MyRightsOut */
+        MyRightsOut: {
+            /** Intersections */
+            intersections: components["schemas"]["IntersectionOut"][];
+            /** Is Superuser */
+            is_superuser: boolean;
+            /** Permissions */
+            permissions: components["schemas"]["RightDef"][];
+            /** Roles */
+            roles: components["schemas"]["RoleDef"][];
+        };
         /** NominationIn */
         NominationIn: {
             /** Employee Id */
@@ -6366,10 +6772,15 @@ export interface components {
         /** NominationPatch */
         NominationPatch: {
             /**
-             * Decision Comment
+             * Comment
              * @default
              */
-            decision_comment: string;
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
             /** Status */
             status: string;
         };
@@ -6448,13 +6859,37 @@ export interface components {
         };
         /** ParticipantsIn */
         ParticipantsIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             /** Employee Ids */
             employee_ids: number[];
             /**
-             * Note
+             * Reason
              * @default
              */
-            note: string;
+            reason: string;
+        };
+        /** PeerBaseIn */
+        PeerBaseIn: {
+            /** Selected Peer Ids */
+            selected_peer_ids: number[];
+        };
+        /** PeerEntryOut */
+        PeerEntryOut: {
+            /** Id */
+            id: number;
+            /** Locked */
+            locked: boolean;
+            /** Name */
+            name: string;
+        };
+        /** PeerMergedOut */
+        PeerMergedOut: {
+            /** Final */
+            final: components["schemas"]["PeerEntryOut"][];
         };
         /** PeerReviewIn */
         PeerReviewIn: {
@@ -6475,8 +6910,23 @@ export interface components {
             /** Peer Ids */
             peer_ids: number[];
         };
+        /** PeerSetOut */
+        PeerSetOut: {
+            /** Employee Id */
+            employee_id: number;
+            /** Manager Added Ids */
+            manager_added_ids: number[];
+            merged: components["schemas"]["PeerMergedOut"];
+            /** Selected Peer Ids */
+            selected_peer_ids: number[];
+        };
         /** PermissionIn */
         PermissionIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             /**
              * Reason
              * @default
@@ -6549,6 +6999,23 @@ export interface components {
             decision: string;
             /** Employee Id */
             employee_id: number;
+        };
+        /**
+         * ReasonIn
+         * @description Единая форма причины прерывания (Ф6): reason — пресет справочника
+         *     причин действия (сервер сверяет, 422 иначе), комментарий — до 500.
+         */
+        ReasonIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** ReassessmentLaunchIn */
         ReassessmentLaunchIn: {
@@ -6632,6 +7099,19 @@ export interface components {
              */
             resolution: "confirmed" | "corrected";
         };
+        /** RevokeIn */
+        RevokeIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** RevoteIn */
         RevoteIn: {
             /** Comment */
@@ -6640,6 +7120,30 @@ export interface components {
             item_id: number;
             /** Letter */
             letter: string;
+        };
+        /** RightDef */
+        RightDef: {
+            /** Code */
+            code: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Group */
+            group: string;
+            /** Title */
+            title: string;
+        };
+        /** RoleDef */
+        RoleDef: {
+            /** Code */
+            code: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
         };
         /** SalaryChangeIn */
         SalaryChangeIn: {
@@ -6684,6 +7188,23 @@ export interface components {
              */
             submit: boolean;
         };
+        /**
+         * SelfReviewReopenIn
+         * @description Отмена принятия (Ф6): reason — пресет self-review-reopen-reason,
+         *     комментарий необязателен.
+         */
+        SelfReviewReopenIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** SelfReviewReturnIn */
         SelfReviewReturnIn: {
             /** Comment */
@@ -6700,6 +7221,22 @@ export interface components {
         SendSelfReviewsIn: {
             /** Ids */
             ids: number[];
+        };
+        /**
+         * SessionDeleteIn
+         * @description Причина скрытия/удаления сессии (Ф6): пресет session-delete-reason.
+         */
+        SessionDeleteIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** SessionFilterIn */
         SessionFilterIn: {
@@ -6755,6 +7292,23 @@ export interface components {
             role: string;
             /** Type Code */
             type_code?: string | null;
+        };
+        /**
+         * SkipReasonIn
+         * @description Единая форма причины (Ф6): пресет справочника hr-decision-skip-reason +
+         *     необязательный комментарий.
+         */
+        SkipReasonIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** StateMachineOut */
         StateMachineOut: {
@@ -6843,10 +7397,14 @@ export interface components {
         };
         /** TransitionIn */
         TransitionIn: {
+            /** Comment */
+            comment?: string | null;
             /** Preflight Decisions */
             preflight_decisions?: {
                 [key: string]: unknown;
             }[] | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** TransitionOut */
         TransitionOut: {
@@ -7148,7 +7706,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8413,7 +8975,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkipReasonIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8577,7 +9143,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8762,6 +9332,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    roles_overview_api_v1_admin_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    role_composition_api_v1_admin_roles__role_code__composition_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9114,7 +9735,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentCancelIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9205,6 +9830,133 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    my_rights_api_v1_auth_my_rights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyRightsOut"];
+                };
+            };
+        };
+    };
+    list_sessions_api_v1_auth_sessions_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                device?: string | null;
+                q?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_user_sessions_api_v1_auth_sessions_users__user_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_session_api_v1_auth_sessions__session_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9440,6 +10192,47 @@ export interface operations {
             };
         };
     };
+    draft_employees_page_api_v1_calibration_drafts__draft_id__employees_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                bucket?: string | null;
+                zone?: string | null;
+                grade?: string | null;
+                emp_ids?: string | null;
+                page?: number;
+                page_size?: number;
+                sort_by?: string | null;
+                sort_order?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                draft_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationDraftEmployeesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     launch_draft_api_v1_calibration_drafts__draft_id__launch_post: {
         parameters: {
             query?: never;
@@ -9563,7 +10356,15 @@ export interface operations {
     };
     session_detail_api_v1_calibration_sessions__session_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                page_size?: number;
+                q?: string | null;
+                my_vote?: string | null;
+                unfixed?: boolean;
+                sort_by?: string | null;
+                sort_order?: string;
+            };
             header?: never;
             path: {
                 session_id: number;
@@ -9632,7 +10433,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CalibrationReasonIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9663,7 +10468,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CalibrationReasonIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10213,7 +11022,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SessionDeleteIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -10346,6 +11159,37 @@ export interface operations {
                 "application/json": components["schemas"]["SideRef"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assessment_session_history_api_v1_competencies_assessment_sessions__session_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -10906,7 +11750,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CoveragePairs"];
+                "application/json": components["schemas"]["CoverageExcludeIn"];
             };
         };
         responses: {
@@ -12894,7 +13738,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TransitionIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -13345,10 +14193,76 @@ export interface operations {
             };
         };
     };
+    peer_base_api_v1_reviews_peer_base_get: {
+        parameters: {
+            query?: {
+                employee_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_peer_base_api_v1_reviews_peer_base_put: {
+        parameters: {
+            query?: {
+                employee_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeerBaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerSetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     peer_candidates_api_v1_reviews_peer_candidates_get: {
         parameters: {
-            query: {
-                cycle_id: number;
+            query?: {
+                cycle_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -13398,6 +14312,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    peer_selection_api_v1_reviews_peer_selections_get: {
+        parameters: {
+            query: {
+                employee_id: number;
+                cycle_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerSetOut"];
                 };
             };
             /** @description Validation Error */
@@ -13697,7 +14643,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SelfReviewReturnIn"];
+                "application/json": components["schemas"]["SelfReviewReopenIn"];
             };
         };
         responses: {
@@ -13789,17 +14735,18 @@ export interface operations {
     };
     approve_self_edit_api_v1_reviews_self__self_review_id__approve_edit_post: {
         parameters: {
-            query?: {
-                approve?: boolean;
-                comment?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 self_review_id: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditApproveIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -13984,6 +14931,7 @@ export interface operations {
         parameters: {
             query?: {
                 position_id?: number | null;
+                amt_code?: string | null;
             };
             header?: never;
             path?: never;

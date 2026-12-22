@@ -11,6 +11,23 @@ export const USERS = {
   lineManager: { email: 'loginov_p_a@itgri.ru', role: 'line-manager' },
 }
 
+/** Пресеты причин для подготовки мира и уборки (Ф6: прерывание — только с причиной;
+ *  значения — из справочников REASON_DICTIONARIES, api/app/dictionaries/seed.py). */
+export const REASON = {
+  assignmentCancel: 'Задание создано по ошибке',
+  sessionDelete: 'Тестовые данные',
+  launchCancel: 'Запуск создан по ошибке',
+  forceClose: 'Истёк срок разметки',
+} as const
+
+/** Выбор причины в окне ReasonDialog (Ф6): клик по селекту пресета `reason-preset`,
+ *  затем option с текстом пресета. Окно открывает действие вызывающего; confirm
+ *  неактивен без выбора. Действия-обёртки — в e2e/pages (конвенции POM). */
+export async function pickReasonPreset(page: Page, preset: string) {
+  await page.getByTestId('reason-preset').click()
+  await page.getByRole('option', { name: preset, exact: true }).click()
+}
+
 type StaffPreview = { batch_id: number; hr_events: { events: unknown[]; pending: number } | null }
 
 /** Штатный импорт кадровой книги через API (файл из e2e/fixtures); ответ предпросмотра.
@@ -181,17 +198,34 @@ export async function resetFreshSessions(r: APIRequestContext, auth: { Authoriza
   const windowStart = Date.now() - 35 * 86_400_000
   for (const s of await sessions(r, auth, employeeId)) {
     if (s.closed_at && new Date(s.closed_at).getTime() < windowStart) continue
-    const del = await r.delete(`/api/v1/competencies/assessment-sessions/${s.id}`,
-      { headers: auth, params: { hard: true } })
-    if (del.status() !== 200) throw new Error(`hard-delete сессии ${s.id} (${s.status}): HTTP ${del.status()}`)
+    hardDeleteSession(r, auth, s.id)
   }
   // и отменить его открытые задания по ассесментам прошлых прогонов — иначе висят
   // сиротами в хабе (сессии удалены); реестр отфильтрован по объекту
   const ids = (await allAssignments(r, auth, { subject_id: employeeId }))
     .filter((a) => ['pending', 'notified'].includes(a.status)
       && (a.kind.startsWith('competency-') || a.kind === 'assessment-approval')).map((a) => a.id)
-  if (ids.length) {
-    await r.post('/api/v1/admin/assignments/bulk', { headers: auth, data: { action: 'cancel', ids } })
+  if (ids.length) await cancelAssignments(r, auth, ids)
+}
+
+/** Окончательное удаление сессии (право ROLE_D_COMPETENCY_SESSION) — с причиной. */
+export async function hardDeleteSession(r: APIRequestContext, auth: { Authorization: string },
+                                        sessionId: number): Promise<void> {
+  const del = await r.delete(`/api/v1/competencies/assessment-sessions/${sessionId}`,
+    { headers: auth, params: { hard: true }, data: { reason: REASON.sessionDelete } })
+  if (del.status() !== 200) {
+    throw new Error(`hard-delete сессии ${sessionId}: HTTP ${del.status()} ${await del.text()}`)
+  }
+}
+
+/** Массовая отмена открытых заданий — одна причина на массу (Т7, Ф6). */
+export async function cancelAssignments(r: APIRequestContext, auth: { Authorization: string },
+                                        ids: number[]): Promise<void> {
+  if (!ids.length) return
+  const res = await r.post('/api/v1/admin/assignments/bulk', { headers: auth,
+    data: { action: 'cancel', ids, reason: REASON.assignmentCancel } })
+  if (res.status() !== 200) {
+    throw new Error(`отмена заданий [${ids.join(', ')}]: HTTP ${res.status()} ${await res.text()}`)
   }
 }
 
@@ -346,4 +380,48 @@ export async function setRoleAdmin(r: APIRequestContext, auth: { Authorization: 
 export async function notifications(r: APIRequestContext, who: Who) {
   const resp = await r.get('/api/v1/notifications/mine?limit=100', { headers: await userAuth(r, who) })
   return (await resp.json()) as { items: { event: string; body: string; url: string }[] }
+}
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
+/** Предпросмотр файла схемы через API. Файл, совпадающий с активными версиями всех своих
+ *  пар, черновик импорта не создаёт — ответ без batch_id (приказ 22.12: «файл уже совпадает
+ *  с той версией, которая есть»). */
+export async function schemaPreview(r: APIRequestContext, auth: Auth, file: string):
+    Promise<{ identical: boolean; batch_id: number | null }> {
+  const preview = await r.post('/api/v1/imports/competency-schema/preview', {
+    headers: auth,
+    multipart: { file: { name: file.split('/').pop()!, mimeType: XLSX, buffer: readFileSync(file) } },
+  })
+  expect(preview.status(), await preview.text()).toBe(200)
+  const body = (await preview.json()) as { identical?: boolean; batch_id?: number }
+  return { identical: body.identical === true, batch_id: body.batch_id ?? null }
+}
+
+export type SchemaPair = { type_code: string; specialty: string }
+export type SchemaVersion = { id: number; version: number; status: string; is_visible: boolean }
+
+/** версии пары (тип, роль) из реестра схем */
+export async function schemaVersions(r: APIRequestContext, auth: Auth, pair: SchemaPair):
+    Promise<SchemaVersion[]> {
+  const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth })).json()) as
+    { groups: (SchemaPair & { versions: SchemaVersion[] })[] }).groups
+  return groups.find((g) => g.type_code === pair.type_code && g.specialty === pair.specialty)?.versions ?? []
+}
+
+/** Файл схемы → черновик пары через API (предпросмотр + apply). Файлы перебираются по порядку:
+ *  совпавший с активной версией (или не затронувший пару) пропускается — сценарии повторяемы
+ *  на одном стеке без пересева. Ни один не дал черновика — null: тест падает на ассерте,
+ *  а не пропускается. */
+export async function importSchemaDraft(r: APIRequestContext, auth: Auth, files: string[],
+                                        pair: SchemaPair): Promise<SchemaVersion | null> {
+  for (const file of files) {
+    const { identical, batch_id } = await schemaPreview(r, auth, file)
+    if (identical || batch_id === null) continue
+    const applied = await r.post(`/api/v1/imports/${batch_id}/apply`, { headers: auth })
+    expect(applied.status(), await applied.text()).toBe(200)
+    const draft = (await schemaVersions(r, auth, pair)).find((v) => v.status === 'draft')
+    if (draft) return draft
+  }
+  return null
 }

@@ -208,9 +208,17 @@ test.describe('Исполнитель по разрешению админист
     await revoke.root.waitFor()
     await expect(revoke.root).toContainText('Отменить разрешение')
     await shot(page, '09-revoke-dialog')
-    const revoking = permissionResponse(page, sessionId, true)
+    // «Отменить разрешение» диалога решения лишь открывает окно причины (Ф6):
+    // пресет side-permission-revoke-reason обязателен, запрос уходит из него
     await revoke.confirm.click()
-    expect((await revoking).status()).toBe(200)
+    await revoke.revokeReasonDialog.waitFor()
+    const revoking = permissionResponse(page, sessionId, true)
+    await revoke.pickRevokeReason('Оценщик вернулся к работе')
+    await revoke.confirmRevoke()
+    const revokeResp = await revoking
+    expect(revokeResp.status()).toBe(200)
+    expect((revokeResp.request()).postDataJSON() as { reason: string },
+      'запрос отзыва несёт выбранный пресет (Ф6)').toMatchObject({ reason: 'Оценщик вернулся к работе' })
     await expect(card.atRiskTag).toBeVisible()
     await expect(card.decisionBlock).toBeVisible()
     await expect(card.permissionMark('soft')).toHaveCount(0)

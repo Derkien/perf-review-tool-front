@@ -1,6 +1,7 @@
 <template>
-  <!-- Ссылка «Переходы» у сущности (D20): одна на все карточки — проверяет право чтения
-       журнала (без права ссылки нет) и открывает окно переходов, не страницу -->
+  <!-- Ссылка «История» у сущности (Н12, приказ 22.12 order:89): одна на все карточки —
+       проверяет право чтения журнала (без права ссылки нет) и открывает окно переходов,
+       не страницу; у сессии ассесмента вместо неё — страница-агрегат истории -->
   <button v-if="auth.can('ROLE_R_AUDIT')" type="button" class="ulink" :class="{ small }"
           :data-testid="testid" @click="openTransitions(to)">{{ label }}</button>
 </template>
@@ -14,7 +15,7 @@ withDefaults(defineProps<{
   label?: string
   small?: boolean
   testid?: string
-}>(), { label: 'Переходы →', small: false, testid: 'entity-transitions-link' })
+}>(), { label: 'История →', small: false, testid: 'entity-transitions-link' })
 
 const auth = useAuth()
 const { open: openTransitions } = useEntityTransitions()

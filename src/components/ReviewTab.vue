@@ -149,7 +149,6 @@ import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import RadarChart from './RadarChart.vue'
 import { competenciesApi, reviewsApi } from '../api/endpoints'
 import type { Cycle, CycleResult, PublicSettings } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { stageLabel } from '../domain/cycle'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
@@ -195,8 +194,8 @@ async function openResult(cycleId: number) {
   if (selectedCycle.value == null) return
   try {
     result.value = await reviewsApi.result(cycleId, props.employeeId)
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось открыть результат', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   }
 }
 
@@ -214,8 +213,8 @@ async function requestEdit() {
     toast.add({ severity: 'success', summary: 'Запрос отправлен руководителю', life: 4000 })
     editRequestComment.value = ''
     await openResult(selectedCycle.value!)
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   } finally { busy.value = false }
 }
 

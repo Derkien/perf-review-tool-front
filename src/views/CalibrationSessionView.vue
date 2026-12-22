@@ -26,10 +26,10 @@
           <Button v-if="session.status === 'finalizing'" icon="pi pi-check"
                   label="Завершить" severity="success" size="small"
                   v-tooltip.top="'Завершить можно, когда все финалы зафиксированы'"
-                  data-testid="calibration-close" @click="closeSession" />
+                  data-testid="calibration-close" @click="closeDlg = true" />
           <Button v-if="session.status !== 'closed' && session.status !== 'cancelled'"
                   icon="pi pi-ban" label="Отменить" severity="danger" size="small" outlined
-                  data-testid="calibration-cancel" @click="cancelSession" />
+                  data-testid="calibration-cancel" @click="cancelDlg = true" />
           <Select v-model="newHost" :options="participantOptions" option-label="name"
                   option-value="user_id" placeholder="Передать ведущему" size="small"
                   data-testid="calibration-transfer-host" @change="transferHost" />
@@ -97,74 +97,78 @@
               </AppTable>
             </template>
 
+            <!-- master-detail (редизайн по приказу 22.12 «упаковывай всё»): слева
+                 узкая очередь без горизонтальной ловушки, справа — пакет с табами
+                 по сотруднику; навигация «← →» сверху. Референс — Outlook:
+                 список сообщений + область чтения с вкладками. -->
             <template v-else>
-              <div class="grid">
-                <div>
-                  <AppTable :value="queueRows" size="small" row-key="item_id"
-                            table-testid="calibration-queue" striped-rows
-                            empty-text="В сессии нет сотрудников">
-                    <template #filters>
-                      <span class="f-search">
-                        <i class="pi pi-search" />
-                        <InputText v-model="fEmployee" placeholder="Поиск: сотрудник" size="small"
-                                   class="w100" data-testid="calibration-queue-q" />
-                      </span>
-                      <!-- перечислимое A–E — выбором (Т2/Ф3): мой голос по пункту -->
-                      <Select v-model="fMyVote" :options="myVoteOptions" option-label="label"
-                              option-value="value" placeholder="Мой голос" size="small" show-clear
-                              class="f-field" data-testid="calibration-queue-my-vote" />
-                    </template>
-                    <template #quick>
-                      <!-- «Итоги»: незафиксированные — плашкой с числом (Т9) -->
-                      <FilterChips v-model="queueChips" :options="queueChipOptions" multiple
-                                   aria-label="Быстрые фильтры очереди"
-                                   testid="calibration-queue-chip" />
-                    </template>
-                    <Column field="employee" header="Сотрудник" sortable style="min-width: 180px">
-                      <template #body="{ data: it }">
-                        <RouterLink :to="`/staff/${it.employee_id}`" class="ulink">{{ it.employee }}</RouterLink>
-                      </template>
-                    </Column>
-                    <Column field="grade" header="Грейд" sortable style="width: 110px" />
-                    <Column field="my_vote" header="Мой голос" sortable style="width: 110px">
-                      <template #body="{ data: it }">
-                        <b v-if="it.my_vote" :style="{ color: letterColor(it.my_vote) }">{{ it.my_vote }}</b>
-                        <span v-else class="muted">—</span>
-                      </template>
-                    </Column>
-                    <Column field="status" header="Статус" sortable style="width: 150px">
-                      <template #body="{ data: it }">
-                        <Tag :value="CALIB_ITEM_STATUS_LABELS[it.status] || it.status"
-                             :severity="ITEM_SEVERITY[it.status] || 'secondary'"
-                             :data-testid="`calibration-item-status-${it.item_id}`" />
-                      </template>
-                    </Column>
-                    <Column field="votes_count" header="Голосов" sortable style="width: 90px" />
-                    <!-- B4: после вскрытия item.votes приходит всем участникам —
-                         имена и буквы прямо в очереди; до вскрытия список пуст -->
-                    <Column header="Голоса" style="min-width: 150px">
-                      <template #body="{ data: it }">
-                        <div v-for="v in it.votes" :key="v.voter_user_id" class="votes-line">
-                          <b :style="{ color: letterColor(v.letter) }">{{ v.letter }}</b>
-                          {{ v.voter }}
-                        </div>
-                        <span v-if="!it.votes?.length" class="muted">скрыты</span>
-                      </template>
-                    </Column>
-                    <Column header="Действия" style="width: 64px" frozen align-frozen="right">
-                      <template #body="{ data: it }">
-                        <!-- строка — не кнопка: пакет открывается действием (Т4) -->
-                        <Button icon="pi pi-folder-open" text rounded size="small"
-                                severity="secondary" aria-label="Открыть пакет"
-                                v-tooltip.top="'Открыть пакет сотрудника'"
-                                :data-testid="`calibration-open-pack-${it.item_id}`"
-                                @click="openPack(it)" />
-                      </template>
-                    </Column>
-                  </AppTable>
-                </div>
+              <div class="md-grid">
+                <aside class="queue-col">
+                  <!-- фильтры очереди — над списком (Т3: у списка свой блок);
+                       поиск и голос уходят параметрами запроса (долг 2) -->
+                  <div class="queue-filters">
+                    <span class="f-search">
+                      <i class="pi pi-search" />
+                      <InputText v-model="fEmployee" placeholder="Поиск: сотрудник" size="small"
+                                 class="w100" data-testid="calibration-queue-q"
+                                 @input="debouncedQueue" />
+                    </span>
+                    <!-- перечислимое A–E — выбором (Т2/Ф3): мой голос по пункту -->
+                    <Select v-model="fMyVote" :options="myVoteOptions" option-label="label"
+                            option-value="value" placeholder="Мой голос" size="small" show-clear
+                            class="f-field" data-testid="calibration-queue-my-vote"
+                            @update:model-value="reloadQueue" />
+                    <Select v-model="queueSort" :options="queueSortOptions" option-label="label"
+                            option-value="value" placeholder="Порядок" size="small" show-clear
+                            class="f-field" data-testid="calibration-queue-sort"
+                            @update:model-value="reloadQueue" />
+                  </div>
+                  <!-- «Итоги»: незафиксированные — плашкой с числом (Т9) -->
+                  <FilterChips v-model="queueChips" :options="queueChipOptions" multiple
+                               aria-label="Быстрые фильтры очереди"
+                               testid="calibration-queue-chip"
+                               @update:model-value="reloadQueue" />
+                  <ul class="queue-list" data-testid="calibration-queue">
+                    <li v-for="it in queueRows" :key="it.item_id"
+                        :class="{ active: currentItem?.item_id === it.item_id }">
+                      <button type="button" class="q-row"
+                              @click="openPack(it)">
+                        <span class="q-line1">
+                          <b class="q-name">{{ it.employee }}</b>
+                          <b v-if="it.my_vote" class="q-vote"
+                             :style="{ color: letterColor(it.my_vote) }">{{ it.my_vote }}</b>
+                          <span v-else class="q-vote muted">—</span>
+                        </span>
+                        <span class="q-line2 muted small">
+                          {{ it.grade || '—' }}
+                          <Tag :value="CALIB_ITEM_STATUS_LABELS[it.status] || it.status"
+                               :severity="ITEM_SEVERITY[it.status] || 'secondary'"
+                               :data-testid="`calibration-item-status-${it.item_id}`" />
+                        </span>
+                      </button>
+                      <!-- строка выбирает сотрудника (master-detail), действие —
+                           значком (Т4): оба открывают пакет -->
+                      <Button icon="pi pi-folder-open" text rounded size="small"
+                              severity="secondary" aria-label="Открыть пакет"
+                              v-tooltip.top="'Открыть пакет сотрудника'"
+                              :data-testid="`calibration-open-pack-${it.item_id}`"
+                              @click="openPack(it)" />
+                    </li>
+                    <li v-if="!queueRows.length && !queueLoading" class="muted small q-empty">
+                      {{ fEmployee || fMyVote || queueChips.length
+                        ? 'Никого не нашлось — смягчите фильтры очереди.'
+                        : 'В сессии нет сотрудников' }}
+                    </li>
+                  </ul>
+                  <div class="queue-foot muted small">
+                    показано {{ queueRows.length }} из {{ queueTotal }}
+                    <Button v-if="queueRows.length < queueTotal" label="Показать ещё"
+                            text size="small" :loading="queueLoading"
+                            data-testid="calibration-queue-more" @click="moreQueue" />
+                  </div>
+                </aside>
 
-                <div v-if="pack" class="pack">
+                <div class="detail-col">
                   <!-- навигация по очереди: «← →» и прогресс просмотра -->
                   <div class="queue-nav" data-testid="calibration-pack-nav">
                     <Button icon="pi pi-arrow-left" text rounded size="small" severity="secondary"
@@ -172,12 +176,15 @@
                             data-testid="calibration-pack-prev" @click="nav(-1)" />
                     <span class="muted small">{{ packIndex + 1 }} из {{ queueRows.length }}</span>
                     <Button icon="pi pi-arrow-right" text rounded size="small" severity="secondary"
-                            aria-label="Следующий" :disabled="packIndex >= queueRows.length - 1"
+                            aria-label="Следующий"
+                            :disabled="packIndex >= queueTotal - 1 || packIndex < 0"
                             data-testid="calibration-pack-next" @click="nav(1)" />
                     <span v-if="progressInfo" class="muted small" data-testid="calibration-progress">
                       просмотрено {{ progressInfo.viewed }} из {{ progressInfo.total }}</span>
                   </div>
-                  <CalibrationSessionPack :pack="pack" />
+                  <CalibrationSessionPack v-if="pack" :pack="pack" />
+                  <div v-else class="pack muted">
+                    Выберите сотрудника в очереди — справа откроется пакет.</div>
 
                   <!-- голос участника / вскрытие и предложение финала ведущему /
                        фиксация лидера — по статусу сессии и пункта -->
@@ -188,8 +195,9 @@
                       <div v-if="canVoteNow" class="vote-row">
                         <SelectButton v-model="myVote" :options="LETTERS" :allow-empty="false"
                                       data-testid="calibration-vote-letter" />
-                        <InputText v-model="myComment" placeholder="Комментарий (опционально)" size="small"
-                                   data-testid="calibration-vote-comment" />
+                        <Textarea v-model="myComment" rows="2" auto-resize class="vote-comment"
+                                  placeholder="Комментарий (опционально)"
+                                  data-testid="calibration-vote-comment" />
                         <Button label="Проголосовать" :disabled="!myVote" :loading="busy"
                                 data-testid="calibration-vote" @click="vote" />
                       </div>
@@ -207,8 +215,9 @@
                           <span class="muted">Передумали после вскрытия?</span>
                           <SelectButton v-model="revoteLetter" :options="LETTERS" :allow-empty="false"
                                         data-testid="calibration-revote-letter" />
-                          <InputText v-model="revoteComment" placeholder="Почему меняете решение (обязательно)"
-                                     size="small" data-testid="calibration-revote-comment" />
+                          <Textarea v-model="revoteComment" rows="2" auto-resize class="vote-comment"
+                                    placeholder="Почему меняете решение (обязательно)"
+                                    data-testid="calibration-revote-comment" />
                           <Button label="Изменить голос" size="small" severity="warn"
                                   :disabled="!revoteLetter || !revoteComment.trim()" :loading="busy"
                                   data-testid="calibration-revote" @click="revote" />
@@ -238,8 +247,9 @@
                                         data-testid="calibration-final-letter" />
                           <InputText v-model="finalBorderline" placeholder="Погран. метка: B-, C+…" size="small"
                                      data-testid="calibration-final-borderline" />
-                          <InputText v-model="finalComment" placeholder="Комментарий калибровки" size="small"
-                                     data-testid="calibration-final-comment" />
+                          <Textarea v-model="finalComment" rows="2" auto-resize class="vote-comment"
+                                    placeholder="Комментарий калибровки"
+                                    data-testid="calibration-final-comment" />
                           <Button label="Предложить финал" :disabled="!finalLetter" :loading="busy"
                                   data-testid="calibration-finalize" @click="finalize" />
                         </template>
@@ -252,9 +262,6 @@
                       </div>
                     </template>
                   </Card>
-                </div>
-                <div v-else class="pack muted">
-                  Выберите сотрудника в очереди — справа откроется пакет.
                 </div>
               </div>
             </template>
@@ -404,8 +411,9 @@
         </label>
         <label class="field">
           <span class="field-label">Комментарий</span>
-          <InputText v-model="fixComment" placeholder="обоснование итоговой оценки" size="small"
-                     class="w100" data-testid="calibration-fix-comment" />
+          <Textarea v-model="fixComment" rows="2" auto-resize class="w100"
+                    placeholder="обоснование итоговой оценки"
+                    data-testid="calibration-fix-comment" />
         </label>
       </div>
       <template #footer>
@@ -415,6 +423,21 @@
                 data-testid="calibration-fix-apply" @click="applyFix" />
       </template>
     </Dialog>
+
+    <!-- отмена и завершение сессии — с причиной (приказ 22.12, Ф6): пресет из
+         справочника + комментарий, единое окно ReasonDialog -->
+    <ReasonDialog v-model:visible="cancelDlg" dict-code="calibration-cancel-reason"
+                  header="Отменить сессию?" confirm-label="Отменить сессию" :busy="busy"
+                  test-id="calibration-cancel-reason-dialog" @confirm="doCancel">
+      Сессия закроется без переноса финалов в решения: результаты не появятся в разделе
+      «Решения». Причина останется в журнале сессии.
+    </ReasonDialog>
+    <ReasonDialog v-model:visible="closeDlg" dict-code="calibration-cancel-reason"
+                  header="Завершить сессию?" confirm-label="Завершить" :busy="busy"
+                  test-id="calibration-close-reason-dialog" @confirm="doClose">
+      Финалы перенесутся в решения цикла, голосование и правки закроются. Причина
+      останется в журнале сессии.
+    </ReasonDialog>
   </div>
 </template>
 
@@ -423,6 +446,7 @@ import AppTable from '../components/AppTable.vue'
 import CalibrationSessionPack from '../components/CalibrationSessionPack.vue'
 import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 import FilterChips from '../components/FilterChips.vue'
+import ReasonDialog from '../components/ReasonDialog.vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Column from 'primevue/column'
@@ -437,12 +461,12 @@ import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import Tag from 'primevue/tag'
+import Textarea from 'primevue/textarea'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { calibrationApi } from '../api/endpoints'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
-import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
 import { letterColor } from '../domain/gradeColors'
 import { CALIB_ITEM_STATUS_LABELS, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
@@ -459,7 +483,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const toast = useToast()
-const confirmDialog = useAppConfirm()
 const pageLabel = usePageLabel()
 
 const session = ref<CalibSessionDetail | null>(null)
@@ -510,22 +533,68 @@ const canFixHere = computed(() =>
 const participantOptions = computed(() =>
   (session.value?.participants || []).map((p) => ({ user_id: p.user_id, name: p.name || `#${p.user_id}` })))
 
-// --- очередь ---
+// --- очередь: серверная пагинация (долг 2, tasks 5.2) — фильтры и сортировка
+//     уходят параметрами запроса, страница копится кнопкой «Показать ещё» ---
+const QUEUE_PAGE_SIZE = 30
+const queueRows = ref<CalibItemRow[]>([])
+const queueTotal = ref(0)
+const queuePage = ref(1)
+const queueLoading = ref(false)
 const fEmployee = ref('')
 const fMyVote = ref<string | null>(null)
 const queueChips = ref<string[]>([])
+const queueSort = ref<string | null>(null)
+const queueSortOptions = [
+  { value: null, label: 'По порядку сессии' },
+  { value: 'employee', label: 'По сотруднику' },
+  { value: 'grade', label: 'По грейду' },
+  { value: 'status', label: 'По статусу' },
+  { value: 'votes_count', label: 'По голосам' },
+]
+
 /** «Мой голос» — перечислимое: буква или «ещё не голосовал» (None → 'none') */
 const myVoteOptions = [
   ...LETTERS.map((letter) => ({ value: letter, label: letter })),
   { value: 'none', label: 'Ещё не голосовал' },
 ]
-const queueRows = computed(() => {
-  const q = fEmployee.value.trim().toLowerCase()
-  return (session.value?.items || [])
-    .filter((it) => (!q || it.employee.toLowerCase().includes(q))
-      && (!fMyVote.value || (it.my_vote || 'none') === fMyVote.value)
-      && (!queueChips.value.includes('unfixed') || it.status !== 'fixed'))
-})
+
+async function fetchQueuePage(p: number) {
+  return calibrationApi.detail(String(route.params.id), {
+    page: p, page_size: QUEUE_PAGE_SIZE,
+    q: fEmployee.value.trim() || undefined,
+    my_vote: fMyVote.value || undefined,
+    unfixed: queueChips.value.includes('unfixed') || undefined,
+    sort_by: queueSort.value || undefined,
+  })
+}
+
+/** перечитать накопленную очередь: страницы 1..queuePage одним махом — правка
+ *  пункта (голос, вскрытие) обновляет уже показанные строки */
+async function loadQueue(keepPage = false) {
+  if (!keepPage) queuePage.value = 1
+  queueLoading.value = true
+  try {
+    const pages = Array.from({ length: queuePage.value }, (_, i) => i + 1)
+    const res = await Promise.all(pages.map((p) => fetchQueuePage(p)))
+    queueRows.value = res.flatMap((r) => r.items)
+    queueTotal.value = res[0]?.items_total ?? 0
+  } finally {
+    queueLoading.value = false
+  }
+}
+
+function reloadQueue() { void loadQueue() }
+async function moreQueue() {
+  queuePage.value += 1
+  await loadQueue(true)
+}
+
+let queueDebounce: ReturnType<typeof setTimeout> | undefined
+function debouncedQueue() {
+  clearTimeout(queueDebounce)
+  queueDebounce = setTimeout(reloadQueue, 300)
+}
+
 const unfixed = computed(() =>
   (session.value?.items || []).filter((it) => it.status !== 'fixed'))
 const queueChipOptions = computed(() => [
@@ -550,13 +619,24 @@ function stopScheduledPoll() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined }
 }
 watch(() => session.value?.status, (st) => { if (st && st !== 'scheduled') stopScheduledPoll() })
-onUnmounted(stopScheduledPoll)
+onUnmounted(() => {
+  stopScheduledPoll()
+  clearTimeout(queueDebounce)
+})
 
 async function pollScheduled() {
   const fresh = await calibrationApi.detail(String(route.params.id)).catch(() => null)
   if (!fresh) return
   session.value = fresh
-  if (fresh.status !== 'scheduled') stopScheduledPoll()
+  if (fresh.status !== 'scheduled') {
+    stopScheduledPoll()
+    // сессия открылась при уже открытой странице: очередь — отдельный запрос
+    // (грузится только для открытой), без него участник видел бы «Идёт» с пустой
+    // очередью до обновления страницы; первый пакет открывается как при входе
+    await loadQueue()
+    const first = queueRows.value.find((i) => i.status !== 'fixed')
+    if (first) await openPack(first)
+  }
 }
 
 function startScheduledPoll() {
@@ -574,10 +654,14 @@ async function load() {
     progressInfo.value = isParticipant.value
       ? await calibrationApi.progress(String(route.params.id)).catch(() => null)
       : null
-    const first = session.value.items.find((i) => i.status !== 'fixed')
-    if (first && session.value.status !== 'scheduled') await openPack(first)
-    if (session.value.status === 'scheduled') startScheduledPoll()
-    else stopScheduledPoll()
+    if (session.value.status === 'scheduled') {
+      startScheduledPoll()
+    } else {
+      stopScheduledPoll()
+      await loadQueue()
+      const first = queueRows.value.find((i) => i.status !== 'fixed')
+      if (first) await openPack(first)
+    }
   } catch {
     // ошибка уже показана общим каналом (404 «не найдена» / 403 «не участник»);
     // прежней сессии на странице не оставляем — показываем выход к списку
@@ -606,8 +690,12 @@ async function openPack(it: CalibItemRow) {
   }
 }
 
-function nav(delta: number) {
+async function nav(delta: number) {
   const idx = packIndex.value + delta
+  // «→» за накопленные строки — дотянуть следующую страницу очереди (долг 2)
+  if (idx >= queueRows.value.length && queueRows.value.length < queueTotal.value) {
+    await moreQueue()
+  }
   const next = queueRows.value[idx]
   if (next) void openPack(next)
 }
@@ -624,9 +712,10 @@ async function vote() {
 }
 
 async function refreshItem(itemId: number) {
-  // деталь сессии перечитывается целиком: пунктов до сотен — один запрос (П1)
-  session.value = await calibrationApi.detail(String(route.params.id))
-  const fresh = session.value.items.find((i) => i.item_id === itemId)
+  // очередь перечитывается (накопленные страницы — чтобы строки не мигали),
+  // пункт — переоткрывается свежим
+  await loadQueue(true)
+  const fresh = queueRows.value.find((i) => i.item_id === itemId)
   if (fresh) await openPack(fresh)
 }
 
@@ -703,30 +792,30 @@ async function endDiscussion() {
   } finally { busy.value = false }
 }
 
-async function closeSession() {
+// отмена и завершение — с причиной (приказ 22.12, Ф6): окно ReasonDialog шлёт
+// пресет + комментарий; окно закрываем только при успехе — отказ уже тостит канал
+const cancelDlg = ref(false)
+const closeDlg = ref(false)
+
+async function doCancel({ reason, comment }: { reason: string; comment: string }) {
   busy.value = true
   try {
-    const r = await calibrationApi.close(String(route.params.id))
-    toast.add({
-      severity: 'success', summary: 'Сессия завершена',
-      detail: String(r.summary || ''), life: 8000,
-    })
+    await calibrationApi.cancel(String(route.params.id), { reason, comment })
+    cancelDlg.value = false
+    toast.add({ severity: 'warn', summary: 'Сессия отменена', life: 6000 })
     await load()
   } finally { busy.value = false }
 }
 
-async function cancelSession() {
-  const ok = await confirmDialog.ask({
-    header: 'Отменить сессию?',
-    message: 'Сессия закроется без переноса финалов в решения.',
-    okLabel: 'Отменить сессию',
-    danger: true,
-  })
-  if (ok === null) return
+async function doClose({ reason, comment }: { reason: string; comment: string }) {
   busy.value = true
   try {
-    await calibrationApi.cancel(String(route.params.id))
-    toast.add({ severity: 'warn', summary: 'Сессия отменена', life: 6000 })
+    const r = await calibrationApi.close(String(route.params.id), { reason, comment })
+    closeDlg.value = false
+    toast.add({
+      severity: 'success', summary: 'Сессия завершена',
+      detail: String(r.summary || ''), life: 8000,
+    })
     await load()
   } finally { busy.value = false }
 }
@@ -815,11 +904,30 @@ async function loadAnalytics() {
 <style scoped>
 .head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .meta { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 12px; }
-.grid { display: grid; grid-template-columns: 380px 1fr; gap: 14px; align-items: start; }
+/* master-detail: слева узкая очередь (без горизонтальной ловушки), справа — пакет */
+.md-grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; align-items: start; }
+.queue-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.queue-filters { display: flex; flex-direction: column; gap: 6px; }
+/* ряды — 8 px сверху/снизу: добор до 12 px от краёв блока (К2) */
+.queue-list { list-style: none; margin: 0; padding: 4px 0; border: 1px solid var(--t-border);
+  border-radius: 8px; overflow: hidden; max-height: 62vh; overflow-y: auto; }
+.queue-list li { display: flex; align-items: stretch; gap: 2px;
+  border-bottom: 1px solid var(--t-border); }
+.queue-list li:last-child { border-bottom: none; }
+.queue-list li.active { background: var(--t-primary-tint, var(--t-surface-alt)); }
+.q-row { flex: 1; min-width: 0; background: none; border: none; text-align: left;
+  padding: 8px 4px 8px 12px; cursor: pointer; font: inherit; color: inherit;
+  display: flex; flex-direction: column; gap: 2px; }
+.q-line1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.q-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-vote { flex-shrink: 0; }
+.q-line2 { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.q-empty { padding: 12px; }
+.queue-foot { display: flex; gap: 8px; align-items: center; padding: 0 4px; }
+.detail-col { min-width: 0; }
 .queue-nav { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.insights { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
-.kv { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
-.vote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.vote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+.vote-comment { flex: 1; min-width: 200px; }
 .revote-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--t-border); }
 .host-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-top: 1px dashed var(--t-border); padding-top: 10px; margin-top: 10px; }
 .votes-line { padding: 2px 0; }
@@ -831,5 +939,5 @@ async function loadAnalytics() {
 .field-label { font-size: .82rem; color: var(--t-text-subtle); }
 .muted { color: var(--t-text-subtle); }
 .small { font-size: .82rem; }
-@media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .md-grid { grid-template-columns: 1fr; } }
 </style>

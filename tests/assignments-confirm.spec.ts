@@ -195,24 +195,25 @@ describe('модалки подтверждения контура запуск�
     await settle()
     await nextTick()
 
-    // действие названо результатом; модалка объясняет каскад и называет затронутых
-    const text = w.find('.p-dialog').text()
-    expect(text).toContain('Отменить запуск #7?')
-    expect(text).toContain('Что: запуск #7')
-    expect(text).toContain('Открытые задания (')
-    expect(text).toContain('отменяются; сессии без открытых заданий переходят в «отменена»')
-    expect(text).toContain('Кого затронет:')
-    expect(text).toContain('Иванов И.И.')
-    expect(text).toContain('Сидоров С.С.')
+    // причина — окном ReasonDialog (Ф6): слот объясняет каскад, пресет обязателен
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    const text = dialog.text()
+    expect(text).toContain('Запуск #7')
+    expect(text).toContain('открытые задания отменяются')
+    expect(text).toContain('вернуть в работу нельзя')
 
     await clickModalButton(w, 'Отмена')
     expect(reassessmentApi.cancelLaunch).not.toHaveBeenCalled()
 
-    // повторный клик — подтверждение «Отменить запуск» отправляет cancelLaunch с id запуска
+    // повторный клик — подтверждение с пресетом отправляет cancelLaunch с reason/comment
     await w.find('[data-testid="launch-cancel"]').trigger('click')
     await settle()
-    await clickModalButton(w, 'Отменить запуск')
-    expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
+    const dlg2 = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    await dlg2.vm.$emit('confirm', { reason: 'Запуск создан по ошибке', comment: '' })
+    await settle()
+    expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7, 'Запуск создан по ошибке', '')
   })
 
   it('массовая отмена заданий: «Что/Кому» в модалке; ОК шлёт bulk с точными id', async () => {
@@ -228,14 +229,15 @@ describe('модалки подтверждения контура запуск�
     await w.find('[data-testid="bulk-cancel"]').trigger('click')
     await nextTick()
 
-    const text = w.find('.p-dialog').text()
-    expect(text).toContain('отмена 2 заданий')
-    // «Кому» — общим блоком «детали»: исполнители ссылками на карточки
-    expect(w.findAll('.p-dialog [data-testid="confirm-details"] li').map((li) => li.text()))
-      .toEqual(['Иванов И.И.', 'Сидоров С.С.'])
-    expect(w.findAll('.p-dialog [data-testid="confirm-details"] li a').map((a) => a.attributes('href')))
-      .toEqual(['/staff/5', '/staff/6'])
-    await clickModalButton(w, 'Отменить')
-    expect(adminAssignmentsApi.bulk).toHaveBeenCalledWith('cancel', [21, 22])
+    // причина — окном ReasonDialog (Ф6): кого — в слоте построчно
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    const text = dlg.text()
+    expect(text).toContain('Иванов И.И.')
+    expect(text).toContain('Сидоров С.С.')
+    await dlg.vm.$emit('confirm', { reason: 'Оценка больше не нужна', comment: '' })
+    await settle()
+    expect(adminAssignmentsApi.bulk).toHaveBeenCalledWith('cancel', [21, 22],
+      'Оценка больше не нужна', '')
   })
 })

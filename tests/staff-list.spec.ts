@@ -8,6 +8,7 @@ import { nextTick } from 'vue'
 
 // мок API-слоя и роутера/тостов для интеграционного теста страницы
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   competenciesApi: { sessionGoals: vi.fn(async () => SESSION_GOALS),
     schemasCoverage: vi.fn(async () => []),
     questionnaires: vi.fn(async () => []) },
@@ -508,8 +509,14 @@ describe('StaffListView (fixes8: вёрстка и поведение)', () => {
     vm.cycleId = 7 // цикл — фильтр по выбору: контекст масс-действий появляется с ним
     await nextTick()
     expect(w.find('.pi-ban').exists()).toBe(true)
-    await vm.toggleCycleFor(vm.rows[0])
-    expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(7, [1], 'причина')
+    const opening = vm.toggleCycleFor(vm.rows[0])
+    await nextTick()
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    await dialog.vm.$emit('confirm', { reason: 'Сотрудник не участвует в этом ревью', comment: 'причина' })
+    await opening
+    expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(
+      7, [1], 'Сотрудник не участвует в этом ревью', 'причина')
     // после перезагрузки участников состояние актуально: включённый снова виден как «исключить»
     expect(staffApi.listEmployees).toHaveBeenCalled()
   })
@@ -589,19 +596,14 @@ describe('StaffListView: масс-действия из плавающей па�
     expect(btn, 'кнопка исключения в плавающей панели').toBeTruthy()
     await btn.trigger('click')
     await new Promise((r) => setTimeout(r, 10))
-    // кого — общим блоком «детали»: карточки ссылками, полный список — «Сотрудники»
-    // ровно по ним (change competency-assessor-reconfirmation, design реш. 6)
-    expect(staffAsk).toHaveBeenCalledWith({
-      header: 'Исключить из цикла «Тест-цикл»',
-      message: 'Исключённые не будут участвовать в ревью, пока их не вернут.',
-      details: [{ label: 'Кого:', allTo: '/staff?ids=1,2',
-        items: [{ label: 'Алёшин Алёша', to: '/staff/1' }, { label: 'Борисов Борис', to: '/staff/2' }] }],
-      inputLabel: 'Причина (необязательно)',
-      inputPlaceholder: 'Например: новичок, вне цикла',
-      okLabel: 'Исключить', danger: true,
-    })
+    // причина — окном ReasonDialog (Ф6): кого — в слоте окна
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect((dialog.props('dictCode') as string)).toBe('cycle-exclude-reason')
+    await dialog.vm.$emit('confirm', { reason: 'Сотрудник не участвует в этом ревью', comment: '' })
+    await new Promise((r) => setTimeout(r, 20))
     expect(reviewsApi.excludeParticipants).toHaveBeenCalledWith(
-      7, [1, 2], expect.any(String))
+      7, [1, 2], 'Сотрудник не участвует в этом ревью', '')
     expect(trackAction).toHaveBeenCalledWith('/staff',
       { action: 'cycle-exclude', cycle_id: 7, count: 2 })
   })
@@ -635,10 +637,14 @@ describe('StaffListView: масс-действия из плавающей па�
   })
 
   it('«Отправить задания»: клик шлёт рассылку с id выбранных', async () => {
+    // ручная рассылка — досылка после перехода «Начать оценки пиров» (order:80)
+    vi.mocked(reviewsApi.cycles)
+      .mockResolvedValueOnce([{ id: 7, name: 'Тест-цикл', stage: 'peer-review' }] as never)
     const w = mountPage()
     const vm = await mountAndSelect(w)
 
     const btn = w.findAll('button').find((b) => b.text().includes('Отправить задания'))!
+    expect(btn.attributes('disabled')).toBeUndefined()
     await btn.trigger('click')
     await new Promise((r) => setTimeout(r, 50))
     expect(staffAsk).toHaveBeenCalledWith(expect.objectContaining({
@@ -646,6 +652,35 @@ describe('StaffListView: масс-действия из плавающей па�
         { label: 'Алёшин Алёша', to: '/staff/1' }, { label: 'Борисов Борис', to: '/staff/2' }] }] }))
     expect(reviewsApi.sendAssignments).toHaveBeenCalledWith(
       { cycle_id: 7, employee_ids: [1, 2] })
+  })
+
+  it('окно рассылки и отправка — по выбранному в фильтре циклу, а не по первому активному', async () => {
+    // 22.12 (live): в фильтре цикл на оценках пиров, первым в списке идёт цикл на решениях —
+    // окно считалось от первого активного: кнопка была недоступна, отправка глядели не туда
+    vi.mocked(reviewsApi.cycles).mockResolvedValueOnce([
+      { id: 6, name: 'Цикл · решения', stage: 'decision' },
+      { id: 7, name: 'Тест-цикл', stage: 'peer-review' },
+    ] as never)
+    const w = mountPage()
+    await mountAndSelect(w)
+    const btn = w.findAll('button').find((b) => b.text().includes('Отправить задания'))!
+    expect(btn.attributes('disabled')).toBeUndefined()
+    await btn.trigger('click')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(reviewsApi.sendAssignments).toHaveBeenCalledWith({ cycle_id: 7, employee_ids: [1, 2] })
+  })
+
+  it('на сборе ачивок ручной рассылки нет: кнопка недоступна, запрос не уходит', async () => {
+    // рассылает сам переход «Начать оценки пиров» — после приёма всех анкет (order:80);
+    // прежняя ручная отправка уводила непринятую анкету на оценки
+    const w = mountPage()
+    await mountAndSelect(w)
+    const btn = w.findAll('button').find((b) => b.text().includes('Отправить задания'))!
+    expect(btn.attributes('disabled')).toBeDefined()
+    await btn.trigger('click')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(staffAsk).not.toHaveBeenCalled()
+    expect(reviewsApi.sendAssignments).not.toHaveBeenCalled()
   })
 })
 

@@ -337,8 +337,9 @@ test.describe('Сессия ассесмента: плашка с этапами
     await expect(card.radarCanvas).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/session-flow/11-compare-both-sides.png', fullPage: true })
 
-    // скрыть (soft): строки нет, обычная выгрузка истории её не отдаёт
-    await card.hideSession(oldId)
+    // скрыть (soft): строки нет, обычная выгрузка истории её не отдаёт; запрос
+    // скрытия несёт выбранный пресет причины (Ф6)
+    expect(await card.hideSession(oldId), 'причина скрытия — пресет справочника').toBe('Тестовые данные')
     await expect(card.historyRowExact(oldId)).toHaveCount(0)
     expect(Object.keys(await results())).not.toContain(String(oldId))
     // «Показать скрытые»: история читается со скрытыми; у скрытой одно действие

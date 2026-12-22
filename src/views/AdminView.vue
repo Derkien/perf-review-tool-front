@@ -90,14 +90,28 @@
             <label>Мин. достижений <InputNumber v-model="s.self_min_ach" @update:model-value="save(s)" /></label>
             <label>Макс. достижений <InputNumber v-model="s.self_max_ach" @update:model-value="save(s)" /></label>
             <label>Длина достижения <InputNumber v-model="s.self_max_chars" @update:model-value="save(s)" /></label>
-            <label>Мин. пиров <InputNumber v-model="s.peers_min" @update:model-value="save(s)" /></label>
-            <label>Макс. пиров <InputNumber v-model="s.peers_max" @update:model-value="save(s)" /></label>
+            <!-- лимиты пиров конфигурируемы (приказ 22.12: «лимит вводить не нужно
+                 в целом»): 0 ≤ min ≤ max проверяет клиент, сервер — при сохранении и
+                 при каждом выборе пиров -->
+            <label>Мин. пиров <InputNumber v-model="s.peers_min" :min="0"
+                                           data-testid="settings-peers-min"
+                                           @update:model-value="savePeerLimits" /></label>
+            <label>Макс. пиров <InputNumber v-model="s.peers_max" :min="0"
+                                            data-testid="settings-peers-max"
+                                            @update:model-value="savePeerLimits" /></label>
             <label>Веса: пиры <InputNumber v-model="w.peers" :min-fraction-digits="2" :max-fraction-digits="2" @update:model-value="saveWeights" /></label>
             <label>лин. <InputNumber v-model="w.line" :min-fraction-digits="2" :max-fraction-digits="2" @update:model-value="saveWeights" /></label>
             <label>функц. <InputNumber v-model="w.functional" :min-fraction-digits="2" :max-fraction-digits="2" @update:model-value="saveWeights" /></label>
             <label>матрица <InputNumber v-model="w.matrix" :min-fraction-digits="2" :max-fraction-digits="2" @update:model-value="saveWeights" /></label>
             <label>эффективность <InputNumber v-model="w.efficiency" :min-fraction-digits="2" :max-fraction-digits="2" @update:model-value="saveWeights" /></label>
           </div>
+          <p class="muted" style="font-size:.82rem; margin:6px 0 0" data-testid="settings-peers-hint">
+            Лимиты пиров: нижняя граница — без неё анкету отправить нельзя, верхняя —
+            сколько дополнительных пиров можно добавить. Нижняя не больше верхней.
+          </p>
+          <small v-if="peersLimitsError" class="peers-error" data-testid="settings-peers-error">
+            {{ peersLimitsError }}
+          </small>
 
           <h2 style="margin:18px 0 8px">Предоценки руководителей</h2>
           <div class="settings">
@@ -409,6 +423,18 @@
         <TabPanel v-if="open('rights')" value="rights" aria-label="Права доступа">
           <RightsMatrix />
         </TabPanel>
+        <!-- вкладка «Роли» (change access-role-cards): сущность — список → карточка
+             роли (/admin/roles/<код>); состав роли и пересечения считает сервер -->
+        <TabPanel v-if="open('roles')" value="roles" aria-label="Роли">
+          <KeepAlive include="RolesTab">
+            <RolesTab :key="rolesEntity || 'list'" :role-code="rolesEntity" />
+          </KeepAlive>
+        </TabPanel>
+        <!-- сессии и устройства (change auth-sessions-admin): входы с устройств и
+             завершение сессий (разлогин); пользователю не показывается — за правом -->
+        <TabPanel v-if="open('sessions')" value="sessions" aria-label="Сессии и устройства">
+          <UserSessionsTab />
+        </TabPanel>
         <TabPanel v-if="open('rules')" value="rules" aria-label="Правила повышений">
           <div class="settings">
             <label>Кулдаун повышений (мес) <InputNumber v-model="r.raise_cooldown_months" @update:model-value="saveRules" /></label>
@@ -433,6 +459,8 @@
 import AppTable from '../components/AppTable.vue'
 import RoleChangeDialog from '../components/RoleChangeDialog.vue'
 import RightsMatrix from '../components/RightsMatrix.vue'
+import RolesTab from '../components/RolesTab.vue'
+import UserSessionsTab from '../components/UserSessionsTab.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -478,7 +506,6 @@ import { useServerSort } from '../composables/useServerSort'
 import { useMachinesCatalog } from '../composables/useMachinesCatalog'
 import { orgSubtreeNames, useOrgUnits } from '../composables/useOrgUnits'
 import { SECTION_LABELS, useAdminMenu } from '../layouts/adminMenu'
-import { errMsg } from '../api/errors'
 import { useRoute, useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useAuth } from '../stores/auth'
@@ -513,6 +540,8 @@ const positionsEntity = computed(() => entityId('positions'))
 const positionsId = computed(() => asId(positionsEntity.value))
 const amtEntity = computed(() => entityId('amt'))
 const amtId = computed(() => asId(amtEntity.value))
+/** карточка роли: /admin/roles/<код> — код роли вместо числового id */
+const rolesEntity = computed(() => entityId('roles'))
 // раздел админки визита: каждый открытый /admin/<section> запоминается в sessionStorage,
 // «Админ» и голый /admin открывают запомненный — если он доступен по праву, иначе первый
 // доступный (openspec ui-rules-guard «Возврат в админку»); недоступный/чужой раздел в URL
@@ -742,12 +771,33 @@ async function assignByEmail() {
     toast.add({  severity: 'success', summary: `Роль назначена: ${assignEmail.value}`, life: 4000 })
     assignEmail.value = ''
     users.value = await adminApi.users()
-  } catch (e) {
-    toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch { /* raise уже тостит ошибку глобально — второй канал не дублируем */ }
+}
+
+/** лимиты пиров: 0 ≤ min ≤ max на клиенте (Ф1) — сервер проверит то же при
+ *  сохранении настроек и при каждом выборе пиров сотрудником; пустое поле — не
+ *  ноль, а незаполненный предел, такой набор запрос не покидает */
+const peersLimitsError = computed(() => {
+  const min = s.value.peers_min
+  const max = s.value.peers_max
+  if (typeof min !== 'number' || typeof max !== 'number' || min < 0 || max < 0) {
+    return 'Пределы — числа от нуля.'
   }
+  if (min > max) return 'Минимум пиров не может быть больше максимума.'
+  return ''
+})
+
+/** поля лимитов сохраняются отдельным запросом: ошибочный набор запрос не
+ *  покидает форму — причина видна у полей */
+async function savePeerLimits() {
+  if (peersLimitsError.value) return
+  await adminApi.putSettings({ peers_min: s.value.peers_min, peers_max: s.value.peers_max })
 }
 
 async function save(cur: any) {
+  // прочие поля сохраняют всё разом: при ошибочных лимитах пиров уходим —
+  // причина уже показана у их полей, невалидный набор на сервер не уходит
+  if (peersLimitsError.value) return
   await adminApi.putSettings({
     self_min_ach: cur.self_min_ach, self_max_ach: cur.self_max_ach,
     self_max_chars: cur.self_max_chars, peers_min: cur.peers_min, peers_max: cur.peers_max })
@@ -785,4 +835,5 @@ async function saveRules() {
 .diff { font-size: 0.72rem; max-width: 480px; overflow: auto; background: var(--t-surface-alt-2); padding: 6px; border-radius: 6px; }
 .delegate-block { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .delegate-block label { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
+.peers-error { color: var(--t-danger); font-size: 0.82rem; }
 </style>

@@ -2,13 +2,15 @@ import { mkdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { login, USERS } from './helpers'
 import { ErrorLogPage } from './pages/ErrorLogPage'
+import { OutboxPage } from './pages/OutboxPage'
 
 /**
  * Раздел «Журнал ошибок» (openspec error-journal, приёмка 20.12): ошибка запроса
  * (несуществующая карточка сотрудника → 404) попадает в журнал и ПЕРЕЖИВАЕТ обновление
- * страницы (localStorage, 48 часов); счётчик у кнопки шапки; вкладка «Сбои доставки»
- * у держателя права ROLE_R_DELIVERY_LOG — журнал рассылки с фильтром «не отправлено»,
- * без права вкладки нет; «Очистить журнал» — с подтверждением.
+ * страницы (localStorage, 48 часов); счётчик у кнопки шапки; «Очистить журнал» —
+ * с подтверждением. Сбои доставки — не здесь, а в «Логе рассылки» админки (приказ 22.12,
+ * Н11: «Сбои доставки это наверное больше административная вкладка»): в журнале ошибок
+ * одна таблица, без вкладок; адрес ?tab=delivery ничего не открывает.
  * GET /staff/99999999 — чтение, мир стенда не меняет.
  */
 
@@ -44,22 +46,23 @@ test('ошибка запроса попадает в журнал: счётчи
   await expect(errors.headerBadge()).toContainText(/[1-9]/)
 })
 
-test('держателю права доступна вкладка «Сбои доставки»: адрес ?tab=delivery, журнал рассылки с фильтром «не отправлено»', async ({ page }) => {
+test('сбои доставки — в «Логе рассылки» админки, не в журнале ошибок: на /errors одна таблица, адрес ?tab=delivery вкладку не открывает', async ({ page }) => {
   await login(page, USERS.admin)
   const errors = new ErrorLogPage(page)
-  await errors.open()
 
-  await expect(errors.tabDelivery).toBeVisible()
-  await errors.tabDelivery.click()
-  await expect(page).toHaveURL(/tab=delivery/)
-  // тот же журнал, что «Лог рассылки», с предустановленным фильтром failed
-  // (данные стенда могут быть пусты — каркас таблицы и фильтр проверяем, не строки)
-  await expect(errors.outboxTable).toBeVisible()
-  await expect(errors.outboxStatusFilter).toContainText('failed')
-  // вкладка в адресе: рефреш её сохраняет
-  await page.reload()
-  await expect(errors.outboxTable).toBeVisible()
-  await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-delivery-tab.png` })
+  await page.goto('/#/errors?tab=delivery')
+  await expect(errors.table).toBeVisible()
+  // вкладок в журнале нет — старый адрес чужой вкладки просто показывает ошибки
+  await expect(errors.tabs).toHaveCount(0)
+  await expect(errors.outboxTable).toHaveCount(0)
+
+  // один дом сбоев доставки — административный «Лог рассылки» с фильтром по статусу
+  const outbox = new OutboxPage(page)
+  await outbox.open()
+  await expect(outbox.table).toBeVisible()
+  // панели разделов админки в DOM одновременно — фильтр ищем в своём разделе
+  await expect(outbox.table.getByTestId('filter-status')).toBeVisible()
+  await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/02-outbox-admin.png` })
 })
 
 test('«Очистить журнал» — подтверждение, после ОК журнал пуст и счётчик погас', async ({ page }) => {
@@ -83,13 +86,12 @@ test('«Очистить журнал» — подтверждение, посл
   await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/03-cleared.png` })
 })
 
-test('без права журнала рассылки вкладки «Сбои доставки» нет и URL чужой вкладки не открывает её', async ({ page }) => {
+test('без админ-прав: в журнале ошибок только ошибки — ни вкладок, ни таблицы рассылки, даже по старому адресу вкладки', async ({ page }) => {
   await login(page, USERS.employee)
   const errors = new ErrorLogPage(page)
 
   await page.goto('/#/errors?tab=delivery')
-  // раздел остаётся на журнале ошибок: ни вкладки, ни таблицы сбоев
   await expect(errors.table).toBeVisible()
-  await expect(errors.tabDelivery).toHaveCount(0)
+  await expect(errors.tabs).toHaveCount(0)
   await expect(errors.outboxTable).toHaveCount(0)
 })

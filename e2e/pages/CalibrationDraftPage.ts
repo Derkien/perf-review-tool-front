@@ -42,11 +42,16 @@ export class CalibrationDraftPage extends AdminPage {
     await this.wizard.getByTestId('draft-check').waitFor()
   }
 
-  /** Перенос сотрудника в другой бакет (Select в строке состава). */
+  /** Перенос сотрудника в другой бакет (Select в строке состава). После сохранения
+   *  таблица перечитывает строки (lazy, 22.12) — открытый список вариантов уходит вместе
+   *  со строкой; открытие и выбор повторяются, пока не устоится. */
   async moveEmployee(employeeId: number, bucketTitle: string) {
     const select = this.employeesTable.getByTestId(`draft-emp-bucket-${employeeId}`)
-    await select.click()
-    await this.page.getByRole('option', { name: bucketTitle, exact: true }).click()
+    const option = this.page.getByRole('option', { name: bucketTitle, exact: true })
+    await expect(async () => {
+      await select.click()
+      await option.click({ timeout: 3000 })
+    }).toPass({ timeout: 20_000 })
     await expect(this.saveState).toContainText('Сохранено')
   }
 

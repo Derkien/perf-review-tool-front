@@ -13,16 +13,23 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
 test.describe.serial('Нормы грейда: e2e', () => {
   let nextVersion = 0 // «будет создан черновик vN» из модалки предпросмотра
 
-  test('админ: импорт схемы с нормами → черновик → активация', async ({ page }) => {
+  test('админ: импорт схемы с нормами → черновик → активация', async ({ page, request }) => {
     await login(page, USERS.admin)
     const schemas = new SchemasPage(page)
     await schemas.open()
 
+    // повторный прогон без пересева: активная версия уже равна файлу сценария — черновика
+    // не будет (приказ 22.12: «файл уже совпадает с той версией, которая есть»). Инвариант
+    // утверждениями (черновика нет), сценарий завершён первым прогоном
     await schemas.importSchema('e2e/fixtures/schema-norms-e2e.xlsx')
+    if (await schemas.isIdentical()) {
+      await schemas.closeIdentical()
+      await schemas.openCard('backend', 'hard')
+      await expect(schemas.card.getByTestId('draft-badge')).toHaveCount(0)
+      return
+    }
     await expect(page.getByRole('dialog')).toContainText('Предпросмотр загрузки схемы')
     await expect(page.getByRole('dialog')).toContainText('backend')
-    // повторный прогон: контент совпадает с активной версией — override администратора
-    if (await schemas.isUnchanged()) await schemas.forceUpload()
     nextVersion = await schemas.draftVersion()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/norms/01-import-preview.png' })
     await schemas.apply()
@@ -120,7 +127,9 @@ test.describe.serial('Нормы грейда: e2e', () => {
       const hardMatrixId = sess.matrix_ids!.find((id) => hardGroup.versions
         .some((v) => v.id === id && v.version === nextVersion))!
       const closed = await request.post('/api/v1/admin/competency-reassessment/force-close', {
-        headers: auth, data: { employee_id: backendov, matrix_id: hardMatrixId, assessor_kind: 'manager' } })
+        headers: auth,
+        data: { employee_id: backendov, matrix_id: hardMatrixId, assessor_kind: 'manager',
+                reason: 'Разметка согласована вне системы' } })
       expect(closed.status(), `force-close: ${await closed.text()}`).toBe(200)
       expect((await closed.json() as { system_marks: number }).system_marks).toBe(3)
 

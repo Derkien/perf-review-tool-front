@@ -21,7 +21,10 @@ import { LayoutPage } from './pages/LayoutPage'
  *  - «Блоки с текстом — с внутренними отступами»: рамка/подложка — не ближе 12 px;
  *  - «Окно — в границах экрана»: реестр окон, замер при 390×844 и 1280×720;
  *  - «Право раньше запроса» (Ф2, G15): тур по меню роли без админ-прав — ни одного
- *    отказа API и тоста ошибки.
+ *    отказа API и тоста ошибки;
+ *  - «Страницы с входом из шапки — не пункты меню» (Н11, G16);
+ *  - «Диплинк приёмки» (П6, G17): ссылка входит под ролью и открывает раздел ссылки;
+ *  - «Графики — в границах своего блока» (К16, G18).
  * Обход под администратором; таблицы и окна в body не в счёт. Цепочки возврата и
  * редиректы старых адресов — e2e/navigation-chain.spec.ts.
  */
@@ -33,7 +36,7 @@ const SHOT_DIR = 'e2e/screenshots/ui-rules'
 
 /** маршруты-разделы: каждый несёт одну информацию */
 const SECTION_ROUTES = [
-  '/dashboard', '/staff', '/questionnaires', '/notifications', '/errors', '/errors?tab=delivery',
+  '/dashboard', '/staff', '/questionnaires', '/notifications', '/errors',
   '/self-reviews',
   '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
   '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
@@ -43,7 +46,9 @@ const SECTION_ROUTES = [
   '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
   '/admin/state-machines', '/admin/activity', '/admin/audit',
   '/admin/hr-decisions', '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
-  '/admin/cycle-launch',
+  '/admin/cycle-launch', '/admin/roles', '/admin/sessions',
+  // страница профиля прав и база знаний: вход из шапки / пункт «Помощь» (22.12)
+  '/my-rights', '/faq',
 ]
 
 /** страницы направления импорта: подпись сущности в крошке — не document.title */
@@ -82,6 +87,11 @@ const NUMBER_LINKS: { list: string; number: string; deeper: RegExp; filter: stri
   { list: '/admin/amt', number: '[data-testid^="amt-positions-"][href]',
     deeper: /^.*\/admin\/positions\?amt=\d+$/, filter: 'filter-position-amt', param: 'amt' },
 ]
+
+/** страницы без пункта в левом меню: «Моё ревью» — диплинк из заданий (Н9),
+ *  «Уведомления» и «Журнал ошибок» — вход из шапки (Н11), «Мои права» — кнопка в шапке
+ *  (Н11); крошка-пункт меню не проверяется */
+const NO_MENU_ROUTES = ['/my-review', '/notifications', '/errors', '/my-rights']
 
 async function open(page: Page, route: string) {
   await page.goto(`/#${route}`)
@@ -166,7 +176,7 @@ Promise<{ id: number; cycleId: number }> {
 async function cancelCycles(request: APIRequestContext, ids: number[]) {
   const auth = await adminAuth(request)
   for (const id of ids) {
-    const c = await request.post(`/api/v1/reviews/cycles/${id}/cancel`, { headers: auth })
+    const c = await request.post(`/api/v1/reviews/cycles/${id}/cancel`, { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
     expect(c.status(), `отмена за собой цикла ${id}: ${await c.text()}`).toBeLessThan(300)
   }
 }
@@ -232,6 +242,17 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
   routes.push(`/calibration/drafts/${calibrationDraft}`)
   const empId = await employeeId(request, USERS.employee.email)
   routes.push(`/staff/${empId}`, `/staff/${empId}/comp`)
+  // карточка роли (change access-role-cards) — список «Роли» → карточка по коду роли
+  routes.push('/admin/roles/line-manager')
+  // история сессии ассесмента (change session-history): страница-агрегат по первой
+  // открытой сессии сотрудника сида — лента журнала, аудита и отметок
+  const empSessions = await (await request.get(
+    `/api/v1/competencies/employees/${empId}/assessment-sessions`, { headers: auth })).json() as { id: number }[]
+  if (empSessions[0]) routes.push(`/sessions/${empSessions[0].id}`)
+  // статья FAQ (change faq): первая статья списка — по адресу /faq/<id>
+  await open(page, '/faq')
+  await page.locator('[data-testid="faq-item"]').first().click()
+  routes.push(new URL(page.url()).hash.slice(1))
   // применённый пакет: /imports/<тип>/<id> — статус не «draft». Из нескольких — с кадровыми
   // событиями: карточки событий (HrEventsBlock) открываются только у такого пакета; первый
   // попавшийся применённый (список — по убыванию номера) мог оказаться без них — К2 не проверял
@@ -313,7 +334,7 @@ async function paddingOffences(page: Page, route: string): Promise<PaddingOffenc
       '.p-togglebutton,.p-tab,.p-step,.p-badge,.p-avatar,i,svg,span.pi,label,td,th,' +
       'input,textarea,select,.p-inputtext,.p-select,.p-textarea,.p-checkbox,.p-radiobutton,' +
       '.p-toggleswitch,.p-datepicker,.p-inputnumber,.p-fileupload,.p-icon-field,.p-inputgroup,' +
-      '.p-paginator,.p-progressbar,.crumbs,.topbar-count,.level-no,.p-steppanel,' +
+      '.p-paginator,.p-progressbar,.crumbs,.topbar-count,.level-no,' +
       '[data-testid="breadcrumbs"]'
     const CONTEXT_OFF = '.p-datatable,.p-paginator,.p-toast,.p-dialog,.crumbs,.p-step,.p-tablist,.fchip,.value-chip'
     const offences: { where: string; pad: string; text: string }[] = []
@@ -341,9 +362,11 @@ async function paddingOffences(page: Page, route: string): Promise<PaddingOffenc
         || Array.from(el.children).some((c) => /^(p|ul|ol|h2|h3|li)$/i.test(c.tagName))
       if (!bears) continue
       // контейнер-обёртка (p-steppanel над steppanel-content): отступ несёт единственный
-      // ребёнок без собственной рамки/подложки — меряем его
+      // ребёнок без собственной рамки/подложки — меряем его, но только когда сама
+      // рамка отступа не несёт (рамка с полями ≥ 12 px уже держит текст от границы)
       let target: Element = el
-      if (el.children.length === 1) {
+      if (el.children.length === 1
+        && [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].some((v) => parseFloat(v) < 11.5)) {
         const kid = el.children[0]!
         const ks = getComputedStyle(kid)
         const kidBoxy = [ks.borderTopWidth, ks.borderRightWidth, ks.borderBottomWidth, ks.borderLeftWidth]
@@ -368,6 +391,43 @@ async function paddingOffences(page: Page, route: string): Promise<PaddingOffenc
       if ([t, r, b, l].some((v) => v < 11.5)) {
         offences.push({ where: '.p-message-content', pad: `${t}/${r}/${b}/${l}`,
           text: (c.textContent ?? '').trim().slice(0, 60) })
+      }
+    }
+    return offences.map((o) => ({ route, ...o }))
+  }, route)
+}
+
+/** Панели ступеней мастеров (К2; приказ 22.12: «прижаты к низу к низу без отступов…
+ *  Поищи, где еще есть косяки такого плана… больше не допускай»): первый и последний видимый
+ *  ребёнок серой панели (.p-steppanel) — ≥ 12 px от её краёв. Замер геометрией, а не
+ *  CSS-паддинга: отступ бывает полями детей. 22.12: правило мастера было мёртвым (класса
+ *  .p-steppanel-content в DOM нет), а гвард ослеп — панель стояла в SELF_OFF. */
+async function steppanelOffences(page: Page, route: string): Promise<PaddingOffence[]> {
+  return page.evaluate((route) => {
+    const main = document.querySelector('main')
+    if (!main) return []
+    const visible = (el: Element) => {
+      try { return (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null } catch { return false }
+    }
+    const offences: { where: string; pad: string; text: string }[] = []
+    for (const panel of Array.from(main.querySelectorAll<HTMLElement>('.p-steppanel')).filter(visible)) {
+      const kids = Array.from(panel.children).filter(visible)
+      const pr = panel.getBoundingClientRect()
+      const first = kids[0]
+      const last = kids[kids.length - 1]
+      if (first) {
+        const gap = first.getBoundingClientRect().top - pr.top
+        if (gap < 11.5) {
+          offences.push({ where: 'первый элемент ступени прижат к верху панели', pad: `${gap.toFixed(1)} px`,
+            text: (first.textContent ?? '').trim().slice(0, 60) })
+        }
+      }
+      if (last) {
+        const gap = pr.bottom - last.getBoundingClientRect().bottom
+        if (gap < 11.5) {
+          offences.push({ where: 'последний элемент ступени прижат к низу панели', pad: `${gap.toFixed(1)} px`,
+            text: (last.textContent ?? '').trim().slice(0, 60) })
+        }
       }
     }
     return offences.map((o) => ({ route, ...o }))
@@ -572,6 +632,10 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         await expect(layout.crumb(0), route).toHaveText('Perf Review')
         expect(await layout.crumb(0).getAttribute('href'), route).not.toBeNull()
         for (let i = 1; i < count - 1; i++) {
+          // история сессии (/sessions/<id>): родитель «Ассесмент-сессии» — подпись без ссылки
+          // (design D4 change session-history: держатель права матрицы без права реестра
+          // по ссылке ушёл бы в отказ); возврат — ссылкой «все сессии →» в шапке страницы
+          if (i === 1 && /^\/sessions\/\d+$/.test(base)) continue
           expect(await layout.crumb(i).getAttribute('href'), `${route}: крошка ${i}`).not.toBeNull()
         }
         const last = layout.crumb(count - 1)
@@ -670,6 +734,10 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     const offences: PaddingOffence[] = []
+    // ступень мастера — двумя замерами: текст в рамках и края панели ступени
+    const measureStep = async (what: string) => {
+      offences.push(...await paddingOffences(page, what), ...await steppanelOffences(page, what))
+    }
     try {
       deep = await collectDeepRoutes(page, request)
       for (const route of [...SECTION_ROUTES, ...deep.routes]) {
@@ -680,7 +748,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       const importDraft = deep.importDrafts[0]!
       const batchRoute = `/imports/staff/${importDraft}`
       await open(page, batchRoute)
-      offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Проверка»)`))
+      await measureStep(`${batchRoute} (ступень «Проверка»)`)
       // Ступень мастера открывается, если кнопка перехода есть, видима и доступна.
       // Объявленные исходы (записываются в отчёт теста): «ступени нет» (направление без
       // настроек), «переход закрыт правилом» (у пакета блокирующие ошибки — кнопка
@@ -713,21 +781,21 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       const next = page.getByTestId('import-check-next')
       if (await step(next, `${batchRoute} (ступень «Настройки»)`, confirm)) {
         await confirm.waitFor({ timeout: 5000 }).catch(() => {})
-        offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Настройки»)`))
+        await measureStep(`${batchRoute} (ступень «Настройки»)`)
         if (await step(confirm, `${batchRoute} (ступень «Что изменится»)`, apply)) {
           await apply.waitFor({ timeout: 10000 }).catch(() => {})
-          offences.push(...await paddingOffences(page, `${batchRoute} (ступень «Что изменится»)`))
+          await measureStep(`${batchRoute} (ступень «Что изменится»)`)
         }
       }
       // ступени мастера запуска цикла: состав → проверка
       const masterRoute = deep.routes.find((r) => r.startsWith('/admin/cycle-launch/new'))
       if (masterRoute) {
         await open(page, masterRoute)
-        offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Состав»)`))
+        await measureStep(`${masterRoute} (ступень «Состав»)`)
         const checkStep = page.getByTestId('cl-step-check')
         if (await step(page.getByTestId('cl-to-check'), `${masterRoute} (ступень «Проверка»)`, checkStep)) {
           await checkStep.waitFor({ timeout: 10000 }).catch(() => {})
-          offences.push(...await paddingOffences(page, `${masterRoute} (ступень «Проверка»)`))
+          await measureStep(`${masterRoute} (ступень «Проверка»)`)
         }
       }
       expect(offences, 'блоки с текстом — отступ от границы ≥ 12 px (--sp-3)').toEqual([])
@@ -761,10 +829,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
     let row = await rowOf()
     if (row && row.status !== 'draft') {
-      // из любого состояния — в черновик: «принято» откатывает админ, «отправлено» — рукль
+      // из любого состояния — в черновик: «принято» откатывает админ (с причиной, Ф6),
+      // «отправлено» — рукль
       if (row.status === 'accepted')
         expect((await request.post(`/api/v1/reviews/self-reviews/${row.id}/reopen`,
-          { headers: auth, data: { comment: 'e2e [G10]: перевод состояния' } })).status()).toBeLessThan(300)
+          { headers: auth, data: { reason: 'Принято по ошибке', comment: 'e2e [G10]: перевод состояния' } })).status()).toBeLessThan(300)
       if (row.status === 'submitted') {
         const mgr = await userAuth(request, USERS.lineManager)
         expect((await request.post(`/api/v1/reviews/self-reviews/${row.id}/return`,
@@ -914,7 +983,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
           route: `/self-reviews?cycle_id=${srAccepted.cycleId}`,
           open: (p) => p.getByRole('button', { name: 'Отменить принятие', exact: true })
             .first().click({ timeout: 8000 }),
-          dialog: (p) => p.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]'),
+          dialog: (p) => p.getByTestId('self-rev-reason-dialog'),
         },
         {
           name: 'окно исправления текста анкеты',
@@ -1114,10 +1183,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     try {
       deep = await collectDeepRoutes(page, request)
       for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        // «Моё ревью» — диплинк из заданий/уведомлений, в меню пункта нет (Н9):
-        // у страницы без пункта нет и подсветки активного пункта — пропускаем только её
-        // (карточки сущностей остаются в гоне: их крошки — разделы-пункты меню)
-        if (route.split('?')[0] === '/my-review') continue
+        // страницы без пункта меню: «Моё ревью» — диплинк из заданий/уведомлений (Н9),
+        // «Уведомления» и «Журнал ошибок» — вход из шапки (Н11); у страницы без пункта
+        // нет и подсветки активного пункта — пропускаем только их (карточки сущностей
+        // остаются в гоне: их крошки — разделы-пункты меню)
+        if (NO_MENU_ROUTES.includes(route.split('?')[0]!)) continue
         await open(page, route)
         // каждая крошка-ссылка (в тропе это все, кроме последней на странице сущности)
         // ведёт на адрес пункта меню — никаких «диплингов вглубь мимо меню»
@@ -1213,5 +1283,117 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         `${role.name}: ${t.hash.replace(/^#/, '')} → тост ошибки «${t.text}»`)))
     }
     expect(offences, 'Ф2: запрос без права').toEqual([])
+  })
+
+  /** Н11 (заказчик 22.12: «это два исключения, которые не должны быть слева в меню»):
+   *  страница с постоянным входом в шапке пункта меню не занимает — вход работает
+   *  колокольчиком и счётчиком ошибок, а не левой колонкой. */
+  test('[G16] страницы с входом из шапки — не пункты меню (Н11): «Уведомления» и «Журнал ошибок» открыты колокольчиком и счётчиком ошибок, в левом меню их нет', async ({ page }) => {
+    await login(page, USERS.admin)
+    await open(page, '/dashboard')
+    const menu = page.locator('[data-testid="main-menu"]')
+    await menu.waitFor()
+    const links = menu.locator('.p-panelmenu-item-link')
+    await links.first().waitFor({ state: 'attached' })
+    const hrefs = await Promise.all((await links.all()).map((a) => a.getAttribute('href')))
+    for (const route of ['/notifications', '/errors', '/my-rights']) {
+      expect(hrefs.some((h) => (h ?? '').replace(/^#/, '').split('?')[0] === route),
+        `«${route}» — пункт левого меню`).toBe(false)
+    }
+    await page.getByTestId('bell-button').click()
+    await expect(page).toHaveURL(/#\/notifications/) // колокольчик → «Уведомления»
+    await page.getByTestId('error-log-button').click()
+    await expect(page).toHaveURL(/#\/errors/) // счётчик ошибок → «Журнал ошибок»
+    // «Мои права» (22.12): кнопка в шапке рядом с «Выйти» → страница профиля прав
+    await page.getByTestId('my-rights-button').click()
+    await expect(page).toHaveURL(/#\/my-rights/)
+  })
+
+  /** П6 (заказчик 22.12: «переходя по ним я попадал сразу в нужный раздел, который должен
+   *  проверять с нужной ролью… чтобы я не тратил время на перелогины или многооконность»):
+   *  диплинк без localStorage входит под пользователем ссылки; смена пользователя —
+   *  в том же окне, без ручного перелогина. Формат — docs/ACCEPTANCE-DEEP-LINKS.md. */
+  test('[G17] диплинк приёмки (П6): ссылка ?as=&role= входит под нужным пользователем и открывает раздел ссылки; смена пользователя — в том же окне', async ({ page }) => {
+    const me = () => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('me') ?? 'null') as { email?: string; role?: string } | null)
+    await page.goto('/#/login?as=backendov_b_b@itgri.ru&role=employee&redirect=%2Fassessments')
+    await expect(page).toHaveURL(/#\/assessments$/, { timeout: 15_000 })
+    expect(await me()).toMatchObject({ email: 'backendov_b_b@itgri.ru', role: 'employee' })
+
+    // другая ссылка в том же окне (без перезагрузки — меняется только hash): вход заново
+    await page.goto('/#/login?as=admin@itgri.ru&role=admin&redirect=%2Fadmin%2Fusers')
+    await expect(page).toHaveURL(/#\/admin\/users$/, { timeout: 15_000 })
+    expect(await me()).toMatchObject({ email: 'admin@itgri.ru', role: 'admin' })
+
+    // прямая ссылка на раздел, роль вне реестра — входа нет, открывается раздел
+    await page.goto('/#/assessments?as=admin@itgri.ru&role=root')
+    await expect(page).toHaveURL(/#\/assessments$/, { timeout: 15_000 })
+    expect(await me()).toMatchObject({ email: 'admin@itgri.ru', role: 'admin' })
+  })
+
+  /** К16 (заказчик 22.12: «график выползает за рамки блока. То есть нужно тянуть куда-то
+   *  влево-вправо, чтобы он опять попал в рамки. Короче, проверить графики, они не должны
+   *  выходить за границы этих квадратных блоков»): каждый видимый график (svg или canvas
+   *  от 120 px шириной и 30 px высотой — иконки не в счёт) целиком внутри ближайшего блока
+   *  с рамкой или подложкой. Панорама с прокруткой внутри блока помечается
+   *  data-ui-exempt="G18" с причиной. 22.12: спарклайны эффективности выходили из блока —
+   *  инлайн-ширина svg не сжималась (К10 — соседний инвариант в calibration-pack-resize). */
+  test('[G18] графики — в границах своего блока на всех маршрутах', async ({ page, request }) => {
+    await login(page, USERS.admin)
+    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
+    const offences: string[] = []
+    let seen = 0
+    const chartRoutes: string[] = []
+    try {
+      deep = await collectDeepRoutes(page, request)
+      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
+        await open(page, route)
+        const found = await page.evaluate(() => {
+          const main = document.querySelector('main')
+          if (!main) return { seen: 0, offences: [] as string[] }
+          const visible = (el: Element) => {
+            try { return (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null } catch { return false }
+          }
+          const out: string[] = []
+          let count = 0
+          for (const el of Array.from(main.querySelectorAll<Element>('svg, canvas'))) {
+            if (!visible(el) || el.closest('[data-ui-exempt~="G18"]')) continue
+            const r = el.getBoundingClientRect()
+            if (r.width < 120 || r.height < 30) continue
+            count++
+            let block: Element | null = el.parentElement
+            while (block && block !== document.body) {
+              const s = getComputedStyle(block)
+              const framed = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth]
+                .some((v) => parseFloat(v) > 0)
+                || (s.backgroundColor !== 'transparent' && !/,\s*0\)$/.test(s.backgroundColor))
+              if (framed) break
+              block = block.parentElement
+            }
+            if (!block) continue
+            const b = block.getBoundingClientRect()
+            const over = Math.max(b.left - r.left, r.right - b.right)
+            if (over > 1) out.push(`${location.hash}: график выходит за границы блока на ${over.toFixed(0)} px`)
+          }
+          return { seen: count, offences: out }
+        })
+        seen += found.seen
+        if (found.seen) chartRoutes.push(`${route} (${found.seen})`)
+        offences.push(...found.offences)
+      }
+      test.info().annotations.push({ type: 'графики на маршрутах', description: chartRoutes.join(', ') || 'ни на одном' })
+      // тур не должен пройти вхолостую: графики видены и в числе, и больше чем на одном
+      // маршруте (22.12, после редизайна калибровки: на маршрутах тура три графика —
+      // схема переходов, радар сотрудника, пакет калибровки); при падении сообщение
+      // называет маршруты с графиками
+      expect(seen, `гон видел графики: ${chartRoutes.join(', ') || 'ни на одном маршруте'}`).toBeGreaterThanOrEqual(3)
+      expect(chartRoutes.length, `графики больше чем на одном маршруте: ${chartRoutes.join(', ')}`)
+        .toBeGreaterThanOrEqual(2)
+      expect(offences, 'К16: график в границах своего блока').toEqual([])
+    } finally {
+      if (deep) {
+        await cleanupDeep(request, deep)
+      }
+    }
   })
 })

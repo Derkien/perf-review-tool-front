@@ -114,7 +114,6 @@ import PayTab from '../components/PayTab.vue'
 import ReviewTab from '../components/ReviewTab.vue'
 import { reviewsApi, staffApi, assignmentsApi } from '../api/endpoints'
 import type { PublicSettings } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { isActiveCycle } from '../domain/cycle'
 import { usePageLabel } from '../composables/usePageLabel'
 import { useToast } from 'primevue/usetoast'
@@ -203,8 +202,8 @@ async function saveSelfEdit(draft: { text: string; self_rating?: string | null }
       cycle_id: active.id, achievements: draft, submit: true,
     })
     toast.add({ severity: 'success', summary: 'Селф-ревью обновлено', life: 4000 })
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   }
 }
 </script>

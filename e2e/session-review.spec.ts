@@ -57,7 +57,8 @@ async function forcedSession(r: APIRequestContext): Promise<number> {
   }
   for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {
     const resp = await r.post('/api/v1/admin/competency-reassessment/force-close', {
-      headers: auth, data: { employee_id: DZIUBA, matrix_id, assessor_kind: kind } })
+      headers: auth,
+      data: { employee_id: DZIUBA, matrix_id, assessor_kind: kind, reason: 'Истёк срок разметки' } })
     expect(resp.status(), `force-close ${kind} ${matrix_id}: ${await resp.text()}`).toBe(200)
   }
   const row = await registryRow(r, sessionId)

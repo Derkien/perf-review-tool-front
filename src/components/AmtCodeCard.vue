@@ -161,8 +161,8 @@ const canSalary = computed(() =>
   auth.canAny('ROLE_V_AMT_BANDS', 'ROLE_V_SALARY_ANY', 'ROLE_V_SALARY_SUBORDINATE'))
 const marketBands = ref<AmtBandOut[]>([])
 const marketLoading = ref(false)
-/** наши ставки всех должностей: ссылающиеся на код — обратная ссылка
- *  (фильтра по коду у /staff/company-bands нет — 109 строк, режем на клиенте) */
+/** наши ставки кода: сервер фильтрует по amt_code (приказ 22.12, долг 3 — карточке
+ *  не нужна вся книга ставок); клиентский фильтр ниже — на случай гонки загрузки кода */
 const companyBands = ref<{ position_id: number; position: string; grade: string; amt_code: string }[]>([])
 
 const codeDialogVisible = ref(false)
@@ -240,11 +240,12 @@ async function loadMarket() {
   }
 }
 
-/** наши ставки — обратная ссылка «Должности со ставками этого кода»; тем же правом */
+/** наши ставки — обратная ссылка «Должности со ставками этого кода»; фильтр по коду
+ *  несёт запрос (amt_code), тем же деньгам-правом */
 async function loadCompanyBands() {
-  if (!canSalary.value) return
+  if (!canSalary.value || !code.value) return
   try {
-    companyBands.value = await positionsApi.companyBands()
+    companyBands.value = await positionsApi.companyBands(undefined, code.value.code)
   } catch {
     companyBands.value = []
   }

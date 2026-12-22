@@ -7,6 +7,8 @@ import { createPinia, setActivePinia } from 'pinia'
 const pushMock = vi.hoisted(() => vi.fn())
 const replaceMock = vi.hoisted(() => vi.fn())
 const backMock = vi.hoisted(() => vi.fn())
+// общий спей тостов: компоненты не дублируют канал ошибок raise() (приказ 22.12, order:98)
+const toastAddMock = vi.hoisted(() => vi.fn())
 // reactive: тесты «Назад» меняют путь ПОСЛЕ mount — lastMainPath слушает watcher;
 // как в настоящем роутере, адрес целиком (fullPath) следует за путём — его и запоминает «Назад»
 const vue = await vi.hoisted(async () => await import('vue'))
@@ -34,12 +36,17 @@ vi.mock('../src/api/endpoints', () => ({
   },
   adminApi: {
     users: vi.fn(async () => []),
+    ensureUser: vi.fn(async () => undefined),
     settings: vi.fn(async () => ({
       org_levels: ['Отдел', 'Команда'],
       autocalibration_weights: {}, raise_rules: {}, leader_assessment: {},
       workflow_gates: {}, delegation: {}, competency_reassessment: {},
     })),
-    permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {} })),
+    permissionsCatalog: vi.fn(async () => ({ roles: [], superuser_role: 'admin', permissions: [], matrix: {}, intersections: [] })),
+    // вкладка «Роли» (change access-role-cards) смонтирована со страницей админки
+    roles: vi.fn(async () => ({ superuser_role: 'admin', roles: [] })),
+    roleComposition: vi.fn(async () => ({ role: 'employee', description: '', is_superuser: false,
+      users_count: 0, permissions: [], intersections: [] })),
     activity: vi.fn(async () => ({ items: [], total: 0, facets: { section: {}, type: {} } })),
     audit: vi.fn(async () => ({ items: [], total: 0, facets: { entity: {}, action: {} } })),
   },
@@ -93,7 +100,7 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   errMsg: (e: unknown) => String(e),
 }))
-vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
+vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAddMock }) }))
 
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
@@ -255,23 +262,31 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
     await settle()
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text())).toEqual([
       'Обзор', 'Оценки', 'Решения руководителя', 'Цикл ревью', 'Компетенции', 'Ассесменты',
-      'Импорт данных', 'Организация', 'Уведомления',
+      'Импорт данных', 'Организация', 'Помощь',
       'Администрирование',
-      'Справочники', 'Организационная структура', 'Доступ', 'Журналы и аудит', 'Процессы'])
+      'Справочники', 'Организационная структура', 'Доступ', 'Журналы и аудит', 'Уведомления',
+      'Процессы'])
     // один раздел — одна информация (заказчик 20.12): журналы, пакеты (единый
-    // «Импорт данных»), решения, реестр и каталог уведомлений — отдельные пункты
+    // «Импорт данных»), решения, реестр и каталог уведомлений — отдельные пункты.
+    // Страницы /notifications и /errors из меню убраны (приказ 22.12, order:9–11:
+    // «вот эти два слева в меню не надо»): колокольчик, счётчик ошибок и адрес
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text())).toEqual([
-      'Дашборд цикла', 'Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Калибровки',
+      'Дашборд цикла', 'Оценки', 'Анкеты ассесментов', 'Калибровки',
       'Решения и бюджет', 'Номинации', 'Запуски циклов', 'Настройки цикла', 'Правила повышений',
       // реестр «Анкеты цикла» (change self-review-acceptance) — пункт группы «Цикл ревью»
       'Анкеты цикла',
       'Матрицы компетенций', 'Типы компетенций', 'Покрытие схем', 'Оценивающие',
       'Запуски', 'Ассесмент-сессии', 'Задания', 'Импорт данных', 'Решения по событиям',
       'Сотрудники',
-      'Уведомления', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки',
+      // раздел FAQ (change faq) — пункт группы «Помощь», виден всем вошедшим
+      'FAQ',
       'Справочники', 'Должности', 'Должности АМТ',
       'Схема оргструктуры', 'Подразделения', 'Пользователи и роли', 'Права доступа',
+      // «Роли» (change access-role-cards) — карточки ролей рядом с матрицей прав;
+      // «Сессии и устройства» (change auth-sessions-admin) — после его пермишена в ALL_PERMS
+      'Роли',
       'Действия пользователей', 'Аудит изменений', 'Журнал переходов',
+      'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки',
       'Схемы переходов'])
     // пункта «Админ» и кнопки «← На дашборд» нет (заказчик 20.12: «сделай просто выведи
     // все слева разделы»)
@@ -339,14 +354,16 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
     const w = mountLayout(['ROLE_R_STAFF'])
     await settle()
     // админ-групп без прав нет — подписи-зоны «Администрирование» тоже нет (Н7);
-    // «Журнал ошибок» — функциональный пункт группы «Обзор», всем вошедшим
+    // «Обзор» скрыт: пункт в нём один («Дашборд цикла») и его права нет — группа без
+    // доступных пунктов не показывается, пустого блока меню нет
     expect(w.findAll('.p-panelmenu-header-label').map((t) => t.text()))
-      .toEqual(['Обзор', 'Оценки', 'Цикл ревью', 'Организация', 'Уведомления'])
+      // группа «Помощь» (FAQ) видна всем вошедшим — без права не скрывается
+      .toEqual(['Оценки', 'Цикл ревью', 'Организация', 'Помощь'])
     // «Анкеты ассесментов» и «Анкеты цикла» (change self-review-acceptance) — обзоры
-    // руководителя: у пользователя теста есть подчинённые; «Уведомления» — свой пункт
+    // руководителя: у пользователя теста есть подчинённые; «Уведомлений» и «Журнала
+    // ошибок» в меню нет (приказ 22.12, order:9–11)
     expect(w.findAll('.p-panelmenu-item-label').map((t) => t.text()))
-      .toEqual(['Журнал ошибок', 'Оценки', 'Анкеты ассесментов', 'Анкеты цикла',
-        'Сотрудники', 'Уведомления'])
+      .toEqual(['Оценки', 'Анкеты ассесментов', 'Анкеты цикла', 'Сотрудники', 'FAQ'])
   })
 
   it('«Схема оргструктуры» и «Подразделения» — за правом настроек: без права пунктов в меню нет', async () => {
@@ -370,20 +387,29 @@ describe('AppLayout: единое меню системы (change ui-rules-guard
       .toEqual(expect.arrayContaining(['Должности', 'Должности АМТ']))
   })
 
-  it('разделы уведомлений — за правом журнала рассылки; свой пункт «Уведомления» — всем', async () => {
-    // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право
+  it('разделы уведомлений — админ-группа за правом журнала рассылки; страницы /notifications в меню нет (приказ 22.12)', async () => {
+    // notifications-admin-registry (4.5): чтение каталога, реестра и журнала — одно право;
+    // приказ 22.12, order:9: «берем в блок администрирования, потому что это админ зона»
     const noRight = mountLayout(ALL_PERMS.filter((p) => p !== 'ROLE_R_DELIVERY_LOG'))
     await settle()
     const labels = noRight.findAll('.p-panelmenu-item-label').map((t) => t.text())
     for (const label of ['Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']) {
       expect(labels).not.toContain(label)
     }
-    // свой пункт — всем вошедшим, группа остаётся
-    expect(labels).toContain('Уведомления')
-    const only = mountLayout(['ROLE_R_DELIVERY_LOG']).findAll('.p-panelmenu-item-label').map((t) => t.text())
-    expect(only).toEqual(expect.arrayContaining(
-      ['Уведомления', 'Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']))
-    expect(only).not.toContain('Сотрудники')
+    // группа без доступных пунктов скрыта целиком — функциональной «Уведомлений» нет:
+    // страница пользователя открывается колокольчиком, не меню
+    expect(labels).not.toContain('Уведомления')
+    noRight.unmount()
+    const only = mountLayout(['ROLE_R_DELIVERY_LOG'])
+    await settle()
+    // уведомления — админ-зона: подпись «Администрирование» на месте, группа — под ней
+    const headers = only.findAll('.p-panelmenu-header-label').map((t) => t.text())
+    const zoneAt = headers.indexOf('Администрирование')
+    expect(zoneAt, 'зона админ-групп есть').toBeGreaterThanOrEqual(0)
+    expect(headers.indexOf('Уведомления'), 'группа уведомлений в админ-зоне').toBeGreaterThan(zoneAt)
+    expect(only.findAll('.p-panelmenu-item-label').map((t) => t.text()))
+      .toEqual(expect.arrayContaining(['Журнал уведомлений', 'Виды уведомлений', 'Лог рассылки']))
+    only.unmount()
   })
 
   it('журналы и решения — каждый за своим правом', async () => {
@@ -503,6 +529,30 @@ describe('AdminView: «Пользователи и роли», lazy-журнал
       .find((c) => c.attributes('data-testid') === 'role-users-employee')
     expect(roleLink?.text()).toBe('5')
     expect(roleLink?.props('to')).toBe('/admin/users?role=employee')
+    w.unmount()
+  })
+
+  it('ошибка назначения роли — один канал: компонентный тост ошибки не дублирует raise() (приказ 22.12, order:98 «тосты не дублируй»)', async () => {
+    const { adminApi } = await import('../src/api/endpoints')
+    vi.mocked(adminApi.ensureUser).mockRejectedValueOnce(new Error('роль назначить не вышло'))
+    setAuth(READ_ALL)
+    const w = mount(AdminView, { global: { stubs: { teleport: true } } })
+    await settle()
+    await w.find('.assign-row input').setValue('c@example.com')
+    await w.findAll('button').find((b) => b.text() === 'Назначить роль')!.trigger('click')
+    await settle()
+    // глобальный канал (raise → событие prtool:api-error) тостит сам; от компонента
+    // второго тоста ошибки нет
+    const errorCalls = toastAddMock.mock.calls
+      .filter((args) => (args[0] as { severity?: string }).severity === 'error')
+    expect(errorCalls).toEqual([])
+    // успех — свой тост на месте
+    vi.mocked(adminApi.ensureUser).mockResolvedValueOnce(
+      { id: 5, email: 'c@example.com', role: 'employee' })
+    await w.findAll('button').find((b) => b.text() === 'Назначить роль')!.trigger('click')
+    await settle()
+    expect(toastAddMock).toHaveBeenCalledWith(
+      expect.objectContaining({ severity: 'success', summary: expect.stringContaining('Роль назначена') }))
     w.unmount()
   })
   beforeEach(() => {

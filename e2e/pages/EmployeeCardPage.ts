@@ -1,5 +1,5 @@
 import { expect, Locator, Page } from '@playwright/test'
-import { login } from '../helpers'
+import { login, pickReasonPreset } from '../helpers'
 
 /**
  * Карточка сотрудника, вкладка «Компетенции»: версии схем, история сессий и
@@ -209,17 +209,23 @@ export class EmployeeCardPage {
     return this.page.getByTestId(`session-result-${sessionId}`)
   }
 
-  /** Скрыть сессию: у администратора модалка удаления с выбором режима —
-   *  «Скрыть (soft)» → «Удалить» (delete-запрос ждём вместе с подтверждением). */
-  async hideSession(sessionId: number) {
+  /** Скрыть сессию: у администратора два окна — выбор режима («Скрыть (soft)»,
+   *  «Дальше — причина») и ReasonDialog с пресетом session-delete-reason (Ф6);
+   *  delete-запрос ждём вместе с подтверждением. Возвращает reason уходящего запроса. */
+  async hideSession(sessionId: number, preset = 'Тестовые данные'): Promise<string> {
     await this.historyRowExact(sessionId).getByTestId('session-delete').click()
-    const confirm = this.page.getByRole('dialog').filter({ hasText: `Удалить сессию #${sessionId}` })
-    await confirm.waitFor()
-    await confirm.getByText('Скрыть (soft)').click()
-    const deleting = this.page.waitForResponse((r) => r.request().method() === 'DELETE'
+    const mode = this.page.getByRole('dialog').filter({ hasText: `Удалить сессию #${sessionId}` })
+    await mode.waitFor()
+    // выбор режима — вариант подтверждения; окно причины открывает его кнопка «Дальше»
+    await mode.getByText('Скрыть (soft)').click()
+    await mode.getByRole('button', { name: 'Дальше — причина' }).click()
+    const reasonDlg = this.page.getByTestId('session-delete-reason-dialog')
+    await reasonDlg.waitFor()
+    const deleting = this.page.waitForRequest((r) => r.method() === 'DELETE'
       && r.url().includes(`/assessment-sessions/${sessionId}`))
-    await confirm.getByRole('button', { name: 'Удалить', exact: true }).click()
-    await deleting
+    await pickReasonPreset(this.page, preset)
+    await reasonDlg.getByRole('button', { name: 'Скрыть', exact: true }).click()
+    return ((await deleting).postDataJSON() as { reason: string }).reason
   }
 
   /** Переключатель «Показать скрытые» (администратор с правом удаления сессий):

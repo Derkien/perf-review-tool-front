@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, USERS, employeeId, adminAuth, preselectedVersion } from './helpers'
+import { login, USERS, employeeId, adminAuth, preselectedVersion, schemaPreview } from './helpers'
 import { SchemasPage } from './pages/SchemasPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 
@@ -13,7 +13,7 @@ import { EmployeeCardPage } from './pages/EmployeeCardPage'
 test.describe.serial('Матрицы компетенций: e2e', () => {
   let nextVersion = 0 // «будет создан черновик vN» из модалки предпросмотра
 
-  test('админ: шаблон → импорт → черновик → демо-предпросмотр → активация', async ({ page }) => {
+  test('админ: шаблон → импорт → черновик → демо-предпросмотр → активация', async ({ page, request }) => {
     await login(page, USERS.admin)
     const schemas = new SchemasPage(page)
     await schemas.open()
@@ -21,12 +21,18 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // 1. скачивание шаблона
     expect((await schemas.downloadTemplate()).suggestedFilename()).toBe('competency-schema-template.xlsx')
 
-    // 2. импорт с дифф-предпросмотром
+    // 2. импорт с дифф-предпросмотром. Повторный прогон без пересева: активная версия уже
+    // равна файлу сценария — черновика не будет (приказ 22.12: «файл уже совпадает с той
+    // версией, которая есть»). Инвариант утверждениями (черновика нет), сценарий завершён
     await schemas.importSchema('e2e/fixtures/schema-e2e.xlsx')
+    if (await schemas.isIdentical()) {
+      await schemas.closeIdentical()
+      await schemas.openCard('backend', 'hard')
+      await expect(schemas.card.getByTestId('draft-badge')).toHaveCount(0)
+      return
+    }
     await expect(page.getByRole('dialog')).toContainText('Предпросмотр загрузки схемы')
     await expect(page.getByRole('dialog')).toContainText('backend')
-    // повторный прогон: файл совпадает с активной версией — override администратора
-    if (await schemas.isUnchanged()) await schemas.forceUpload()
     nextVersion = await schemas.draftVersion()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/01-import-preview.png' })
     await schemas.apply()
@@ -143,5 +149,32 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
     // функц-рукль Бэкендова в демо-мире — Гриценко (лин-рукль = Логинов)
     await page.getByRole('link', { name: 'Гриценко Ольга' }).click()
     await expect(page.locator('h1')).toHaveText('Гриценко Ольга')
+  })
+
+  // приказ 22.12 (order:46): «не создавать черновик, а сразу в окошке после того, как загрузил
+  // пользователь такой файл давать ответ что файл уже совпадает с той версией, которая есть»
+  test('файл ≡ активной версии: «менять нечего» — черновик и пакет не создаются, активную можно скачать', async ({ page, request }) => {
+    test.skip(!nextVersion, 'первый тест не дошёл до активации')
+    await login(page, USERS.admin)
+    const schemas = new SchemasPage(page)
+    await schemas.open()
+    await schemas.openCard('backend', 'hard')
+    // совпадающий файл — выгрузка самой активной версии в формате импорта
+    const file = test.info().outputPath('active-hard-backend.xlsx')
+    await (await schemas.downloadActive(await schemas.versionRow('активная'))).saveAs(file)
+
+    await schemas.open()
+    await schemas.importSchema(file)
+    await expect(page.getByTestId('import-identical-dialog')).toBeVisible()
+    await expect(page.getByTestId('import-identical-pairs')).toContainText('backend')
+    const download = page.waitForEvent('download')
+    await page.getByTestId('import-identical-download-hard-backend').click()
+    expect((await download).suggestedFilename()).toMatch(/^schema-hard-backend-v\d+\.xlsx$/)
+    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/01b-identical.png' })
+    await schemas.closeIdentical()
+
+    // пакета импорта нет: тот же файл через API — identical без batch_id
+    expect(await schemaPreview(request, await adminAuth(request), file))
+      .toEqual({ identical: true, batch_id: null })
   })
 })

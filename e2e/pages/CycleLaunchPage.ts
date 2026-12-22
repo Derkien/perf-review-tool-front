@@ -140,7 +140,7 @@ export class CycleLaunchPage extends AdminPage {
   /** блок снимка проверки при запуске (вкладка «Проверка»). */
   async openCardCheck() {
     await this.cardTab('check').click()
-    await this.scope.getByTestId('cycle-launch-check').waitFor()
+    await this.scope.getByTestId('cycle-launch-live-check').waitFor()
   }
 
   /** GET живой проверки цикла (вкладка «Проверка» карточки) — отчёт сервера:

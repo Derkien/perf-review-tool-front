@@ -296,14 +296,17 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
 
     await cancel.trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenLastCalledWith(expect.objectContaining({
-      header: 'Отменить запуск #7?',
-      message: expect.stringContaining('Что: запуск #7 — открытые задания отменяются, '
-        + 'сессии без открытых заданий переходят в «отменена»\nСколько: 2 открытых задания, '
-        + 'сотрудников в запусках — 3'),
-      okLabel: 'Отменить запуск', danger: true }))
+    // причина — окном ReasonDialog (Ф6): слот называет запуск и объём каскада
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    const text = dialog.text()
+    expect(text).toContain('запуск #7')
+    expect(text).toContain('2 открытых задания')
+    expect(text).toContain('Выполненные задания и оценки сохранятся')
+    await dialog.vm.$emit('confirm', { reason: 'Запуск создан по ошибке', comment: 'не тот состав' })
+    await settle()
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(1)
-    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7, 'Запуск создан по ошибке', 'не тот состав')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: expect.stringContaining('Запусков отменено: 1 из 1') }))
   })
@@ -350,19 +353,22 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     expect(reassessmentMock.cancelLaunch).not.toHaveBeenCalled()
     expect(w.find('[data-testid="bulk-cancel-launches"]').exists()).toBe(true)
 
-    // подтверждение называет запуски и объём; ОК — отмена по каждому запуску
+    // причина — то же окно ReasonDialog (Ф6): слот называет запуски и объём
     reassessmentMock.launches.mockClear()
     await w.find('[data-testid="bulk-cancel-launches"]').trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenLastCalledWith(expect.objectContaining({
-      header: 'Отменить запуски?',
-      message: expect.stringContaining('Что: запуски #7, #9 — открытые задания отменяются, '
-        + 'сессии без открытых заданий переходят в «отменена»\nСколько: 6 открытых заданий, '
-        + 'сотрудников в запусках — 8'),
-      okLabel: 'Отменить запуск', danger: true }))
+    const massDlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    expect(massDlg).toBeTruthy()
+    const massText = massDlg.text()
+    expect(massText).toContain('запуски #7, #9')
+    expect(massText).toContain('6 открытых заданий')
+    expect(massText).toContain('сотрудников в запусках — 8')
+    await massDlg.vm.$emit('confirm', { reason: 'Запуск создан по ошибке', comment: '' })
+    await settle()
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(2)
-    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7)
-    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(9)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7, 'Запуск создан по ошибке', '')
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(9, 'Запуск создан по ошибке', '')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       severity: 'success',
       summary: 'Запусков отменено: 2 из 2 · заданий отменено: 4' }))
@@ -388,7 +394,14 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     reassessmentMock.launches.mockClear()
     await w.find('[data-testid="bulk-cancel-launches"]').trigger('click')
     await settle()
+    // причина — окном (Ф6); сбой на втором — ошибка тостит глобальный канал,
+    // тост называет сделанную часть
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    await dlg.vm.$emit('confirm', { reason: 'Запуск создан по ошибке', comment: '' })
+    await settle()
     expect(reassessmentMock.cancelLaunch).toHaveBeenCalledTimes(2)
+    expect(reassessmentMock.cancelLaunch).toHaveBeenCalledWith(7, 'Запуск создан по ошибке', '')
     expect(reassessmentMock.launches).toHaveBeenCalled()
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Запусков отменено: 1 из 2 · заданий отменено: 2' }))
@@ -662,18 +675,17 @@ describe('LaunchView: карточка запуска (assessment-launch-linkage
     const cardCalls = vi.mocked(reassessmentMock.launchCard).mock.calls.length
     await w.find('[data-testid="launch-cancel"]').trigger('click')
     await settle()
-    // имена открытых заданий — запросом по запуску; выполненные в «Кого» не попадают
-    expect(adminAssignmentsApi.list).toHaveBeenCalledWith({ launch_id: 7, page_size: 200 })
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Отменить запуск #7?',
-      message: expect.stringContaining('Открытые задания (2) отменяются; сессии без открытых заданий') }))
-    // кого затронет — общим блоком «детали» (карточки ссылками)
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      details: [{ label: 'Кого затронет:', items: [
-        { label: 'Тестов Тест', to: expect.any(String) }, { label: 'Сидорова Сидор', to: expect.any(String) }],
-        allTo: expect.stringMatching(/^\/staff\?ids=/) }] }))
+    // причина — окном ReasonDialog (Ф6): слот называет запуск и объём каскада
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    expect(dlg).toBeTruthy()
+    expect(dlg.props('dictCode')).toBe('reassessment-cancel-reason')
+    expect(dlg.text()).toContain('Запуск #7')
+    expect(dlg.text()).toContain('открытые задания отменяются')
 
-    expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7)
+    await dlg.vm.$emit('confirm', { reason: 'Запуск создан по ошибке', comment: '' })
+    await settle()
+    expect(reassessmentApi.cancelLaunch).toHaveBeenCalledWith(7, 'Запуск создан по ошибке', '')
     // после отмены карточка перечитана
     expect(vi.mocked(reassessmentMock.launchCard).mock.calls.length).toBeGreaterThan(cardCalls)
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({

@@ -316,7 +316,7 @@ test.describe('Оргструктура любой глубины (change org-st
     const inTeam = (rows: Row[]) =>
       launchable(rows).filter((r) => !!r.org_unit && backendNames.includes(r.org_unit))
     const active = (await getJson(request, auth, '/api/v1/staff/employees',
-      { scope: 'all', active: true })) as { id: number; full_name: string; org_unit_id: number | null }[]
+      { scope: 'all', active: 'true' })) as { id: number; full_name: string; org_unit_id: number | null }[]
     const previewOf = async (employeeIds: number[]) => ((await (await request.post(
       '/api/v1/admin/competency-reassessment/preview',
       { headers: auth, data: { employee_ids: employeeIds } })).json()) as { rows: Row[] }).rows

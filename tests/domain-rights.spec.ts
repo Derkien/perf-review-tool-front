@@ -16,7 +16,7 @@ describe('domain/rights: перечень «Где действует» по е�
   })
 
   it('право настроек — разделы пяти групп меню, порядок — по группам', () => {
-    // «Права доступа», «Схема оргструктуры», «Подразделения», «Настройки цикла»,
+    // «Права доступа», «Роли», «Схема оргструктуры», «Подразделения», «Настройки цикла»,
     // «Правила повышений», «Решения по событиям» — одно право
     expect(rightSections('ROLE_U_SETTINGS')).toEqual([
       { to: '/admin/settings', label: 'Цикл ревью → Настройки цикла' },
@@ -25,6 +25,7 @@ describe('domain/rights: перечень «Где действует» по е�
       { to: '/admin/org-scheme', label: 'Организационная структура → Схема оргструктуры' },
       { to: '/admin/org-structure', label: 'Организационная структура → Подразделения' },
       { to: '/admin/rights', label: 'Доступ → Права доступа' },
+      { to: '/admin/roles', label: 'Доступ → Роли' },
     ])
   })
 
@@ -60,10 +61,10 @@ describe('domain/rights: перечень «Где действует» по е�
 
   it('sectionsForCodes: объединение перечней без повторов (окна воздействия)', () => {
     const out = sectionsForCodes(['ROLE_R_STAFF', 'ROLE_U_SETTINGS', 'ROLE_R_STAFF'])
-    // сотрудники + шесть разделов настроек; дубликат кода и повтор раздела не размножают записи
+    // сотрудники + семь разделов настроек; дубликат кода и повтор раздела не размножают записи
     expect(out.map((s) => s.to)).toEqual(['/staff', '/admin/settings',
                                           '/admin/rules', '/admin/hr-decisions',
                                           '/admin/org-scheme', '/admin/org-structure',
-                                          '/admin/rights'])
+                                          '/admin/rights', '/admin/roles'])
   })
 })

@@ -20,6 +20,7 @@ const rows = [
 ]
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },  // окно причины читает справочник
   reviewsApi: { publicSettings: vi.fn(async () => ({ grades: ['Основной 1', 'Старший 1'] })) },
   staffApi: { listEmployees: vi.fn(async () => []) },
   decisionsApi: {
@@ -65,20 +66,29 @@ describe('NominationsView: решение в «Действиях», тег — 
     await settle()
     await w.find('[data-testid="nomination-approve-1"]').trigger('click')
     expect(decisionsApi.patchNomination).toHaveBeenCalledWith(1,
-      { status: 'approved', decision_comment: '' })
+      { status: 'approved', reason: '', comment: '' })
     expect(decisionsApi.listNominations).toHaveBeenCalledTimes(2)
+    // отклонение — с причиной (Ф6): окно, пресет + комментарий в теле
     await w.find('[data-testid="nomination-reject-1"]').trigger('click')
+    await settle()
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    await dialog.vm.$emit('confirm', { reason: 'Не подтверждена результатами цикла', comment: 'итоги' })
+    await settle()
     expect(decisionsApi.patchNomination).toHaveBeenLastCalledWith(1,
-      { status: 'rejected', decision_comment: '' })
+      { status: 'rejected', reason: 'Не подтверждена результатами цикла', comment: 'итоги' })
   })
 
   // «Отложена» была достижима скрытым циклом по тегу статуса — остаётся действием строки
-  it('«Отложить» — третьей иконкой: уходит в patch со статусом deferred; отложенной её не предлагают', async () => {
+  it('«Отложить» — третьей иконкой: окно причины, patch со статусом deferred; отложенной её не предлагают', async () => {
     const w = mountPage()
     await settle()
     await w.find('[data-testid="nomination-defer-1"]').trigger('click')
+    await settle()
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    await dialog.vm.$emit('confirm', { reason: 'Решено отложить до следующего цикла', comment: '' })
+    await settle()
     expect(decisionsApi.patchNomination).toHaveBeenLastCalledWith(1,
-      { status: 'deferred', decision_comment: '' })
+      { status: 'deferred', reason: 'Решено отложить до следующего цикла', comment: '' })
     const deferredRow = w.findAll('[data-testid="nominations"] tbody tr')
       .find((r) => r.text().includes('Отложенцев'))!
     expect(deferredRow.find('[data-testid="nomination-defer-3"]').exists()).toBe(false)

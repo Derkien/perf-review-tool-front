@@ -67,8 +67,11 @@ test.describe.serial('Справочники: workflow справочники-д
     } else {
       await dicts.cancelImport()
     }
-    // новый справочник в списке
-    await expect(dicts.listRow('e2e-timezones')).toBeVisible()
+    // новый справочник в списке: строк больше страницы AppTable (справочники причин
+    // волны R4) — как пользователь, ищем поиском; строка справочника — первая
+    await dicts.search('e2e-timezones')
+    await expect(dicts.listRow('e2e-timezones').first()).toBeVisible()
+    await dicts.search('')
 
     // 4. drill-down значений справочника: новая связка видна, слаги заполнены.
     // 28 пунктов — пагинация AppTable из коробки (страница 1 = 20): ищем поиском.
@@ -89,8 +92,11 @@ test.describe.serial('Справочники: workflow справочники-д
     await dicts.gotoSection('/admin/schemas')
     await schemas.importSchema('e2e/fixtures/schema-dictionaries-e2e.xlsx')
     // в сид-мире пара (hard, backend) новая; после прошлых прогонов — «без изменений»
+    // (микс пар) или identical целиком — черновика нет, только закрыть (приказ 22.12)
     await expect(page.getByRole('dialog')).toContainText('backend')
-    if (!(await schemas.isUnchanged())) {
+    if (await schemas.isIdentical()) {
+      await schemas.closeIdentical()
+    } else if (!(await schemas.isUnchanged())) {
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/dictionaries/04-schema-preview.png' })
       await schemas.apply()
     } else {

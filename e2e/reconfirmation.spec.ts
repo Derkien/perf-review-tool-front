@@ -39,12 +39,12 @@ async function versionRowOf(schemas: SchemasPage, version: number) {
  *  пока не устоится (ловилось на полном прогоне в четыре шарда). Перед повторным
  *  наведением указатель уводится: hover() в ту же точку не даёт нового mouseenter
  *  перерисованному узлу — 19.12 так и не дождались подсказки за 15 с. */
-async function tooltipShown(target: Locator, text: string) {
-  const tip = target.page().locator('.p-tooltip').filter({ hasText: text })
+async function tooltipShown(target: Locator, match: string, ...expected: string[]) {
+  const tip = target.page().locator('.p-tooltip').filter({ hasText: match })
   await expect(async () => {
     await target.page().mouse.move(0, 0)
     await target.hover()
-    await expect(tip).toContainText('его оценки сохранены')
+    for (const text of expected) await expect(tip).toContainText(text)
     await expect(tip).toHaveCSS('opacity', '1')
   }).toPass({ timeout: 15_000 })
 }
@@ -74,6 +74,10 @@ test('снятие → повторное подтверждение → воз�
   // Ковалёв (первый в реестре) действующий, Логинов запасной; Ковалёв подтвердил soft
   await syncRole(request, SOFT.kovalev)
   await syncRole(request, SOFT.loginov)
+  // порядок в реестре = приоритет: запасного снимаем и ставим после Ковалёва — иначе
+  // после прошлого прогона (упавшего на снятии) первый в реестре Логинов и сессия
+  // достаётся ему
+  await request.delete(`${registryPath}/soft/${loginov}`, { headers: auth })
   const added = await request.post(registryPath, { headers: auth,
     data: { type_code: 'soft', employee_ids: [kovalev, loginov] } })
   expect(added.status(), `реестр: ${await added.text()}`).toBe(200)
@@ -165,8 +169,11 @@ test('снятие → повторное подтверждение → воз�
     await page.goto(`/#/staff/${dzuba}?session=${sessionId}`)
     const label = page.getByTestId('manager-reconfirmation-soft')
     await expect(label).toHaveText('требует повторного подтверждения')
-    // причина — в подсказке метки: кого исключили, оценки сохранены (кадр — с подсказкой)
-    await tooltipShown(label, `${KOVALEV} исключён из оценки`)
+    // причина — в подсказке метки (приказ 22.12, order:15–20: «Логинов Петр исключен
+    // из оценки-его оценки сохранены», но он «действующий» — снявший назван прошедшим
+    // временем: кто, когда; оценки сохранены); кадр — с подсказкой
+    await tooltipShown(label, 'Требует повторного подтверждения',
+      `подтверждение ${KOVALEV} снято`, 'Оценки сохранены')
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/04-session-label.png` })
     await page.mouse.move(640, 30)
     await page.goto('about:blank')
@@ -178,7 +185,7 @@ test('снятие → повторное подтверждение → воз�
     await expect(tag).toHaveText('повторное подтверждение')
     await expect(row.getByTestId('session-goal')).toContainText('цель: плановый')
     // подсказка метки называет исключённого (кадр — с подсказкой)
-    await tooltipShown(tag, `${KOVALEV} исключён из оценки`)
+    await tooltipShown(tag, `${KOVALEV} исключён из оценки`, 'его оценки сохранены')
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-hub-label.png` })
     await page.mouse.move(640, 30)
 

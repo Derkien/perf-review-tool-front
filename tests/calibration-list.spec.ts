@@ -251,7 +251,7 @@ describe('CalibrationListView: одна таблица черновиков и �
     expect(routerPush).toHaveBeenCalledWith('/calibration/drafts/9/composition')
   })
 
-  it('удаление черновика — с подтверждением; запрос после модалки', async () => {
+  it('удаление черновика — обычное подтверждение, без причины (один путь с мастерами)', async () => {
     const w = mountPage()
     await settle()
     ;(calibrationApi.deleteDraft as ReturnType<typeof vi.fn>).mockClear()

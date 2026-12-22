@@ -48,11 +48,17 @@ test.describe.serial('Покрытие схем', () => {
     expect(status).toBe(200) // контракт выгрузки
     expect(filename).toBe('schemas-coverage.xlsx')
 
-    // исключение выбранной пары с подтверждением → статус excluded → возврат
+    // исключение выбранной пары — окно причины (Ф6): пресет обязателен,
+    // confirm неактивен без выбора → статус excluded → возврат
     await coverage.excludeSelected()
     await expect(page.getByRole('dialog')).toContainText('Исключить из квалификации')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/coverage/03-exclude-confirm.png' })
+    const excluding = page.waitForRequest((r) => r.method() === 'POST'
+      && r.url().includes('/schemas/coverage/exclude'))
+    await coverage.pickExcludeReason('Пара не подтверждена матрицей')
     await page.getByRole('dialog').getByRole('button', { name: 'Исключить' }).click()
+    expect(((await excluding).postDataJSON() as { reason: string }).reason,
+      'запрос исключения несёт выбранный пресет (Ф6)').toBe('Пара не подтверждена матрицей')
     await expect(page.getByText('Исключено из квалификации')).toBeVisible()
 
     await coverage.selectStatus('исключена')

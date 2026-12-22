@@ -307,6 +307,57 @@ describe('RightsMatrix: глобальный поиск и валидаторы'
   })
 })
 
+describe('RightsMatrix: пересечения ролей и выгрузка (change access-role-cards)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeState.query = {}
+    useAppConfirm().state.value = null
+  })
+
+  const exportPerm = (effective: Record<string, boolean>) => ({
+    code: 'ROLE_EXPORT_STAFF', title: 'Экспорт кадровых данных', group: 'Экспорт',
+    description: 'Выгрузка кадровых данных сотрудников',
+    base: { employee: false, 'line-manager': false }, effective,
+  })
+  const catalogWith = (exportPermEffective: Record<string, boolean>) => ({
+    ...CATALOG,
+    intersections: [{ key: 'manager-export-scope', trigger_roles: ['line-manager'],
+                      restriction: 'Выгрузка ограничена подчинёнными руководителя.',
+                      applies_to: 'GET /exports/*' }],
+    permissions: [...CATALOG.permissions, exportPerm(exportPermEffective)],
+  })
+
+  it('у роли-триггера с EXPORT-правом — подсказка ограничения пересечения', async () => {
+    vi.mocked(adminApi.permissionsCatalog)
+      .mockResolvedValue(catalogWith({ employee: false, 'line-manager': true }))
+    const w = mountMatrix()
+    await settle()
+    expect(w.find('[data-testid="rights-intersection-hint"]').exists()).toBe(true)
+    expect(w.find('[data-testid="rights-no-scope-hint"]').exists()).toBe(false)
+    await w.unmount()
+  })
+
+  it('EXPORT-право у роли без руководящей — «вся компания», ограничения нет', async () => {
+    vi.mocked(adminApi.permissionsCatalog)
+      .mockResolvedValue(catalogWith({ employee: true, 'line-manager': false }))
+    const w = mountMatrix()
+    await settle()
+    expect(w.find('[data-testid="rights-no-scope-hint"]').exists()).toBe(true)
+    expect(w.find('[data-testid="rights-intersection-hint"]').exists()).toBe(false)
+    await w.unmount()
+  })
+
+  it('без действующих EXPORT-прав подсказок нет', async () => {
+    vi.mocked(adminApi.permissionsCatalog)
+      .mockResolvedValue(catalogWith({ employee: false, 'line-manager': false }))
+    const w = mountMatrix()
+    await settle()
+    expect(w.find('[data-testid="rights-no-scope-hint"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rights-intersection-hint"]').exists()).toBe(false)
+    await w.unmount()
+  })
+})
+
 describe('RightsMatrix: черновик, сохранение и отмена', () => {
   beforeEach(() => {
     vi.clearAllMocks()

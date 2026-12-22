@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test'
+import { pickReasonPreset } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -51,6 +52,11 @@ export class CoveragePage extends AdminPage {
 
   async excludeSelected() {
     await this.massBar.getByTestId('coverage-exclude-btn').click()
+  }
+
+  /** Выбор причины в окне исключения (ReasonDialog, Ф6): пресет coverage-exclude-reason. */
+  async pickExcludeReason(preset: string) {
+    await pickReasonPreset(this.page, preset)
   }
 
   async includeSelected() {

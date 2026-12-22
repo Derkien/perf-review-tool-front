@@ -60,12 +60,6 @@ const adminItem = (key: string, overrides: Partial<MainMenuItem> = {}): MainMenu
 const FUNCTIONAL_GROUPS: MainMenuGroup[] = [
   { key: 'overview', title: 'Обзор', icon: 'pi pi-home', items: [
     { to: '/dashboard', label: 'Дашборд цикла', perm: 'ROLE_R_DASHBOARD' },
-    // журнал ошибок — функционал, не управление данными (заказчик 21.12, Н7:
-    // «есть какая-то совсем прям административная история… а есть, которые
-    // относятся именно к функционалу»): у рядового сотрудника админ-зоны нет,
-    // страница /errors нужна всем вошедшим; у админа в «Журналах и аудите»
-    // остаются активность, аудит и журнал переходов («Журнал, аудит, окей»)
-    { to: '/errors', label: 'Журнал ошибок' },
     // «Моё ревью» — не пункт меню (Н9; заказчик 21.12: «Моё ревью это вообще вот уже
     // херота, которую нужно из меню как бы вытащить… Эта форма является частью
     // процесса performance ревью»): форма остаётся на /my-review — вход заданием
@@ -108,11 +102,15 @@ const FUNCTIONAL_GROUPS: MainMenuGroup[] = [
   { key: 'organisation', title: 'Организация', icon: 'pi pi-users', items: [
     { to: '/staff', label: 'Сотрудники', perm: 'ROLE_R_STAFF' },
   ] },
-  // «что мне пришло» + «что система отправила всем» — одна тема доставленных сообщений
-  { key: 'notifications', title: 'Уведомления', icon: 'pi pi-bell', items: [
-    { to: '/notifications', label: 'Уведомления' },
-    adminItem('notifications'), adminItem('notification-kinds'), adminItem('outbox'),
+  // справка и мини-гайды (change faq, приказ 22.12 order:87): раздел FAQ — всем
+  // вошедшим; статьи с меткой аудитории видит только адресованная роль (Ф2).
+  // Помощь — внизу функциональной зоны (Notion/GitLab: help в хвосте сайдбара)
+  { key: 'help', title: 'Помощь', icon: 'pi pi-question-circle', items: [
+    { to: '/faq', label: 'FAQ' },
   ] },
+  // страница уведомлений пользователя — по колокольчику шапки, пункта в меню нет
+  // (приказ 22.12, order:9–11: «вот эти два слева в меню не надо» — /notifications и
+  // /errors; подсветка пункта при переходе с колокольчика не нужна)
 ]
 
 /** зона администрирования (Н7): конфигурация и учёт системы — ниже подписи-зоны
@@ -128,11 +126,20 @@ const ADMIN_GROUPS: MainMenuGroup[] = [
     adminItem('org-scheme'), adminItem('org-structure')] },
   // учётки, роли и матрица прав — тема «доступ» (Datadog: Identity & Accounts / Access)
   { key: 'access', title: 'Доступ', icon: 'pi pi-user-edit', items: [
-    adminItem('users'), adminItem('rights')] },
+    adminItem('users'), adminItem('rights'),
+    // карточки ролей: что собралось под ролью (change access-role-cards)
+    adminItem('roles'),
+    // сессии и устройства (change auth-sessions-admin) — безопасность входов
+    adminItem('sessions')] },
   // журналы собраны вместе (GitLab/Datadog): действия, правки, переходы
-  // («Журнал, аудит, окей» — заказчик 21.12); журнал ошибок — в функциональной группе «Обзор»
+  // («Журнал, аудит, окей» — заказчик 21.12); журнал ошибок — раздел /errors без
+  // пункта меню (приказ 22.12: кнопка со счётчиком в шапке)
   { key: 'journals', title: 'Журналы и аудит', icon: 'pi pi-history', items: [
     adminItem('activity'), adminItem('audit'), adminItem('transitions-journal')] },
+  // уведомления — админ-зона (приказ 22.12, order:9: «Журнал уведомлений
+  // административная история, виды уведомлений тоже, лог рассылки тоже»)
+  { key: 'notifications', title: 'Уведомления', icon: 'pi pi-bell', items: [
+    adminItem('notifications'), adminItem('notification-kinds'), adminItem('outbox')] },
   // конфигурация процессов: схемы переходов — любому, кто входит в админку
   { key: 'processes', title: 'Процессы', icon: 'pi pi-share-alt', items: [
     adminItem('state-machines', { perm: ADMIN_ENTRY_PERMS, entryOnly: true })] },

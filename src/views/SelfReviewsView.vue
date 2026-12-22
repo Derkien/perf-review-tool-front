@@ -125,15 +125,28 @@
           <Button v-if="r.status !== 'draft'" icon="pi pi-users" text rounded size="small"
                   severity="secondary" aria-label="Пиры" v-tooltip.top="'Пиры сотрудника в цикле'"
                   :data-testid="`self-rev-peers-${r.id}`" @click="peersRow = r" />
+          <!-- рассылка — только из цикла при переходе на ревью пиров (сервер включает
+               can_send после перехода; до него кнопки нет и запроса нет — Ф2),
+               у принятой вместо кнопки — что с ней будет -->
           <Button v-if="r.can_send && r.status === 'accepted'" icon="pi pi-send" text rounded
                   size="small" severity="success" aria-label="Отправить на оценку"
                   v-tooltip.top="'Отправить анкету на оценки пиров'"
                   :data-testid="`self-rev-send-${r.id}`" @click="sendIds([r.id])" />
+          <span v-else-if="r.status === 'accepted'" class="muted small send-note"
+                :data-testid="`self-rev-send-note-${r.id}`"
+                v-tooltip.top="'Рассылку делает цикл: при переходе на ревью пиров принятые анкеты уйдут пирам'">
+            Принята · уйдёт пирам при переходе цикла на ревью пиров
+          </span>
           <Button v-if="auth.can('ROLE_R_STAFF')" icon="pi pi-external-link" text rounded
                   size="small" severity="secondary" aria-label="Профиль"
                   v-tooltip.top="'Открыть профиль сотрудника'"
                   :data-testid="`self-rev-profile-${r.id}`"
                   @click="router.push(`/staff/${r.employee_id}`)" />
+          <!-- история изменений анкеты — из сущности в журнал переходов (приказ 22.12:
+               «из сущностей должны быть туда ссылки»); право проверяет сама ссылка -->
+          <EntityTransitionsLink small label="История →"
+                                 :to="{ entityType: 'self_review', entityId: r.id }"
+                                 :testid="`self-rev-history-${r.id}`" />
         </template>
       </Column>
     </AppTable>
@@ -170,34 +183,17 @@
       </template>
     </Dialog>
 
-    <!-- отменить принятие: причина обязательна — пресеты типовых причин одним кликом,
-         текст правится; вид причины отдельным полем не заводим — в аудите текст -->
-    <Dialog v-model:visible="reopenDlg.open" modal :style="{ width: '520px', maxWidth: '94vw' }"
-            data-testid="self-rev-reopen-dialog">
-      <template #header>
-        <span class="dlg-title">Отменить принятие — {{ reopenDlg.row?.employee_name }}</span>
-      </template>
-      <p class="muted small dlg-note">
-        Анкета снова станет «отправленной»: решение по ней принимают заново.
+    <!-- отменить принятие — с причиной (Ф6): единое окно, пресет из справочника
+         self-review-reopen-reason обязателен, сервер сверяет и хранит в журнале -->
+    <ReasonDialog v-model:visible="reopenDlg.open" header="Отменить принятие"
+                  dict-code="self-review-reopen-reason" confirm-label="Отменить принятие"
+                  test-id="self-rev-reason-dialog" :busy="busy"
+                  @confirm="submitReopen">
+      <p class="muted small" style="margin:0">
+        {{ reopenDlg.row?.employee_name }}: анкета снова станет «отправленной» —
+        решение по ней принимают заново.
       </p>
-      <label class="dlg-field">Причина отмены
-        <Textarea v-model="reopenDlg.comment" :rows="3" class="w100"
-                  placeholder="Причина — попадёт в журнал переходов"
-                  :aria-invalid="!!reopenDlg.error || undefined"
-                  data-testid="self-rev-reopen-comment" />
-        <small v-if="reopenDlg.error" class="f-err">{{ reopenDlg.error }}</small>
-      </label>
-      <div class="presets" data-testid="self-rev-reopen-presets">
-        <Button v-for="p in REOPEN_PRESETS" :key="p" :label="p" size="small" text
-                severity="secondary" @click="reopenDlg.comment = p" />
-      </div>
-      <template #footer>
-        <Button label="Отмена" severity="secondary" text data-testid="self-rev-reopen-cancel"
-                @click="reopenDlg.open = false" />
-        <Button label="Отменить принятие" :loading="busy" severity="danger"
-                data-testid="self-rev-reopen-ok" @click="submitReopen" />
-      </template>
-    </Dialog>
+    </ReasonDialog>
 
     <!-- исправить текст принятой анкеты: достижения грузятся на открытии (каждое
          открытие — с данными именно этой анкеты), комментарий обязателен -->
@@ -255,6 +251,7 @@ import AchievementEditor from '../components/AchievementEditor.vue'
 import FilterChips from '../components/FilterChips.vue'
 import MassActionBar from '../components/MassActionBar.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
+import ReasonDialog from '../components/ReasonDialog.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
@@ -273,6 +270,7 @@ import { fetchAll } from '../domain/fetchAll'
 import { isActiveCycle } from '../domain/cycle'
 import { staffDetails } from '../domain/confirmDetails'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
+import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
 
 const auth = useAuth()
 const toast = useToast()
@@ -325,13 +323,8 @@ watch(statusChips, () => reload())
 const managerOptions = computed(() =>
   facets.value.manager.map((m) => ({ id: m.id, label: `${m.name} · ${m.count}` })))
 
-/** пресеты причин по действиям (заказчик: обязательное пояснение — пресеты одним
- *  кликом, текст правится): отмена принятия и правка текста — разные действия,
- *  один список на оба окна давал мёртвые пресеты */
-const REOPEN_PRESETS = [
-  'Принято по ошибке',
-  'Нужно дождаться правки пиров',
-]
+/** пресеты правки текста (re-open переехал на справочник self-review-reopen-reason,
+ *  Ф6); отмена принятия и правка текста — разные действия, свой список у каждого */
 const CORRECT_PRESETS = [
   'Опечатка',
   'Ошибка в цифре',
@@ -495,7 +488,8 @@ async function sendIds(ids: number[]) {
 async function acceptRow(r: SelfReviewRow) {
   const ok = await confirmDialog.ask({
     header: 'Принять анкету?',
-    message: `Кого: ${r.employee_name}. Анкета попадёт в очередь рассылки на оценки пиров.`,
+    message: `Кого: ${r.employee_name}. Анкета попадёт в реестр «Анкеты цикла»; на оценки пиров `
+      + 'её разошлёт переход «Начать оценки пиров» — когда все анкеты цикла приняты.',
     okLabel: 'Принять',
   })
   if (ok === null) return
@@ -536,20 +530,16 @@ async function submitReturn() {
   }
 }
 
-const reopenDlg = reactive({ open: false, row: null as SelfReviewRow | null, comment: '', error: '' })
+const reopenDlg = reactive({ open: false, row: null as SelfReviewRow | null })
 function openReopen(r: SelfReviewRow) {
   reopenDlg.row = r
-  reopenDlg.comment = ''
-  reopenDlg.error = ''
   reopenDlg.open = true
 }
-async function submitReopen() {
-  const err = commentError(reopenDlg.comment)
-  reopenDlg.error = err
-  if (err || !reopenDlg.row) return
+async function submitReopen({ reason, comment }: { reason: string; comment: string }) {
+  if (!reopenDlg.row) return
   busy.value = true
   try {
-    await reviewsApi.reopenSelfReview(reopenDlg.row.id, reopenDlg.comment.trim())
+    await reviewsApi.reopenSelfReview(reopenDlg.row.id, reason, comment)
     reopenDlg.open = false
     toast.add({ severity: 'success', summary: 'Принятие отменено — анкета снова «отправлена»', life: 4000 })
     await load()
@@ -619,4 +609,8 @@ async function submitCorrect() {
 .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .f-err { color: var(--t-danger); }
 .small { font-size: 0.82rem; }
+/* пояснение у принятой анкеты без рассылки — своей строкой под значками, фикс-
+   ширина: таблица автоширины сжимала колонку «Действия» (просили 220, давали 130),
+   текст рвался на пять строк и вытягивал строку таблицы */
+.send-note { display: block; width: 13rem; white-space: normal; line-height: 1.3; }
 </style>

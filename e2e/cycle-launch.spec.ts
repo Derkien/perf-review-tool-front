@@ -70,7 +70,9 @@ Promise<CheckReport> {
 /** Тест не оставляет следов: запущенный цикл отменяется (из «подготовки» можно,
  *  как в assignments.spec.ts) — иначе он становится первым активным циклом мира. */
 async function cancelCycle(r: APIRequestContext, auth: { Authorization: string }, cycleId: number) {
-  const res = await r.post(`/api/v1/reviews/cycles/${cycleId}/cancel`, { headers: auth })
+  // отмена — с причиной (order:79/Ф6: сервер без причины отказывает 422)
+  const res = await r.post(`/api/v1/reviews/cycles/${cycleId}/cancel`,
+                           { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
   expect(res.status(), `цикл #${cycleId} отменён после теста`).toBeLessThan(300)
 }
 
@@ -174,7 +176,8 @@ test('мастер: фильтр → роли → исключение → пр�
       await expect(wizard.card.getByTestId('cycle-launch-title')).toContainText(cycleName)
       await expect(wizard.card.getByTestId('cycle-launch-status')).toHaveText('Запущен')
       await expect(wizard.cardStage).toHaveText('подготовка')
-      await expect(wizard.card.getByTestId('cycle-launch-stage-hint')).toContainText('Состав зафиксирован')
+      // на подготовке состав правится (приказ 22.12, order:23–27) — подсказка об этом
+      await expect(wizard.card.getByTestId('cycle-launch-stage-hint')).toContainText('Состав ещё правится')
       await expect(wizard.card.getByTestId('cycle-launch-dashboard')).toBeVisible()
       // гайд стадии — с сервера: «Что происходит» описан, «кто что делает» непустой
       // (приказ 21.12: «кто что делает. Это должно быть доступно в интерфейсе карточки цикла»)
@@ -197,15 +200,17 @@ test('мастер: фильтр → роли → исключение → пр�
       await expect(wizard.scope.getByTestId('cl-excluded-rows')).toContainText('новичок, меньше трёх месяцев')
       // снимок проверки на момент запуска — вкладкой «Проверка»; на той же вкладке —
       // живая проверка цикла (приказ 21.12: находка называет сотрудников, у «нет
-      // пиров» — «Пиры…» на месте; сам шаг — в review-preflight, где в запуск входят
-      // все активные и сотрудник без пиров есть всегда): отчёт GET /reviews/cycles/:id/check
+      // пиров» — «Пиры…» на месте; путь — unit-тестами карточки: на сиде у каждого
+      // база пиров, состояния «нет пиров» не возникает): отчёт GET /reviews/cycles/:id/check
       const live = wizard.liveCheckResponded()
       await wizard.openCardCheck()
       await live
       await expect(wizard.cardLiveCheck).toBeVisible()
       // блокирующие исключены при подготовке мира — их быть не должно
       await expect(wizard.cardLiveCheck).not.toContainText('Нет руководителя')
-      await expect(wizard.scope.getByTestId('cycle-launch-check')).toBeVisible()
+      // снимок проверки при запуске больше не дублирует вкладку (order:36: «Проверка
+      // состава дублирует блок Проверка при запуске - не дублируй») — одна живая проверка
+      await expect(wizard.scope.getByTestId('cycle-launch-check')).toHaveCount(0)
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/cycle-launch/04-card.png' })
 
       // список: строка запуска со статусом «Запущен», «Открыть» ведёт в карточку

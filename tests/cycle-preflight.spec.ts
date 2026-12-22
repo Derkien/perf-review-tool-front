@@ -11,23 +11,50 @@ import { createPinia, setActivePinia } from 'pinia'
 const preflight = {
   cycle_id: 3, freshness_days: 30,
   rows: [
-    { employee_id: 1, name: 'Дзюба Владимир', grade: 'Основной 1', suggested: 'notify',
+    { employee_id: 1, name: 'Дзюба Владимир', grade: 'Основной 1', suggested: 'adopt',
+      // открытая сессия: включить в цикл / оповестить / не включать — зачесть и
+      // запустить нельзя (order:35)
+      allowed_decisions: [
+        { decision: 'adopt', effect: 'Включить в цикл — открытая сессия #9 станет сессией цикла' },
+        { decision: 'notify', effect: 'Оповестить — напоминание завершить сессию #9' },
+        { decision: 'exclude', effect: 'Не включать — Дзюба не входит в состав цикла' },
+        { decision: 'force_close', effect: 'Закрыть хвост — сессия #9 закрывается по норме грейда, в цикле запустится новая' }],
+      blocked_decisions: [
+        { decision: 'accept', reason: 'зачесть нечего — нет завершённого результата' },
+        { decision: 'run', reason: 'сначала закройте открытую сессию («Закрыть хвост») или включите её в цикл' }],
       open_sessions: [{ session_id: 9, goal: 'baseline', deadline: '2026-12-18',
                         age_days: 5, urgent: true,
                         stale_versions: [{ matrix_id: 9, type_code: 'soft', role: 'line-manager',
                                            version: 1, status: 'deprecated' }] }],
       fresh_sessions: [], duplicate_assignment_ids: [11], duplicates_outside_cycle: 1 },
     { employee_id: 2, name: 'Бэкендов Борис', grade: 'Старший 1', suggested: 'accept',
+      allowed_decisions: [
+        { decision: 'accept', effect: 'Зачесть — результат сессии от 2026-11-10 станет результатом цикла' },
+        { decision: 'run', effect: 'Запустить — новая сессия ассесмента в цикле' },
+        { decision: 'exclude', effect: 'Не включать — Бэкендов не входит в состав цикла' }],
+      blocked_decisions: [
+        { decision: 'notify', reason: 'нет открытой сессии — напоминать не о чем' }],
       open_sessions: [], fresh_sessions: [{ session_id: 5, goal: 'regular', status: 'approved',
                                             closed_at: '2026-11-10',
                                             sides: { self: { covered: 4, total: 4, complete: true },
                                                      manager: { covered: 4, total: 4, complete: true } } }],
       duplicate_assignment_ids: [], duplicates_outside_cycle: 0 },
     { employee_id: 3, name: 'Маслов Егор', grade: 'Младший', suggested: 'run',
+      allowed_decisions: [
+        { decision: 'run', effect: 'Запустить — новая сессия ассесмента в цикле' },
+        { decision: 'exclude', effect: 'Не включать — Маслов не входит в состав цикла' }],
+      blocked_decisions: [
+        { decision: 'accept', reason: 'зачесть нечего — нет завершённого результата' }],
       open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
       duplicates_outside_cycle: 0 },
-    // запуск закрыт гейтами — «Запустить» среди решений нет, причина видна в строке
+    // запуск закрыт гейтами — «Запустить» среди решений нет (недопустимое не показывается)
     { employee_id: 4, name: 'Косарев Илья', grade: 'Основной 1', suggested: 'exclude',
+      allowed_decisions: [
+        { decision: 'exclude', effect: 'Не включать — Косарев не входит в состав цикла' }],
+      blocked_decisions: [
+        { decision: 'run', reason: 'не истёк минимальный период между запусками; нет исполнителя оценки по типу: hard' },
+        { decision: 'accept', reason: 'зачесть нечего — нет завершённого результата' },
+        { decision: 'notify', reason: 'нет открытой сессии — напоминать не о чем' }],
       open_sessions: [], fresh_sessions: [], duplicate_assignment_ids: [],
       duplicates_outside_cycle: 0,
       min_period_blocked: true, no_assessor_types: ['hard'] },
@@ -166,9 +193,7 @@ describe('Карточка цикла: preflight перед стартом ре�
     expect(dialog.find('[data-testid="tail-stale-9"]').text())
       .toContain('soft · линейный руководитель · v1')
     expect(dialog.find('[data-testid="duplicates-outside-cycle"]').text()).toBe('дублей вне цикла: 1')
-    expect(dialog.find('[data-testid="launch-blocked-reason"]').text()).toContain(
-      'не истёк минимальный период между запусками; нет исполнителя оценки по типу: hard')
-    // строке с закрытым запуском «Запустить» не предлагают
+    // строке с закрытым запуском «Запустить» не предлагают (недопустимое не показывается)
     const blocked = dialog.find('[data-testid="preflight-decision-4"]')
     expect(blocked.text()).not.toContain('Запустить')
     expect(blocked.text()).toContain('Не включать')
@@ -198,7 +223,7 @@ describe('Карточка цикла: preflight перед стартом ре�
     await settle()
     expect(reviewsApi.applyTransition).toHaveBeenCalledWith(
       3, 'start_self_review',
-      [{ employee_id: 1, decision: 'notify' },
+      [{ employee_id: 1, decision: 'adopt' },
        { employee_id: 2, decision: 'accept' },
        { employee_id: 3, decision: 'run' },
        { employee_id: 4, decision: 'exclude' }])
@@ -258,9 +283,12 @@ describe('Карточка цикла: до-джойн в начатом цик�
 
   it('кнопка до-джойна — по праву и стадии; клик → отчёт ЭТОГО цикла; решение применяется, карточка перечитана', async () => {
     setAuth()
-    // на подготовке кнопки нет — цикл ещё не начат
+    // на подготовке кнопка есть (order:36: «на этапе подготовки добор тоже
+    // должен работать») — решения сохраняются до запуска
     const prep = await mountCard()
-    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(false)
+    await prep.find('[data-testid="cl-tab-check"]').trigger('click')
+    await settle()
+    expect(prep.find('[data-testid="cl-dojoin-btn"]').exists()).toBe(true)
     prep.unmount()
     // без права кнопки нет и на начатом (право раньше списка, Ф2)
     ;(cycleLaunchApi.card as unknown as ReturnType<typeof vi.fn>).mockClear()
@@ -285,23 +313,27 @@ describe('Карточка цикла: до-джойн в начатом цик�
     // «Находки» — составная, «Решение» — действия: без сортировки (02-TABLES)
     expect(w.findAll('[data-testid="preflight"] th[data-p-sortable-column="true"]').map((c) => c.text().trim()))
       .toEqual(['Участник'])
-    // решение по строке — уход в API с id цикла и сотрудника
-    await dialog.findAll('[data-testid="preflight-decision-3"] button')
-      .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    // у Маслова (3) «Зачесть» недоступно (нет результата) — не показывается;
+    // допустимое решение выбирается радио, уход в API с id цикла и сотрудника
+    expect(dialog.find('[data-testid="preflight-decision-3"]').text()).not.toContain('Зачесть')
+    await dialog.find('#pd-3-run').setValue(true)
     await settle()
     await w.find('[data-testid="preflight-apply-3"]').trigger('click')
     await settle()
-    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 3, 'accept')
+    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 3, 'run')
     // состав изменился: карточка перечитала запуск и живую проверку
+    // (cycleCheck: вкладка на подготовке + вкладка начатого + после решения)
     expect(cycleLaunchApi.card).toHaveBeenCalledTimes(2)
-    expect(reviewsApi.cycleCheck).toHaveBeenCalledTimes(2)
+    expect(reviewsApi.cycleCheck).toHaveBeenCalledTimes(3)
     w.unmount()
   })
 
-  it('до-джойн: отложенный («не включать сейчас») остаётся в отчёте с пометкой; решение уходит ему', async () => {
+  it('до-джойн: отложенный («не включать») остаётся в отчёте с пометкой; решение уходит ему', async () => {
     setAuth()
-    // после старта Косарев вне состава цикла, но строкой отчёта — иначе вернуть его нечем
-    const deferred = { ...preflight.rows[3], deferred: true }
+    // после старта Бэкендов вне состава цикла (отложен), но строкой отчёта —
+    // иначе вернуть его нечем; допустимые решения — от его состояния (свежий
+    // результат → «Зачесть» возвращает в состав)
+    const deferred = { ...preflight.rows[1], deferred: true }
     const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
     // два отчёта: открытие диалога и перечитка после применения
     report.mockResolvedValueOnce({ ...preflight, rows: [preflight.rows[2], deferred] })
@@ -310,15 +342,13 @@ describe('Карточка цикла: до-джойн в начатом цик�
     await w.find('[data-testid="cl-dojoin-btn"]').trigger('click')
     await settle()
     const dialog = w.find('[data-testid="preflight-dialog"]')
-    expect(dialog.text()).toContain('отложен')
-    // решение «Зачесть» отложенному — apply с его id; запустить ему по-прежнему нельзя
-    const decisions = dialog.findAll('[data-testid="preflight-decision-4"] button')
-    expect(decisions.map((b) => b.text())).not.toContain('Запустить')
-    await decisions.find((b) => b.text().includes('Зачесть'))!.trigger('click')
+    expect(dialog.text()).toContain('не включён')
+    // решение «Зачесть» отложенному — apply с его id, он возвращается в состав
+    await dialog.find('#pd-2-accept').setValue(true)
     await settle()
-    await w.find('[data-testid="preflight-apply-4"]').trigger('click')
+    await w.find('[data-testid="preflight-apply-2"]').trigger('click')
     await settle()
-    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 4, 'accept')
+    expect(reviewsApi.preflightApply).toHaveBeenCalledWith(3, 2, 'accept')
     w.unmount()
   })
 
@@ -328,7 +358,7 @@ describe('Карточка цикла: до-джойн в начатом цик�
     // его на предложение «Не включать», и в API ушло оно)
     setAuth('admin')  // «Закрыть хвост» — только админу
     const report = reviewsApi.competencyPreflight as unknown as ReturnType<typeof vi.fn>
-    const fresh = { ...preflight, rows: [preflight.rows[0], { ...preflight.rows[3], deferred: true }] }
+    const fresh = { ...preflight, rows: [preflight.rows[0], { ...preflight.rows[1], deferred: true }] }
     report.mockResolvedValue(fresh)
     try {
       const w = await mountDojoinCard(3)  // mount + перечитки после двух применений
@@ -338,25 +368,23 @@ describe('Карточка цикла: до-джойн в начатом цик�
       // перечитка после применения Дзюбы идёт медленно
       let release!: (v: unknown) => void
       report.mockImplementationOnce(() => new Promise((r) => { release = r }))
-      await dialog().findAll('[data-testid="preflight-decision-1"] button')
-        .find((b) => b.text().includes('Закрыть хвост'))!.trigger('click')
+      await dialog().find('#pd-1-force_close').setValue(true)
       await w.find('[data-testid="preflight-apply-1"]').trigger('click')
       await settle()
       expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 1, 'force_close')
       // пока отчёт обновляется, по другой строке выбрали «Зачесть»
-      await dialog().findAll('[data-testid="preflight-decision-4"] button')
-        .find((b) => b.text().includes('Зачесть'))!.trigger('click')
+      await dialog().find('#pd-2-accept').setValue(true)
       release(fresh)
       await settle()
-      await w.find('[data-testid="preflight-apply-4"]').trigger('click')
+      await w.find('[data-testid="preflight-apply-2"]').trigger('click')
       await settle()
-      expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 4, 'accept')
+      expect(reviewsApi.preflightApply).toHaveBeenLastCalledWith(3, 2, 'accept')
       // по применённой строке — предложение отчёта, а не прежний «Закрыть хвост»;
       // на карточке два диалога (старт + до-джойн) — берём именно до-джойн
       const dojoinDialog = w.findAllComponents(CyclePreflightDialog)
         .find((d) => d.props('mode') === 'dojoin')!
       expect(((dojoinDialog.vm as unknown as
-        { decisions: Record<number, string> }).decisions)[1]).toBe('notify')
+        { decisions: Record<number, string> }).decisions)[1]).toBe('adopt')
     } finally {
       report.mockImplementation(async () => preflight)
     }

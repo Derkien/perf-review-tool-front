@@ -27,6 +27,7 @@ const { ask, api, pushMock, replaceMock, backMock } = vi.hoisted(() => ({
 }))
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   hrEventsApi: { places: api.places, decisions: api.decisions, decide: api.decide,
     replacePreview: api.replacePreview, replace: api.replace },
   adminApi: { putSettings: api.putSettings },
@@ -193,8 +194,12 @@ describe('«Решения по событиям» — очередь ручно
     expect(api.decide).not.toHaveBeenCalled()
     await w.find('[data-testid="hr-decision-skip-5"]').trigger('click')
     await settle()
-    expect(ask.mock.calls[1]![0].header).toBe('Пропустить решение?')
-    expect(api.decide).toHaveBeenCalledWith(5, 'skip')
+    // причина — окном ReasonDialog (Ф6), не ask-модалкой
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    await dialog.vm.$emit('confirm', { reason: 'Событие не относится к ревью', comment: '' })
+    await settle()
+    expect(api.decide).toHaveBeenCalledWith(5, 'skip', 'Событие не относится к ревью', '')
   })
 
   it('решений нет — таблица с пустым состоянием; возврат на раздел перечитывает очередь', async () => {

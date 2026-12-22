@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Request } from '@playwright/test'
-import { readFileSync } from 'node:fs'
-import { activeSoftMatrix, adminAuth, employeeId, login, setSoftRegistry, syncRole, userAuth,
-         USERS, type Auth } from './helpers'
+import { activeSoftMatrix, adminAuth, employeeId, importSchemaDraft, login, setSoftRegistry, syncRole,
+         userAuth, USERS, type Auth } from './helpers'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { SchemasPage } from './pages/SchemasPage'
 
@@ -21,11 +20,10 @@ const VANKOV_SEED = { email: 'cto_v@itgri.ru', role: 'cto' }
 const DZIUBA_SEED = { email: 'dziuba_v_s@itgri.ru', role: 'employee' }
 const BACKENDOV = { email: 'backendov_b_b@itgri.ru', role: 'employee' }
 const SHOTS = 'e2e/screenshots/registry-followups'
-const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 type Candidate = { employee_id: number; full_name: string; role: string
                    position: string; team: string; department: string }
-type Group = { type_code: string
+type Group = { type_code: string; specialty: string
                versions: { id: number; version: number; status: string; is_visible: boolean }[] }
 
 /** Кандидаты версии по типу — способные вне реестра, с кадровой атрибутикой. */
@@ -124,27 +122,18 @@ test('реестр: фильтры сужают кандидатов на мес
  *  существующего черновика пары → реестр → «Готова к активации». */
 async function readyHardVersion(r: APIRequestContext, auth: Auth,
                                 assessor: number): Promise<{ id: number; version: number }> {
-  const preview = await r.post('/api/v1/imports/competency-schema/preview', {
-    headers: auth, multipart: { file: { name: 'schema-backend-hard-e2e.xlsx', mimeType: XLSX,
-                                        buffer: readFileSync('e2e/fixtures/schema-backend-hard-e2e.xlsx') } } })
-  expect(preview.status(), await preview.text()).toBe(200)
-  const batch = (await preview.json() as { batch_id: number }).batch_id
-  // дифф-импорт (версии и неизменившимся парам) — настройка пакета, у apply параметров нет
-  const saved = await r.patch(`/api/v1/imports/${batch}/settings`, { headers: auth,
-    data: { values: { force: true }, confirmed: true } })
-  expect(saved.status(), await saved.text()).toBe(200)
-  const applied = await r.post(`/api/v1/imports/${batch}/apply`, { headers: auth })
-  expect(applied.status(), await applied.text()).toBe(200)
-  const groups = ((await (await r.get('/api/v1/competencies/schemas', { headers: auth })).json()) as
-    { groups: Group[] }).groups
-  const draft = groups.find((g) => g.type_code === 'hard' && g.specialty === 'backend')!
-    .versions.find((v) => v.status === 'draft')!
+  // файл, совпавший с активной версией, черновика не создаёт (приказ 22.12) — берётся
+  // первый из списка, который от неё отличается: повторяемо без пересева
+  const draft = await importSchemaDraft(r, auth,
+    ['e2e/fixtures/schema-backend-hard-e2e.xlsx', 'e2e/fixtures/schema-e2e.xlsx',
+     'e2e/fixtures/schema-norms-e2e.xlsx'], { type_code: 'hard', specialty: 'backend' })
+  if (!draft) throw new Error('ни один файл не дал черновик пары hard/backend')
   const assigned = await r.post(`/api/v1/competencies/schemas/${draft.id}/assessors`,
     { headers: auth, data: { type_code: 'hard', employee_ids: [assessor] } })
   expect(assigned.status(), await assigned.text()).toBe(200)
-  const readied = await r.post(`/api/v1/competencies/schemas/${draft.id}/ready`, { headers: auth })
+  const readied = await r.post(`/api/v1/competencies/schemas/${draft!.id}/ready`, { headers: auth })
   expect(readied.status(), await readied.text()).toBe(200)
-  return { id: draft.id, version: draft.version }
+  return { id: draft!.id, version: draft!.version }
 }
 
 test('видимость версии: «готова» показать — сотруднику в селекторе; устаревшую скрыть — пропадает; черновик — без переключателя', async ({ page, request }) => {

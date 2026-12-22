@@ -82,13 +82,9 @@ const STATUS_SEVERITY: Record<string, string> = {
   sent: 'success', pending: 'info', failed: 'danger', skipped: 'warn',
 }
 
-/** presetStatus — фильтр статуса при встраивании (раздел «Журнал ошибок» → вкладка
- *  «Сбои доставки»: сразу «не отправлено»); статус из адреса (?status=) остаётся сильнее */
-const props = defineProps<{ presetStatus?: string }>()
-
 const PAGE_SIZE = 50
 const channel = ref<string | null>(null)
-const status = ref<string | null>(props.presetStatus ?? null)
+const status = ref<string | null>(null)
 const event = ref<string | null>(null)
 const kinds = ref<NotificationKind[]>([])
 const kindOptions = computed(() => kinds.value.map((k) => ({ value: k.code, label: k.title })))
@@ -135,10 +131,10 @@ async function load() {
 /** «Скачать таблицу»: все доставки под фильтрами, страница за страницей */
 const loadAllRows = () => fetchAll(listPage, PAGE_SIZE)
 
-// ссылка со статусом (раздел «Журнал ошибок» → «Сбои доставки» /admin/outbox?status=failed):
-// статус берётся из адреса один раз и расходуется — дальше им управляет поле фильтра;
-// адрес очищается. Слушается, а не читается при монтировании: вкладка админки может
-// быть уже смонтирована, и переход по ссылке при открытой админке тоже фильтрует.
+// ссылка со статусом (/admin/outbox?status=failed): статус берётся из адреса один раз
+// и расходуется — дальше им управляет поле фильтра; адрес очищается. Слушается, а не
+// читается при монтировании: вкладка админки может быть уже смонтирована, и переход
+// по ссылке при открытой админке тоже фильтрует.
 let presetLoaded = false
 const route = useRoute()
 const router = useRouter()

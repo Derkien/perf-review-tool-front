@@ -156,14 +156,20 @@ export class SchemasPage extends AdminPage {
     await expect(this.page.locator('.p-dialog-leave-active')).toHaveCount(0)
   }
 
-  /** Повторный прогон: контент совпадает с активной версией. */
+  /** Повторный прогон: в предпросмотре есть «без изменений» (микс пар). */
   async isUnchanged(): Promise<boolean> {
     return (await this.dialog().getByText('без изменений — версия не поднимется').count()) > 0
   }
 
-  /** Override администратора на «без изменений». */
-  async forceUpload() {
-    await this.dialog().locator('#force-upload').check()
+  /** Файл целиком совпал с активными версиями (приказ 22.12): черновик-дубль
+   *  не создаётся — окно «менять нечего» (ImportIdenticalDialog, одно на систему). */
+  async isIdentical(): Promise<boolean> {
+    return (await this.page.getByTestId('import-identical-dialog').count()) > 0
+  }
+
+  /** Закрыть окно «менять нечего» — применять нечего, черновика не существует. */
+  async closeIdentical() {
+    await this.page.getByTestId('import-identical-close').click()
   }
 
   /** Номер будущего черновика из текста предпросмотра («черновик vN»). */

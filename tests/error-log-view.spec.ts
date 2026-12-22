@@ -257,39 +257,19 @@ describe('ErrorLogView: журнал ошибок (вкладка «Ошибки
   })
 })
 
-describe('ErrorLogView: вкладка «Сбои доставки» (право ROLE_R_DELIVERY_LOG)', () => {
-  it('вкладка из адреса (?tab=delivery) открывается с фильтром «не отправлено»', async () => {
+describe('ErrorLogView: сбои доставки — не здесь (приказ 22.12, order:12)', () => {
+  // «Сбои доставки это наверное больше административная вкладка, которой нет у обычного
+  // пользователя, который смотрит именно ошибки» — один дом сбоев: админ-раздел
+  // «Лог рассылки» (/admin/outbox, фильтр «Статус»); в журнале ошибок их нет ни у кого
+  it('вкладки сбоев доставки нет даже с правом журнала рассылки и ?tab=delivery — доставок не запрошено', async () => {
     h.setQuery({ tab: 'delivery' })
     const w = mountView(ErrorLogView, ['ROLE_R_DELIVERY_LOG'])
-    await settle()
-    expect(h.outbox).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }))
-    const outboxTable = w.find('[data-testid="outbox-table"]')
-    expect(outboxTable.exists()).toBe(true)
-    expect(outboxTable.text()).toContain('a@x.ru')
-    expect(outboxTable.text()).toContain('SMTP timeout')
-  })
-
-  it('вкладка ленива: без ?tab=delivery данные сбоев не запрашиваются', async () => {
-    const w = mountView(ErrorLogView, ['ROLE_R_DELIVERY_LOG'])
-    await settle()
-    expect(w.find('[data-testid="outbox-table"]').exists()).toBe(false)
-    expect(h.outbox).not.toHaveBeenCalled()
-    // клик по вкладке — адрес меняется, вкладка открывается, данные приходят
-    await w.find('[data-testid="tab-delivery"]').trigger('click')
-    await settle()
-    expect(h.replace).toHaveBeenCalledWith(expect.objectContaining({ query: { tab: 'delivery' } }))
-    expect(h.outbox).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }))
-  })
-
-  it('без права вкладки нет и URL чужой вкладки не открывается — запроса нет', async () => {
-    h.setQuery({ tab: 'delivery' })
-    const w = mountView(ErrorLogView, [])
     await settle()
     expect(w.find('[data-testid="tab-delivery"]').exists()).toBe(false)
     expect(w.find('[data-testid="outbox-table"]').exists()).toBe(false)
     expect(h.outbox).not.toHaveBeenCalled()
     expect(h.kinds).not.toHaveBeenCalled()
-    // раздел остаётся на журнале ошибок
+    // раздел остаётся журналом ошибок
     expect(table(w).exists()).toBe(true)
   })
 })

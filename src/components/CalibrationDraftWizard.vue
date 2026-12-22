@@ -38,6 +38,7 @@
     <template v-else-if="draft">
       <!-- запущенный черновик правки не принимает: ступень «Запуск» показывает сессии -->
       <CalibrationDraftComposition v-if="step === 'composition' && !draft.launched_at"
+                                   :draft-id="draft.id"
                                    v-model:buckets="buckets" v-model:excluded="excluded"
                                    :employees="employees" :users="users"
                                    @recompute="recompute" />

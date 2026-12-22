@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { adminAuth, allAssignments, employeeId, login, USERS, userAuth } from './helpers'
+import { adminAuth, employeeId, login, USERS, userAuth } from './helpers'
 import { AssessmentsHubPage } from './pages/AssessmentsHubPage'
 import { MyReviewPage } from './pages/MyReviewPage'
 import { SelfReviewsPage } from './pages/SelfReviewsPage'
@@ -9,29 +9,29 @@ import { SelfReviewsPage } from './pages/SelfReviewsPage'
  * руководитель вернул из хаба «Оценки» с комментарием → сотрудник видит комментарий,
  * правит и отправляет снова → руководитель принял из хаба → админ в реестре «Анкеты
  * цикла» отменяет принятие (причина-пресет), принимает снова, исправляет текст с
- * причиной → «Отправить на оценку» без пиров — модалка отказа → «Пиры…» добавил пира
- * на месте → отправка: тост «Отправлено: 1».
+ * причиной. Рассылка анкет — переход «Начать оценки пиров» (order:80): действия
+ * «Отправить на оценку» у строки нет ни на стадии сбора ачивок (окно ещё не открыто),
+ * ни в цикле оценок пиров (анкеты отправлены переходом — sent_at). «Пиры…» из строки —
+ * окно пиров с выбором «База / Цикл».
  *
  * Мир — сид: Бэкендов (backendov_b_b, employee) — backend-разработчик, его линейный
  * руководитель Логинов (loginov_p_a, line-manager) — обе учётки сидовые (seed_demo.py:
- * команда Backend, Логинов — тимлид). Обязательные пиры — команда, но руководители
- * парами не бывают: у Бэкендова итоговый набор пуст — сценарий «некому рассылать»
- * воспроизводится естественным миром. Пир для успешной отправки — Дзюба (Android,
- * не рукль) — добавляется значком «Пиры…» и убирается за собой.
+ * команда Backend, Логинов — тимлид). У каждого сотрудника сид заводит базу пиров
+ * (order:90: анкета без пиров не отправляется) — пометки «без пиров» у строки нет;
+ * защитный путь «нет пиров → модалка отказа» через API уже недостижим (набор меньше
+ * минимума не выходит из нормы) и покрыт unit-тестами реестра.
  *
- * Первый отправка сотрудника — через API (параллельный актёр, как принято в спеках):
+ * Первая отправка сотрудника — через API (параллельный актёр, как принято в спеках):
  * выбор цикла «Моего ревью» — зона F-SR-B; UI-шаги сотрудника начинаются с комментария
  * возврата и my-review-resubmit, анкета — цикл возврата (?cycle_id= диплинка задания).
  * Каждый шаг — статус анкеты через API в expect.poll (возвращает значение) и экранная
- * проверка. За собой: пировый выбор Дзюбы снимается, созданные пайр-задания отменяются;
- * анкету сбрасываем в черновик в начале — прогон идемпотентен.
+ * проверка. Анкету цикла сбора сбрасываем в черновик в начале — прогон идемпотентен.
  */
 
 const EMPLOYEE = USERS.employee
 const MANAGER = USERS.lineManager
 /** комментарий возврата — его сотрудник увидит баннером и тест сверит дословно */
 const RETURN_COMMENT = 'Допиши измеримый результат — что ускорил и на сколько'
-const PEER_NAME = 'Дзюба Владимир'
 
 type Cycle = { id: number; name: string; stage: string }
 type RegistryRow = { id: number; employee_id: number; status: string; employee_name: string;
@@ -73,8 +73,9 @@ async function resetToDraft(r: APIRequestContext, admin: { Authorization: string
   const row = await registryRow(r, admin, cycleId, empId)
   if (!row) return null
   if (row.status === 'accepted') {
+    // reopen — с причиной (Ф6): пресет self-review-reopen-reason + комментарий
     const reopen = await r.post(`/api/v1/reviews/self-reviews/${row.id}/reopen`,
-      { headers: admin, data: { comment: 'e2e: сброс сцены' } })
+      { headers: admin, data: { reason: 'Принято по ошибке', comment: 'e2e: сброс сцены' } })
     expect(reopen.status(), `reopen: ${await reopen.text()}`).toBeLessThan(300)
   }
   if (row.status === 'submitted') {
@@ -95,38 +96,14 @@ async function submitSelf(r: APIRequestContext, empAuth: { Authorization: string
   expect(resp.status(), `отправка селф-ревью: ${await resp.text()}`).toBeLessThan(300)
 }
 
-/** пировый выбор руклём — снимает добавленного спеком пира */
-async function clearPeer(r: APIRequestContext, manager: { Authorization: string },
-                         empId: number, cycleId: number, peerId: number) {
-  const resp = await r.put(`/api/v1/reviews/peer-selections/${empId}`,
-    { headers: manager, data: { cycle_id: cycleId, add_ids: [], remove_ids: [peerId] } })
-  expect(resp.status(), `снятие пира: ${await resp.text()}`).toBeLessThan(300)
-}
-
-/** созданные рассылкой пайр-задания конкретно Дзюбе — отменяются админом
- *  (сидовые задания другим оценщикам не трогаем: фильтр по исполнителю) */
-async function cancelPeerAssignments(r: APIRequestContext, admin: { Authorization: string },
-                                     subjectId: number, peerId: number) {
-  const all = await allAssignments(r, admin, { subject_id: subjectId })
-  const ids = all.filter((a) => a.kind === 'peer-review'
-    && ['pending', 'notified'].includes(a.status)
-    && a.assignee?.id === peerId).map((a) => a.id)
-  if (ids.length) {
-    const res = await r.post('/api/v1/admin/assignments/bulk',
-      { headers: admin, data: { action: 'cancel', ids } })
-    expect(res.status(), `отмена заданий: ${await res.text()}`).toBeLessThan(300)
-  }
-}
-
 test.describe('Анкеты цикла: приём и рассылка (change self-review-acceptance)', () => {
-  test('возврат и повторная отправка через хаб; админ правит в реестре и рассылает', async ({ page, request }) => {
+  test('возврат и повторная отправка через хаб; админ правит в реестре; рассылка — переходом', async ({ page, request }) => {
     test.setTimeout(240_000)
     const admin = await adminAuth(request)
     const manager = await userAuth(request, MANAGER)
     const employee = await userAuth(request, EMPLOYEE)
     const cycle = await selfReviewCycle(request, admin)
     const empId = await employeeId(request, EMPLOYEE.email)
-    const peerId = await employeeId(request, 'dziuba_v_s@itgri.ru')
     const row = await resetToDraft(request, admin, manager, cycle.id, empId)
     expect(row, 'анкета Бэкендова в цикле сбора ачивок').toBeTruthy()
 
@@ -169,8 +146,12 @@ test.describe('Анкеты цикла: приём и рассылка (change s
     const registry = new SelfReviewsPage(page)
     await registry.open(cycle.id)
     await registry.expectStatus('Бэкендов Борис', /Принята/i)
-    // строка называет отсутствие пиров прямо: «некому рассылать»
-    await expect(registry.noPeersTag('Бэкендов Борис')).toBeVisible()
+    // у каждого сотрудника есть база пиров (сид; order:90 — анкета без пиров не
+    // отправляется): пометки «без пиров» у строки нет
+    await expect(registry.noPeersTag('Бэкендов Борис')).toHaveCount(0)
+    // рассылка анкет — переход «Начать оценки пиров» (order:80): на стадии сбора
+    // ачивок действия «Отправить на оценку» у строки нет (Ф2: окно раньше кнопки)
+    await expect(registry.rowAction('Бэкендов Борис', 'Отправить на оценку')).toHaveCount(0)
 
     // К3 (окно в границах экрана): диалог решения — не шире 94 % вьюпорта
     // (окно отмены принятия теперь и в общем реестре окон [G10])
@@ -197,27 +178,22 @@ test.describe('Анкеты цикла: приём и рассылка (change s
       'E2E: ускорил прогоны в 5 раз, исправлено админом', 'Опечатка')
     await expect.poll(() => selfStatus(request, admin, cycle.id, empId)).toBe('accepted')
 
-    // 6. отправка без пиров — отказ модалкой, анкета осталась принятой
-    const blockedSend = await registry.sendForReview('Бэкендов Борис')
-    expect(blockedSend.sent).toBe(0)
-    expect(blockedSend.blocked.map((b) => b.employee_name)).toContain('Бэкендов Борис')
-    await registry.expectBlockedModal(['Бэкендов Борис'])
-    await expect.poll(() => selfStatus(request, admin, cycle.id, empId)).toBe('accepted')
+    // 6. «Пиры…» из строки реестра — окно пиров с выбором области «База / Цикл»
+    //    (order:102): правится и база сотрудника, и набор конкретного цикла
+    await registry.rowAction('Бэкендов Борис', 'Пиры').click()
+    const peers = page.getByRole('dialog').filter({ hasText: 'Пиры: Бэкендов Борис' })
+    await expect(peers).toBeVisible()
+    await expect(peers.getByTestId('peer-scope')).toContainText('База')
+    await expect(peers.getByTestId('peer-scope')).toContainText(`Цикл: ${cycle.name}`)
+    await page.keyboard.press('Escape')
+    await registry.waitDialogClosed()
 
-    // 7. «Пиры…» — добавить пира на месте, сохранение перечитывает строку
-    await registry.addPeer('Бэкендов Борис', PEER_NAME)
-    await expect.poll(async () => (await registryRow(request, admin, cycle.id, empId))!.peers_count ?? 0,
-      { message: 'пир сохранён' }).toBeGreaterThan(0)
-
-    // 8. отправка: тост «Отправлено: 1»
-    const okSend = await registry.sendForReview('Бэкендов Борис')
-    expect(okSend.sent).toBe(1)
-    await expect(page.getByText('Отправлено: 1')).toBeVisible()
-    await expect.poll(() => selfStatus(request, admin, cycle.id, empId)).toBe('accepted')
-
-    // за собой: пировый выбор снят, задания Дзюбы отменены (анкета остаётся принятой —
-    // сброс в начало прогона делает resetToDraft)
-    await clearPeer(request, manager, empId, cycle.id, peerId)
-    await cancelPeerAssignments(request, admin, empId, peerId)
+    // 7. в цикле, где сбор анкет прошёл переходом (стадия оценок пиров), анкеты
+    //    отправлены самим переходом: строка «Принята», действия отправки нет
+    const later = ((await (await request.get('/api/v1/reviews/cycles', { headers: admin })).json()) as Cycle[])
+      .find((c) => c.name === 'Тестовый цикл · peer-review')!
+    await registry.open(later.id)
+    await registry.expectStatus('Бэкендов Борис', /Принята/i)
+    await expect(registry.rowAction('Бэкендов Борис', 'Отправить на оценку')).toHaveCount(0)
   })
 })

@@ -356,14 +356,15 @@ describe('«Должности АМТ» — карточка кода', () => {
       expect(w.find('[data-testid="amt-levels"]').text()).toContain('Профессионал')
     })
 
-  it('«Должности со ставками этого кода»: должности-ссылки с грейдами, сумм вилки нет',
+  it('«Должности со ставками этого кода»: запрос уходит с amt_code, должности-ссылки с грейдами, сумм вилки нет',
     async () => {
       signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
       route.path = '/admin/amt/7'
       const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
       await settle()
-      // наши ставки запрошены перечнем — по коду режутся на клиенте
+      // фильтр по коду — на сервере (приказ 22.12, долг 3): код карточки — параметр запроса
       expect(api.companyBands).toHaveBeenCalledTimes(1)
+      expect(api.companyBands).toHaveBeenCalledWith(undefined, '79.315')
       const note = w.find('[data-testid="amt-card-bands"]')
       expect(note.exists()).toBe(true)
       expect(note.text()).toContain('Должности со ставками этого кода')

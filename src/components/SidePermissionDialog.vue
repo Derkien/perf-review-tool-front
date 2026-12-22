@@ -51,9 +51,21 @@
       <Button v-if="mode === 'grant'" label="Оставить" severity="primary" :loading="busy"
               :disabled="!reason.trim()" data-testid="keep-assessor-confirm" @click="submit" />
       <Button v-else label="Отменить разрешение" severity="danger" outlined :loading="busy"
-              data-testid="revoke-permission-confirm" @click="submit" />
+              data-testid="revoke-permission-confirm" @click="revokeVisible = true" />
     </template>
   </Dialog>
+
+  <!-- отзыв разрешения — с причиной (Ф6): пресет из справочника, причина — в
+       записи разрешения рядом с revoked_by_user_id -->
+  <ReasonDialog v-model:visible="revokeVisible" header="Отменить разрешение"
+                dict-code="side-permission-revoke-reason" confirm-label="Отменить разрешение"
+                test-id="revoke-permission-reason-dialog" :busy="busy"
+                @confirm="confirmRevoke">
+    <p class="muted small" style="margin:0">
+      {{ employeeName }}: исполнитель потеряет возможность работать со стороной
+      «{{ typeTitle }}», его задание отменится; сторона снова «под угрозой срыва».
+    </p>
+  </ReasonDialog>
 </template>
 
 <script setup lang="ts">
@@ -61,6 +73,7 @@ import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Textarea from 'primevue/textarea'
+import ReasonDialog from './ReasonDialog.vue'
 import { useToast } from 'primevue/usetoast'
 import { competenciesApi } from '../api/endpoints'
 import { ASSESSOR_PERMISSION_RULE as RULE, permDate } from '../domain/assessorPermission'
@@ -92,6 +105,7 @@ watch(visible, (open) => {
   // сброс прошлого открытия: старая причина не уйдёт в новое решение
   reason.value = ''
   busy.value = false
+  revokeVisible.value = false
 })
 
 async function submit() {
@@ -101,12 +115,25 @@ async function submit() {
       await competenciesApi.grantPermission(props.sessionId, props.typeCode, reason.value.trim())
       toast.add({ severity: 'success', life: 5000,
         summary: 'Исполнитель оставлен на этой сессии' })
-    } else {
-      await competenciesApi.revokePermission(props.sessionId, props.typeCode)
-      toast.add({ severity: 'success', life: 5000,
-        summary: 'Разрешение отменено — сторона ждёт решения' })
     }
     visible.value = false
+    emit('decided')
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally {
+    busy.value = false
+  }
+}
+
+/** отзыв — вторым шагом, окно причины поверх этого диалога */
+const revokeVisible = ref(false)
+
+async function confirmRevoke({ reason, comment }: { reason: string; comment: string }) {
+  busy.value = true
+  try {
+    await competenciesApi.revokePermission(props.sessionId, props.typeCode, reason, comment)
+    revokeVisible.value = false
+    visible.value = false
+    toast.add({ severity: 'success', life: 5000,
+      summary: 'Разрешение отменено — сторона ждёт решения' })
     emit('decided')
   } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally {
     busy.value = false

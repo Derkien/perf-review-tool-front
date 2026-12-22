@@ -1,4 +1,5 @@
 import { Locator, Page } from '@playwright/test'
+import { pickReasonPreset } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -64,6 +65,12 @@ export class AssignmentsPage extends AdminPage {
 
   rowCancel(): Locator {
     return this.page.locator('[data-testid="row-cancel"]').first()
+  }
+
+  /** Выбор причины в окне отмены/принудительного закрытия (ReasonDialog, Ф6):
+   *  пресет из справочника — confirm неактивен без выбора. */
+  async pickReason(preset: string) {
+    await pickReasonPreset(this.page, preset)
   }
 
   /** «Переходы» первой строки реестра — история задания окном переходов (testid несёт id). */

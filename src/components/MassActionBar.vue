@@ -12,10 +12,7 @@
                 :loading="busy" @click="$emit('notify')" />
         <Button v-if="canSend" label="Отправить задания на оценку" size="small"
                 severity="secondary" :disabled="!sendWindow" :loading="busy"
-                v-tooltip.top="sendWindow
-                  ? 'По итоговому набору пиров: новые задания + напоминания несдавшим'
-                  : `Окно стадий закрыто (${stageLabel || '—'})`"
-                @click="$emit('send')" />
+                v-tooltip.top="sendTooltip" @click="$emit('send')" />
       </slot>
       <Button label="Снять выбор" size="small" text @click="$emit('clear')" />
     </div>
@@ -23,9 +20,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import Button from 'primevue/button'
+import { sendWindowClosedReason } from '../domain/cycle'
 
-defineProps<{
+const props = defineProps<{
   count: number
   busy?: boolean
   /** среди выбранных есть участники цикла — доступны исключить/уведомить/отправить */
@@ -35,11 +34,17 @@ defineProps<{
   canBroadcast?: boolean
   canSend?: boolean
   sendWindow?: boolean
-  stageLabel?: string
+  /** стадия цикла — пояснение закрытого окна рассылки словами */
+  stage?: string | null
 }>()
 
 defineEmits<{ (e: 'exclude'): void; (e: 'include'): void; (e: 'notify'): void
   (e: 'send'): void; (e: 'clear'): void }>()
+
+// без скобок: тултип — vue-выражение, скобки ломают его парсер
+const sendTooltip = computed(() => props.sendWindow
+  ? 'По итоговому набору пиров: новые задания + напоминания несдавшим'
+  : sendWindowClosedReason(props.stage))
 </script>
 
 <style scoped>

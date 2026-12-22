@@ -57,6 +57,7 @@ const radarResult = () => ({
 })
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   competenciesApi: {
     sessionGoals: vi.fn(async () => SESSION_GOALS),
     types: vi.fn(async () => [
@@ -304,15 +305,25 @@ describe('CompetenciesTab: блок решения по стороне под у
     expect(q(w, 'manager-group-soft').exists()).toBe(true)
   })
 
-  it('сторона на повторном подтверждении — метка с именем исключённого в подсказке; у стороны без записи метки нет', async () => {
-    // change competency-assessor-reconfirmation: подтвердившего исключили из оценки —
-    // сторона снова в работе, оценки сохранены
+  it('сторона на повторном подтверждении — метка, в подсказке кто/когда/почему словами и датами; у стороны без записи метки нет', async () => {
+    // change competency-assessor-reconfirmation + приказ 22.12 (order:15–20):
+    // «исключён из оценки» без дат и актора читалось как текущее состояние и
+    // противоречило «действующий» рядом — подсказка говорит прошедшим с датой
     softExtra = { status: 'draft',
-      reconfirmation: { employee_id: 7, employee_name: 'Гриценко Ольга', at: '2026-12-18T10:00:00' } }
+      reconfirmation: { employee_id: 7, employee_name: 'Гриценко Ольга',
+        at: '2026-12-18T10:00:00', by_user_id: 1, by_name: 'Админов А.А.',
+        reason_text: 'ответственный снят с реестра версии схемы' } }
     const w = await mountTab()
     const label = w.find('[data-testid="manager-reconfirmation-soft"]')
     expect(label.exists()).toBe(true)
     expect(label.text()).toBe('требует повторного подтверждения')
+    // перехват v-tooltip хранит значение напрямую (helpers сверху файла)
+    const tip = tips.get(label.element) as string | undefined
+    expect(tip).toContain('Гриценко Ольга')
+    expect(tip).toContain('снято 18.12.2026')
+    expect(tip).toContain('Админов А.А.')
+    expect(tip).toContain('снят с реестра версии схемы')
+    expect(tip).toContain('Оценки сохранены')
     expect(w.find('[data-testid="manager-returned-soft"]').exists()).toBe(false)
     expect(w.find('[data-testid="manager-confirmed-soft"]').exists()).toBe(false)
     expect(w.find('[data-testid="manager-reconfirmation-hard"]').exists()).toBe(false)
@@ -365,8 +376,14 @@ describe('CompetenciesTab: метка разрешения и отмена (3.4)
     expect(dlg.text()).toContain('под угрозой срыва')
     await q(w, 'revoke-permission-confirm').trigger('click')
     await settle()
+    // причина — окном ReasonDialog поверх (Ф6): пресет справочника обязателен
+    const reasonDlg = w.findComponent({ name: 'ReasonDialog' })
+    expect(reasonDlg.exists()).toBe(true)
+    await reasonDlg.vm.$emit('confirm', { reason: 'Оценщик вернулся к работе', comment: '' })
+    await settle()
     expect(competenciesApi.revokePermission).toHaveBeenCalledTimes(1)
-    expect(competenciesApi.revokePermission).toHaveBeenCalledWith(3, 'soft')
+    expect(competenciesApi.revokePermission).toHaveBeenCalledWith(
+      3, 'soft', 'Оценщик вернулся к работе', '')
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       severity: 'success', summary: 'Разрешение отменено — сторона ждёт решения' }))
     expect(w.findComponent(SidePermissionDialog).emitted('decided')).toBeTruthy()

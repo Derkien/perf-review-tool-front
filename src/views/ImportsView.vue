@@ -117,6 +117,9 @@
     </p>
     <input ref="rebuildInput" type="file" accept=".xlsx" class="hidden-input" data-testid="import-rebuild-input"
            @change="onRebuildFile" />
+    <!-- файл схем совпал с активными версиями (приказ 22.12): черновик-дубль не
+         создаётся — ответ «менять нечего» вместо перехода в мастер -->
+    <ImportIdenticalDialog v-model:visible="identicalVisible" :pairs="identicalPairs" />
   </div>
 </template>
 
@@ -125,6 +128,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
 import FileControls from '../components/FileControls.vue'
+import ImportIdenticalDialog from '../components/ImportIdenticalDialog.vue'
 import ImportRowsCell from '../components/ImportRowsCell.vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
@@ -133,7 +137,7 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { importsApi } from '../api/endpoints'
+import { importsApi, type SchemaDiffPair } from '../api/endpoints'
 import { usePageLabel } from '../composables/usePageLabel'
 import { IMPORT_STATUS_SEVERITY, importWhen, saveBlob, type ImportBatchRow,
   type ImportDirection, type ImportStatus } from '../domain/importBatch'
@@ -263,17 +267,26 @@ function checkSelected() {
 }
 
 /** проверка файла: черновик создаётся на сервере и открывается; месячные типы берут
- *  месяц параметром, когда его нет в имени файла */
+ *  месяц параметром, когда его нет в имени файла. Исключение — файл схем, совпавший
+ *  с активными версиями всех пар (приказ 22.12): черновика нет, показываем «менять
+ *  нечего» вместо мастера */
+const identicalVisible = ref(false)
+const identicalPairs = ref<SchemaDiffPair[]>([])
 async function runCheck(importType: string, f: File, replaceOf?: number) {
   busy.value = true
   try {
     const params: { month?: string; replace_of?: number } = {}
     if (SNAPSHOT_TYPES.includes(importType) && month.value) params.month = month.value
     if (replaceOf) params.replace_of = replaceOf
-    const { batch_id: id } = await importsApi.preview(importType, f, params)
+    const r = await importsApi.preview(importType, f, params)
     file.value = null
     uploadKey.value += 1
-    void router.push(`/imports/${importType}/${id}`)
+    if (r.identical) {
+      identicalPairs.value = (r.pairs as SchemaDiffPair[]) ?? []
+      identicalVisible.value = true
+      return
+    }
+    void router.push(`/imports/${importType}/${r.batch_id}`)
   } catch { /* raise показал причину; чип файла остаётся — проверку можно повторить */ }
   finally { busy.value = false }
 }

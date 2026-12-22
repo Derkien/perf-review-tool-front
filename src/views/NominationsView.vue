@@ -75,12 +75,25 @@
         <Button label="Подать" :loading="busy" @click="submit" />
       </div>
     </Dialog>
+
+    <!-- отклонение/отложение — с причиной (Ф6): пресет из справочника обязателен;
+         одобрение — не прерывание, уходит без окна -->
+    <ReasonDialog v-model:visible="decideVisible" :header="decideLabel"
+                  dict-code="nomination-decision-reason" :confirm-label="decideLabel"
+                  test-id="nomination-reason-dialog" :busy="busyDecide"
+                  @confirm="confirmDecide">
+      <p class="muted small" style="margin:0">
+        {{ decideTarget?.employee }}: кандидат не пройдёт в решения этого цикла,
+        номинанту уйдёт уведомление с причиной.
+      </p>
+    </ReasonDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
 import FilterChips from '../components/FilterChips.vue'
+import ReasonDialog from '../components/ReasonDialog.vue'
 import { computed, onMounted, ref } from 'vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -90,7 +103,6 @@ import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import { decisionsApi, reviewsApi, staffApi, type Nomination } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
 import { useToast } from 'primevue/usetoast'
 
@@ -139,15 +151,45 @@ async function submit() {
     await decisionsApi.createNomination(form.value)
     dialog.value = false
     nominations.value = await decisionsApi.listNominations()
-    toast.add({  severity: 'success', summary: 'Номинация подана', life: 4000 })
-  } catch (e) { toast.add({  severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 }) }
-  finally { busy.value = false }
+    toast.add({ severity: 'success', summary: 'Номинация подана', life: 4000 })
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
+  } catch { /* отказ API тостит глобальный канал */ } finally { busy.value = false }
 }
 
-// решение по номинации — из колонки «Действия»; тег статуса только показывает состояние
-async function decide(n: Nomination, status: 'approved' | 'rejected' | 'deferred') {
-  await decisionsApi.patchNomination(n.id, { status, decision_comment: '' })
-  nominations.value = await decisionsApi.listNominations()
+// решение по номинации — из колонки «Действия»; отклонение/отложение — через
+// окно причины (Ф6), одобрение — сразу
+const decideVisible = ref(false)
+const busyDecide = ref(false)
+const decideStatus = ref<'rejected' | 'deferred'>('rejected')
+const decideTarget = ref<Nomination | null>(null)
+const DECIDE_LABELS = { rejected: 'Отклонить номинацию', deferred: 'Отложить решение' } as const
+const decideLabel = computed(() => DECIDE_LABELS[decideStatus.value])
+
+function decide(n: Nomination, status: 'approved' | 'rejected' | 'deferred') {
+  if (status === 'approved') void confirmApprove(n)
+  else { decideTarget.value = n; decideStatus.value = status; decideVisible.value = true }
+}
+
+async function confirmApprove(n: Nomination) {
+  busyDecide.value = true
+  try {
+    await decisionsApi.patchNomination(n.id, { status: 'approved', reason: '', comment: '' })
+    nominations.value = await decisionsApi.listNominations()
+    toast.add({ severity: 'success', summary: 'Номинация одобрена', life: 4000 })
+  } catch { /* отказ API тостит глобальный канал */ } finally { busyDecide.value = false }
+}
+
+async function confirmDecide({ reason, comment }: { reason: string; comment: string }) {
+  if (!decideTarget.value) return
+  busyDecide.value = true
+  try {
+    await decisionsApi.patchNomination(decideTarget.value.id,
+                                       { status: decideStatus.value, reason, comment })
+    decideVisible.value = false
+    nominations.value = await decisionsApi.listNominations()
+    toast.add({ severity: 'success', summary: `Готово: ${decideLabel.value}`, life: 4000 })
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
+  } catch { /* отказ API тостит глобальный канал */ } finally { busyDecide.value = false }
 }
 
 async function exportXlsx() {

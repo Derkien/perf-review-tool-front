@@ -441,7 +441,6 @@ import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { competenciesApi, trackAction, type AssessorImpactType, type RadarData,
          type RegistryEffects, type SchemaGroup, type SchemaVersion } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../domain/assessorPermission'
 import { roleLabel } from '../domain/roles'
 import { useAppConfirm, type ConfirmOptions } from '../composables/useAppConfirm'
@@ -450,6 +449,7 @@ import { usePageLabel } from '../composables/usePageLabel'
 import { useAuth } from '../stores/auth'
 import { sessionsWord, sidesWord } from '../domain/plural'
 import { sessionDetails, staffIdsLink } from '../domain/confirmDetails'
+import { schemaExportFilename } from '../domain/importBatch'
 import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ matrixId: number }>()
@@ -574,11 +574,7 @@ async function openPanel(v: SchemaVersion) {
   try {
     const items = await competenciesApi.matrixItems(v.id)
     if (req === panelReq) versionItems.value = items
-  } catch (e) {
-    if (req === panelReq) {
-      toast.add({ severity: 'error', summary: 'Не удалось загрузить пункты', detail: errMsg(e), life: 8000 })
-    }
-  } finally {
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally {
     if (req === panelReq) panelLoading.value = false
   }
   if (v.status === 'draft') {
@@ -599,20 +595,19 @@ function demoTip(i: number): string {
 }
 
 /** «Скачать текущую схему» (приёмка 12.11): активная версия в формате импорта —
- *  правь и загружай обратно; повторный импорт без правок не поднимает версию. */
+ *  правь и загружай обратно; повторный импорт без правок не поднимает версию.
+ *  Имя файла — общая функция: одно имя у одного файла во всех входах (досборка №2). */
 async function downloadActiveSchema(v: SchemaVersion) {
   try {
     const blob = await competenciesApi.schemaExport(v.id)
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `schema-${group.value?.type_code}-${group.value?.specialty}-v${v.version}.xlsx`
+    a.download = schemaExportFilename(group.value?.type_code ?? '', group.value?.specialty ?? '', v.version)
     a.click()
     URL.revokeObjectURL(url)
     trackAction('admin.competency-schemas', { action: 'export-schema', matrix_id: v.id })
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось выгрузить схему', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
 }
 
 // --- активация, архив и удаление черновика (модалки подтверждений) ---
@@ -643,9 +638,7 @@ async function confirmActivate(v: SchemaVersion) {
     trackAction('admin.competency-schemas', { action: 'activate', matrix_id: v.id })
     toast.add({ severity: 'success', summary: `Версия v${v.version} активна`, life: 4000 })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось активировать', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
 }
 
 async function confirmArchive(v: SchemaVersion) {
@@ -716,9 +709,7 @@ async function confirmDelete(v: SchemaVersion) {
     trackAction('admin.competency-schemas', { action: 'delete-draft', matrix_id: v.id })
     toast.add({ severity: 'success', summary: `Черновик v${v.version} удалён`, life: 4000 })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось удалить', detail: errMsg(e), life: 8000 })
-  }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
 }
 
 // --- реестр ответственных за оценку (change 4) ---

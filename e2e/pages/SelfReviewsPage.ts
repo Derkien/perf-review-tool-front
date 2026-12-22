@@ -1,4 +1,5 @@
 import { expect, Locator, Page } from '@playwright/test'
+import { pickReasonPreset } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -96,13 +97,19 @@ export class SelfReviewsPage extends AdminPage {
     await this.waitDialogClosed()
   }
 
-  /** Отменить принятие: пресет причины одним кликом (текст правится) → запрос. */
-  async reopenWithPreset(employeeName: string, preset: string) {
+  /** Отменить принятие: единое окно причины (Ф6) — пресет из справочника обязателен,
+   *  комментарий по желанию; ассерт — уходящий запрос несёт выбранный пресет. */
+  async reopenWithPreset(employeeName: string, preset: string): Promise<void> {
     await this.rowAction(employeeName, 'Отменить принятие').click()
-    const dlg = this.page.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]')
-    await dlg.waitFor()
-    await dlg.getByRole('button', { name: preset, exact: true }).click()
-    await this.page.getByTestId('self-rev-reopen-ok').click()
+    await this.reopenDialog().waitFor()
+    await expect(this.page.getByTestId('reason-confirm')).toBeDisabled() // без пресета нельзя
+    const reopening = this.page.waitForResponse((r) => r.request().method() === 'POST'
+      && new URL(r.url()).pathname.endsWith('/reopen'))
+    await pickReasonPreset(this.page, preset)
+    await this.page.getByTestId('reason-confirm').click()
+    const res = await reopening
+    expect(res.status(), `отмена принятия: ${await res.text()}`).toBeLessThan(300)
+    expect(res.request().postDataJSON()).toMatchObject({ reason: preset })
     await expect(this.page.getByText('Принятие отменено')).toBeVisible()
     await this.waitDialogClosed()
   }
@@ -180,7 +187,7 @@ export class SelfReviewsPage extends AdminPage {
 
   /** Окно «Отменить принятие» — без действия; открытие — rowAction(name, aria-label). */
   reopenDialog(): Locator {
-    return this.page.locator('[data-testid="self-rev-reopen-dialog"][role="dialog"]')
+    return this.page.getByTestId('self-rev-reason-dialog')
   }
 
   /** Плашка «некому рассылать» в строке (пиров нет — на оценки не отправить). */

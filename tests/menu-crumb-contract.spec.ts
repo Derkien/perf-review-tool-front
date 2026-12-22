@@ -24,13 +24,17 @@ describe('меню и крошки — одно дерево (Н6)', () => {
     expect(new Set(all).size).toBe(all.length)
   })
 
-  it('разделы вне админ-блока — пункты меню (крошки /errors, /notifications не «подвисают»)', () => {
+  it('разделы вне админ-блока — пункты меню', () => {
     for (const path of ['/dashboard', '/staff', '/assessments', '/questionnaires',
                         '/self-reviews',
-                        '/calibration', '/decisions', '/nominations', '/imports',
-                        '/notifications', '/errors']) {
+                        '/calibration', '/decisions', '/nominations', '/imports']) {
       expect(MENU_ADDRESSES.has(path), path).toBe(true)
     }
+  })
+
+  it('[приказ 22.12, order:9–11] «Уведомления» и «Журнал ошибок» — не пункты меню («вот эти два слева в меню не надо»): страницы — по колокольчику, счётчику ошибок и адресу', () => {
+    expect(MENU_ADDRESSES.has('/notifications')).toBe(false)
+    expect(MENU_ADDRESSES.has('/errors')).toBe(false)
   })
 
   it('каждый раздел админки — пункт меню', () => {
@@ -102,18 +106,23 @@ describe('зоны меню (Н7–Н9, заказчик 21.12)', () => {
     expect(after[0]).toBe('Справочники')
   })
 
-  it('[Н7] у сотрудника без админ-прав зоны нет; «Журнал ошибок» — в группе «Обзор»; у админа «Журналы и аудит» без журнала ошибок', () => {
-    // журнал ошибок — функционал (Н7): рядовой сотрудник админ-зоны не видит,
-    // страница /errors доступна всем вошедшим из «Обзора»
+  it('[Н7] у сотрудника без админ-прав зоны нет; «Уведомления» (журнал, виды, лог) — админ-группа за правом журнала рассылки', () => {
+    // страницы /errors и /notifications из меню убраны (приказ 22.12, order:9–11):
+    // ни одной роли они в меню не видны; уведомления — админ-зона (order:9:
+    // «Журнал уведомлений административная история, виды уведомлений тоже, лог рассылки тоже»)
     const employee = visibleColumn((p) => p === 'ROLE_R_DASHBOARD')
     expect(employee.some((e) => 'zone' in e), 'зоны без админ-групп нет').toBe(false)
-    expect(employee.map((e) => (e as MainMenuGroup).title)).toContain('Обзор')
-    const overview = employee.find((g) => (g as MainMenuGroup).title === 'Обзор') as MainMenuGroup
-    expect(overview.items.map((i) => i.to)).toContain('/errors')
+    const employeeItems = employee
+      .flatMap((e) => ('zone' in e ? [] : e.items.map((i) => i.to)))
+    expect(employeeItems, '/errors в меню нет').not.toContain('/errors')
+    expect(employeeItems, '/notifications в меню нет').not.toContain('/notifications')
     const admin = visibleColumn(canAll)
     const journals = admin.find((e) => (e as MainMenuGroup).title === 'Журналы и аудит') as MainMenuGroup
     expect(journals.items.map((i) => i.to))
       .toEqual(['/admin/activity', '/admin/audit', '/admin/transitions-journal'])
+    const notifications = admin.find((e) => (e as MainMenuGroup).title === 'Уведомления') as MainMenuGroup
+    expect(notifications.items.map((i) => i.to))
+      .toEqual(['/admin/notifications', '/admin/notification-kinds', '/admin/outbox'])
   })
 
   it('[Н8] «Справочники» — одна группа зоны администрирования («Справочника они относятся не только к компетенции»)', () => {
@@ -146,5 +155,35 @@ describe('зоны меню (Н7–Н9, заказчик 21.12)', () => {
     expect(flatWith(() => false, true)).toContain('/self-reviews')
     // без права и без подчинённых — скрыт (право раньше списка)
     expect(flatWith(() => false, false)).not.toContain('/self-reviews')
+  })
+})
+
+describe('zone-проверка меню после правок (приказ 22.12, бриф-п.5)', () => {
+  const ADMIN_PERMS = ['ROLE_R_DASHBOARD', 'ROLE_R_STAFF', 'ROLE_C_IMPORT', 'ROLE_R_USERS',
+    'ROLE_U_SETTINGS', 'ROLE_U_COMPETENCY_MATRIX', 'ROLE_U_COMPETENCY_REASSESSMENT',
+    'ROLE_U_ASSIGNMENTS', 'ROLE_R_ACTIVITY', 'ROLE_R_AUDIT', 'ROLE_R_DELIVERY_LOG',
+    'ROLE_C_CYCLE', 'ROLE_V_REVIEW_RESULT', 'ROLE_R_DECISION_ANY', 'ROLE_R_NOMINATION']
+  const ROLE_SETS: { role: string; perms: string[]; hasSubordinates: boolean }[] = [
+    { role: 'сотрудник', perms: ['ROLE_V_EMPLOYEE_SUBORDINATE'], hasSubordinates: false },
+    { role: 'руководитель с подчинёнными', perms: ['ROLE_R_DASHBOARD', 'ROLE_R_STAFF'],
+      hasSubordinates: true },
+    { role: 'СТО', perms: ADMIN_PERMS, hasSubordinates: true },
+    { role: 'только журнал рассылки', perms: ['ROLE_R_DELIVERY_LOG'], hasSubordinates: false },
+  ]
+  it('ни одна роль не видит пустого блока меню: у каждой группы колонки есть пункты, зоны без групп нет', () => {
+    for (const { role, perms, hasSubordinates } of ROLE_SETS) {
+      const column = visibleColumn((p) => perms.includes(p), hasSubordinates)
+      expect(column.length, `${role}: колонка не пуста`).toBeGreaterThan(0)
+      for (const entry of column) {
+        if ('zone' in entry) continue
+        expect(entry.items.length, `${role}: группа «${entry.title}»`).toBeGreaterThan(0)
+      }
+    }
+  })
+  it('у админа все три административные вкладки уведомлений на месте (журнал, виды, лог рассылок)', () => {
+    const items = visibleGroups((p) => ADMIN_PERMS.includes(p)).flatMap((g) => g.items.map((i) => i.to))
+    for (const to of ['/admin/notifications', '/admin/notification-kinds', '/admin/outbox']) {
+      expect(items, to).toContain(to)
+    }
   })
 })

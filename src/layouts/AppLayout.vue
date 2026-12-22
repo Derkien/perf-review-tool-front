@@ -53,6 +53,16 @@
                   v-tooltip.bottom="'Мой профиль'" @click="goProfile">
             {{ initials }}
           </button>
+          <!-- «Мои права» (change access-role-cards): страница профиля — сводка своих
+               прав; вход из шапки рядом с «Выйти» (Н11), пункта в меню нет. На телефоне
+               иконкой: подпись не переносится в шапке -->
+          <Button v-if="!isNarrow" label="Мои права" text size="small"
+                  data-testid="my-rights-button" @click="$router.push('/my-rights')" />
+          <button v-else type="button" class="topbar-btn muted" aria-label="Мои права"
+                  v-tooltip.bottom="'Мои права'" data-testid="my-rights-button"
+                  @click="$router.push('/my-rights')">
+            <i class="pi pi-id-card" />
+          </button>
           <!-- на телефоне «Выйти» — иконкой: подпись не переносится в шапке -->
           <Button v-if="!isNarrow" label="Выйти" text size="small" @click="logout" />
           <button v-else type="button" class="topbar-btn muted" aria-label="Выйти"
@@ -144,7 +154,9 @@ const groups = computed(() => visibleColumn((p) => auth.can(p), !!auth.me?.has_s
  *  адреса (страница сущности подсвечивает свой раздел: /staff/17 → «Сотрудники») */
 function isActive(item: MainMenuItem) {
   if (item.section) {
-    const section = String(route.params?.section || '') || adminSectionOf(route.path)
+    // страница истории сессии (/sessions/<id>) — часть раздела «Ассесмент-сессии»
+    const path = route.path.replace(/^\/sessions\/\d+(\/|$)/, '/admin/assessment-sessions/')
+    const section = String(route.params?.section || '') || adminSectionOf(path)
     return item.section === section
   }
   return route.path === item.to || route.path.startsWith(`${item.to}/`)

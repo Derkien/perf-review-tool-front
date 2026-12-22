@@ -31,7 +31,7 @@ type Band = { id: number; position_id: number; position: string; grade: string; 
 type MarketBand = { id: number; amt_code: string; amt_grade: string; qualification: string
   min_rub: number; avg_rub: number; max_rub: number; bonus_pct: number | null }
 type Level = { id: number; level_code: string; level_title: string }
-type Code = { id: number; code: string; activity: string; levels: Level[] }
+type Code = { id: number; code: string; activity: string; description_short: string; levels: Level[] }
 type DictItem = { id: number; value: string; title: string }
 
 async function get<T>(request: APIRequestContext, path: string, auth: Auth): Promise<T> {

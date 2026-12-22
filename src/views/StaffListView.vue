@@ -105,7 +105,7 @@
                    :can-include="auth.can('ROLE_U_CYCLE_PARTICIPANTS') && hasExcludedInSelection"
                    :can-broadcast="auth.can('ROLE_C_CYCLE_BROADCAST') && hasIncludedInSelection"
                    :can-send="auth.can('ROLE_C_PEER_ASSIGNMENT') && hasIncludedInSelection"
-                   :send-window="sendWindow" :stage-label="activeStageLabel"
+                   :send-window="sendWindow" :stage="activeStage"
                    @exclude="excludeFrom(selectedIds)"
                    @include="includeBack(excludedSelection)"
                    @notify="notifyTargets = [...selectedIds]"
@@ -143,6 +143,18 @@
     <PeerEditDialog v-if="peersFor" :employee-id="peersFor.id"
                     :employee-name="peersFor.full_name" :team="peersFor.org_unit"
                     @close="peersFor = null" />
+
+    <!-- исключение из цикла — с причиной (Ф6): тот же справочник и окно, что
+         на карточке цикла, один путь на обе точки входа -->
+    <ReasonDialog v-model:visible="excludeVisible" header="Исключить из цикла"
+                  dict-code="cycle-exclude-reason" confirm-label="Исключить"
+                  test-id="staff-exclude-reason-dialog" :busy="busyExclude"
+                  @confirm="confirmExclude">
+      <p class="muted small" style="margin:0">
+        Кого: {{ excludeNames || '—' }}. Исключённые не будут участвовать в ревью,
+        пока их не вернут.
+      </p>
+    </ReasonDialog>
   </div>
 </template>
 
@@ -162,12 +174,12 @@ import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import MassActionBar from '../components/MassActionBar.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
+import ReasonDialog from '../components/ReasonDialog.vue'
 import StaffRowActions from '../components/StaffRowActions.vue'
 import { amtApi, positionsApi, reviewsApi, staffApi, trackAction } from '../api/endpoints'
 import type { PositionOut } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAuth } from '../stores/auth'
-import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow } from '../domain/cycle'
+import { CYCLE_STAGE_NAMES, isActiveCycle, isSendWindow, sendWindowClosedReason } from '../domain/cycle'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { staffDetails } from '../domain/confirmDetails'
 import ConfirmDetailsList from '../components/ConfirmDetailsList.vue'
@@ -320,10 +332,14 @@ const templateOptions = computed(() => {
   ]
 })
 
-const activeStage = ref('')
+/** цикл массовых действий и окна рассылки — выбранный в фильтре; без фильтра (рукль без
+ *  права управления циклом) — первый активный. 22.12: окно считалось от первого активного
+ *  и при выбранном цикле — подсказка и отправка говорили про другой цикл */
+const actionCycle = computed(() =>
+  cycles.value.find((c) => c.id === cycleId.value) ?? cycles.value.find((c) => isActiveCycle(c.stage)))
+const activeStage = computed(() => actionCycle.value?.stage || '')
 const activeStageLabel = computed(() => CYCLE_STAGE_NAMES[activeStage.value] || activeStage.value || '—')
 const sendWindow = computed(() => isSendWindow(activeStage.value))
-
 
 // для масс-возврата берём только реально исключённых из выбранных
 const excludedSelection = computed(() =>
@@ -341,16 +357,10 @@ function debounced() { clearTimeout(timer); timer = window.setTimeout(load, 300)
 onMounted(async () => {
   if (auth.me?.has_subordinates && !linkIds.value.size
       && !positionFilter.value && !amtFilter.value) mineOnly.value = true
-  refreshActiveStage(); loadCycles(); void load()
+  loadCycles(); void load()
   void positionsApi.list().then((all) => { positionsList.value = all }).catch(() => undefined)
   void amtApi.codes().then((codes) => { amtCodes.value = codes }).catch(() => undefined)
 })
-
-async function refreshActiveStage() {
-  const cs = await reviewsApi.cycles()
-  const c = cs.find((x) => isActiveCycle(x.stage))
-  activeStage.value = c?.stage || ''
-}
 
 /** цикл — только фильтр по выбору пользователя; без предвыбранного активного
  *  (приёмка 23.12: «предвыбран цикл — это неверно») */
@@ -417,24 +427,32 @@ async function toggleCycleFor(e: any) {
   else await excludeFrom([e.id])
 }
 
-async function excludeFrom(ids: number[]) {
+/** исключение из цикла — с причиной (Ф6): модалка причины на подготовке,
+ *  запрос уходит только с пресетом; кого затронет — в слоте окна */
+const excludeVisible = ref(false)
+const busyExclude = ref(false)
+const excludeIds = ref<number[]>([])
+const excludeNames = computed(() =>
+  peopleOf(excludeIds.value).map((p) => p.name).join(', '))
+
+function excludeFrom(ids: number[]) {
   if (!cycleId.value || !ids.length) return
-  // подтверждение в модалке: ОК — причина (можно пустую), Отмена — ничего не делаем
-  const note = await confirmDialog.ask({
-    header: `Исключить из цикла «${cycleLabelOf(cycleId.value)}»`,
-    message: 'Исключённые не будут участвовать в ревью, пока их не вернут.',
-    details: [staffDetails('Кого:', peopleOf(ids))],
-    inputLabel: 'Причина (необязательно)',
-    inputPlaceholder: 'Например: новичок, вне цикла',
-    okLabel: 'Исключить',
-    danger: true,
-  })
-  if (note === null) return
-  await reviewsApi.excludeParticipants(cycleId.value, ids, note)
-  trackAction('/staff', { action: 'cycle-exclude', cycle_id: cycleId.value, count: ids.length })
-  toast.add({ severity: 'success', summary: `Исключено: ${ids.length}`, life: 4000 })
-  clearSelection()
-  await reloadParticipants()
+  excludeIds.value = ids
+  excludeVisible.value = true
+}
+
+async function confirmExclude({ reason, comment }: { reason: string; comment: string }) {
+  if (!cycleId.value || !excludeIds.value.length) return
+  busyExclude.value = true
+  try {
+    await reviewsApi.excludeParticipants(cycleId.value, excludeIds.value, reason, comment)
+    trackAction('/staff', { action: 'cycle-exclude', cycle_id: cycleId.value,
+                            count: excludeIds.value.length })
+    toast.add({ severity: 'success', summary: `Исключено: ${excludeIds.value.length}`, life: 4000 })
+    excludeVisible.value = false
+    clearSelection()
+    await reloadParticipants()
+  } catch { /* отказ API тостит глобальный канал */ } finally { busyExclude.value = false }
 }
 
 async function includeBack(ids: number[]) {
@@ -448,8 +466,7 @@ async function includeBack(ids: number[]) {
 
 async function sendTo(ids: number[]) {
   // окно стадий проверяем ДО подтверждения: не предлагаем невозможное
-  const cycle = cycles.value.find(
-    (c) => isActiveCycle(c.stage))
+  const cycle = actionCycle.value
   if (!cycle) {
     toast.add({ severity: 'warn', summary: 'Нет активного цикла', life: 6000 })
     return
@@ -457,8 +474,7 @@ async function sendTo(ids: number[]) {
   if (!isSendWindow(cycle.stage)) {
     toast.add({
       severity: 'warn', life: 8000,
-      summary: `Отправка закрыта стадией «${CYCLE_STAGE_NAMES[cycle.stage] || cycle.stage}»`,
-      detail: 'Задания рассылаются на стадиях сбора ачивок / оценок пиров / предоценок',
+      summary: `Отправить не вышло: ${sendWindowClosedReason(cycle.stage)}`,
     })
     return
   }
@@ -482,8 +498,8 @@ async function sendTo(ids: number[]) {
       summary: `Заданий создано: ${r.created}, уведомлено: ${r.notified} (цикл «${cycle.name}»)`,
     })
     clearSelection()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем
   } finally { busy.value = false }
 }
 
@@ -504,8 +520,8 @@ async function sendNotify() {
     notifyText.value = ''
     notifyTemplate.value = ''
     clearSelection()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем
   } finally { busy.value = false }
 }
 </script>

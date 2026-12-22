@@ -31,11 +31,22 @@ const { ask, api, pushMock, replaceMock, toastAdd } = vi.hoisted(() => ({
       ({ sent: 0, blocked: [] })),
     selfReview: vi.fn(async (): Promise<Record<string, unknown>> => ({ achievements: [] })),
     managerEditPeers: vi.fn(async () => ({ merged: { final: [] } })),
+    // диалог пиров ночь-4: выбор читается по области (база / цикл)
+    peerBase: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [], manager_added_ids: [],
+      merged: { final: [] } })),
+    peerSelections: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [], manager_added_ids: [],
+      merged: { final: [] } })),
+    savePeerBase: vi.fn(async () => ({
+      employee_id: 101, selected_peer_ids: [], manager_added_ids: [],
+      merged: { final: [] } })),
     sendAssignments: vi.fn(async () => ({ created: 0, notified: 0 })),
   },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   reviewsApi: api,
   staffApi: { orgUnits: vi.fn(async () => []), listEmployees: vi.fn(async () => []) },
   errMsg: (e: unknown) => String((e as Error)?.message || e),
@@ -292,26 +303,21 @@ describe('действия строки — только применимые к
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Анкета возвращена на доработку' }))
   })
 
-  it('«Отменить принятие»: пустая причина — запрос не уходит; пресет подставляет причину одним кликом, запрос с ней', async () => {
+  it('«Отменить принятие» — с причиной (Ф6): единое окно, без пресета запрос не уходит, запрос — reason + comment', async () => {
     const w = await screen([rowOf({ id: 6, status: 'accepted', status_label: 'Принята',
       can_accept: false, can_return: false, can_reopen: true, can_correct: true })])
     await el(w, 'self-rev-reopen-6').trigger('click')
     await settle()
-    // пустая причина — ошибка у поля, запрос не уходит (Ф1)
-    await el(w, 'self-rev-reopen-ok').trigger('click')
-    await settle()
-    expect(api.reopenSelfReview).not.toHaveBeenCalled()
-    expect(el(w, 'self-rev-reopen-comment').attributes('aria-invalid')).toBe('true')
-    // пресеты своего действия: клик подставляет текст в поле (текст можно править);
+    const dialog = w.findComponent({ name: 'ReasonDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('dictCode')).toBe('self-review-reopen-reason')
+    // без пресета окно не подтверждается (Ф1/Ф6): кнопка disabled, confirm-путь проверяет гвард окна
+    expect(dialog.find('[data-testid="reason-confirm"]').attributes('disabled')).toBeDefined()
     // правочные пресеты — не здесь (два списка по действиям)
-    expect(el(w, 'self-rev-reopen-presets').text()).toContain('Принято по ошибке')
-    expect(el(w, 'self-rev-reopen-presets').text()).not.toContain('Опечатка')
-    await el(w, 'self-rev-reopen-presets').findAll('button')[0]!.trigger('click')
-    expect((el(w, 'self-rev-reopen-comment').element as HTMLTextAreaElement).value)
-      .toBe('Принято по ошибке')
-    await el(w, 'self-rev-reopen-ok').trigger('click')
+    expect(dialog.text()).not.toContain('Опечатка')
+    await dialog.vm.$emit('confirm', { reason: 'Принято по ошибке', comment: 'нужно дождаться пиров' })
     await settle()
-    expect(api.reopenSelfReview).toHaveBeenCalledWith(6, 'Принято по ошибке')
+    expect(api.reopenSelfReview).toHaveBeenCalledWith(6, 'Принято по ошибке', 'нужно дождаться пиров')
   })
 
   it('«Исправить текст»: открытия грузят достижения этой анкеты (одна анкета по id), запрос — с ними и причиной', async () => {
@@ -401,10 +407,65 @@ describe('отправка на оценки — масса одним запр�
     // правил бы чужой (21.12: в окне стоял «Тестовый цикл · decision»)
     route.query = { cycle_id: '7' }
     const w = await screen([rowOf({ cycle_id: 7 })])
+    // цикл 7 реестра — живой (анкеты правятся в открытом цикле; закрытый бы не
+    // предлагался в переключателе областей); подмена после screen(): он ставит свой CYCLES
+    api.cycles.mockResolvedValue([
+      { id: 7, name: 'Тестовый цикл · peer-review', stage: 'peer-review' },
+      { id: 3, name: 'Тестовый цикл · self-review', stage: 'self-review' },
+    ] as Cycle[])
     await el(w, 'self-rev-peers-5').trigger('click')
     await settle()
     expect(w.text()).toContain('Пиры: Бэкендов Борис')
-    expect(api.managerEditPeers).toHaveBeenCalledWith(101,
-      { cycle_id: 7, add_ids: [], remove_ids: [] })
+    // выбор пиров читается из цикла реестра (ночь-4: GET с employee_id и cycle_id)
+    expect(api.peerSelections).toHaveBeenCalledWith(101, 7)
+    expect(api.peerSelections).not.toHaveBeenCalledWith(101, 3)
+  })
+})
+
+describe('рассылка — путь один: из цикла при переходе стадии (ночь-4)', () => {
+  /** принятая анкета: can_send включает сервер после перехода стадии цикла */
+  const acceptedRow = (id: number, extra: Partial<SelfReviewRow> = {}) =>
+    rowOf({ id, status: 'accepted', status_label: 'Принята', can_accept: false,
+      can_return: false, can_reopen: true, can_correct: true, can_send: false,
+      accepted_at: '2026-12-21T09:00:00', ...extra })
+
+  it('accepted без can_send: кнопки нет, пояснение «уйдёт пирам при переходе» на месте', async () => {
+    const w = await screen([acceptedRow(5)])
+    expect(el(w, 'self-rev-send-5').exists()).toBe(false)
+    const note = el(w, 'self-rev-send-note-5')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toContain('Принята · уйдёт пирам при переходе цикла на ревью пиров')
+    w.unmount()
+  })
+
+  it('accepted с can_send (стадия перешла): кнопка «Отправить на оценку» возвращается', async () => {
+    const w = await screen([acceptedRow(5, { can_send: true })])
+    expect(el(w, 'self-rev-send-5').exists()).toBe(true)
+    expect(el(w, 'self-rev-send-note-5').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('до перехода стадии рассылки запроса нет (Ф2: право/возможность раньше запроса)', async () => {
+    const w = await screen([acceptedRow(5)])
+    await settle()
+    expect(api.sendSelfReviews).not.toHaveBeenCalled()
+    w.unmount()
+  })
+})
+
+describe('История изменений анкеты из строки реестра (ночь-4)', () => {
+  it('держателю права аудита — ссылка «История →» на журнал переходов анкеты', async () => {
+    const w = await screen([rowOf({})], 0,
+      ['ROLE_R_SELF_REVIEWS', 'ROLE_R_AUDIT'])
+    const link = el(w, 'self-rev-history-5')
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toContain('История')
+    w.unmount()
+  })
+
+  it('без права аудита ссылки нет — сама ссылка право проверяет (Ф2)', async () => {
+    const w = await screen([rowOf({})])
+    expect(el(w, 'self-rev-history-5').exists()).toBe(false)
+    w.unmount()
   })
 })

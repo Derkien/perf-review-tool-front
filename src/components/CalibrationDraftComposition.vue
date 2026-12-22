@@ -1,7 +1,9 @@
 <template>
   <!-- Шаг «Состав» мастера калибровки: вкладки «Сотрудники»/«Участники» (Т1 —
        одна таблица на вкладку), правка на месте, массовый перенос, объединение,
-       добавление бакета и участников; каждая правка — автосохранение (Ф4). -->
+       добавление бакета и участников; каждая правка — автосохранение (Ф4).
+       Таблица сотрудников — страницами с сервера (долг 2, tasks 5.2): фильтры и
+       сортировка — параметрами запроса, фасеты плашек — с сервера (Т9). -->
   <Tabs :value="activeTab" lazy data-testid="draft-composition-tabs" @update:value="goTab">
     <TabList>
       <Tab value="employees" data-testid="draft-tab-employees">Сотрудники</Tab>
@@ -21,24 +23,31 @@
           </span>
         </div>
 
-        <AppTable :value="filteredRows" size="small" row-key="rowKey"
-                  table-testid="draft-employees" striped-rows
+        <AppTable :value="rows" size="small" row-key="rowKey"
+                  table-testid="draft-employees" striped-rows :loading="loadingRows"
                   empty-text="В бакетах нет сотрудников — пересоберите предложение или добавьте бакет"
+                  lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
+                  :total="total" :first="(page - 1) * pageSize"
+                  @page="onPage($event.page + 1)"
+                  removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
+                  @sort="sort.onSort"
                   :selected-keys="selectedKeys" @toggle-key="toggleKey" @toggle-all="toggleAll">
           <template #filters>
-            <!-- свободный текст — поиск (Т2) -->
+            <!-- свободный текст — поиск (Т2), уходит параметром запроса -->
             <span class="f-search">
               <i class="pi pi-search" />
               <InputText v-model="fName" placeholder="Поиск: сотрудник" size="small" class="w100"
-                         data-testid="draft-emp-q" />
+                         data-testid="draft-emp-q" @input="debouncedReload" />
             </span>
             <Select v-model="fBucket" :options="bucketOptions" option-label="title" option-value="key"
                     placeholder="Бакет" size="small" show-clear class="f-field"
-                    data-testid="draft-emp-bucket" />
+                    data-testid="draft-emp-bucket" @update:model-value="reloadRows" />
             <Select v-model="fZone" :options="zoneOptions" placeholder="Зона" size="small"
-                    show-clear class="f-field" data-testid="draft-emp-zone" />
+                    show-clear class="f-field" data-testid="draft-emp-zone"
+                    @update:model-value="reloadRows" />
             <Select v-model="fGrade" :options="gradeOptions" placeholder="Грейд" size="small"
-                    show-clear class="f-field" data-testid="draft-emp-grade" />
+                    show-clear class="f-field" data-testid="draft-emp-grade"
+                    @update:model-value="reloadRows" />
             <!-- сотрудник из находки проверки (?emp_ids=1,2): фильтр виден и снимается -->
             <span v-if="empChip.length" class="value-chip" data-testid="draft-emp-chip">
               из проверки: {{ empChip.length }}
@@ -47,10 +56,11 @@
             </span>
           </template>
           <template #quick>
-            <!-- плашки бакетов: счётчик = фильтр (Т5/Т9); таблица в памяти —
-                 число честно считается под остальными фильтрами -->
-            <FilterChips v-model="bucketChips" :options="bucketChipOptions" multiple
-                         aria-label="Быстрый фильтр по бакетам" testid="draft-bucket-chip" />
+            <!-- плашки бакетов: счётчик = фильтр (Т5/Т9), число — фасет сервера
+                 под остальными фильтрами; одна плашка (фильтр бакета один) -->
+            <FilterChips v-model="bucketChips" :options="bucketChipOptions" :multiple="false"
+                         aria-label="Быстрый фильтр по бакетам" testid="draft-bucket-chip"
+                         @update:model-value="reloadRows" />
           </template>
           <template #actions>
             <Button icon="pi pi-plus" label="Добавить бакет" outlined size="small"
@@ -64,7 +74,7 @@
                     data-testid="draft-recompute" @click="$emit('recompute')" />
           </template>
 
-          <Column header="Сотрудник" sortable sort-field="name" style="min-width: 220px">
+          <Column field="name" header="Сотрудник" sortable style="min-width: 220px">
             <template #body="{ data: r }">
               <b>{{ r.name }}</b>
               <div class="muted small">{{ r.grade || '—' }}</div>
@@ -72,9 +82,9 @@
           </Column>
           <Column field="zone" header="Зона" sortable style="width: 140px" />
           <!-- колонка = фильтр (Select выше) + сортировка (Т2) -->
-          <Column header="Бакет" sortable sort-field="bucketTitle" style="min-width: 200px">
+          <Column field="bucket_title" header="Бакет" sortable style="min-width: 200px">
             <template #body="{ data: r }">
-              <Select :model-value="r.bucketKey" :options="bucketOptions" option-label="title"
+              <Select :model-value="r.bucket_key" :options="bucketOptions" option-label="title"
                       option-value="key" size="small" class="w100"
                       :data-testid="`draft-emp-bucket-${r.employee_id}`"
                       @update:model-value="(v: string) => moveEmployee(r, v)" />
@@ -202,7 +212,7 @@
       <label class="field">
         <span class="field-label">В бакет</span>
         <Select v-model="addPartBucket" :options="bucketOptions" option-label="title"
-                option-value="key" placeholder="Бакет" size="small" class="w100"
+                option-value="key" placeholder="Куда добавляем" size="small" class="w100"
                 data-testid="draft-add-part-bucket" />
       </label>
       <span class="f-search add-search">
@@ -242,17 +252,26 @@ import Tag from 'primevue/tag'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { calibrationApi } from '../api/endpoints'
 import { useAppConfirm } from '../composables/useAppConfirm'
+import { useServerSort } from '../composables/useServerSort'
+import { fetchAll } from '../domain/fetchAll'
 import type { Employee } from '../api/endpoints'
 import { PARTICIPANT_SOURCE_LABELS, staffHref } from '../domain/calibration'
 import type { CalibBucket, CalibBucketParticipant, CalibExcluded, CalibUser } from '../domain/calibration'
 
+type ServerRow = { employee_id: number; name: string; grade: string; zone: string;
+                   bucket_key: string; bucket_title: string }
+
 const props = defineProps<{
+  /** черновик: страницу состава читает его эндпоинт (долг 2) */
+  draftId: number
   buckets: CalibBucket[]
   excluded: CalibExcluded[]
-  /** сотрудники кадрами: имена и грейды строк; id → сотрудник */
+  /** сотрудники кадрами: имена исключённых и зоны возврата (полный список —
+   *  у мастера, он же кормит опции фильтров) */
   employees: Employee[]
   /** пользователи с учёткой (для ведущих и участников); пусто — без права ROLE_R_USERS */
   users: CalibUser[]
@@ -287,73 +306,73 @@ function goTab(tab: string | number) {
   void router.replace({ query: { ...route.query, tab: tab === 'employees' ? undefined : tab } })
 }
 
-// --- фильтры таблицы сотрудников ---
+// --- таблица сотрудников: страница с сервера (долг 2) ---
+const rows = ref<(ServerRow & { rowKey: string })[]>([])
+const total = ref(0)
+const facets = ref<Record<string, number>>({})
+const loadingRows = ref(false)
+const page = ref(1)
+const pageSize = 50
+
+/** сортировка — серверная (useServerSort); третий клик снимает. Объявлена до
+ *  loadRows: immediate-watcher ?emp_ids читает состав при монтировании */
+const sort = useServerSort(reloadRows)
+
 const fName = ref('')
 const fBucket = ref<string | null>(null)
 const fZone = ref<string | null>(null)
 const fGrade = ref<string | null>(null)
-/** сотрудники из находки проверки (?emp_ids=1,2) — плашка со снятием (Т5) */
-const empChip = ref<number[]>([])
-watch(() => route.query.emp_ids, (v) => {
-  empChip.value = typeof v === 'string'
-    ? v.split(',').map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
-    : []
-}, { immediate: true })
+/** плашки бакетов: одна = фильтр «Бакет» (счётчик — фасет сервера, Т9) */
+const bucketChips = ref<string[]>([])
 
 const bucketOptions = computed(() =>
   buckets.value.map((b) => ({ key: b.key, title: b.title })))
 const zoneOptions = computed(() =>
   [...new Set(buckets.value.map((b) => b.zone).filter(Boolean))].sort())
 const gradeOptions = computed(() =>
-  [...new Set(employeeRows.value.map((r) => r.grade).filter(Boolean))].sort())
+  [...new Set(props.employees.map((e) => e.grade).filter(Boolean))].sort())
+const bucketChipOptions = computed(() => buckets.value.map((b) => ({
+  value: b.key, label: b.title, count: facets.value[b.key] ?? 0,
+})))
 
-type EmpRow = { employee_id: number; name: string; grade: string; zone: string
-                bucketKey: string; bucketTitle: string; rowKey: string }
+// сотрудники из находки проверки (?emp_ids=1,2) — плашка со снятием (Т5)
+const empChip = ref<number[]>([])
 
-const employeeRows = computed<EmpRow[]>(() => {
-  const rows: EmpRow[] = []
-  for (const b of buckets.value) {
-    for (const eid of b.employee_ids) {
-      const emp = empById.value.get(eid)
-      rows.push({ employee_id: eid, name: nameOf(eid), grade: emp?.grade || '',
-                  zone: b.zone || emp?.functional_group || '', bucketKey: b.key,
-                  bucketTitle: b.title,
-                  // сотрудник-дубль в двух бакетах — валидная строка до правки (блокер),
-                  // ключ составной
-                  rowKey: `${b.key}:${eid}` })
-    }
+let loadSeq = 0
+async function loadRows() {
+  const seq = ++loadSeq
+  loadingRows.value = true
+  try {
+    const res = await calibrationApi.draftEmployees(props.draftId, {
+      q: fName.value.trim() || undefined,
+      bucket: fBucket.value || bucketChips.value[0] || undefined,
+      zone: fZone.value || undefined,
+      grade: fGrade.value || undefined,
+      emp_ids: empChip.value.join(',') || undefined,
+      page: page.value, page_size: pageSize,
+      ...sort.query(),
+    })
+    if (seq !== loadSeq) return
+    rows.value = res.items.map((r) => ({ ...r, rowKey: `${r.bucket_key}:${r.employee_id}` }))
+    total.value = res.total
+    facets.value = res.facets || {}
+  } finally {
+    if (seq === loadSeq) loadingRows.value = false
   }
-  return rows
-})
+}
 
-const shownRows = computed(() => {
-  const q = fName.value.trim().toLowerCase()
-  return employeeRows.value.filter((r) =>
-    (!q || r.name.toLowerCase().includes(q) || String(r.employee_id) === q)
-    && (!fBucket.value || r.bucketKey === fBucket.value)
-    && (!fZone.value || r.zone === fZone.value)
-    && (!fGrade.value || r.grade === fGrade.value)
-    && (!bucketChips.value.length || bucketChips.value.includes(r.bucketKey))
-    && (!empChip.value.length || empChip.value.includes(r.employee_id)))
-})
+function reloadRows() {
+  page.value = 1
+  void loadRows()
+}
 
-// Таблица в памяти: фильтры — в её блоке (Т3), отдаём предфильтрованные строки
-const filteredRows = shownRows
-
-// --- плашки бакетов: счётчик под остальными фильтрами (Т9); таблица в памяти —
-// пересчёт локальный честен ---
-const bucketChips = defineModel<string[]>('bucketChips', { default: () => [] })
-const bucketChipOptions = computed(() => {
-  const q = fName.value.trim().toLowerCase()
-  return buckets.value.map((b) => ({
-    value: b.key, label: b.title,
-    count: employeeRows.value.filter((r) => r.bucketKey === b.key
-      && (!q || r.name.toLowerCase().includes(q) || String(r.employee_id) === q)
-      && (!fZone.value || r.zone === fZone.value)
-      && (!fGrade.value || r.grade === fGrade.value)
-      && (!empChip.value.length || empChip.value.includes(r.employee_id))).length,
-  }))
-})
+// watcher после loadRows: immediate-запуск читает состав при монтировании (?emp_ids=…)
+watch(() => route.query.emp_ids, (v) => {
+  empChip.value = typeof v === 'string'
+    ? v.split(',').map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
+    : []
+  reloadRows()
+}, { immediate: true })
 
 function clearEmpChip() {
   empChip.value = []
@@ -362,10 +381,44 @@ function clearEmpChip() {
   void router.replace({ query: rest })
 }
 
-// --- массовый выбор и разделение ---
+let reloadTimer: ReturnType<typeof setTimeout> | undefined
+function debouncedReload() {
+  clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(reloadRows, 300)
+}
+
+function onPage(p: number) {
+  page.value = p
+  void loadRows()
+}
+
+/** одна страница реестра текущими фильтрами — та же для выгрузки (Т6) */
+function listPage(p: number) {
+  return calibrationApi.draftEmployees(props.draftId, {
+    q: fName.value.trim() || undefined,
+    bucket: fBucket.value || bucketChips.value[0] || undefined,
+    zone: fZone.value || undefined,
+    grade: fGrade.value || undefined,
+    emp_ids: empChip.value.join(',') || undefined,
+    page: p, page_size: pageSize,
+    ...sort.query(),
+  })
+}
+const loadAllRows = () => fetchAll(listPage, pageSize)
+
+// правки состава (перенос, исключение, разделение) меняют buckets — автосохранение
+// мастера уходит через 600 мс, страница перечитывается после него
+watch(buckets, () => {
+  clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(reloadRows, 900)
+}, { deep: true })
+onUnmounted(() => clearTimeout(reloadTimer))
+
+// --- массовый выбор и разделение (в пределах страницы — shortcut: серверные
+//     страницы, выбор через страницы не копится) ---
 const selectedKeys = ref(new Set<string>())
 const selectedRows = computed(() =>
-  filteredRows.value.filter((r) => selectedKeys.value.has(r.rowKey)))
+  rows.value.filter((r) => selectedKeys.value.has(r.rowKey)))
 function toggleKey(key: string) {
   const next = new Set(selectedKeys.value)
   if (next.has(key)) next.delete(key)
@@ -374,28 +427,28 @@ function toggleKey(key: string) {
 }
 function toggleAll(checked: boolean) {
   const next = new Set<string>()
-  if (checked) for (const r of filteredRows.value) next.add(r.rowKey)
+  if (checked) for (const r of rows.value) next.add(r.rowKey)
   selectedKeys.value = next
 }
 function clearSelection() { selectedKeys.value = new Set() }
 
 /** разделение: выбранные сотрудники — в новый бакет «<зона> · N»; одна запись в
- *  модель (второй записи в том же тике — не быть: перетёрла бы устаревшим снапшотом) */
+ * модель (второй записи в том же тике — не быть: перетёрла бы устаревшим снапшотом) */
 function splitSelected() {
-  const rows = selectedRows.value
-  if (!rows.length) return
+  const picked = selectedRows.value
+  if (!picked.length) return
   let n = buckets.value.length + 1
   const taken = new Set(buckets.value.map((b) => b.key))
   while (taken.has(`bucket-${n}`)) n++
-  const zone = rows[0].zone || buckets.value.find((b) => b.key === rows[0].bucketKey)?.zone || ''
+  const zone = picked[0].zone || buckets.value.find((b) => b.key === picked[0].bucket_key)?.zone || ''
   const fresh: CalibBucket = {
     key: `bucket-${n}`, title: `${zone || 'Группа'} · ${n}`, zone,
-    employee_ids: rows.map((r) => r.employee_id),
+    employee_ids: picked.map((r) => r.employee_id),
     participants: [], participant_ids: [], participant_sources: {},
     host_user_id: null, scheduled_at: null, assessed_type_ids:
-      [...(buckets.value.find((b) => b.key === rows[0].bucketKey)?.assessed_type_ids || [])],
+      [...(buckets.value.find((b) => b.key === picked[0].bucket_key)?.assessed_type_ids || [])],
   }
-  const ids = new Set(rows.map((r) => r.employee_id))
+  const ids = new Set(picked.map((r) => r.employee_id))
   buckets.value = [
     ...buckets.value.map((b) => ({
       ...b, employee_ids: b.employee_ids.filter((id) => !ids.has(id)),
@@ -413,7 +466,7 @@ function removeFromBuckets(employeeIds: number[]) {
 }
 
 /** участники бакета — одна запись: participants, participant_ids и
- *  participant_sources синхронны (сервер читает ids, источник — участники) */
+ * participant_sources синхронны (сервер читает ids, источник — участники) */
 function withParts(b: CalibBucket, parts: CalibBucketParticipant[]): CalibBucket {
   return {
     ...b,
@@ -424,7 +477,7 @@ function withParts(b: CalibBucket, parts: CalibBucketParticipant[]): CalibBucket
 }
 
 /** исключить из черновика: из бакета — в список исключённых с причиной */
-function exclude(r: EmpRow) {
+function exclude(r: ServerRow) {
   removeFromBuckets([r.employee_id])
   excluded.value = [...excluded.value.filter((x) => x.employee_id !== r.employee_id),
                     { employee_id: r.employee_id, reason: 'исключён администратором' }]
@@ -439,10 +492,10 @@ function include(x: CalibExcluded) {
   target.employee_ids = [...target.employee_ids, x.employee_id]
 }
 
-function moveEmployee(r: EmpRow, targetKey: string) {
-  if (!targetKey || targetKey === r.bucketKey) return
+function moveEmployee(r: ServerRow, targetKey: string) {
+  if (!targetKey || targetKey === r.bucket_key) return
   buckets.value = buckets.value.map((b) => {
-    if (b.key === r.bucketKey) return { ...b, employee_ids: b.employee_ids.filter((id) => id !== r.employee_id) }
+    if (b.key === r.bucket_key) return { ...b, employee_ids: b.employee_ids.filter((id) => id !== r.employee_id) }
     if (b.key === targetKey) return { ...b, employee_ids: [...b.employee_ids, r.employee_id] }
     return b
   })

@@ -1,6 +1,9 @@
 <template>
   <Toast />
-  <router-view />
+  <!-- ключ — пользователь: вход по диплинку под другим в том же окне (тот же адрес
+       раздела) монтирует раздел заново — его данные загружаются под нового, а не
+       остаются от прежнего (live 22.12: «Мои права» админа показывали права сотрудника) -->
+  <router-view :key="auth.me?.email ?? ''" />
 </template>
 
 <style>
@@ -16,6 +19,10 @@ h2 { font-size: 1.05rem; margin: 16px 0 8px; }
 .page { padding: 16px 20px 40px; }
 .muted { color: var(--t-text-subtle); font-size: 0.85rem; }
 .p-card { border-radius: 10px; }
+/* тосты не перекрывают клики по странице (приказ 22.12, order:98): контейнер
+   прозрачен для указателя, кликается сам тост и его кнопки внутри него */
+.p-toast { pointer-events: none; }
+.p-toast-message { pointer-events: auto; }
 /* сообщение (PrimeVue Message) — блок с рамкой и подложкой: текст не ближе 12 px к границе
    (03-UI-DESIGN §6), у темы 8/12 px. Правило глобальное — сообщения есть на каждом экране;
    специфичность выше темы: стили темы подключаются в head позже бандла */
@@ -68,20 +75,53 @@ tr.row-attention > td { background: var(--t-warn-tint); }
 import { onBeforeUnmount, onMounted } from 'vue'
 import Toast from 'primevue/toast'
 import { useToast } from 'primevue/usetoast'
+import type { ToastMessageOptions } from 'primevue/toast'
+import { installSessionWatch, useAuth } from './stores/auth'
 
 const toast = useToast()
+const auth = useAuth()
+
+// --- поток ошибок (приказ 22.12, order:98: «тосты не дублируй… прокликивать их ваще
+//     не удобно нихера =(, когда их много»); референс (К8) — паттерн toast-менеджеров
+//     с дедупликацией: Sonner (emil kowaleski) «dedupe identical toasts», Shopify
+//     Polaris Toast (лимит одновременных) ---
+const ERROR_TOAST_LIFE = 5000
+const MAX_ERROR_TOASTS = 3
+const activeErrors: { key: string; id: number; until: number }[] = []
+let errorToastSeq = 0
+
 function onApiError(e: Event) {
   const { message, url } = (e as CustomEvent).detail || {}
+  const now = Date.now()
+  // умершие тосты освобождают свой текст и место
+  for (let i = activeErrors.length - 1; i >= 0; i--) {
+    if (activeErrors[i]!.until <= now) activeErrors.splice(i, 1)
+  }
+  const text = String(message || '')
+  // одна ошибка — один тост: тот же текст, пока жив предыдущий, — не показываем
+  if (activeErrors.some((a) => a.key === text)) return
+  // живых ошибок больше трёх — старейший схлопывается, его место занимает новый
+  while (activeErrors.length >= MAX_ERROR_TOASTS) {
+    const oldest = activeErrors.shift()!
+    // id — недокументированное поле сообщения, которое Toast держит и матчит
+    // в remove(); им и снимаем старейший
+    toast.remove({ id: oldest.id } as ToastMessageOptions)
+  }
+  const id = ++errorToastSeq
   toast.add({
     severity: 'error',
     summary: 'Ошибка запроса' + (url ? ` (${url})` : ''),
-    detail: String(message || '').slice(0, 300),
-    life: 5000,
-  })
+    detail: text.slice(0, 300),
+    life: ERROR_TOAST_LIFE,
+    id,
+  } as ToastMessageOptions)
+  activeErrors.push({ key: text, id, until: now + ERROR_TOAST_LIFE })
 }
 onMounted(() => {
   document.getElementById('fatal-error')?.remove()
   window.addEventListener('prtool:api-error', onApiError)
+  // снятая/выданная роль подхватывается при возврате в вкладку — без перелогина
+  installSessionWatch()
 })
 onBeforeUnmount(() => window.removeEventListener('prtool:api-error', onApiError))
 </script>

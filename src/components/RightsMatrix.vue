@@ -17,6 +17,23 @@
       без пометки — базовое право роли, «добавлено» — сверх базового набора, «снято» —
       базовое право отключено.
     </p>
+    <!-- пересечение ролей (change access-role-cards, order:78): подсказка, когда
+         у роли-триггера действует право выгрузки — на сервере выгрузка ограничится
+         охватом руководителя, что бы ни давала вторая роль -->
+    <p v-if="intersectionHint" class="muted small intersection-hint"
+       data-testid="rights-intersection-hint">
+      <i class="pi pi-exclamation-triangle warn-icon" aria-hidden="true" />
+      Пересечение ролей: {{ intersectionHint.restriction }} (действует: {{ intersectionHint.applies_to }}).
+    </p>
+    <!-- решение без заказчика (design D3.1): EXPORT-право у роли без руководящей
+         роли — не пересечение, ограничения нет: выгрузка по всей компании,
+         пользователь должен видеть это при выдаче -->
+    <p v-if="noScopeHint" class="muted small intersection-hint"
+       data-testid="rights-no-scope-hint">
+      <i class="pi pi-info-circle warn-icon" aria-hidden="true" />
+      Роль без подчинённых — выгрузка по всей компании: право выдано явно, ограничений
+      пересечения ролей нет.
+    </p>
 
     <!-- узкий экран: колонка только выбранной роли, черновик и сохранение общие;
          роль — списком: названия длинные, столбик кнопок съедал бы четверть экрана -->
@@ -81,7 +98,9 @@
         <template #header>
           <div class="role-head" v-tooltip.top="{ value: role.description, class: 'tip-wide' }">
             <span class="role-head-name">
-              <span>{{ roleLabel(role.code) }}</span>
+              <!-- имя роли — перекрёстная ссылка на карточку (Н5): что собралось под ролью -->
+              <RouterLink :to="`/admin/roles/${role.code}`" class="ulink"
+                          :data-testid="`role-card-link-${role.code}`">{{ roleLabel(role.code) }}</RouterLink>
               <i v-if="role.users_count === 0" class="pi pi-exclamation-triangle warn-icon"
                  :data-testid="`rights-role-warn-${role.code}`" aria-label="Роль ни на ком не висит"
                  v-tooltip.top="'Роль ни на ком не висит — не назначена ни одному пользователю'" />
@@ -253,6 +272,23 @@ function setQuick(values: string[]) {
 }
 
 const where = (code: string) => rightSections(code)
+
+// --- пересечение ролей (change access-role-cards): реестр — из каталога (сервер),
+//     подсказка видна, пока у роли-триггера действует любое право выгрузки
+//     (черновик учитывается — как валидатор «проблем») ---
+const hasExportOn = (role: string) => (catalog.value?.permissions || [])
+  .some((p) => p.code.startsWith('ROLE_EXPORT_') && cellOn(role, p.code))
+const intersectionHint = computed(() => (catalog.value?.intersections || [])
+  .find((rule) => rule.trigger_roles.some((role) => roleCodes.value.includes(role)
+    && hasExportOn(role))))
+// роль без руководящей (не входит ни в один набор триггеров реестра) с выданным
+// EXPORT-правом: ограничений пересечения нет — выгрузка по всей компании (design D3.1)
+const noScopeHint = computed(() => {
+  const managers = new Set((catalog.value?.intersections || [])
+    .flatMap((rule) => rule.trigger_roles))
+  const plain = roleCodes.value.filter((role) => !managers.has(role))
+  return plain.some(hasExportOn)
+})
 // shortcut: счётчики плашек — по всему каталогу, не под остальными фильтрами;
 // апгрейдить, когда у таблицы появится серверная фасетность (правило 02-TABLES)
 const diffRows = computed(() => (catalog.value?.permissions || []).filter((p) =>
@@ -403,6 +439,8 @@ onMounted(reload)
 .perm-where .ulink:hover { text-decoration: underline; }
 .ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
+.intersection-hint { margin: 0 0 8px; }
+.role-head-name .ulink { color: inherit; }
 .small { font-size: 0.78rem; }
 .muted { color: var(--t-text-subtle); }
 .role-head { display: flex; flex-direction: column; align-items: center; gap: 1px; }

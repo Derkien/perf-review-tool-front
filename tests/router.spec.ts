@@ -6,6 +6,11 @@ vi.mock('../src/api/endpoints', () => ({
     schemasCoverage: vi.fn(async () => []) },
   // редирект старого адреса карточки пакета резолвит тип одним запросом
   incomingApi: { card: vi.fn(async () => ({ id: 12, type: 'staff' })) },
+  // перечитывание прав перед входом на закрытый адрес (приказ 22.12, order:92):
+  // дефолт — прав нет, перечитывание их не выдаёт; конкретные тесты отвечают себе
+  authApi: { me: vi.fn(async () => ({ id: 1, email: 'a@x.ru', full_name: 'A', role: 'admin',
+    roles: ['admin'], permissions: [], has_subordinates: false })) },
+  adminApi: { users: vi.fn(async () => []) },
   postActivity: vi.fn(async () => undefined),
 }))
 
@@ -88,11 +93,17 @@ describe('router guards: массив пермишенов /admin (competency-ma
 
   it('есть права, но ни одного из массива /admin — редирект', async () => {
     setActivePinia(createPinia())
+    const { authApi } = await import('../src/api/endpoints')
     const auth = useAuth()
     auth.me = {
       id: 4, email: 'l@x.ru', full_name: 'L', role: 'line-manager', roles: ['line-manager'],
       permissions: ['ROLE_R_DASHBOARD'], has_subordinates: true,
     }
+    // перечитывание подтверждает те же права — вход всё равно закрыт
+    vi.mocked(authApi.me).mockResolvedValueOnce({
+      id: 4, email: 'l@x.ru', full_name: 'L', role: 'line-manager', roles: ['line-manager'],
+      permissions: ['ROLE_R_DASHBOARD'], has_subordinates: true,
+    } as never)
     await enter('/admin')
     expect(router.currentRoute.value.path).toBe('/dashboard')
   })
@@ -174,6 +185,46 @@ describe('router: прямая ссылка без авторизации — в
     }
     await router.push('/login?redirect=https://evil.example')
     expect(router.currentRoute.value.path).toBe('/dashboard')
+  })
+})
+
+describe('router: снятие/выдача роли — без перелогина (приказ 22.12, order:92)', () => {
+  it('права нет и после перечитывания: вход на закрытый раздел перечитывает me и уводит домой; данных раздела не запрошено (Ф2)', async () => {
+    setActivePinia(createPinia())
+    const { authApi, adminApi } = await import('../src/api/endpoints')
+    const auth = useAuth()
+    // me в хранилище говорит «прав нет»; сервер после перечитывания соглашается
+    auth.me = {
+      id: 6, email: 'd@x.ru', full_name: 'D', role: 'admin', roles: ['admin'],
+      permissions: ['ROLE_R_DASHBOARD'], has_subordinates: false,
+    }
+    vi.mocked(authApi.me).mockResolvedValueOnce({
+      id: 6, email: 'd@x.ru', full_name: 'D', role: 'admin', roles: ['admin'],
+      permissions: ['ROLE_R_DASHBOARD'], has_subordinates: false,
+    } as never)
+    await enter('/admin')
+    expect(authApi.me).toHaveBeenCalled()
+    expect(auth.can('ROLE_R_USERS'), 'can() на свежих правах').toBe(false)
+    expect(router.currentRoute.value.path).toBe('/dashboard')
+    // guard уводит домой до монтирования раздела — данных нет
+    expect(adminApi.users).not.toHaveBeenCalled()
+  })
+
+  it('право выдали: тот же вход пускает в раздел без перелогина', async () => {
+    setActivePinia(createPinia())
+    const { authApi } = await import('../src/api/endpoints')
+    const auth = useAuth()
+    auth.me = {
+      id: 10, email: 'g@x.ru', full_name: 'G', role: 'admin', roles: ['admin'],
+      permissions: ['ROLE_R_DASHBOARD'], has_subordinates: false,
+    }
+    vi.mocked(authApi.me).mockResolvedValueOnce({
+      id: 10, email: 'g@x.ru', full_name: 'G', role: 'admin', roles: ['admin'],
+      permissions: ['ROLE_U_SETTINGS', 'ROLE_R_DASHBOARD'], has_subordinates: false,
+    } as never)
+    await enter('/admin')
+    expect(router.currentRoute.value.path).toBe('/admin')
+    expect(auth.can('ROLE_U_SETTINGS')).toBe(true)
   })
 })
 

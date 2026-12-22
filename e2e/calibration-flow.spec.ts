@@ -47,7 +47,9 @@ async function cancelMarkedSessions(r: import('@playwright/test').APIRequestCont
   for (const s of page.items) {
     if (s.kind === 'session' && s.title.startsWith(MARK)
         && ['scheduled', 'in_progress', 'finalizing'].includes(s.status)) {
-      const res = await r.post(`/api/v1/calibration/sessions/${s.id}/cancel`, { headers: auth })
+      // отмена — с причиной (Ф6, приказ 22.12): без неё сервер отвечает 422
+      const res = await r.post(`/api/v1/calibration/sessions/${s.id}/cancel`,
+        { headers: auth, data: { reason: 'Сессия не нужна', comment: 'уборка e2e за собой' } })
       expect(res.status(), `отмена своей сессии #${s.id}: ${await res.text()}`).toBeLessThan(300)
     }
   }

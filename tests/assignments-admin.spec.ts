@@ -101,6 +101,7 @@ const { routeMock } = await vi.hoisted(async () => {
 })
 
 vi.mock('../src/api/endpoints', () => ({
+  dictionariesApi: { items: vi.fn(async () => []) },
   reassessmentApi: reassessmentMock,
   adminAssignmentsApi: registryMock,
   adminSessionsApi: sessionsMock,
@@ -324,7 +325,13 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await settle()
     await w.find('[data-testid="row-cancel"]').trigger('click')
     await settle()
-    expect(adminAssignmentsApi.cancel).toHaveBeenCalledWith(21)
+    // причина — окном ReasonDialog (Ф6)
+    const dlg = w.findComponent({ name: 'ReasonDialog' })
+    expect(dlg.exists()).toBe(true)
+    expect(dlg.props('dictCode')).toBe('assignment-cancel-reason')
+    await dlg.vm.$emit('confirm', { reason: 'Задание создано по ошибке', comment: '' })
+    await settle()
+    expect(adminAssignmentsApi.cancel).toHaveBeenCalledWith(21, 'Задание создано по ошибке', '')
   })
 
   it('отмена задания сессии: модалка предупреждает об отмене сессии до нажатия, сообщение называет отменённую сессию', async () => {
@@ -334,8 +341,13 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await settle()
     await w.find('[data-testid="row-cancel"]').trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Сессия ассесмента, в которой не останется открытых заданий, будет отменена.') }))
+    // кого затронет — в слоте окна причины (Ф6)
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    expect(dlg.text()).toContain(
+      'Сессия ассесмента, в которой не останется открытых заданий, будет отменена.')
+    await dlg.vm.$emit('confirm', { reason: 'Задание создано по ошибке', comment: '' })
+    await settle()
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Задание отменено · сессия отменена: #6' }))
   })
@@ -349,8 +361,11 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await settle()
     await w.find('[data-testid="row-cancel"]').trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.not.stringContaining('Сессия ассесмента') }))
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => d.props('visible') as boolean)!
+    expect(dlg.text()).not.toContain('Сессия ассесмента')
+    await dlg.vm.$emit('confirm', { reason: 'Задание создано по ошибке', comment: '' })
+    await settle()
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Задание отменено' }))
   })
 
@@ -368,11 +383,15 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     await settle()
     await w.find('[data-testid="row-force-close"]').trigger('click')
     await settle()
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Если сторона после этого полна — она закроется принудительно') }))
+    // причина — окном ReasonDialog (Ф6): что будет — в слоте
+    const dlg = w.findAllComponents({ name: 'ReasonDialog' })
+      .find((d) => (d.props('dictCode') as string) === 'markup-force-close-reason')!
+    expect(dlg).toBeTruthy()
+    expect(dlg.text()).toContain('Если сторона после этого полна — она закроется принудительно')
     // непокрытые пункты уйдут по норме грейда — сессия потребует разбора (assessment-session-review)
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Сессия попадёт в «требует разбора»') }))
+    expect(dlg.text()).toContain('Сессия попадёт в «требует разбора»')
+    await dlg.vm.$emit('confirm', { reason: 'Разметка согласована вне системы', comment: '' })
+    await settle()
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       summary: 'Проставлено системных отметок: 3 · сторона закрыта принудительно' }))
   })

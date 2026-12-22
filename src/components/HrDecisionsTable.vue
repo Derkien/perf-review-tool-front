@@ -58,11 +58,24 @@
       </template>
     </Column>
   </AppTable>
+
+  <!-- пропустить решение — с причиной (Ф6): пресет обязателен, причина — в
+       журнале перехода решения; ничего не меняется, в аудите — кто и почему -->
+  <ReasonDialog v-model:visible="skipVisible" header="Пропустить решение"
+                dict-code="hr-decision-skip-reason" confirm-label="Пропустить"
+                test-id="hr-decision-skip-reason-dialog" :busy="busy"
+                @confirm="confirmSkip">
+    <p class="muted small" style="margin:0">
+      {{ skipTarget?.place_title }} — {{ skipTarget?.summary }}. Ничего не изменится,
+      решение закроется; в аудите останется, кто пропустил и почему.
+    </p>
+  </ReasonDialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppTable from './AppTable.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
@@ -111,26 +124,40 @@ function when(iso: string | null): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** пропустить — с причиной (Ф6): окно вместо confirm; применить — как было */
+const skipVisible = ref(false)
+const skipTarget = ref<HrDecision | null>(null)
+
 async function decide(d: HrDecision, action: 'apply' | 'skip') {
+  if (action === 'skip') { skipTarget.value = d; skipVisible.value = true; return }
   if (busy.value) return
   busy.value = true
   try {
-    const ok = await confirmDialog.ask(action === 'apply' ? {
+    const ok = await confirmDialog.ask({
       header: 'Применить решение?',
       message: `${d.place_title} — ${d.summary}.\n\nПоследствие исполнится так же, `
         + 'как его исполнил бы кадровый пакет; изменения попадут в журнал и аудит.',
       okLabel: 'Применить',
-    } : {
-      header: 'Пропустить решение?',
-      message: `${d.place_title} — ${d.summary}.\n\nНичего не изменится, решение закроется; `
-        + 'в аудите останется, кто пропустил.',
-      okLabel: 'Пропустить', danger: true,
     })
     // ОК без инпута возвращает пустую строку, отмена — null (контракт useAppConfirm)
     if (ok === null) return
     await hrEventsApi.decide(d.id, action)
     toast.add({ severity: 'success', life: 5000,
-      summary: action === 'apply' ? 'Решение применено' : 'Решение пропущено',
+      summary: 'Решение применено',
+      detail: `${d.place_title}: ${d.employee_name}` })
+    emit('changed')
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally { busy.value = false }
+}
+
+async function confirmSkip({ reason, comment }: { reason: string; comment: string }) {
+  const d = skipTarget.value
+  if (!d || busy.value) return
+  busy.value = true
+  try {
+    await hrEventsApi.decide(d.id, 'skip', reason, comment)
+    skipVisible.value = false
+    toast.add({ severity: 'success', life: 5000,
+      summary: 'Решение пропущено',
       detail: `${d.place_title}: ${d.employee_name}` })
     emit('changed')
   } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally { busy.value = false }

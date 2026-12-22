@@ -156,7 +156,7 @@
         </template>
       </Column>
       <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
-      <Column v-if="isAdmin" header="Действия" style="width: 156px">
+      <Column v-if="isAdmin" header="Действия" style="width: 180px">
         <template #body="{ data: s }">
           <span class="acts">
             <!-- карточка — на сессии строки, а не на обзоре профиля
@@ -164,6 +164,11 @@
             <i class="pi pi-user act" aria-label="Открыть карточку"
                v-tooltip.top="'Открыть карточку сотрудника'"
                @click="router.push(`/staff/${s.employee.id}?session=${s.id}`)" />
+            <!-- история сессии — страница-агрегат всех действий (приказ 22.12,
+                 order:21); право страницы проверяет роутер (Ф2) -->
+            <i class="pi pi-history act" :data-testid="`row-history-${s.id}`"
+               aria-label="История" v-tooltip.top="'История сессии: все действия в одном месте'"
+               @click="router.push(`/sessions/${s.id}`)" />
             <!-- задания сессии: кто какое задание получил и в каком оно состоянии -->
             <i class="pi pi-list act" :data-testid="`row-tasks-${s.id}`" aria-label="Задания"
                v-tooltip.top="'Задания сессии: этапы, исполнители, состояния'"

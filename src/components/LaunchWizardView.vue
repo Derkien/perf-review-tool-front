@@ -571,9 +571,7 @@ onMounted(async () => {
     employees.value = emps
     functionalGroups.value = [...new Set(emps.map((e) => e.functional_group).filter(Boolean))]
       .map((g) => ({ label: g as string, value: g as string }))
-  } catch {
-    toast.add({ severity: 'warn', summary: 'Не загрузились списки фильтров', life: 6000 })
-  }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
   const resumeId = Number(route.query.draft)
   if (resumeId) await resumeDraft(resumeId)
 })

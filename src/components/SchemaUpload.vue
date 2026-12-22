@@ -12,7 +12,7 @@
                 @template="download()" @filled="download(true)"
                 @select="onFileSelected" />
 
-  <!-- модалка предпросмотра импорта: дифф по парам из API + явный override -->
+  <!-- модалка предпросмотра импорта: дифф по парам из API -->
   <Dialog v-model:visible="previewVisible" modal header="Предпросмотр загрузки схемы"
           style="width: 720px">
     <p v-if="uploadPreview" class="muted small" style="margin-top:0">
@@ -56,6 +56,10 @@
         <template #body="{ data: p }">
           <span v-if="p.status === 'unchanged'" class="muted small">без изменений — версия не поднимется</span>
           <span v-else>черновик v{{ p.next_version }}</span>
+          <Button v-if="p.active_id" icon="pi pi-download" label="Скачать активную" size="small"
+                  severity="secondary" text :loading="downloadingId === p.active_id"
+                  :data-testid="`upload-pairs-download-${p.specialty}`"
+                  @click="downloadActive(p)" />
         </template>
       </Column>
     </AppTable>
@@ -73,12 +77,6 @@
         Изменён «{{ diffItem(c) }}»: {{ c.changes.join('; ') }}
       </p>
     </details>
-    <div v-if="hasUnchangedPairs" class="force-row" data-testid="force-row">
-      <Checkbox v-model="forceUpload" :binary="true" input-id="force-upload" />
-      <label for="force-upload" class="small">
-        Создать версии и для неизменившихся пар (явный override администратора)
-      </label>
-    </div>
     <Message v-for="w in uploadPreview?.warnings || []" :key="w.specialty" severity="warn"
              :sticky="true" style="margin-top:8px">
       «{{ w.specialty }}» ({{ w.type_code }}): {{ w.warning }}
@@ -89,10 +87,14 @@
     </Message>
     <template #footer>
       <Button label="Отмена" severity="secondary" text @click="previewVisible = false" />
-      <Button label="Применить (создать черновики)" :loading="busy" data-testid="apply-import"
-              @click="applyUpload" />
+      <Button label="Применить (создать черновики)" :loading="busy"
+              data-testid="apply-import" @click="applyUpload" />
     </template>
   </Dialog>
+
+  <!-- файл совпал с активными версиями всех пар (приказ 22.12): одно окно
+       «менять нечего» на всю систему — то же, что у мастера импорта -->
+  <ImportIdenticalDialog v-model:visible="identicalVisible" :pairs="identicalPairs" />
 
   <!-- блокирующие ошибки импорта: персистентный список + файл ошибок (приёмка 12.11) -->
   <ImportErrorsDialog v-model:visible="importErrorsVisible"
@@ -105,9 +107,9 @@ import AppTable from './AppTable.vue'
 import FileControls from './FileControls.vue'
 import ImportErrorsDialog from './ImportErrorsDialog.vue'
 import type { ImportErrorRow } from './ImportErrorsDialog.vue'
+import ImportIdenticalDialog from './ImportIdenticalDialog.vue'
 import { computed, ref } from 'vue'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -116,7 +118,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { competenciesApi, trackAction } from '../api/endpoints'
 import type { SchemaDiffPair } from '../api/endpoints'
-import { errMsg } from '../api/errors'
+import { saveBlob, schemaExportFilename } from '../domain/importBatch'
 import { useToast } from 'primevue/usetoast'
 
 const emit = defineEmits<{ (e: 'applied'): void }>()
@@ -137,18 +139,28 @@ async function download(filled = false) {
   } catch { /* ошибку API уже показал глобальный канал */ } finally { busy.value = false }
 }
 
-// --- загрузка схемы: выбор файла → предпросмотр с диффом → apply (с опциональным force) ---
+// --- загрузка схемы: выбор файла → предпросмотр с диффом → apply (черновики
+//     изменившихся пар); файл без изменений — окно «менять нечего», приказ 22.12 ---
 
 const previewVisible = ref(false)
 const uploadPreview = ref<Awaited<ReturnType<typeof competenciesApi.previewSchemaImport>> | null>(null)
-/** явный override администратора: черновики и для неизменившихся пар */
-const forceUpload = ref(false)
+/** файл совпал с активными версиями всех пар — одно окно «менять нечего»
+ *  (ImportIdenticalDialog, как в мастере импорта), предпросмотр не открывается */
+const identicalVisible = ref(false)
+const identicalPairs = ref<SchemaDiffPair[]>([])
 
 /** выбранный файл сразу уходит в предпросмотр — отдельной кнопки «Загрузить» нет */
 async function onFileSelected(file: File) {
   busy.value = true
   try {
     const preview = await competenciesApi.previewSchemaImport(file)
+    // файл один в один совпал с активными версиями (приказ 22.12): черновик-дубль
+    // не создаётся — ответ без batch_id, окно «менять нечего» вместо предпросмотра
+    if (preview.identical) {
+      identicalPairs.value = preview.pairs ?? []
+      identicalVisible.value = true
+      return
+    }
     // гейт импорта (change external-hr-events, Д.2): ошибки строк не роняют запрос —
     // сервер создаёт неготовый черновик. Схемы принимаются только целиком: черновик с
     // ошибками ни к чему — показать ошибки и убрать его, файл загружают заново
@@ -156,22 +168,31 @@ async function onFileSelected(file: File) {
       importErrors.value = { message: 'файл не принят целиком — исправьте ошибки и загрузите заново',
                              errors: preview.conflicts as ImportErrorRow[] }
       importErrorsVisible.value = true
-      competenciesApi.discardSchemaImport(preview.batch_id).catch(() => undefined)
+      competenciesApi.discardSchemaImport(preview.batch_id!).catch(() => undefined)
       return
     }
     uploadPreview.value = preview
-    forceUpload.value = false
     previewVisible.value = true
   } catch (e) {
     showImportErrors(e, 'Ошибка разбора файла')
   } finally { busy.value = false }
 }
 
+/** активная версия неизменившейся пары (микс-файл) — выгрузкой в формате импорта;
+ *  имя — как у «Скачать текущую схему» в карточке матрицы (одно имя у одного файла) */
+const downloadingId = ref<number | null>(null)
+async function downloadActive(p: SchemaDiffPair) {
+  downloadingId.value = p.active_id!
+  try {
+    const blob = await competenciesApi.schemaExport(p.active_id!)
+    saveBlob(blob, schemaExportFilename(p.type_code, p.specialty, p.active_version!))
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
+  finally { downloadingId.value = null }
+}
+
 /** изменившиеся пары — для структурных деталей под таблицей */
 const changedPairs = computed(() =>
   (uploadPreview.value?.pairs || []).filter((p) => p.status === 'changed'))
-const hasUnchangedPairs = computed(() =>
-  (uploadPreview.value?.pairs || []).some((p) => p.status === 'unchanged'))
 
 // --- фильтры предпросмотра (Т2, клиентские): тип и статус — выбором, роль — поиск ---
 const fType = ref<string | null>(null)
@@ -201,7 +222,8 @@ function diffItem(i: { category: string; name: string }): string {
 }
 
 /** Блокирующие ошибки импорта — персистентная модалка со списком + файл ошибок
- * (приёмка 12.11), не исчезающий тост. Строчный detail (словарные импорты) — текстом. */
+ * (приёмка 12.11). Прочие ошибки здесь не показываются: raise в endpoints.ts
+ * уже тостит глобально — вторым каналом не дублируем. */
 const importErrorsVisible = ref(false)
 const importErrors = ref<{ message: string; errors: ImportErrorRow[] } | null>(null)
 
@@ -211,16 +233,15 @@ function showImportErrors(e: unknown, fallbackSummary: string) {
     const d = detail as { message?: string; errors: ImportErrorRow[] }
     importErrors.value = { message: d.message || fallbackSummary, errors: d.errors || [] }
     importErrorsVisible.value = true
-    return
   }
-  toast.add({ severity: 'error', summary: fallbackSummary, detail: errMsg(e), life: 10000 })
+  // иначе — raise уже показал ошибку глобальным каналом, не дублируем
 }
 
 async function applyUpload() {
-  if (!uploadPreview.value) return
+  if (!uploadPreview.value?.batch_id) return
   busy.value = true
   try {
-    await competenciesApi.applySchemaImport(uploadPreview.value.batch_id, forceUpload.value)
+    await competenciesApi.applySchemaImport(uploadPreview.value.batch_id)
     trackAction('admin.competency-schemas', { action: 'apply-import', batch_id: uploadPreview.value.batch_id })
     toast.add({ severity: 'success',
                 summary: 'Схемы загружены: созданы черновики. Активация — вручную в разделе матриц.', life: 8000 })
@@ -236,6 +257,5 @@ async function applyUpload() {
 .diff-counts { margin-left: 6px; }
 .diff-details { margin: 6px 0; font-size: 0.85rem; }
 .diff-details summary { cursor: pointer; color: var(--t-primary); }
-.force-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .small { font-size: 0.78rem; }
 </style>

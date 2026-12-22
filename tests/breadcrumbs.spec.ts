@@ -6,8 +6,8 @@ import { homeForAuth, trailFor } from '../src/layouts/breadcrumbs'
  * странице»): «Perf Review» → раздел → страница; таблицы разделов — routeTitles и
  * adminMenu. Последняя крошка — название страницы без ссылки (нет подписи —
  * «Карточка»); стартовая страница пользователя тропы не имеет (это решает каркас).
- * Раздел в крошке — всегда пункт меню (Н6): /imports, /notifications, /errors —
- * пункты единого меню.
+ * Крошка-ссылка ведёт только на пункт меню (Н6): разделы вне меню (/my-review — Н9,
+ * /notifications и /errors — приказ 22.12, order:9–11) крошкой называются, но без ссылки.
  */
 
 const can = (p: string) => p === 'ROLE_R_DASHBOARD'
@@ -20,14 +20,25 @@ it('homeForAuth: с правом дашборда — дашборд, без —
 })
 
 describe('trailFor: разделы вне админки', () => {
-  it('страница раздела: «Perf Review › <раздел>», раздел — ссылка на базу', () => {
+  it('страница раздела меню: «Perf Review › <раздел>», раздел — ссылка на базу', () => {
     for (const [path, title] of [
-      ['/errors', 'Журнал ошибок'], ['/notifications', 'Уведомления'],
       ['/staff', 'Сотрудники'], ['/imports', 'Импорт данных'],
       ['/assessments', 'Оценки'],
       // реестр «Анкеты цикла» (change self-review-acceptance) — верхний уровень,
       // раздел меню «Цикл ревью»: крошка — пункт меню (Н6)
       ['/self-reviews', 'Анкеты цикла'],
+    ] as const) {
+      const trail = trailFor(path, HOME, null)
+      expect(trail, path).toHaveLength(2)
+      expect(trail[0]).toEqual({ label: 'Perf Review', to: HOME })
+      expect(trail[1]!.label).toBe(title)
+      expect(trail[1]!.to).toBe(path)
+    }
+  })
+
+  it('[приказ 22.12, order:9–11] раздел вне меню — крошка называет страницу без ссылки: крошка-ссылка ведёт только в меню (Н6, исключения для G14: /errors, /notifications)', () => {
+    for (const [path, title] of [
+      ['/notifications', 'Уведомления'], ['/errors', 'Журнал ошибок'],
       // «Моё ревью» — не пункт меню (Н9), но страница живёт диплинками из заданий:
       // заголовок страницы и крошки сохранены (заказчик 21.12)
       ['/my-review', 'Моё ревью'],
@@ -36,7 +47,7 @@ describe('trailFor: разделы вне админки', () => {
       expect(trail, path).toHaveLength(2)
       expect(trail[0]).toEqual({ label: 'Perf Review', to: HOME })
       expect(trail[1]!.label).toBe(title)
-      expect(trail[1]!.to).toBe(path)
+      expect(trail[1]!.to, path).toBeUndefined()
     }
   })
 

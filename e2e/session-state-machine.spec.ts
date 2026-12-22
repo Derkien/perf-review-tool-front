@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { adminAuth, allAssignments, employeeId, login, resetFreshSessions, sessions, USERS } from './helpers'
+import { adminAuth, allAssignments, employeeId, login, resetFreshSessions, sessions, USERS, REASON } from './helpers'
 import { AssignmentsPage } from './pages/AssignmentsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { StaffListPage } from './pages/StaffListPage'
@@ -54,9 +54,21 @@ async function pendingSession(r: APIRequestContext): Promise<number> {
     for (const m of a.progress?.matrices ?? []) seen.add(m.matrix_id)
     kinds.set(kind, [...seen])
   }
+  // регресс Ф6: без причины и с чужим пресетом сервер принудительное закрытие не принимает
+  const [firstKind, firstMatrices] = [...kinds.entries()][0]!
+  expect((await r.post('/api/v1/admin/competency-reassessment/force-close', {
+    headers: auth,
+    data: { employee_id: DZIUBA, matrix_id: firstMatrices[0]!, assessor_kind: firstKind } })).status(),
+    'force-close без причины — 422 (Ф6)').toBe(422)
+  expect((await r.post('/api/v1/admin/competency-reassessment/force-close', {
+    headers: auth,
+    data: { employee_id: DZIUBA, matrix_id: firstMatrices[0]!, assessor_kind: firstKind,
+            reason: 'Цикл создан по ошибке' } })).status(),
+    'force-close с чужим пресетом — 422 (Ф6)').toBe(422)
   for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {
     const resp = await r.post('/api/v1/admin/competency-reassessment/force-close', {
-      headers: auth, data: { employee_id: DZIUBA, matrix_id, assessor_kind: kind } })
+      headers: auth,
+      data: { employee_id: DZIUBA, matrix_id, assessor_kind: kind, reason: REASON.forceClose } })
     expect(resp.status(), `force-close ${kind} ${matrix_id}: ${await resp.text()}`).toBe(200)
   }
   expect(await sessionStatus(r, sessionId)).toBe('pending_approval')
@@ -81,9 +93,16 @@ test('отмена всех заданий сессии из реестра от
   for (const id of ids) await page.getByTestId(`assignments-check-${id}`).click()
   await page.getByTestId('bulk-cancel').click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Отменить задание')
   await expect(dialog).toContainText('Сессия ассесмента, в которой не останется открытых заданий, будет отменена.')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/01-bulk-cancel-modal.png` })
-  await dialog.getByRole('button', { name: 'Отменить', exact: true }).click()
+  // масса — один запрос (Т7), причина в нём — выбранный пресет (Ф6)
+  const cancelling = page.waitForRequest((r) => r.method() === 'POST'
+    && r.url().includes('/admin/assignments/bulk'))
+  await assignments.pickReason(REASON.assignmentCancel)
+  await dialog.getByRole('button', { name: 'Отменить задание', exact: true }).click()
+  expect((await cancelling).postDataJSON(), 'запрос отмены несёт выбранный пресет (Ф6)')
+    .toMatchObject({ reason: REASON.assignmentCancel })
   await expect(page.getByText(`Применено: ${ids.length} из ${ids.length} · сессия отменена: #${sessionId}`))
     .toBeVisible()
 
@@ -107,8 +126,15 @@ test('отмена одного задания отклоняется до из�
   await assignments.open()
   await hardRow(page).locator('[data-testid="row-cancel"]').click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('Что: отмена задания')
-  await dialog.getByRole('button', { name: 'Отменить задание' }).click()
+  await expect(dialog).toContainText('Отменить задание')
+  await expect(dialog).toContainText('исполнитель Гриценко')
+  // причина уходит выбранным пресетом; сервер отказ отменяется уже с ней (Ф6)
+  const cancelling = page.waitForRequest((r) => r.method() === 'POST'
+    && r.url().includes('/admin-cancel'))
+  await assignments.pickReason(REASON.assignmentCancel)
+  await dialog.getByRole('button', { name: 'Отменить задание', exact: true }).click()
+  expect(((await cancelling).postDataJSON() as { reason: string }).reason,
+    'запрос отмены несёт выбранный пресет (Ф6)').toBe(REASON.assignmentCancel)
   await expect(page.locator('.p-toast')
     .getByText(/отмена оставит без исполнителя стороны .*сессии #\d+ .*оценка hard/).first()).toBeVisible()
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-partial-cancel-refused.png` })
@@ -125,7 +151,12 @@ test('принудительное закрытие из реестра закр
   await hardRow(page).locator('[data-testid="row-force-close"]').first().click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Если сторона после этого полна — она закроется принудительно')
+  const closing = page.waitForRequest((r) => r.method() === 'POST'
+    && r.url().includes('/admin/competency-reassessment/force-close'))
+  await assignments.pickReason(REASON.forceClose)
   await dialog.getByRole('button', { name: 'Закрыть принудительно' }).click()
+  expect(((await closing).postDataJSON() as { reason: string }).reason,
+    'запрос закрытия несёт выбранный пресет (Ф6)').toBe(REASON.forceClose)
   await expect(page.getByText(/Проставлено системных отметок: \d+ · сторона закрыта принудительно/)).toBeVisible()
 
   const card = new EmployeeCardPage(page)

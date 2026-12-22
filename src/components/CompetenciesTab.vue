@@ -34,9 +34,12 @@
                          :data-testid="`session-launch-${activeSession.id}`"
                          v-tooltip.top="'Сессия создана запуском — открыть карточку запуска: состав, прогресс, действия'">
               · запуск #{{ activeSession.launch_id }}</router-link>
-            <!-- история сессии — окном переходов, карточку не уводит (D20) -->
-            <EntityTransitionsLink small label="· Переходы →" testid="session-transitions-link"
-                                   :to="{ entityType: 'assessment_session', entityId: activeSession.id }" />
+            <!-- история сессии — страница-агрегат всех действий (приказ 22.12,
+                 order:21, Н12): типы, актёры, переходы к сущности; без права страницы
+                 ссылки нет (Ф2) -->
+            <router-link v-if="auth.can('ROLE_U_COMPETENCY_MATRIX')"
+                         :to="`/sessions/${activeSession.id}`" class="ulink small"
+                         data-testid="session-transitions-link">· История →</router-link>
             <!-- продлевали — пометка с историей в подсказке (change deadline-extension) -->
             <span v-if="activeSession.deadline_history?.length" class="muted small"
                   :data-testid="`session-extended-${activeSession.id}`"
@@ -121,12 +124,14 @@
                    :value="sd.forced ? 'Закрыта принудительно' : 'Подтверждена'"
                    :severity="sd.forced ? 'warn' : 'success'"
                    :data-testid="sd.forced ? `manager-forced-${sd.type_code}` : `manager-confirmed-${sd.type_code}`" />
-              <!-- сторона на повторном подтверждении: подтвердившего исключили из
-                   оценки — оценки сохранены и открыты действующему (change
-                   competency-assessor-reconfirmation) -->
+              <!-- сторона на повторном подтверждении: подтверждение сняли, когда
+                   исполнителя исключали из оценки — кто, когда и почему словами
+                   и датами; «исключён» без контекста читался как текущее
+                   состояние и противоречил «действующему» рядом (приказ 22.12,
+                   order:15–20; change competency-assessor-reconfirmation) -->
               <span v-else-if="sd.reconfirmation" class="sc-missing"
                     :data-testid="`manager-reconfirmation-${sd.type_code}`"
-                    v-tooltip.top="`Требует повторного подтверждения: ${sd.reconfirmation.employee_name} исключён из оценки — его оценки сохранены`">требует повторного подтверждения</span>
+                    v-tooltip.top="reconfirmationTip(sd)">требует повторного подтверждения</span>
               <span v-else-if="sd.return_comment" class="sc-missing"
                     :data-testid="`manager-returned-${sd.type_code}`"
                     v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
@@ -663,18 +668,30 @@
                           :granted-by-name="permSide?.permission?.granted_by_name"
                           :granted-at="permSide?.permission?.granted_at"
                           @decided="onPermissionDecided" />
+
+    <!-- скрытие/удаление сессии — с причиной (Ф6): пресет обязателен; причина —
+         в end_comment сессии (soft) и аудите; одно окно на soft и hard -->
+    <ReasonDialog v-model:visible="deleteVisible" header="Скрыть/удалить сессию"
+                  dict-code="session-delete-reason" :confirm-label="deleteHard ? 'Удалить навсегда' : 'Скрыть'"
+                  test-id="session-delete-reason-dialog" :busy="busy"
+                  @confirm="confirmDeleteSession">
+      <p class="muted small" style="margin:0">
+        Сессия #{{ deleteTarget?.id }}: скрытая сессия исчезает из истории и сравнений;
+        восстановить может админ{{ deleteHard ? ' (удаление — навсегда, с отметками)' : '' }}.
+      </p>
+    </ReasonDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
-import EntityTransitionsLink from './EntityTransitionsLink.vue'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import ToggleSwitch from 'primevue/toggleswitch'
@@ -1135,6 +1152,18 @@ function extensionTip(): string {
   return (activeSession.value?.deadline_history || []).map((h) =>
     `${h.from} → ${h.to}\n${h.reason}\n${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
   ).join('\n\n')
+}
+
+/** подсказка метки повторного подтверждения (приказ 22.12, order:15–20): кто, когда
+ *  и по какой причине снято подтверждение — прошедшим временем, а не «исключён» без
+ *  контекста; у старых записей актёра и причины нет — дата и имя остаются */
+function reconfirmationTip(sd: SessionSide): string {
+  const rec = sd.reconfirmation!
+  const when = new Date(rec.at).toLocaleString('ru')
+  const by = rec.by_name ? ` (${rec.by_name})` : ''
+  const reason = rec.reason_text ? ` — причина: ${rec.reason_text}` : ''
+  return `Требует повторного подтверждения: подтверждение ${rec.employee_name} снято `
+    + `${when}${by}${reason}. Оценки сохранены — сторону нужно подтвердить заново`
 }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
@@ -1658,8 +1687,8 @@ async function saveMarks() {
       summary: `Черновик сохранён (${saved} пунктов${commentOk && commentSaved.value ? ', комментарий' : ''})` })
     markMode.value = false
     await Promise.all([loadActiveSession(), load()])
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   } finally { busy.value = false }
 }
 
@@ -1672,8 +1701,8 @@ async function downloadSession(s: any) {
     a.download = `session-${s.id}.xlsx`
     a.click()
     URL.revokeObjectURL(url)
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось выгрузить', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   }
 }
 
@@ -1689,8 +1718,8 @@ async function downloadCompare() {
     a.download = 'sessions-compare.xlsx'
     a.click()
     URL.revokeObjectURL(url)
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось выгрузить', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем (К14)
   }
 }
 
@@ -1713,6 +1742,12 @@ function countsText(side: 'self' | 'manager'): string {
   return `${c.user}/${c.total} пользователем` + (c.system ? `, ${c.system}/${c.total} по норме` : '')
 }
 
+/** скрытие/удаление — с причиной (Ф6): выбор soft/hard прежним confirm, причина —
+ *  в окне ReasonDialog; raise уже тостит ошибки — вторым каналом не дублируем (К14) */
+const deleteVisible = ref(false)
+const deleteTarget = ref<any>(null)
+const deleteHard = ref(false)
+
 async function deleteSessionRow(s: any) {
   const mode = await confirmDialog.ask({
     header: `Удалить сессию #${s.id} (${goalLabel(s.goal)})?`,
@@ -1721,17 +1756,24 @@ async function deleteSessionRow(s: any) {
       { label: 'Скрыть (soft)', value: 'soft' },
       ...(canHardDelete.value ? [{ label: 'Удалить навсегда', value: 'hard' }] : []),
     ],
-    okLabel: 'Удалить',
+    okLabel: 'Дальше — причина',
     danger: true,
   })
   if (mode === null) return
+  deleteTarget.value = s
+  deleteHard.value = mode === 'hard'
+  deleteVisible.value = true
+}
+
+async function confirmDeleteSession({ reason, comment }: { reason: string; comment: string }) {
+  if (!deleteTarget.value) return
+  busy.value = true
   try {
-    await competenciesApi.deleteSession(s.id, mode === 'hard')
-    toast.add({ severity: 'success', summary: mode === 'hard' ? 'Удалено навсегда' : 'Скрыто (soft delete)', life: 4000 })
+    await competenciesApi.deleteSession(deleteTarget.value.id, deleteHard.value, reason, comment)
+    deleteVisible.value = false
+    toast.add({ severity: 'success', summary: deleteHard.value ? 'Удалено навсегда' : 'Скрыто (soft delete)', life: 4000 })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
-  }
+  } finally { busy.value = false }
 }
 </script>
 

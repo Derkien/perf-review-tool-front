@@ -26,6 +26,7 @@
           </span>
           <Select v-model="fType" :options="typeOptions" option-label="label" option-value="value"
                   placeholder="Тип задания" show-clear size="small" class="f-field" data-testid="hub-type" />
+
           <Select v-model="fEmployee" :options="employeeOptions" option-label="label"
                   option-value="value" placeholder="Сотрудник" show-clear size="small"
                   class="f-field" data-testid="hub-employee" />
@@ -55,6 +56,11 @@
         <Column header="Тип задания" sortable sort-field="typeTitle">
           <template #body="{ data: r }">
             {{ r.typeTitle }}
+            <!-- сторона самооценки из контекста задания («харды» / «софты»): два задания
+                 одного вида различаются подписью, а не только числом пунктов -->
+            <Tag v-if="r.sideLabel" :value="r.sideLabel" severity="info" class="nowrap"
+                 data-testid="task-side"
+                 v-tooltip.top="`Сторона самооценки: ${r.sideLabel}`" />
             <!-- задание выполняется по разрешению администратора (change
                  competency-assessor-exception): право роли снято, только эта сессия;
                  тег короткий и одной строкой — полный текст в подсказке: длинный
@@ -249,7 +255,6 @@ import { useToast } from 'primevue/usetoast'
 import AssignmentGuide from '../components/AssignmentGuide.vue'
 import { assignmentsApi, competenciesApi, reviewsApi, staffApi } from '../api/endpoints'
 import type { ApprovalQueueRow, AssignmentDto, ReviewQueueRow, SelfReviewRow } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { isActiveCycle } from '../domain/cycle'
 import { fetchAll } from '../domain/fetchAll'
 import { useAuth } from '../stores/auth'
@@ -310,7 +315,8 @@ function progressOf(a: AssignmentDto): { covered: number; total: number } {
 }
 function progressText(a: AssignmentDto): string {
   const { covered, total } = progressOf(a)
-  return total ? `${covered} из ${total}` : ''
+  // «N из M» с расшифровкой: что это за числа (заполнено/всего)
+  return total ? `заполнено ${covered} из ${total} пунктов` : ''
 }
 
 /** моя часть выполнена, а сессия ещё не закрыта — промежуточное состояние:
@@ -346,6 +352,8 @@ type HubRow = {
   employeeId: number | null
   name: string; spec: string; grade: string; unit: string
   typeKey: string; typeTitle: string
+  /** сторона самооценки из контекста задания («харды» / «софты»); у прочих строк пусто */
+  sideLabel: string
   /** задание исполняется по разрешению администратора (change
    *  competency-assessor-exception): право роли снято, только эта сессия */
   byPermission: boolean
@@ -408,6 +416,7 @@ function taskRow(a: AssignmentDto): HubRow {
     name: a.subject?.name || a.assignee?.name || '—',
     spec: a.subject?.functional_group || '', grade: a.subject?.grade || '', unit: a.subject?.org_unit || '',
     typeKey: typeKey(a), typeTitle: typeTitle(a),
+    sideLabel: String(a.context?.side_label || ''),
     byPermission: a.by_permission === true,
     reconfirmation: a.reconfirmation ?? null,
     typeNote: a.session_goal
@@ -437,6 +446,7 @@ function approvalRow(r: ApprovalQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'approval', typeTitle: 'Утверждение сессии',
+    sideLabel: '',
     byPermission: false,
     reconfirmation: null,
     typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · до ${r.deadline}`,
@@ -465,6 +475,7 @@ function reviewRow(r: ReviewQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'review', typeTitle: 'Разбор сессии',
+    sideLabel: '',
     byPermission: false,
     reconfirmation: null,
     typeNote: `сессия #${r.session_id} · цель: ${goalLabel(r.goal)} · ${sessionStatusLabel(r.status)}`,
@@ -491,6 +502,7 @@ function selfAcceptRow(r: SelfReviewRow): HubRow {
     // те же поля, что у строк заданий: сервер отдаёт функц-группу и грейд
     spec: r.spec || '', grade: r.grade || '', unit: r.department || '',
     typeKey: 'self-accept', typeTitle: 'Анкета сотрудника',
+    sideLabel: '',
     byPermission: false,
     reconfirmation: null,
     // очередь — по всем живым циклам: строка называет цикл анкеты
@@ -687,7 +699,8 @@ async function acceptSelf(r: SelfReviewRow) {
   const ok = await confirmDialog.ask({
     header: 'Принять анкету',
     message: `Кого: ${r.employee_name}\n\n`
-      + 'Анкета принята и попадёт в реестр «Анкеты цикла»; на оценки пиров уходит отдельной рассылкой.',
+      + 'Анкета попадёт в реестр «Анкеты цикла»; на оценки пиров её разошлёт сам переход '
+      + '«Начать оценки пиров» — когда все анкеты цикла приняты.',
     okLabel: 'Принять',
   })
   if (ok === null) return
@@ -788,8 +801,8 @@ async function submitPeer() {
     toast.add({ severity: 'success', summary: 'Оценка отправлена · задание выполнено', life: 4000 })
     peerVisible.value = false
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Ошибка', detail: errMsg(e), life: 8000 })
+  } catch {
+    // raise уже показал ошибку — вторым каналом не дублируем
   } finally {
     peerBusy.value = false
   }

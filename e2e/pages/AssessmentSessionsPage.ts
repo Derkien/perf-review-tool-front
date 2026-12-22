@@ -18,7 +18,7 @@ export class AssessmentSessionsPage extends AdminPage {
   readonly filterOverdue: Locator
   readonly bulkAnnul: Locator
   readonly bulkAnnulFiltered: Locator
-  readonly dialog: Locator
+  readonly annulDialog: Locator
   readonly annulReason: Locator
   readonly annulComment: Locator
   readonly annulConfirm: Locator
@@ -61,7 +61,7 @@ export class AssessmentSessionsPage extends AdminPage {
     this.filterOrgUnit = this.scope.getByTestId('filter-org-unit')
     this.bulkAnnul = this.scope.getByTestId('bulk-annul')
     this.bulkAnnulFiltered = this.scope.getByTestId('bulk-annul-filtered')
-    this.dialog = page.getByTestId('annul-dialog')
+    this.annulDialog = page.getByTestId('annul-dialog')
     this.annulReason = page.getByTestId('annul-reason')
     this.annulComment = page.getByTestId('annul-comment')
     this.annulConfirm = page.getByTestId('annul-confirm')
@@ -236,8 +236,8 @@ export class AssessmentSessionsPage extends AdminPage {
 
   /** Модалка аннулирования после клика по действию: превью и словарь причин загружены. */
   async openAnnulDialog() {
-    await this.dialog.waitFor()
-    await this.dialog.getByTestId('annul-preview-loading').waitFor({ state: 'detached' })
+    await this.annulDialog.waitFor()
+    await this.annulDialog.getByTestId('annul-preview-loading').waitFor({ state: 'detached' })
     await this.annulReason.waitFor()
   }
 

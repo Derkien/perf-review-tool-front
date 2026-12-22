@@ -160,12 +160,31 @@
             v-tooltip.top="'Отменить выбранные открытые задания'" data-testid="bulk-cancel"
             @click="bulk('cancel')" />
   </MassActionBar>
+
+  <!-- отмена задания (одиночная и массовая) — с причиной (Ф6): пресет из
+       справочника обязателен; «что будет» — кого затронет -->
+  <ReasonDialog v-model:visible="cancelVisible" header="Отменить задание"
+                dict-code="assignment-cancel-reason" confirm-label="Отменить задание"
+                test-id="assignment-cancel-reason-dialog" :busy="busy"
+                @confirm="confirmCancel">
+    <p class="muted small" style="margin:0; white-space:pre-line">{{ cancelWhat }}</p>
+  </ReasonDialog>
+
+  <!-- принудительное закрытие разметки — с причиной (Ф6): непокрытые пункты
+       получают нормы грейда; причина — в end_comment сессии и журнале -->
+  <ReasonDialog v-model:visible="forceVisible" header="Закрыть разметку принудительно"
+                dict-code="markup-force-close-reason" confirm-label="Закрыть принудительно"
+                test-id="force-close-reason-dialog" :busy="busyForce"
+                @confirm="confirmForceClose">
+    <p class="muted small" style="margin:0; white-space:pre-line">{{ forceWhat }}</p>
+  </ReasonDialog>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import FilterChips from './FilterChips.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -367,21 +386,37 @@ function onPage(p: number) {
 const SESSION_CANCEL_NOTE = 'Сессия ассесмента, в которой не останется открытых заданий, будет отменена.'
 const SESSION_FORCE_NOTE = 'Если сторона после этого полна — она закроется принудительно, без подтверждения исполнителя.'
 
-async function cancelOne(a: AssignmentDto) {
-  const ok = await confirmDialog.ask({
-    header: 'Отменить задание?',
-    message: `Что: отмена задания «${a.kind_title}»\nКого: исполнитель ${a.assignee?.name || '—'}`
-      + `${a.subject?.name ? `, объект ${a.subject.name}` : ''}`
-      + (a.session_id ? `\n${SESSION_CANCEL_NOTE}` : ''),
-    okLabel: 'Отменить задание', danger: true,
-  })
-  if (ok === null) return
+/** отмена задания (строка и масса — одно окно, Ф6): кого затронет — в слоте */
+const cancelVisible = ref(false)
+const cancelRows = ref<AssignmentDto[]>([])
+const cancelWhat = computed(() => cancelRows.value.map((a) =>
+  `«${a.kind_title}» — исполнитель ${a.assignee?.name || '—'}`
+  + (a.subject?.name ? `, объект ${a.subject.name}` : '')).join('\n')
+  + (cancelRows.value.some((r) => r.session_id) ? `\n${SESSION_CANCEL_NOTE}` : ''))
+
+function cancelOne(a: AssignmentDto) {
+  cancelRows.value = [a]
+  cancelVisible.value = true
+}
+
+async function confirmCancel({ reason, comment }: { reason: string; comment: string }) {
+  const rows = cancelRows.value
+  busy.value = true
   try {
-    const res = await adminAssignmentsApi.cancel(a.id)
-    toast.add({ severity: 'success', life: 4000,
-                summary: 'Задание отменено' + sessionsNote(res.sessions_cancelled) })
+    if (rows.length === 1) {
+      const res = await adminAssignmentsApi.cancel(rows[0].id, reason, comment)
+      toast.add({ severity: 'success', life: 4000,
+                  summary: 'Задание отменено' + sessionsNote(res.sessions_cancelled) })
+    } else {
+      const res = await adminAssignmentsApi.bulk('cancel', rows.map((r) => r.id), reason, comment)
+      toast.add({ severity: 'success',
+                  summary: `Применено: ${res.applied} из ${res.requested}` + sessionsNote(res.sessions_cancelled),
+                  life: 4000 })
+      clearSelection()
+    }
     await load()
-  } catch { /* raise уже показал ошибку */ }
+    cancelVisible.value = false
+  } catch { /* raise уже показал ошибку */ } finally { busy.value = false }
 }
 
 async function remindOne(a: AssignmentDto) {
@@ -398,49 +433,64 @@ async function remindOne(a: AssignmentDto) {
   } catch { /* raise уже показал ошибку */ }
 }
 
-async function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
-  const kindOf = a.kind === 'competency-self' ? 'self' : 'manager'
-  const ok = await confirmDialog.ask({
-    header: 'Закрыть разметку принудительно?',
-    message: `Кого: ${a.subject?.name}\nСхема: ${m.type_code} ${m.specialty} (v${m.version})`
-      + `\nВид: ${kindOf === 'self' ? 'самооценка' : 'руководительская'}`
-      + `\nНепокрыто: ${m.total - m.covered} из ${m.total}`
-      + '\nПо ним будут проставлены нормы грейда оцениваемого из версии схемы '
-      + '(пункту без нормы — уровень грейда) — отметки «по норме грейда»'
-      + '\nСессия попадёт в «требует разбора»: администратор разберёт системные оценки и закроет разбор.'
-      + `\n${SESSION_FORCE_NOTE}`,
-    okLabel: 'Закрыть принудительно', danger: true,
-  })
-  if (ok === null) return
+/** принудительное закрытие разметки — с причиной (Ф6): что будет — числа в слоте */
+const forceVisible = ref(false)
+const busyForce = ref(false)
+const forceTarget = ref<{ a: AssignmentDto; m: AssignmentProgressMatrix } | null>(null)
+const forceWhat = computed(() => {
+  const t = forceTarget.value
+  if (!t) return ''
+  const kindOf = t.a.kind === 'competency-self' ? 'самооценка' : 'руководительская'
+  return `Кого: ${t.a.subject?.name}\nСхема: ${t.m.type_code} ${t.m.specialty} (v${t.m.version})`
+    + `\nВид: ${kindOf}\nНепокрыто: ${t.m.total - t.m.covered} из ${t.m.total}`
+    + '\nПо ним будут проставлены нормы грейда оцениваемого (пункту без нормы — уровень грейда)'
+    + '\nСессия попадёт в «требует разбора».' + `\n${SESSION_FORCE_NOTE}`
+})
+
+function forceClose(a: AssignmentDto, m: AssignmentProgressMatrix) {
+  forceTarget.value = { a, m }
+  forceVisible.value = true
+}
+
+async function confirmForceClose({ reason, comment }: { reason: string; comment: string }) {
+  const t = forceTarget.value
+  if (!t) return
+  busyForce.value = true
   try {
     const res = await reassessmentApi.forceClose({
-      employee_id: a.subject?.id as number, matrix_id: m.matrix_id, assessor_kind: kindOf,
+      employee_id: t.a.subject?.id as number, matrix_id: t.m.matrix_id,
+      assessor_kind: t.a.kind === 'competency-self' ? 'self' : 'manager',
+      reason, comment,
     })
     toast.add({ severity: 'success', life: 5000, summary: `Проставлено системных отметок: ${res.system_marks}`
                 + (res.side_closed ? ' · сторона закрыта принудительно' : '')
                 + (res.session_status === 'pending_approval' ? ' · сессия на утверждении' : '') })
+    forceVisible.value = false
     await load()
-  } catch { /* raise уже показал ошибку */ }
+  } catch { /* raise уже показал ошибку */ } finally { busyForce.value = false }
 }
 
 async function bulk(action: 'cancel' | 'remind') {
   const rows = applicable.value
   if (!rows.length) return
+  if (action === 'cancel') {
+    cancelRows.value = rows
+    cancelVisible.value = true
+    return
+  }
   // кому — общим блоком «детали»: до пяти карточек исполнителей ссылками,
   // остальное — «Посмотреть все (N)» на «Сотрудники»
   const assignees = rows.map((r) => ({ id: r.assignee?.id as number, name: r.assignee?.name }))
   const ok = await confirmDialog.ask({
-    header: action === 'cancel' ? 'Отменить выбранные задания?' : 'Напомнить выбранным?',
-    message: `Что: ${action === 'cancel' ? 'отмена' : 'напоминание'} ${rows.length} заданий`
-      + (action === 'cancel' ? '\nВыполненные задания не затрагиваются.' : '')
-      + (action === 'cancel' && rows.some((r) => r.session_id) ? `\n${SESSION_CANCEL_NOTE}` : ''),
+    header: 'Напомнить выбранным?',
+    message: `Что: напоминание ${rows.length} заданий`,
     details: [staffDetails('Кому:', assignees)],
-    okLabel: action === 'cancel' ? 'Отменить' : 'Напомнить', danger: action === 'cancel',
+    okLabel: 'Напомнить',
   })
   if (ok === null) return
   busy.value = true
   try {
-    const res = await adminAssignmentsApi.bulk(action, rows.map((r) => r.id))
+    const res = await adminAssignmentsApi.bulk('remind', rows.map((r) => r.id))
     toast.add({ severity: 'success',
                 summary: `Применено: ${res.applied} из ${res.requested}` + sessionsNote(res.sessions_cancelled),
                 life: 4000 })

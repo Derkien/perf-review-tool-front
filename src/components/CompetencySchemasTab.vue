@@ -156,10 +156,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { competenciesApi, competencyTypesApi, type SchemasCoverageRow, type SchemasOverview,
          type SchemaVersion } from '../api/endpoints'
-import { errMsg } from '../api/errors'
-import { useToast } from 'primevue/usetoast'
 
-const toast = useToast()
 const router = useRouter()
 const route = useRoute()
 
@@ -283,9 +280,8 @@ onMounted(load)
 async function load() {
   try {
     overview.value = await competenciesApi.schemas()
-  } catch (e) {
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */
     setupFailed.value = true
-    toast.add({ severity: 'error', summary: 'Не удалось загрузить схемы', detail: errMsg(e), life: 8000 })
   }
   try {
     registryTypes.value = await competencyTypesApi.all()

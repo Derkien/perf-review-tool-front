@@ -92,6 +92,26 @@ test.describe('Пакет калибровки: ресайз окна (храп�
       await page.setViewportSize({ width: 1280, height: 720 })
       await expect.poll(() => px(packCard), { timeout: 15_000 }).toBeLessThanOrEqual(w0 + 2)
       await expect.poll(() => px(radar), { timeout: 15_000 }).toBeLessThanOrEqual(c0 + 2)
+
+      // --- графики не выходят за рамки блока (приказ 22.12: «график выползает за
+      //     рамки… проверить графики»): svg спарклайнов эффективности/светофора —
+      //     флюид, ширина 100% контейнера — инвариант в обоих крайних окнах ---
+      const sparkInBounds = () => packCard.locator('.ins-card').evaluateAll((cards) =>
+        cards.flatMap((card) =>
+          Array.from(card.querySelectorAll('svg')).map((svg) => ({
+            svg: svg.getBoundingClientRect().width,
+            card: card.getBoundingClientRect().width - 24, // паддинги 12 px (К2)
+          }))))
+      const big = await sparkInBounds()
+      expect(big.length, 'в пакете есть спарклайны (мир сида)').toBeGreaterThan(0)
+      for (const m of big) expect(m.svg, 'спарклайн в границах блока при 1900px')
+        .toBeLessThanOrEqual(m.card + 1)
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await expect.poll(async () => {
+        const m = await sparkInBounds()
+        return m.every((x) => x.svg <= x.card + 1)
+      }, { timeout: 10_000 }).toBe(true)
+
       await expect.poll(() =>
         page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
         { timeout: 10_000 }).toBeLessThanOrEqual(0)

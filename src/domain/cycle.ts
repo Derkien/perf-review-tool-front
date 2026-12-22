@@ -13,8 +13,10 @@ export const CYCLE_STAGE_NAMES: Record<string, string> = {
   imported: 'импорт',
 }
 
-/** Стадии, в которых разрешена рассылка заданий на оценку (окно оценок). */
-export const SEND_ASSIGNMENT_STAGES = ['self-review', 'peer-review', 'leader-assessment']
+/** Стадии, в которых разрешена ручная рассылка заданий на оценку (досылка после
+ *  перехода «Начать оценки пиров»): на сборе ачивок рассылает сам переход, ручная
+ *  отправка до него — конфликт (order:80; сервер отвечает тем же текстом). */
+export const SEND_ASSIGNMENT_STAGES = ['peer-review', 'leader-assessment']
 
 /** Стадии, на которых цикл считается активным. */
 export const INACTIVE_STAGES = ['closed', 'imported', 'cancelled']
@@ -29,4 +31,12 @@ export function isActiveCycle(stage: string | null | undefined): boolean {
 
 export function isSendWindow(stage: string | null | undefined): boolean {
   return !!stage && SEND_ASSIGNMENT_STAGES.includes(stage)
+}
+
+/** Почему ручная рассылка закрыта — словами: на сборе ачивок рассылает сам переход
+ *  (order:33 — «закрыто» без «что делать» не читалось). */
+export function sendWindowClosedReason(stage: string | null | undefined): string {
+  return stage === 'self-review'
+    ? 'Задания рассылает сам переход «Начать оценки пиров» — после приёма всех анкет цикла'
+    : `Рассылка заданий закрыта на стадии «${stageLabel(stage)}»`
 }

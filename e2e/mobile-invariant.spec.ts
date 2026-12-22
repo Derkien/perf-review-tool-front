@@ -72,8 +72,9 @@ test.describe('инвариант: страница без горизонтал�
     try {
       await expectNoOverflow(page, routes)
     } finally {
+      // отмена — с причиной (order:79/Ф6: сервер без причины отказывает 422)
       const cancelled = await request.post(`/api/v1/reviews/cycles/${longCycleId}/cancel`,
-        { headers: auth })
+        { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
       expect(cancelled.status(), 'отмена цикла с длинным именем').toBeLessThan(300)
     }
 

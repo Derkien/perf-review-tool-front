@@ -94,7 +94,6 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { competencyTypesApi, trackAction, type CompetencyTypeAllRow } from '../api/endpoints'
-import { errMsg } from '../api/errors'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useToast } from 'primevue/usetoast'
 
@@ -173,9 +172,7 @@ async function saveType() {
     trackAction('admin.competency-types', { action: typeIsNew.value ? 'create' : 'update', code: typeForm.value.code })
     typeDialogVisible.value = false
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось сохранить тип', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally { busy.value = false }
 }
 
 /** подтверждение деактивации — единый текст для правки и действия строки */
@@ -200,9 +197,7 @@ async function toggleActive(t: CompetencyTypeAllRow) {
     toast.add({ severity: 'success',
                 summary: t.is_active ? `Тип «${t.code}» деактивирован` : `Тип «${t.code}» активен`, life: 4000 })
     await load()
-  } catch (e) {
-    toast.add({ severity: 'error', summary: 'Не удалось сохранить тип', detail: errMsg(e), life: 8000 })
-  } finally { busy.value = false }
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ } finally { busy.value = false }
 }
 </script>
 

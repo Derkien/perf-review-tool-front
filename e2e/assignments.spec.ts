@@ -1,5 +1,6 @@
 import { test, expect, APIRequestContext } from '@playwright/test'
-import { allAssignments, confirmSide as confirmSideWithComments, login, USERS, employeeId } from './helpers'
+import { adminAuth, allAssignments, cancelAssignments, confirmSide as confirmSideWithComments, employeeId,
+         hardDeleteSession, login, REASON, USERS, userAuth } from './helpers'
 
 // change assessment-session-responsibles: задание оценки — только действующему;
 // по сид-реестру soft это Ковалёв, Логинов — запасный
@@ -94,9 +95,7 @@ async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
     // approved без старого closed_at тоже держали бы мин-период/гейты запуска
     const old = s.closed_at && new Date(s.closed_at).getTime() < windowStart
     if (old) continue
-    const del = await r.delete(`/api/v1/competencies/assessment-sessions/${s.id}`,
-      { headers: auth, params: { hard: true } })
-    expect(del.status(), `hard-delete сессии ${s.id} (${s.status})`).toBe(200)
+    await hardDeleteSession(r, auth, s.id)
   }
   // и отменить его открытые задания прошлых прогонов (upsert не двигает created_at —
   // «задним числом не закрывается» оставил бы их открытыми навсегда); manager-задания
@@ -107,10 +106,7 @@ async function resetTodaySessions(r: APIRequestContext, employeeId: number) {
   ].filter((a) => ['pending', 'notified'].includes(a.status)
     && (a.assignee?.id === employeeId || a.subject?.id === employeeId))
     .map((a) => a.id)
-  if (ids.length) {
-    await r.post('/api/v1/admin/assignments/bulk', {
-      headers: auth, data: { action: 'cancel', ids: [...new Set(ids)] } })
-  }
+  await cancelAssignments(r, auth, [...new Set(ids)])
 }
 
 /** разметка сотрудника по всем пунктам схем скоупа (кроме skipCount последних) */
@@ -172,42 +168,79 @@ async function myAssignments(r: APIRequestContext, who: typeof USERS.employee) {
 
 test.describe.serial('Задания: хаб «Оценки» и жизненный цикл', () => {
 
-  test('10.1: хаб — «Требует действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page }) => {
-    // сид: запрос правки и задания «оценка коллеги» Бэкендова у Логинова ждут его
-    // шаг — в «Ожидают»: неактивно, с причиной, без действий; слова «заблокировано»
-    // нет. Тимлид не пир своему подчинённому (ТЗ 23.11)
-    await login(page, USERS.lineManager)
-    const hub = new AssessmentsHubPage(page)
-    await hub.open()
-    await expect(hub.table.getByText('Тип задания')).toBeVisible()
-    await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
-    // по умолчанию — «Требует действия»; change assessment-session-responsibles:
-    // задание оценки — только действующему, Логинов — запасный стороны soft,
-    // активных заданий у него нет. change self-review-acceptance: отправленная
-    // анкета подчинённого ждёт решения руководителя — по всем живым циклам, строка
-    // называет цикл (в сиде это анкета Бэкендова в цикле сбора ачивок)
-    const questionnaire = hub.selfRow('Бэкендов', 'Тестовый цикл · self-review')
-    await expect(questionnaire).toBeVisible()
-    await expect(questionnaire.getByTestId('hub-act-self-accept')).toBeVisible()
-    await expect(questionnaire.getByTestId('hub-act-self-return')).toBeVisible()
-    // единственная строка раздела — сама анкета: активных заданий у Логинова нет
-    await expect(hub.chip('Требует действия')).toContainText('· 1')
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
+  test('10.1: хаб — «Требует действия» отдельно от «Ожидают»; ждущее условия задание неактивно, с причиной; тимлид — не пир', async ({ page, request }) => {
+    // Мир сида (22.12): у Логинова в «Требует действия» — анкета подчинённого (цикл сбора
+    // ачивок) и задание «Оценить коллегу» цикла оценок пиров: Бэкендова он оценивает как
+    // линейный рукль; Дзюбу — как пир (тимлид — не пир своему подчинённому, ТЗ 23.11).
+    // «Ожидают» — мир спеки: Дзюба в цикле оценок пиров запросил правку анкеты — его
+    // задание «как пир» ждёт, пока анкета снова отправлена; за собой запрос отклоняется
+    // с причиной, анкета принимается заново — как в сиде
+    const auth = await adminAuth(request)
+    const dzubaAuth = await userAuth(request, { email: 'dziuba_v_s@itgri.ru', role: 'employee' })
+    const peerCycle = ((await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json()) as
+      { id: number; name: string }[]).find((c) => c.name === 'Тестовый цикл · peer-review')!
+    const questionnaire = ((await (await request.get('/api/v1/reviews/self-reviews', { headers: auth,
+      params: { cycle_id: peerCycle.id, page_size: 200 } })).json()) as
+      { items: { id: number; status: string; employee_id: number }[] }).items
+      .find((i) => i.employee_id === DZUBA)!
+    expect(questionnaire, 'анкета Дзюбы в цикле оценок пиров').toBeTruthy()
+    // запрос правки — с «отправлено»: принятую анкету админ возвращает в «отправлено»
+    if (questionnaire.status === 'edit-requested') {
+      // прошлый прогон упал до уборки: запрос уже висит — сначала решение по нему
+      const declined = await request.post(`/api/v1/reviews/self/${questionnaire.id}/approve-edit`,
+        { headers: auth, data: { approve: false, reason: 'Основания для правки не подтверждены' } })
+      expect(declined.status(), `отклонение висячего запроса: ${await declined.text()}`).toBeLessThan(300)
+      questionnaire.status = 'submitted'
+    }
+    if (questionnaire.status === 'accepted') {
+      const reopened = await request.post(`/api/v1/reviews/self-reviews/${questionnaire.id}/reopen`,
+        { headers: auth, data: { reason: 'Принято по ошибке' } })
+      expect(reopened.status(), `отмена принятия: ${await reopened.text()}`).toBeLessThan(300)
+    }
+    const editRequested = await request.post(`/api/v1/reviews/self/${questionnaire.id}/edit-request`,
+      { headers: dzubaAuth, params: { comment: 'E2E: дополнить достижения' } })
+    expect(editRequested.status(), `запрос правки: ${await editRequested.text()}`).toBeLessThan(300)
 
-    // «Ожидают» — ждущее условия задание: неактивно, причина называет несостоявшееся
-    // селф-ревью коллеги, действий нет; «как пир» и «заблокировано» в текстах нет
-    await hub.selectState('Ожидают')
-    const waiting = hub.row('Оценка коллеги')
-    await expect(waiting).toBeVisible()
-    await expect(waiting.getByTestId('state-waiting')).toBeVisible()
-    // причина — точный текст бэка для состояния селф-ревью коллеги сида
-    // (Бэкендов попросил правку): что случилось и когда задание появится
-    await expect(waiting.getByTestId('waiting-reason')).toHaveText(
-      'коллега попросил правку селф-ревью — появится здесь, когда селф-ревью снова будет отправлено')
-    await expect(waiting.locator('button')).toHaveCount(0)
-    await expect(page.getByText('Оценка коллеги · как пир', { exact: false })).toHaveCount(0)
-    await expect(page.getByText('заблокировано', { exact: false })).toHaveCount(0)
-    await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting-spare.png', fullPage: true })
+    try {
+      await login(page, USERS.lineManager)
+      const hub = new AssessmentsHubPage(page)
+      await hub.open()
+      await expect(hub.table.getByText('Тип задания')).toBeVisible()
+      await expect(hub.table.getByText('Состояние', { exact: true })).toBeVisible()
+      // по умолчанию — «Требует действия»: анкета подчинённого (change
+      // self-review-acceptance: очередь хаба — по всем живым циклам, строка называет цикл)
+      // и активные задания оценки коллеги цикла оценок пиров (сид, order:91)
+      const questionnaireRow = hub.selfRow('Бэкендов', 'Тестовый цикл · self-review')
+      await expect(questionnaireRow).toBeVisible()
+      await expect(questionnaireRow.getByTestId('hub-act-self-accept')).toBeVisible()
+      await expect(questionnaireRow.getByTestId('hub-act-self-return')).toBeVisible()
+      const asManager = hub.table.getByRole('row').filter({ hasText: 'Бэкендов' })
+        .filter({ hasText: 'Оценка коллеги · как лин. рукль' })
+      await expect(asManager).toHaveCount(1)
+      // задание Дзюбы «как пир» — ждёт (см. «Ожидают»); тимлид — не пир своему
+      // подчинённому: строки Бэкендова «как пир» нет
+      await expect(hub.table.getByRole('row').filter({ hasText: 'Дзюба' })).toHaveCount(0)
+      await expect(hub.table.getByRole('row').filter({ hasText: 'Бэкендов' })
+        .filter({ hasText: 'как пир' })).toHaveCount(0)
+      // число плашки = строкам раздела
+      const actionRows = await hub.table.locator('tbody tr').count()
+      expect(actionRows, 'анкета + задание оценки коллеги').toBeGreaterThanOrEqual(2)
+      await expect(hub.chip('Требует действия')).toContainText(`· ${actionRows}`)
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states-spare.png', fullPage: true })
+
+      // «Ожидают» — ждущее условия задание: неактивно, причина называет состояние
+      // селф-ревью коллеги (запрошена правка): что случилось и когда задание появится;
+      // действий нет; слова «заблокировано» нет
+      await hub.selectState('Ожидают')
+      const waiting = hub.table.getByRole('row').filter({ hasText: 'Дзюба' }).first()
+      await expect(waiting).toBeVisible()
+      await expect(waiting).toContainText('Оценка коллеги · как пир')
+      await expect(waiting.getByTestId('state-waiting')).toBeVisible()
+      await expect(waiting.getByTestId('waiting-reason')).toHaveText(
+        'коллега попросил правку селф-ревью — появится здесь, когда селф-ревью снова будет отправлено')
+      await expect(waiting.locator('button')).toHaveCount(0)
+      await expect(page.getByText('заблокировано', { exact: false })).toHaveCount(0)
+      await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting-spare.png', fullPage: true })
 
     // счётчики отражают состояние списков — под действующим стороны soft (Ковалёв,
     // действующий сессии Дзюбы): число в кнопке состояния = строкам раздела,
@@ -215,18 +248,20 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await page.goto('about:blank')
     await login(page, KOVALEV)
     await hub.open()
-    // строки рендерятся по ответу mine(): ждём первую, потом считаем маркеры —
-    // счётчик бейджа и таблица из одних данных, каунт по «tbody tr» гонок не переживает
+    // строки рендерятся по ответу mine(): число плашки = строкам раздела по подписи
+    // таблицы («строк: N») — у Ковалёва раздел длиннее страницы (20 строк в DOM),
+    // каунт «tbody tr» числа плашки не повторяет; бейдж меню = числу «Требует действия»
     await expect(hub.table.getByTestId('state-active').first()).toBeVisible()
-    const activeN = String(await hub.table.getByTestId('state-active').count())
+    const activeN = await hub.rowsTotal()
     await expect(hub.chip('Требует действия')).toContainText(`· ${activeN}`)
-    await expect(hub.menuBadge.first()).toHaveText(activeN)
+    await expect(hub.menuBadge.first()).toHaveText(String(activeN))
     // «Все оценки» — сумма состояний; фильтр состояния снимается: ожидающие строки
     // ищутся и фильтруются вместе с остальными (заказчик 16.12)
     await hub.selectState('Все оценки')
-    const allRows = await hub.table.locator('tbody tr').count()
+    const allRows = await hub.rowsTotal()
     expect(await hub.countOf('Все оценки'), 'число «Все оценки» = строкам раздела').toBe(allRows)
-    expect(allRows, 'все строки — не меньше активных').toBeGreaterThanOrEqual(Number(activeN))
+    expect(allRows, 'все строки — не меньше активных').toBeGreaterThanOrEqual(activeN)
+    expect(await hub.table.locator('tbody tr').count(), 'строки раздела отрендерены').toBeGreaterThan(0)
     await expect(hub.chip('Все оценки')).toHaveAttribute('aria-pressed', 'true')
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01a-all-states.png', fullPage: true })
     // число в плашке «Ожидают» = строкам раздела (у Ковалёва ждущих нет — ждущее
@@ -238,6 +273,16 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     // анкеты подчинённых — не в хабе
     await expect(page.getByRole('tab', { name: 'Анкеты подчинённых' })).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01-states.png', fullPage: true })
+    } finally {
+      // за собой: запрос правки отклонён (причина — пресет, Ф6), анкета снова принята —
+      // решает админ: линейный руководитель Дзюбы — Ковалёв, не Логинов (403 «не подчиняется»)
+      const declined = await request.post(`/api/v1/reviews/self/${questionnaire.id}/approve-edit`,
+        { headers: auth, data: { approve: false, reason: 'Основания для правки не подтверждены' } })
+      expect(declined.status(), `отклонение правки: ${await declined.text()}`).toBeLessThan(300)
+      const accepted = await request.post(`/api/v1/reviews/self-reviews/${questionnaire.id}/accept`,
+        { headers: auth, data: {} })
+      expect(accepted.status(), `приём анкеты: ${await accepted.text()}`).toBeLessThan(300)
+    }
   })
 
   test('10.2: /peer-review редиректит в /assessments; очередь рендерится, значок в меню', async ({ page, request }) => {
@@ -264,6 +309,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const notifications = new NotificationsPage(page)
     const hub = new AssessmentsHubPage(page)
     await notifications.open()
+    // журнал длиннее страницы (сид волны + ранние тесты): уведомление ищем поиском
+    await notifications.filterQ.fill('переоценк')
     await expect(page.getByText('переоценк', { exact: false }).first()).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/03-notification.png' })
     // строка не кнопка (notifications-journal-table): переход — действием «Открыть»
@@ -331,12 +378,13 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(reason).toContainText('затем сессия уйдёт на утверждение')
     await expect(done.locator('button')).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/hub/01b-waiting.png', fullPage: true })
-    // в «Требует действия» строки Дзюбы больше нет; «Завершено» — только полностью
-    // завершённые: сессия ещё в работе, строки там нет
+    // в «Требует действия» задание оценки сессии Дзюбы больше нет; «Завершено» —
+    // только полностью завершённые: сессия ещё в работе, её строки там нет (готовые
+    // «оценки коллеги» сидовых циклов у Ковалёва — другие задания, им там место)
     await hub.selectState('Требует действия')
-    await expect(hub.row('Дзюба')).toHaveCount(0)
+    await expect(hub.taskRow('Дзюба', 'Оценка · soft')).toHaveCount(0)
     await hub.selectState('Завершено')
-    await expect(hub.row('Дзюба')).toHaveCount(0)
+    await expect(hub.taskRow('Дзюба', 'Оценка · soft')).toHaveCount(0)
   })
 
   test('10.7: принудительное закрытие из реестра заданий — отметки «по норме грейда» и счётчики полноты в сессии', async ({ page, request }) => {
@@ -366,6 +414,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
       await expect(dialog).toContainText('По ним будут проставлены нормы грейда')
       await expect(dialog).toContainText('пункту без нормы — уровень грейда')
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/06-force-close-modal.png' })
+      // окно причины (Ф6): пресет markup-force-close-reason обязателен
+      await assignments.pickReason(REASON.forceClose)
       await dialog.getByRole('button', { name: 'Закрыть принудительно' }).click()
       await expect(page.getByText('Проставлено системных отметок').first()).toBeVisible()
       remaining -= 1
@@ -393,10 +443,7 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const staleIds = (await allAssignments(request, auth)).filter((a) =>
       a.kind.startsWith('competency-') && ['pending', 'notified'].includes(a.status))
       .map((a) => a.id)
-    if (staleIds.length) {
-      await request.post('/api/v1/admin/assignments/bulk', {
-        headers: auth, data: { action: 'cancel', ids: staleIds } })
-    }
+    await cancelAssignments(request, auth, staleIds)
 
     await login(page, USERS.admin)
     const launches = new ReassessmentPage(page)
@@ -437,8 +484,8 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/reassessment/10-launch-row.png' })
     await launches.openLaunch(launchId)
     await launches.openCancel()
-    await expect(launches.dialog()).toContainText('Открытые задания')
-    await launches.confirmCancel()
+    await expect(launches.dialog()).toContainText('открытые задания отменяются')
+    await launches.confirmCancel(REASON.launchCancel)
     await expect(page.getByText(`Запуск #${launchId} отменён`)).toBeVisible()
     await expect(launches.card.getByTestId('launch-status')).toHaveText('отменён')
 
@@ -488,13 +535,14 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await transitions.locator('.p-dialog-close-button').click()
     await expect(transitions).toBeHidden()
 
-    // сброс и отмена открытого задания из строки через модалку
+    // сброс и отмена открытого задания из строки через окно причины (Ф6)
     await assignments.selectStatus('открыто (уведомлено)')
     const rowCancel = assignments.rowCancel()
     if (await rowCancel.count()) {
       await rowCancel.click()
-      await expect(page.getByRole('dialog')).toContainText('Что: отмена задания')
-      await page.getByRole('dialog').getByRole('button', { name: 'Отменить задание' }).click()
+      await expect(page.getByRole('dialog')).toContainText('Отменить задание')
+      await assignments.pickReason(REASON.assignmentCancel)
+      await page.getByRole('dialog').getByRole('button', { name: 'Отменить задание', exact: true }).click()
       await expect(page.getByText('Задание отменено')).toBeVisible()
     }
   })
@@ -530,15 +578,23 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     const others = (staff as { id: number }[]).map((e) => e.id).filter((id) => id !== DZIUBA)
     const exclude = await request.post(
       `/api/v1/reviews/cycles/${cycle.id}/participants/exclude`, {
-        headers: auth, data: { employee_ids: others, note: 'e2e: сценарий заданий' } })
+        headers: auth,
+        data: { employee_ids: others, reason: 'Сотрудник не участвует в этом ревью' } })
     expect(exclude.status(), 'исключение остальных участников').toBeLessThan(300)
 
+    // решение до-джойна — предложенное сервером (только из допустимых, order:35):
+    // у Дзюбы после ранних тестов файла открыта сессия — прежнее «Зачесть» сервер
+    // отклоняет 422 «зачесть нечего»; задание селф-ревью старт создаёт при любом решении
+    const report = (await (await request.get(
+      `/api/v1/admin/cycles/${cycle.id}/competency-preflight`, { headers: auth })).json()) as
+      { rows: { employee_id: number; suggested: string }[] }
+    const suggested = report.rows.find((r) => r.employee_id === DZIUBA)!.suggested
     const advance = await request.post(
       `/api/v1/reviews/cycles/${cycle.id}/advance-stage`, {
         headers: auth,
-        data: { preflight_decisions: [{ employee_id: DZIUBA, decision: 'accept' }] },
+        data: { preflight_decisions: [{ employee_id: DZIUBA, decision: suggested }] },
       })
-    expect(advance.status()).toBe(200)
+    expect(advance.status(), `старт: ${await advance.text()}`).toBe(200)
 
     // у участника появилось задание селф-ревью в хабе
     await login(page, USERS.employee)
@@ -565,14 +621,13 @@ test.describe.serial('Задания: хаб «Оценки» и жизненн�
     await expect(page.getByText('Карточка селф-ревью')).toHaveCount(0)
 
     // убрать за собой: отменить цикл и созданные им задания
-    await request.post(`/api/v1/reviews/cycles/${cycle.id}/cancel`, { headers: auth })
+    await request.post(`/api/v1/reviews/cycles/${cycle.id}/cancel`, { headers: auth, data: { reason: 'Цикл создан по ошибке' } })
     const reg = await (await request.get('/api/v1/admin/assignments', {
       headers: auth, params: { kind: 'self-review', page_size: 200 },
     })).json()
     const ids = reg.items.filter((a: { context: { cycle_id?: number }; status: string }) =>
       a.context?.cycle_id === cycle.id && ['pending', 'notified'].includes(a.status))
       .map((a: { id: number }) => a.id)
-    if (ids.length) await request.post('/api/v1/admin/assignments/bulk', {
-      headers: auth, data: { action: 'cancel', ids } })
+    await cancelAssignments(request, auth, ids)
   })
 })

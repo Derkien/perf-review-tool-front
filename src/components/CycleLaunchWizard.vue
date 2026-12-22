@@ -995,6 +995,12 @@ onMounted(async () => {
 
 <style scoped>
 .wizard-steps { margin-bottom: 12px; }
+/* текст ступени не прижат к границе серой панели (К2, приказ 22.12: «прижаты… без
+   отступов»): горизонтальный Stepper рендерит контент прямо в .p-steppanel,
+   элемента .p-steppanel-content в DOM нет; паддинг темы стоит на .p-steppanels
+   СНАРУЖИ панели — обнуляю его, панель несёт отступы сама (как в ImportWizard) */
+.wizard-steps :deep(.p-steppanels) { padding: 0; }
+.wizard-steps :deep(.p-steppanel) { padding: var(--sp-3) var(--sp-4); }
 .draft-state { font-size: 0.82rem; color: var(--t-text-subtle); margin: -2px 0 8px; }
 .save-error { color: var(--t-danger-strong); font-weight: 600; }
 .card { border: 1px solid var(--t-border); border-radius: 10px; padding: var(--sp-3); background: var(--t-surface); }
