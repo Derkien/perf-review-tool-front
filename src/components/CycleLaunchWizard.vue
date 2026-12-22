@@ -160,7 +160,7 @@
                       <template #body="{ data: r }"><b>{{ r.name }}</b></template>
                     </Column>
                     <Column header="Причина" style="min-width: 240px">
-                      <template #body="{ data: r }">{{ r.reason || '—' }}</template>
+                      <template #body="{ data: r }">{{ reasonLine(r) }}</template>
                     </Column>
                     <Column header="Действия" style="width: 96px" frozen align-frozen="right">
                       <template #body="{ data: r }">
@@ -360,12 +360,26 @@
     <DraftAddEmployeeDialog v-model:visible="addDialogVisible" :employees="employees"
                             :draft-ids="draftKnownIds" :skipped="[]" :loading="false"
                             :busy="busy" @add="addEmployee" />
+
+    <!-- исключение (строка «Состава» и находка «Проверки») — единое окно причины (Ф6):
+         пресет справочника cycle-exclude-reason обязателен, комментарий необязателен;
+         то же окно, что правка состава на карточке цикла -->
+    <ReasonDialog v-model:visible="excludeVisible"
+                  :header="`Исключить ${excludeTarget?.name ?? ''} из состава?`"
+                  dict-code="cycle-exclude-reason" confirm-label="Исключить"
+                  test-id="cl-exclude-reason" @confirm="confirmExclude">
+      <p class="muted" style="margin:0">
+        Кого: сотрудник не войдёт в состав цикла и не получит заданий.
+        Причина останется видимой на вкладке «Не включены».
+      </p>
+    </ReasonDialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import DraftAddEmployeeDialog from './DraftAddEmployeeDialog.vue'
+import ReasonDialog from './ReasonDialog.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -482,6 +496,9 @@ const PAGE = 50
 const compositionCount = computed(() => preview.value?.total ?? 0)
 const excludedRows = computed(() => (preview.value?.excluded_rows || [])
   .map((r) => ({ ...r, name: nameOf(r.employee_id) })))
+/** строка причины «Не включены»: пресет и комментарий одной строкой — как на участнике */
+const reasonLine = (x: { reason: string; comment?: string }) =>
+  x.comment ? `${x.reason} — ${x.comment}` : (x.reason || '—')
 
 // --- фильтры «Не включены» (Т2, клиентские): поиск по ФИО, причина — выбором ---
 const exQ = ref('')
@@ -592,7 +609,7 @@ function draftBody(): CycleLaunchDraftBody {
       position_ids: positionId.value ? [positionId.value] : [],
       employee_ids: [...employeeIds.value],
     },
-    excluded: excluded.value.map((x) => ({ employee_id: x.employee_id, reason: x.reason })),
+    excluded: excluded.value.map((x) => ({ employee_id: x.employee_id, reason: x.reason, comment: x.comment ?? '' })),
     settings: sd,
     confirmed_step: confirmedStep.value,
   }
@@ -677,16 +694,19 @@ async function flushSave(): Promise<void> {
 //     Иначе replace в полёте ухода отменял его («вернулся в мастер», тур под нагрузкой),
 //     а после ухода вписывал ?draft=N в чужой адрес. Закрытие — с началом ухода (другой
 //     раздел приложения — leave; соседняя вкладка или список админки — update того же
-//     роут-рекорда) либо размонтирование; уход, отменённый гвардом, — мастер снова открыт.
-//     shortcut: уход, упавший исключением в гварде (afterEach не зовётся), оставляет мастера
-//     закрытым до перемонтирования; усилить (router.onError), если появятся бросающие гварды ---
+//     роут-рекорда) либо размонтирование; уход не состоялся — мастер снова открыт ---
 let closed = false
 let awayTo: RouteLocationNormalized | null = null
 const namesWizard = (r: RouteLocationNormalized) =>
   r.params.section === 'cycle-launch' && r.params.id === 'new'
-const offAfterEach = router.afterEach((to, _from, failure) => {
-  if (failure && to === awayTo) { closed = false; awayTo = null }
-})
+/** уход не состоялся — отменён гвардом (afterEach с неудачей) или упал исключением в
+ *  нём (onError): по той же навигации, иначе отменённый уход соседней навигацией
+ *  открыл бы мастера, пока та ещё в полёте */
+function reopen(to: RouteLocationNormalized) {
+  if (to === awayTo) { closed = false; awayTo = null }
+}
+const offAfterEach = router.afterEach((to, _from, failure) => { if (failure) reopen(to) })
+const offOnError = router.onError((_error, to) => reopen(to))
 
 /** адрес называет черновик (перезагрузка открывает его же) — пока мастер открыт */
 function nameDraftInAddress(id: number) {
@@ -700,6 +720,7 @@ function onBeforeUnload() { void flushSave() }
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onUnmounted(() => {
   offAfterEach()
+  offOnError()
   closed = true
   window.removeEventListener('beforeunload', onBeforeUnload)
   clearTimeout(saveTimer)
@@ -772,42 +793,42 @@ async function runCheck() {
 }
 
 // --- исключить / вернуть / добавить ---
-async function exclude(r: CycleLaunchPreviewRow) {
-  const reason = await confirmDialog.ask({
-    header: `Исключить ${r.name} из состава?`,
-    message: 'Кого: сотрудник не войдёт в состав цикла и не получит заданий'
-      + '\nПричина останется видимой на вкладке «Не включены».',
-    inputLabel: 'Причина', inputPlaceholder: 'например: новичок, меньше трёх месяцев',
-    okLabel: 'Исключить',
-  })
-  if (reason === null) return
-  excluded.value = [...excluded.value, { employee_id: r.employee_id, reason }]
-  page.value = 1
-  demoteCheck()
-  scheduleSave()
-  await runPreview()
-}
+/** цель окна причины: строка «Состава» либо сотрудник из находки проверки */
+const excludeVisible = ref(false)
+const excludeTarget = ref<{ id: number; name: string; fromCheck: boolean } | null>(null)
+
+function exclude(r: CycleLaunchPreviewRow) { askExclude(r.employee_id, r.name, false) }
 
 /** Исключение прямо из находки проверки (CL3, заказчик: «если выкинуть,
  *  отменить, значит можно сразу выкинуть, отменить эту проблему»): та же
  *  модалка с причиной, что на «Составе»; после действия проверка
  *  перезапускается свежим составом — ступень не меняется */
-async function excludeFromCheck(id: number) {
-  const reason = await confirmDialog.ask({
-    header: `Исключить ${nameOf(id)} из состава?`,
-    message: 'Кого: сотрудник не войдёт в состав цикла и не получит заданий'
-      + '\nПричина останется видимой на вкладке «Не включены».',
-    inputLabel: 'Причина', inputPlaceholder: 'например: новичок, меньше трёх месяцев',
-    okLabel: 'Исключить',
-  })
-  if (reason === null) return
-  excluded.value = [...excluded.value, { employee_id: id, reason }]
+function excludeFromCheck(id: number) { askExclude(id, nameOf(id), true) }
+
+function askExclude(id: number, name: string, fromCheck: boolean) {
+  excludeTarget.value = { id, name, fromCheck }
+  excludeVisible.value = true
+}
+
+/** причина — пресет справочника и комментарий раздельно (единая форма Ф6): так они
+ *  уходят в черновик и при запуске ложатся на строку участника как есть */
+async function confirmExclude({ reason, comment }: { reason: string; comment: string }) {
+  const t = excludeTarget.value
+  if (!t) return
+  excludeVisible.value = false
+  excluded.value = [...excluded.value, { employee_id: t.id, reason, comment }]
   page.value = 1
-  checkFloor.value = false
-  confirmedStep.value = null
-  scheduleSave()
-  await runPreview()
-  await runCheck()
+  if (t.fromCheck) {
+    checkFloor.value = false
+    confirmedStep.value = null
+    scheduleSave()
+    await runPreview()
+    await runCheck()
+  } else {
+    demoteCheck()
+    scheduleSave()
+    await runPreview()
+  }
 }
 
 function includeBack(x: { employee_id: number }) {

@@ -1,6 +1,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 import { pickOrgUnit } from './OrgUnitPicker'
+import { pickReasonPreset } from '../helpers'
 
 /**
  * Раздел «Запуски циклов» (change cycle-launch): список-таблица (/admin/cycle-launch),
@@ -98,11 +99,9 @@ export class CycleLaunchPage extends AdminPage {
   }
 
   /** Мир спека через API: черновик на всех активных, блокирующие из проверки —
-   *  исключёнными (как делает пользователь из находок), запуск. Возвращает
-   *  id запуска и созданного цикла. */
-  async createLaunchViaApi(request: APIRequestContext,
-                           auth: { Authorization: string },
-                           name: string): Promise<{ launchId: number; cycleId: number }> {
+   *  исключёнными (как делает пользователь из находок), подтверждён до «Настройки». */
+  async readyDraftViaApi(request: APIRequestContext, auth: { Authorization: string }, name: string):
+  Promise<number> {
     const day = (offset: number) =>
       new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
     const emptySelection = { org_unit_ids: [], functional_groups: [], grades: [],
@@ -129,6 +128,15 @@ export class CycleLaunchPage extends AdminPage {
         { headers: auth, data: { selection: emptySelection, excluded, settings, confirmed_step: 'check' } })
       expect(saved.status(), `исключение блокирующих: ${await saved.text()}`).toBeLessThan(300)
     }
+    return draftId
+  }
+
+  /** Готовый черновик (readyDraftViaApi), запущенный через API. Возвращает id запуска
+   *  и созданного цикла. */
+  async createLaunchViaApi(request: APIRequestContext,
+                           auth: { Authorization: string },
+                           name: string): Promise<{ launchId: number; cycleId: number }> {
+    const draftId = await this.readyDraftViaApi(request, auth, name)
     const launched = await request.post('/api/v1/admin/cycle-launch/launch',
       { headers: auth, data: { draft_id: draftId } })
     expect(launched.status(), `запуск: ${await launched.text()}`).toBeLessThan(300)
@@ -170,12 +178,19 @@ export class CycleLaunchPage extends AdminPage {
   }
 
   /** Исключить сотрудника прямо из находки проверки — ступень не меняется. */
-  async excludeFromCheck(employeeId: number, reason: string) {
-    await this.excludeIssue(employeeId).click()
-    await this.dialog().waitFor()
-    await this.dialog().getByRole('textbox').fill(reason)
-    await this.dialog().getByRole('button', { name: 'Исключить', exact: true }).click()
-    await this.dialog().waitFor({ state: 'hidden' })
+  excludeFromCheck(employeeId: number, preset: string, comment = '') {
+    return this.excludeIssue(employeeId).click().then(() => this.confirmExclude(preset, comment))
+  }
+
+  /** Окно причины исключения мастера (одно для строки «Состава» и находки «Проверки»):
+   *  пресет справочника причин исключения + необязательный комментарий (Ф6). */
+  private async confirmExclude(preset: string, comment: string) {
+    const dialog = this.page.getByTestId('cl-exclude-reason')
+    await dialog.waitFor()
+    await pickReasonPreset(this.page, preset)
+    if (comment) await dialog.getByTestId('reason-comment').fill(comment)
+    await dialog.getByTestId('reason-confirm').click()
+    await dialog.waitFor({ state: 'hidden' })
   }
 
   /** GET people (списки карточки) — ответ сервера. */
@@ -294,13 +309,10 @@ export class CycleLaunchPage extends AdminPage {
     await this.wizardRows.waitFor()
   }
 
-  /** Исключить сотрудника с причиной: подтверждение с полем причины. */
-  async excludeWithReason(employeeId: number, reason: string) {
+  /** Исключить сотрудника: окно причины (пресет справочника + комментарий). */
+  async excludeWithReason(employeeId: number, preset: string, comment = '') {
     await this.rowExclude(employeeId).click()
-    await this.dialog().waitFor()
-    await this.dialog().getByRole('textbox').fill(reason)
-    await this.dialog().getByRole('button', { name: 'Исключить', exact: true }).click()
-    await this.dialog().waitFor({ state: 'hidden' })
+    await this.confirmExclude(preset, comment)
   }
 
   /** Добавить сотрудника поимённо из модалки (кандидаты — вне состава). */

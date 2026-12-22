@@ -5930,6 +5930,11 @@ export interface components {
         };
         /** CycleLaunchExcludedIn */
         CycleLaunchExcludedIn: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
             /** Employee Id */
             employee_id: number;
             /**

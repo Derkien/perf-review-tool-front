@@ -2772,8 +2772,11 @@ export type CycleLaunchSelection = {
   position_ids: number[]
   employee_ids: number[]
 }
-/** Исключённый из состава — с причиной; повторное включение причину снимает. */
-export type CycleLaunchExcluded = { employee_id: number; reason: string }
+/** Исключённый из состава — с причиной; повторное включение причину снимает.
+ *  reason — пресет справочника cycle-exclude-reason (у черновиков до пресетов в мастере —
+ *  свободный текст: при запуске сервер оформляет его пресетом «Другое»), comment —
+ *  необязательный комментарий; на строку участника при запуске ложатся раздельно. */
+export type CycleLaunchExcluded = { employee_id: number; reason: string; comment?: string }
 /** Настройки будущего цикла: имя (пустое — «Черновик №N»), период, дедлайны
  *  стадий; сервер проверяет при запуске (дубль имени — 409, правила — те же,
  *  что валидатор формы: settingsIssues в domain/cycleLaunch.ts). prev_cycle_id —
@@ -2928,7 +2931,7 @@ export type CycleLaunchPreview = {
   out_of_scope: number
   excluded_count: number
   /** исключённые с причинами — список «Не включены» */
-  excluded_rows: { employee_id: number; reason: string }[]
+  excluded_rows: CycleLaunchExcluded[]
 }
 
 /** Проблема проверки состава: text — по-русски с числом и списком; путь исправления —

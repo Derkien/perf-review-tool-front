@@ -111,14 +111,15 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
   }
   return { launchMock, confirmAsk, toastAdd, push, replace }
 })
-// адрес — реактивный: вкладки админки не перемонтируются; guard ухода из мастера и
-// afterEach роутера перехватываются тестами закрытого мастера
-const { routeMock, leaveGuardBox, afterEachBox } = await vi.hoisted(async () => {
+// адрес — реактивный: вкладки админки не перемонтируются; guard ухода из мастера,
+// afterEach и onError роутера перехватываются тестами закрытого мастера
+const { routeMock, leaveGuardBox, afterEachBox, onErrorBox } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     routeMock: reactive({ path: '/admin/cycle-launch', query: {} as Record<string, string> }),
     leaveGuardBox: { guard: null as null | ((to?: unknown) => Promise<void>) },
     afterEachBox: { hook: null as null | ((to: unknown, from: unknown, failure: unknown) => void) },
+    onErrorBox: { hook: null as null | ((error: unknown, to: unknown) => void) },
   }
 })
 
@@ -245,6 +246,10 @@ vi.mock('vue-router', () => ({
                       afterEach: (hook: (to: unknown, from: unknown, failure: unknown) => void) => {
                         afterEachBox.hook = hook
                         return () => { afterEachBox.hook = null }
+                      },
+                      onError: (hook: (error: unknown, to: unknown) => void) => {
+                        onErrorBox.hook = hook
+                        return () => { onErrorBox.hook = null }
                       } }),
   useRoute: () => routeMock,
   onBeforeRouteLeave: (guard: (to?: unknown) => Promise<void>) => { leaveGuardBox.guard = guard },
@@ -1275,31 +1280,34 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await settle(700)
   })
 
-  it('«Исключить» — модалка с причиной; PUT после дебаунса несёт причину; состав перечитан', async () => {
+  it('«Исключить» — окно причины (пресет справочника + комментарий); PUT после дебаунса несёт их раздельно; состав перечитан', async () => {
     setAuth(['ROLE_C_CYCLE'])
-    confirmAsk.mockResolvedValueOnce('новичок, меньше трёх месяцев')
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
     await settle()
     launchMock.preview
       .mockResolvedValueOnce({ ...(await launchMock.preview()),
         excluded_count: 1,
-        excluded_rows: [{ employee_id: 101, reason: 'новичок, меньше трёх месяцев' }] })
+        excluded_rows: [{ employee_id: 101, reason: 'Ошибка запуска', comment: 'дубль' }] })
     await w.find('[data-testid="cl-exclude-101"]').trigger('click')
     await settle()
-    // подтверждение называет сотрудника, поле причины названо
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Исключить Тестов Тест Тестович из состава?',
-      inputLabel: 'Причина', okLabel: 'Исключить' }))
-    // исключённый ушёл в «Не включены» с причиной
+    // то же окно причины, что правка состава на карточке: пресет из справочника
+    // причин исключения, в заголовке — сотрудник
+    const reasonDialog = w.findAllComponents(ReasonDialog)
+      .find((d) => d.props('dictCode') === 'cycle-exclude-reason')!
+    expect(reasonDialog.exists()).toBe(true)
+    expect(reasonDialog.props('header')).toBe('Исключить Тестов Тест Тестович из состава?')
+    reasonDialog.vm.$emit('confirm', { reason: 'Ошибка запуска', comment: 'дубль' })
+    await settle()
+    // исключённый ушёл в «Не включены»: пресет и комментарий одной строкой
     await w.find('[data-testid="cl-tab-excluded"]').trigger('click')
     await settle()
     const excludedTable = w.find('[data-testid="cl-excluded-rows"]')
     expect(excludedTable.text()).toContain('Тестов Тест Тестович')
-    expect(excludedTable.text()).toContain('новичок, меньше трёх месяцев')
-    // автосохранение: PUT после дебаунса с телом исключённого
+    expect(excludedTable.text()).toContain('Ошибка запуска — дубль')
+    // автосохранение: PUT после дебаунса — пресет и комментарий раздельно
     await settle(700)
     expect(cycleLaunchApi.saveDraft).toHaveBeenCalledWith(900, expect.objectContaining({
-      excluded: [{ employee_id: 101, reason: 'новичок, меньше трёх месяцев' }] }))
+      excluded: [{ employee_id: 101, reason: 'Ошибка запуска', comment: 'дубль' }] }))
     // вкладка в адресе страницы
     expect(replace).toHaveBeenCalledWith({ query: { tab: 'excluded' } })
     w.unmount()
@@ -1630,10 +1638,11 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
     await settle()
     expect(cycleLaunchApi.card).toHaveBeenCalledWith(12)
-    // состав пересчитан по актуальным данным
+    // состав пересчитан по актуальным данным; исключение прежнего черновика (свободный
+    // текст без пресета) уходит как есть, с пустым комментарием
     expect(cycleLaunchApi.preview).toHaveBeenCalledWith(expect.objectContaining({
       selection: expect.objectContaining({ org_unit_ids: [1], employee_ids: [103] }),
-      excluded: [{ employee_id: 102, reason: 'новичок' }] }))
+      excluded: [{ employee_id: 102, reason: 'новичок', comment: '' }] }))
     expect(labelFor(routeMock.path)).toBe('Черновик #12')
     // возобновление — не правка: черновик не создаётся и не сохраняется
     expect(cycleLaunchApi.createDraft).not.toHaveBeenCalled()
@@ -1698,9 +1707,8 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     await settle(700)
   })
 
-  it('«Исключить» прямо из находки проверки: модалка с причиной, проверка и состав перечитаны, ступень не сменилась (CL3)', async () => {
+  it('«Исключить» прямо из находки проверки: то же окно причины, проверка и состав перечитаны, ступень не сменилась (CL3)', async () => {
     setAuth(['ROLE_C_CYCLE'])
-    confirmAsk.mockResolvedValueOnce('е2е: выкинуть нафиг из состава')
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
     await settle()
     await pickUnit(w, 'cl-filter-unit', 1)
@@ -1712,20 +1720,22 @@ describe('CycleLaunchWizard: ступени и черновик', () => {
     launchMock.preview.mockResolvedValue({
       ...(await launchMock.preview()),
       total: 1, excluded_count: 1,
-      excluded_rows: [{ employee_id: 102, reason: 'е2е: выкинуть нафиг из состава' }] })
+      excluded_rows: [{ employee_id: 102, reason: 'Ошибка запуска', comment: 'е2е: выкинуть нафиг' }] })
     await w.find('[data-testid="cl-exclude-issue-102"]').trigger('click')
     await settle()
     // та же модалка с причиной, что и на «Составе»
-    expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
-      header: 'Исключить Бэкендов Борис из состава?',
-      inputLabel: 'Причина', okLabel: 'Исключить' }))
+    const reasonDialog = w.findAllComponents(ReasonDialog)
+      .find((d) => d.props('dictCode') === 'cycle-exclude-reason')!
+    expect(reasonDialog.props('header')).toBe('Исключить Бэкендов Борис из состава?')
+    reasonDialog.vm.$emit('confirm', { reason: 'Ошибка запуска', comment: 'е2е: выкинуть нафиг' })
+    await settle()
     // состав и проверка перечитаны — находка уходит без смены ступени
     expect(cycleLaunchApi.preview).toHaveBeenCalled()
     expect(cycleLaunchApi.check).toHaveBeenCalledTimes(1)
     await assertStep(w, 'cl-step-check', true)
     await settle(700)
     expect(cycleLaunchApi.saveDraft).toHaveBeenCalledWith(900, expect.objectContaining({
-      excluded: [{ employee_id: 102, reason: 'е2е: выкинуть нафиг из состава' }] }))
+      excluded: [{ employee_id: 102, reason: 'Ошибка запуска', comment: 'е2е: выкинуть нафиг' }] }))
     w.unmount()
     await settle(700)
   })
@@ -1797,12 +1807,18 @@ describe('CycleLaunchWizard: автосохранение черновика', (
   })
 
   // закрытый мастер адрес не трогает (Н.11): ответ создания пришёл после начала ухода
-  it('ответ создания пришёл после начала ухода — адрес не тронут', async () => {
-    setAuth(['ROLE_C_CYCLE'])
+  /** мастер с созданием черновика в полёте: answer отпускает ответ сервера */
+  async function mountWithPendingCreate() {
     let answer!: (v: { id: number; updated_at: string | null }) => void
     vi.mocked(cycleLaunchApi.createDraft).mockImplementationOnce(() => new Promise((r) => { answer = r }))
     const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
     await settle()
+    return { w, answer }
+  }
+
+  it('ответ создания пришёл после начала ухода — адрес не тронут', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const { w, answer } = await mountWithPendingCreate()
     // ушли, ответ создания ещё в полёте
     await leaveGuardBox.guard!()
     answer({ id: 777, updated_at: null })
@@ -1815,10 +1831,7 @@ describe('CycleLaunchWizard: автосохранение черновика', (
   it('уход не состоялся (afterEach с неудачей по той же навигации) — мастер снова открыт: поздний ответ называет адрес',
     async () => {
       setAuth(['ROLE_C_CYCLE'])
-      let answer!: (v: { id: number; updated_at: string | null }) => void
-      vi.mocked(cycleLaunchApi.createDraft).mockImplementationOnce(() => new Promise((r) => { answer = r }))
-      const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
-      await settle()
+      const { w, answer } = await mountWithPendingCreate()
       const away = { path: '/dashboard' }
       await leaveGuardBox.guard!(away)
       afterEachBox.hook!(away, {}, {})
@@ -1828,6 +1841,35 @@ describe('CycleLaunchWizard: автосохранение черновика', (
       w.unmount()
       await settle(700)
     })
+
+  it('уход упал исключением в гварде (onError) — мастер снова открыт: поздний ответ называет адрес', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const { w, answer } = await mountWithPendingCreate()
+    const away = { path: '/dashboard' }
+    await leaveGuardBox.guard!(away)
+    onErrorBox.hook!(new Error('гвард упал'), away)
+    answer({ id: 777, updated_at: null })
+    await settle()
+    expect(replace).toHaveBeenCalledWith({ query: { draft: '777' } })
+    w.unmount()
+    await settle(700)
+  })
+
+  it('отменённый уход чужой навигацией не открывает мастера: afterEach той, прежней, — не по той', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    const { w, answer } = await mountWithPendingCreate()
+    // ушли (A) — и тут же ушли ещё раз (B): A отменена навигацией B, её неудача не моя
+    const first = { path: '/dashboard' }
+    await leaveGuardBox.guard!(first)
+    const second = { path: '/my-review' }
+    await leaveGuardBox.guard!(second)
+    afterEachBox.hook!(first, {}, {})
+    answer({ id: 777, updated_at: null })
+    await settle()
+    expect(replace).not.toHaveBeenCalled()
+    w.unmount()
+    await settle(700)
+  })
 })
 
 describe('CycleDashboardView: дашборд — только просмотр (приказ 21.12)', () => {

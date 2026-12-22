@@ -57,7 +57,7 @@ Promise<CheckReport> {
       done.add(id)
       await employeeName(request, auth, id) // сотрудник существует (ошибка мира — не 4xx)
       const recheck = wizard.checkResponded()
-      await wizard.excludeFromCheck(id, 'e2e: блокирующая проблема')
+      await wizard.excludeFromCheck(id, 'Сотрудник не участвует в этом ревью', 'e2e: блокирующая проблема')
       fresh = await recheck
       // ступень не сменилась, находка ушла из свежего отчёта
       await wizard.awaitStep('check')
@@ -110,10 +110,12 @@ test('мастер: фильтр → роли → исключение → пр�
       await expect(wizard.wizardRow(composition.rows[0]!.name)).toBeVisible()
       await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/cycle-launch/01-composition.png' })
 
-      // исключить первую строку с причиной (путь «Состава»): уйдёт в «Не включены»
+      // исключить первую строку с причиной (путь «Состава»): уйдёт в «Не включены»;
+      // причина — пресет справочника и комментарий (Н.12)
       const first = composition.rows[0]!
       const saved = wizard.draftSaved(draftId)
-      await wizard.excludeWithReason(first.employee_id, 'e2e: новичок, меньше трёх месяцев')
+      await wizard.excludeWithReason(first.employee_id, 'Новичок — не успел внедриться',
+                                     'e2e: новичок, меньше трёх месяцев')
       await saved
 
       // проверка: отчёт тем же составом; блокирующие закрывают «К настройке» с числом
@@ -193,11 +195,13 @@ test('мастер: фильтр → роли → исключение → пр�
       await expect(wizard.scope.getByTestId('cl-composition-rows').getByRole('row').first())
         .toBeVisible()
       // вкладка «Исключены» — ленивая панель: запрос людей уходит на переключении;
-      // исключённые — поимённо с причиной (исключали с «Состава» и из находки)
+      // исключённые — поимённо с причиной (исключали с «Состава» и из находки);
+      // пресет мастера доходит до запуска пресетом, комментарий — комментарием (Н.12)
       const people = wizard.peopleResponded()
       await wizard.openCardTab('excluded')
       await people
-      await expect(wizard.scope.getByTestId('cl-excluded-rows')).toContainText('новичок, меньше трёх месяцев')
+      await expect(wizard.scope.getByTestId('cl-excluded-rows'))
+        .toContainText('Новичок — не успел внедриться — e2e: новичок, меньше трёх месяцев')
       // снимок проверки на момент запуска — вкладкой «Проверка»; на той же вкладке —
       // живая проверка цикла (приказ 21.12: находка называет сотрудников, у «нет
       // пиров» — «Пиры…» на месте; путь — unit-тестами карточки: на сиде у каждого
@@ -323,7 +327,7 @@ test('черновик помнит подтверждённый этап (З.2)
       const excludeBtn = wizard.firstRowExcludeButton()
       const rowId = Number((await excludeBtn.getAttribute('data-testid'))!.replace('cl-exclude-', ''))
       const resaved = wizard.draftSaved(draftId)
-      await wizard.excludeWithReason(rowId, 'e2e: правка состава')
+      await wizard.excludeWithReason(rowId, 'Исключён по ошибке', 'e2e: правка состава')
       await resaved
       await page.reload()
       await wizard.wizard.waitFor()
@@ -490,5 +494,71 @@ test('закрытый мастер адрес не трогает: уход з�
     } finally {
       create.release()
       await cleanupDraft(request, auth, await created)
+    }
+  })
+
+// решение 20 хендоффа: то же правило — на переходы к карточке после await; ушёл, пока
+// сервер думает, — остаёшься там, куда ушёл, а не на карточке запуска
+
+test('закрытый мастер адрес не трогает (решение 20): ушёл, пока идёт запуск, — на карточку не уводит',
+  async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    await login(page, USERS.admin)
+    const wizard = new CycleLaunchPage(page)
+    // имя цикла уникально навсегда (даже у отменённого), а cycleName — константа модуля:
+    // двум тестам одного worker'а нужно разное имя
+    const draftId = await wizard.readyDraftViaApi(request, auth, `${cycleName} — запуск в полёте`)
+    const launch = await hold(page, 'POST', '**/cycle-launch/launch')
+    const launched = page.waitForResponse((r) => r.url().includes('/cycle-launch/launch')
+                                          && r.request().method() === 'POST')
+    try {
+      await wizard.openDraft(draftId)
+      await wizard.toLaunch()
+      await wizard.openLaunchConfirm()
+      await wizard.confirmLaunch()
+      await launch.held
+      // запрос запуска в полёте — уходим в список
+      await wizard.gotoSection('/admin/cycle-launch')
+      await expect(wizard.wizard).toHaveCount(0)
+      launch.release()
+      // запуск удался (иначе «остался в списке» ничего не доказывает)
+      const res = await launched
+      expect(res.status(), `запуск: ${await res.text()}`).toBeLessThan(300)
+      await page.waitForLoadState('networkidle')
+      await expect(page).toHaveURL(/#\/admin\/cycle-launch$/)
+      await expect(wizard.card).toHaveCount(0)
+    } finally {
+      launch.release()
+      // запуск мог удаться после падения теста — цикл убирается, а не остаётся активным
+      const res = await launched.then((r) => r.json(), () => null)
+      const cycleId = (res as { cycle_id?: number } | null)?.cycle_id ?? 0
+      if (cycleId) await cancelCycle(request, auth, cycleId)
+      else await cleanupDraft(request, auth, draftId)
+    }
+  })
+
+test('закрытый мастер адрес не трогает (решение 20): ушёл с адреса уже запущенного черновика — на карточку не уводит',
+  async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    await login(page, USERS.admin)
+    const wizard = new CycleLaunchPage(page)
+    const { launchId, cycleId } = await wizard.createLaunchViaApi(request, auth, `${cycleName} — запущенный черновик`)
+    // карточка черновика — под задержкой: мастер не успевает узнать, что тот уже запущен
+    const card = await hold(page, 'GET', `**/cycle-launch/drafts/${launchId}`)
+    const responded = page.waitForResponse((r) => r.url().endsWith(`/cycle-launch/drafts/${launchId}`)
+                                           && r.request().method() === 'GET')
+    try {
+      await wizard.gotoSection(`/admin/cycle-launch/new?draft=${launchId}`)
+      await card.held
+      await wizard.gotoSection('/admin/cycle-launch')
+      await expect(wizard.wizard).toHaveCount(0)
+      card.release()
+      await responded
+      await page.waitForLoadState('networkidle')
+      await expect(page).toHaveURL(/#\/admin\/cycle-launch$/)
+      await expect(wizard.card).toHaveCount(0)
+    } finally {
+      card.release()
+      await cancelCycle(request, auth, cycleId)
     }
   })
