@@ -284,7 +284,9 @@ export async function markAll(r: APIRequestContext, who: { email: string; role: 
       const mark = await r.post('/api/v1/competencies/marks', { headers, data: {
         employee_id: employeeId, item_id: row.item_id, level: grade, session_id: sessionId,
         assessed_on: new Date().toISOString().slice(0, 10), assessor_kind: kind } })
-      expect(mark.status(), `отметка ${type}/${row.item_id}`).toBeLessThan(300)
+      // тело ответа — в сообщении: 403 стороны называет причину («…только её действующий
+      // ответственный»), по одному статусу её не найти (22.12)
+      expect(mark.status(), `отметка ${type}/${row.item_id}: ${await mark.text()}`).toBeLessThan(300)
     }
   }
 }

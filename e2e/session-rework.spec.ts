@@ -101,7 +101,13 @@ test('возврат: задание исполнителю с коммента�
   const activeN = String(await hub.table.locator('tbody tr').count())
   expect(Number(activeN), 'возвращённое задание активно').toBeGreaterThanOrEqual(1)
   await expect(hub.chip('Требует действия')).toContainText(`· ${activeN}`)
-  await expect(hub.menuBadge.first()).toHaveText(activeN)
+  // бейдж меню считает только задания (подсказка раздела): «Анкета сотрудника» — решение
+  // руководителя, не задание; в списке действующего она есть, пока сидовая анкета его
+  // подчинённого ждёт решения (22.12: 4 строки, бейдж 3)
+  const tasks = Number(activeN)
+    - await hub.table.locator('tbody tr').filter({ hasText: 'Анкета сотрудника' }).count()
+  expect(tasks, 'возвращённое задание — в счётчике меню').toBeGreaterThanOrEqual(1)
+  await expect(hub.menuBadge.first()).toHaveText(String(tasks))
   await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/rework/01-hub-returned.png', fullPage: true })
 
   // 5. deep link: сразу разметка soft этого сотрудника, форма открыта — без поиска в списке

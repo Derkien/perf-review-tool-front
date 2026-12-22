@@ -87,6 +87,9 @@ test.describe('журнал на телефоне (390×844)', () => {
     const inbox = new NotificationsPage(page)
     await inbox.open()
     await expect(inbox.rows()).toHaveCount(1)
+    // строка есть — но её тело может ещё не отрисоваться: под нагрузкой четырёх стеков замер
+    // доставал строку без блока «время · вид» (22.12)
+    await expect(inbox.table.locator('.n-meta').first()).toBeVisible()
 
     const geometry = await inbox.table.evaluate((table) => {
       const head = (name: string) =>

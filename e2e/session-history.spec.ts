@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from '@playwright/test'
-import { adminAuth, confirmSide, employeeId, login, markAll, resetFreshSessions, USERS } from './helpers'
+import { adminAuth, confirmSide, employeeId, login, markAll, resetFreshSessions,
+  sideExecutor, USERS } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { SessionHistoryPage } from './pages/SessionHistoryPage'
@@ -15,7 +16,10 @@ import { SessionHistoryPage } from './pages/SessionHistoryPage'
 
 const SUBJECT = { email: 'backendov_b_b@itgri.ru', name: 'Бэкендов Борис' }
 
-/** свежая сессия с жизнью: запуск, отметка и подтверждение manager-стороны */
+/** свежая сессия с жизнью: запуск, отметка и подтверждение manager-стороны —
+ *  её действующим ИЗ СТОРОНЫ сессии: в сиде soft-стороны Бэкендова это Ковалёв, а более
+ *  ранние спеки меняют активную soft-версию и её реестр — «Логинов = действующий»
+ *  держался только на чужом остатке (22.12: на стеке без тех спек — 403 на отметке) */
 async function livedSession(r: APIRequestContext, eid: number): Promise<number> {
   const auth = await adminAuth(r)
   await resetFreshSessions(r, auth, eid)
@@ -24,8 +28,10 @@ async function livedSession(r: APIRequestContext, eid: number): Promise<number> 
   })
   expect(resp.status(), `запуск сессии: ${await resp.text()}`).toBe(201)
   const { id } = (await resp.json()) as { id: number }
-  await markAll(r, USERS.lineManager, eid, id, ['soft'], 'manager')
-  await confirmSide(r, USERS.lineManager, eid, id, 'manager', 'soft')
+  const executor = await sideExecutor(r, auth, eid, id, 'soft')
+  await markAll(r, executor, eid, id, ['soft'], 'manager')
+  expect(await confirmSide(r, executor, eid, id, 'manager', 'soft'),
+    `подтверждение soft исполнителем ${executor.email}`).toBe(200)
   return id
 }
 

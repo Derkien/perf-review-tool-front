@@ -93,14 +93,46 @@ const NUMBER_LINKS: { list: string; number: string; deeper: RegExp; filter: stri
  *  (Н11); крошка-пункт меню не проверяется */
 const NO_MENU_ROUTES = ['/my-review', '/notifications', '/errors', '/my-rights']
 
+/** подпись отрисованной страницы: заголовок вкладки, начало main, текст крошек */
+const pageSig = () => JSON.stringify([
+  document.title,
+  (document.querySelector('main')?.innerHTML ?? '').slice(0, 300),
+  document.querySelector('[data-testid="breadcrumbs"]')?.textContent ?? '',
+])
+
 async function open(page: Page, route: string) {
+  // тот же адрес — перехода нет, перерисовки ждать нечего: иначе каждое повторное открытие
+  // сжигало бы таймаут ([G10] окна реестра: много окон на одном маршруте × два вьюпорта —
+  // 57 с → 3,1 мин, 22.12)
+  const same = await page.evaluate(() => location.hash).catch(() => '') === `#${route}`
+  const before = same ? null : await page.evaluate(pageSig).catch(() => '')
   await page.goto(`/#${route}`)
+  // переход — смена хэша без перезагрузки документа: ждём первой перерисовки вида
+  if (before !== null) await page.waitForFunction((b) => JSON.stringify([
+    document.title,
+    (document.querySelector('main')?.innerHTML ?? '').slice(0, 300),
+    document.querySelector('[data-testid="breadcrumbs"]')?.textContent ?? '',
+  ]) !== b, before, { timeout: 8000 }).catch(() => {})
   // сеть не всегда затихает (поллинг, повторные загрузки) — bounded, чтобы гон не висел
   await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
   // маска загрузки таблицы — иначе пустая таблица не успела собраться
   await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
   await page.waitForTimeout(300)
+  // где стоим: ушедшая страница может вернуть приложение назад поздним router.replace
+  // (22.12: мастер запуска дописал ?draft=N уже после ухода на /dashboard — гоны читали
+  // его крошки как крошки дашборда). Не та страница — падать здесь, назвав адрес
+  const at = await page.evaluate(() => location.hash).catch(() => '?')
+  if (route !== '/') expect(at.split('?')[0], `open(${route}): стоим на ${at}`).toBe(`#${route.split('?')[0]}`)
 }
+
+/** график маршрута рисуется после данных: чем его дождаться перед замером [G18].
+ *  shortcut: на карточке калибровки без разметок холста нет — ожидание выгорает 15 с;
+ *  дешевле дождаться контейнера пакета, но радар встаёт кадром позже контейнера */
+const CHART_WAIT: [RegExp, string][] = [
+  [/\/comp$/, 'main canvas'],                       // радар сотрудника (ECharts)
+  [/^\/calibration\/\d+$/, 'main canvas'],          // карточка калибровочной сессии
+  [/^\/admin\/state-machines$/, 'main .sm-svg .sm-node'],  // схема переходов
+]
 
 /** id сущности из тестида действия первой строки списка — адреса не хардкодятся */
 async function firstRowId(page: Page, list: string, prefix: string): Promise<string> {
@@ -265,6 +297,11 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
   const importDraft = await createDraft(request, auth, 'staff', 'staff-qg-ok.xlsx')
   routes.push(`/imports/staff/${importDraft}`)
   await open(page, '/admin/cycle-launch/new')
+  // мастер создаёт черновик при входе и дописывает ?draft=N уже ответом: уйти раньше — и
+  // поздний router.replace мастера вернёт приложение сюда со следующего маршрута обхода
+  // (22.12, четыре стека: «/dashboard» с тремя крошками мастера); черновик без адреса
+  // оставался бы в мире сиротой. Дождаться адреса с черновиком
+  await page.waitForURL(/draft=\d+/, { timeout: 30_000 })
   const cycleDraft = Number(page.url().match(/draft=(\d+)/)?.[1] ?? 0)
   if (cycleDraft) routes.push(`/admin/cycle-launch/new?draft=${cycleDraft}`)
   routes.push('/admin/reassessment/new') // мастер переоценки черновика при входе не создаёт
@@ -470,59 +507,165 @@ async function measureWindow(page: Page, win: WinSpec, w: number, h: number) {
   if (await dlg.isVisible().catch(() => false)) await page.reload()
 }
 
+/** Пробы крошек маршрута — данные [G06]: все чтения тропы, что делал цикл гона,
+ *  снятые сценой без ассертов (правила сверяет [G06] по пробе). */
+type CrumbsProbe = {
+  route: string
+  dashboard: boolean
+  visible: boolean
+  count: number
+  firstText: string
+  firstHref: string | null
+  midHrefs: (string | null)[]
+  lastText: string
+  lastHref: string | null
+  lastAria: string | null
+  title: string
+  clickLeftAdmin: boolean | null // клик по первой крошке увёл из /admin (админ-разделы)
+}
+
+/** Пробы меню маршрута — данные [G14]: ссылки-крошки (индекс, путь) и активный пункт */
+type MenuProbe = { route: string; links: { i: number; path: string }[]; current: number; currentVisible: boolean }
+
+/** Реестр сцены обхода: восемь гонов ([Gxx]) делали один и тот же обход маршрутов
+ *  восемь раз (45 % прогона e2e, ретро 22.12) — теперь один обход собирает данные
+ *  всех по-маршрутных проверяльщиков, каждый гон сверяет свой список с прежними
+ *  текстами ожиданий. */
+const tour = {
+  tables: { seen: 0, many: [] as string[] },
+  filters: { bare: [] as string[], exempt: new Map<string, Set<string>>() },
+  actions: { seen: 0, texts: [] as Offence[] },
+  export: { seen: 0, missing: [] as { route: string; table: string }[] },
+  crumbs: [] as CrumbsProbe[],
+  menu: [] as MenuProbe[],
+  padding: [] as PaddingOffence[],
+  charts: { seen: 0, routes: [] as string[], offences: [] as string[] },
+}
+
+/** Проба маршрута для [G06] и [G14]: те же чтения крошек и меню, что в циклах гонов,
+ *  без ассертов. Для админ-разделов — клик по первой крошке: записан факт ухода из
+ *  /admin (ждём, как ждал expect.poll гона). Чтения — до клика: он уводит со страницы. */
+async function probeCrumbsAndMenu(page: Page, route: string):
+Promise<{ crumbs: CrumbsProbe; menu: MenuProbe | null }> {
+  const layout = new LayoutPage(page)
+  const base = route.split('?')[0]!
+  // toHaveText нормализовал пробелы — плоский текст пробы сравнивается так же
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const count = await layout.crumbCount()
+  const hrefs: (string | null)[] = []
+  for (let i = 0; i < count; i++) hrefs.push(await layout.crumb(i).getAttribute('href'))
+  const last = count > 0 ? layout.crumb(count - 1) : null
+  const firstText = count > 0 ? flat(await layout.crumb(0).innerText()) : ''
+  const lastText = last ? flat(await last.innerText()) : ''
+  const lastAria = last ? await last.getAttribute('aria-current') : null
+  const title = flat((await page.title()).replace(/ — Perf Review Tool$/, ''))
+  const visible = await layout.crumbs.isVisible()
+  // страницы без пункта меню (Н9/Н11): нет пункта — нет и подсветки, [G14] их не проверял
+  const noMenu = NO_MENU_ROUTES.includes(base)
+  const currentSel = '[data-testid="main-menu"] .p-panelmenu-item.is-current'
+  const current = noMenu ? 0 : await page.locator(currentSel).count()
+  const currentVisible = noMenu ? false : await page.locator(currentSel).first().isVisible()
+  let clickLeftAdmin: boolean | null = null
+  if (base.startsWith('/admin') && SECTION_ROUTES.some((r) => r.split('?')[0] === base)) {
+    await layout.crumb(0).click({ timeout: 8000 })
+    await page.waitForURL((u) => !u.hash.includes('/admin'), { timeout: 5000 }).catch(() => {})
+    clickLeftAdmin = !page.url().includes('/admin')
+  }
+  return {
+    crumbs: {
+      route, dashboard: base === '/dashboard', visible, count,
+      firstText, firstHref: hrefs[0] ?? null, midHrefs: hrefs.slice(1, -1),
+      lastText, lastHref: last ? hrefs[count - 1] ?? null : null, lastAria, title, clickLeftAdmin,
+    },
+    menu: noMenu ? null : {
+      route,
+      links: hrefs.flatMap((href, i) =>
+        href === null ? [] : [{ i, path: href.replace(/^#/, '').split('?')[0]! }]),
+      current, currentVisible,
+    },
+  }
+}
+
 test.describe('гон правил интерфейса (ui-rules-guard)', () => {
+  // сцена-обход кормит по-маршрутные гоны — один воркер и строгий порядок: serial
+  test.describe.configure({ mode: 'serial' })
   // обходы по десяткам маршрутов и реестр окон длиннее дефолтных 60 с теста
   test.setTimeout(600_000)
   test.beforeAll(() => { mkdirSync(SHOT_DIR, { recursive: true }) })
 
-  test('[G01] раздел — одна таблица на каждом маршруте', async ({ page, request }) => {
+  test('обход маршрутов — сцена для по-маршрутных гонов', async ({ page, request }) => {
     await login(page, USERS.admin)
     let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
     try {
       deep = await collectDeepRoutes(page, request)
-      const manyTables: string[] = []
-      let seen = 0
       for (const route of [...SECTION_ROUTES, ...deep.routes]) {
         await open(page, route)
+        // [G01]: таблиц раздела — не больше одной
         const count = await tables(page).count()
-        seen += count
-        if (count > 1) manyTables.push(`${route}: ${count}`)
-      }
-      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
-      expect(manyTables, 'раздел — одна таблица (вторая информация — вкладкой или отдельным разделом)')
-        .toEqual([])
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
-    }
-  })
-
-  test('[G13] таблица без блока фильтров — только с объявленной причиной', async ({ page, request }) => {
-    await login(page, USERS.admin)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    try {
-      deep = await collectDeepRoutes(page, request)
-      const bare: string[] = []
-      const exempt = new Map<string, Set<string>>()
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
+        tour.tables.seen += count
+        if (count > 1) tour.tables.many.push(`${route}: ${count}`)
+        tour.actions.seen += count
+        tour.export.seen += count
+        // [G13]: блок фильтров таблицы
         for (const table of await tables(page).all()) {
           const state = await table.getAttribute('data-filters')
-          if (state === 'none') bare.push(`${route}: ${await table.getAttribute('data-testid')}`)
+          if (state === 'none') tour.filters.bare.push(`${route}: ${await table.getAttribute('data-testid')}`)
           else if (state === 'exempt') {
             const reason = (await table.getAttribute('data-filters-exempt')) ?? ''
-            exempt.set(reason, (exempt.get(reason) ?? new Set()).add(route))
+            tour.filters.exempt.set(reason, (tour.filters.exempt.get(reason) ?? new Set()).add(route))
           }
         }
+        // [G02]: тексты в колонке «Действия»
+        for (const offence of await actionTexts(page)) tour.actions.texts.push({ route, ...offence })
+        // [G03]: «Скачать таблицу»
+        for (const miss of await missingExport(page)) tour.export.missing.push({ route, ...miss })
+        // [G09]: отступы текста в рамках/подложке
+        tour.padding.push(...await paddingOffences(page, route))
+        // [G18]: графики в границах блока; радары (ECharts, canvas) и схема переходов
+        // (шаблон по данным) рисуются после данных — под нагрузкой не успевали к чтению, и
+        // маршрут считался без графика (22.12, четыре стека): дождаться самого графика.
+        // Не `main svg`: закрывается инлайн-иконкой PrimeVue мгновенно
+        const chart = CHART_WAIT.find(([re]) => re.test(route))
+        if (chart) await page.locator(chart[1]).first().waitFor({ timeout: 15_000 }).catch(() => {})
+        const found = await page.evaluate(() => {
+          const main = document.querySelector('main')
+          if (!main) return { seen: 0, offences: [] as string[] }
+          const visible = (el: Element) => {
+            try { return (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null } catch { return false }
+          }
+          const out: string[] = []
+          let count = 0
+          for (const el of Array.from(main.querySelectorAll<Element>('svg, canvas'))) {
+            if (!visible(el) || el.closest('[data-ui-exempt~="G18"]')) continue
+            const r = el.getBoundingClientRect()
+            if (r.width < 120 || r.height < 30) continue
+            count++
+            let block: Element | null = el.parentElement
+            while (block && block !== document.body) {
+              const s = getComputedStyle(block)
+              const framed = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth]
+                .some((v) => parseFloat(v) > 0)
+                || (s.backgroundColor !== 'transparent' && !/,\s*0\)$/.test(s.backgroundColor))
+              if (framed) break
+              block = block.parentElement
+            }
+            if (!block) continue
+            const b = block.getBoundingClientRect()
+            const over = Math.max(b.left - r.left, r.right - b.right)
+            if (over > 1) out.push(`${location.hash}: график выходит за границы блока на ${over.toFixed(0)} px`)
+          }
+          return { seen: count, offences: out }
+        })
+        tour.charts.seen += found.seen
+        if (found.seen) tour.charts.routes.push(`${route} (${found.seen})`)
+        tour.charts.offences.push(...found.offences)
+        // [G06]/[G14]: пробы крошек и меню
+        const probe = await probeCrumbsAndMenu(page, route)
+        tour.crumbs.push(probe.crumbs)
+        if (probe.menu) tour.menu.push(probe.menu)
       }
-      expect(bare, 'таблица без фильтров — только с filters-exempt и причиной (02-TABLES: «Колонка = фильтр + сортировка»)')
-        .toEqual([])
-      // исключения — в отчёт теста: заказчик согласует список причин
-      test.info().annotations.push({
-        type: 'таблицы без фильтров (объявленные исключения)',
-        description: [...exempt].map(([reason, routes]) => `${reason} — ${routes.size} маршр.`).join('; '),
-      })
+      // сцена ассертит только здравый смысл обхода, не правила: таблицы на маршрутах есть
+      expect(tour.tables.seen, 'гон обошёл таблицы').toBeGreaterThan(20)
     } finally {
       if (deep) {
         await cleanupDeep(request, deep)
@@ -530,47 +673,31 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('[G02] в колонке «Действия» на каждом маршруте — значки, не текст', async ({ page, request }) => {
-    await login(page, USERS.admin)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    try {
-      deep = await collectDeepRoutes(page, request)
-      const actionsText: Offence[] = []
-      let seen = 0
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
-        seen += await tables(page).count()
-        for (const offence of await actionTexts(page)) actionsText.push({ route, ...offence })
-      }
-      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
-      expect(actionsText, 'в колонке действий — значки, не текст').toEqual([])
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
-    }
+  test('[G01] раздел — одна таблица на каждом маршруте', async () => {
+    expect(tour.tables.seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+    expect(tour.tables.many, 'раздел — одна таблица (вторая информация — вкладкой или отдельным разделом)')
+      .toEqual([])
   })
 
-  test('[G03] у каждой таблицы на каждом маршруте — «Скачать таблицу»', async ({ page, request }) => {
-    await login(page, USERS.admin)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    try {
-      deep = await collectDeepRoutes(page, request)
-      const noExport: { route: string; table: string }[] = []
-      let seen = 0
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
-        seen += await tables(page).count()
-        for (const miss of await missingExport(page)) noExport.push({ route, ...miss })
-      }
-      expect(seen, 'гон обошёл таблицы').toBeGreaterThan(20)
-      expect(noExport, 'у каждой таблицы — «Скачать таблицу» (маршрут и таблица в списке)')
-        .toEqual([])
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
-    }
+  test('[G13] таблица без блока фильтров — только с объявленной причиной', async () => {
+    expect(tour.filters.bare, 'таблица без фильтров — только с filters-exempt и причиной (02-TABLES: «Колонка = фильтр + сортировка»)')
+      .toEqual([])
+    // исключения — в отчёт теста: заказчик согласует список причин
+    test.info().annotations.push({
+      type: 'таблицы без фильтров (объявленные исключения)',
+      description: [...tour.filters.exempt].map(([reason, routes]) => `${reason} — ${routes.size} маршр.`).join('; '),
+    })
+  })
+
+  test('[G02] в колонке «Действия» на каждом маршруте — значки, не текст', async () => {
+    expect(tour.actions.seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+    expect(tour.actions.texts, 'в колонке действий — значки, не текст').toEqual([])
+  })
+
+  test('[G03] у каждой таблицы на каждом маршруте — «Скачать таблицу»', async () => {
+    expect(tour.export.seen, 'гон обошёл таблицы').toBeGreaterThan(20)
+    expect(tour.export.missing, 'у каждой таблицы — «Скачать таблицу» (маршрут и таблица в списке)')
+      .toEqual([])
   })
 
   test('[G04] страница пакета: на каждой вкладке одна таблица', async ({ page }) => {
@@ -612,54 +739,37 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await expect(top).toHaveCount(0)
   })
 
-  test('[G06] хлебные крошки на всех маршрутах: первая и последняя — «Perf Review» и страница, последняя — не ссылка с aria-current', async ({ page, request }) => {
-    await login(page, USERS.admin)
-    const layout = new LayoutPage(page)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    try {
-      deep = await collectDeepRoutes(page, request)
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
-        const base = route.split('?')[0]!
-        if (base === '/dashboard') {
-          // стартовая страница пользователя тропы не имеет
-          expect(await layout.crumbCount(), route).toBe(0)
-          continue
-        }
-        await expect(layout.crumbs, route).toBeVisible()
-        const count = await layout.crumbCount()
-        expect(count, `${route}: крошек`).toBeGreaterThanOrEqual(2)
-        await expect(layout.crumb(0), route).toHaveText('Perf Review')
-        expect(await layout.crumb(0).getAttribute('href'), route).not.toBeNull()
-        for (let i = 1; i < count - 1; i++) {
-          // история сессии (/sessions/<id>): родитель «Ассесмент-сессии» — подпись без ссылки
-          // (design D4 change session-history: держатель права матрицы без права реестра
-          // по ссылке ушёл бы в отказ); возврат — ссылкой «все сессии →» в шапке страницы
-          if (i === 1 && /^\/sessions\/\d+$/.test(base)) continue
-          expect(await layout.crumb(i).getAttribute('href'), `${route}: крошка ${i}`).not.toBeNull()
-        }
-        const last = layout.crumb(count - 1)
-        const isSection = SECTION_ROUTES.some((r) => r.split('?')[0] === base)
-        if (isSection && !DIRECTION_ROUTES.has(base)) {
-          // название страницы — одно с document.title (каркас ставит оба из таблиц разделов)
-          const title = (await page.title()).replace(/ — Perf Review Tool$/, '')
-          await expect(last, route).toHaveText(title)
-        } else {
-          // страница сущности/мастера: подпись живая (pageLabel), не пусто
-          expect((await last.innerText()).trim(), `${route}: подпись страницы`).not.toBe('')
-        }
-        expect(await last.getAttribute('href'), `${route}: последняя — не ссылка`).toBeNull()
-        expect(await last.getAttribute('aria-current'), `${route}: последняя — aria-current="page"`).toBe('page')
-        // клик по первой крошке уводит из админки — на стартовую страницу
-        if (base.startsWith('/admin') && isSection) {
-          await layout.crumb(0).click({ timeout: 8000 })
-          await expect.poll(() => page.url(), route).not.toContain('/admin')
-        }
+  test('[G06] хлебные крошки на всех маршрутах: первая и последняя — «Perf Review» и страница, последняя — не ссылка с aria-current', async () => {
+    for (const probe of tour.crumbs) {
+      const base = probe.route.split('?')[0]!
+      if (probe.dashboard) {
+        // стартовая страница пользователя тропы не имеет
+        expect(probe.count, probe.route).toBe(0)
+        continue
       }
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
+      expect(probe.visible, probe.route).toBe(true)
+      expect(probe.count, `${probe.route}: крошек`).toBeGreaterThanOrEqual(2)
+      expect(probe.firstText, probe.route).toBe('Perf Review')
+      expect(probe.firstHref, probe.route).not.toBeNull()
+      for (let i = 1; i < probe.count - 1; i++) {
+        // история сессии (/sessions/<id>): родитель «Ассесмент-сессии» — подпись без ссылки
+        // (design D4 change session-history: держатель права матрицы без права реестра
+        // по ссылке ушёл бы в отказ); возврат — ссылкой «все сессии →» в шапке страницы
+        if (i === 1 && /^\/sessions\/\d+$/.test(base)) continue
+        expect(probe.midHrefs[i - 1], `${probe.route}: крошка ${i}`).not.toBeNull()
       }
+      const isSection = SECTION_ROUTES.some((r) => r.split('?')[0] === base)
+      if (isSection && !DIRECTION_ROUTES.has(base)) {
+        // название страницы — одно с document.title (каркас ставит оба из таблиц разделов)
+        expect(probe.lastText, probe.route).toBe(probe.title)
+      } else {
+        // страница сущности/мастера: подпись живая (pageLabel), не пусто
+        expect(probe.lastText, `${probe.route}: подпись страницы`).not.toBe('')
+      }
+      expect(probe.lastHref, `${probe.route}: последняя — не ссылка`).toBeNull()
+      expect(probe.lastAria, `${probe.route}: последняя — aria-current="page"`).toBe('page')
+      // клик по первой крошке уводит из админки — на стартовую страницу (факт из пробы сцены)
+      if (base.startsWith('/admin') && isSection) expect(probe.clickLeftAdmin, probe.route).toBe(true)
     }
   })
 
@@ -732,20 +842,17 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
 
   test('[G09] текст в блоках с рамкой/подложкой — отступ ≥ 12 px на всех маршрутах и ступенях мастеров', async ({ page, request }) => {
     await login(page, USERS.admin)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    const offences: PaddingOffence[] = []
+    // обход маршрутов — из сцены; здесь — ступени мастеров на своих черновиках
+    const offences: PaddingOffence[] = [...tour.padding]
     // ступень мастера — двумя замерами: текст в рамках и края панели ступени
     const measureStep = async (what: string) => {
       offences.push(...await paddingOffences(page, what), ...await steppanelOffences(page, what))
     }
+    let importDraft = 0
+    let cycleDraft = 0
     try {
-      deep = await collectDeepRoutes(page, request)
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
-        offences.push(...await paddingOffences(page, route))
-      }
       // ступени мастера импорта: проверка → настройки → обзор (свой черновик)
-      const importDraft = deep.importDrafts[0]!
+      importDraft = await createDraft(request, await adminAuth(request), 'staff', 'staff-qg-ok.xlsx')
       const batchRoute = `/imports/staff/${importDraft}`
       await open(page, batchRoute)
       await measureStep(`${batchRoute} (ступень «Проверка»)`)
@@ -788,7 +895,9 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         }
       }
       // ступени мастера запуска цикла: состав → проверка
-      const masterRoute = deep.routes.find((r) => r.startsWith('/admin/cycle-launch/new'))
+      await open(page, '/admin/cycle-launch/new')
+      cycleDraft = Number(page.url().match(/draft=(\d+)/)?.[1] ?? 0)
+      const masterRoute = cycleDraft ? `/admin/cycle-launch/new?draft=${cycleDraft}` : null
       if (masterRoute) {
         await open(page, masterRoute)
         await measureStep(`${masterRoute} (ступень «Состав»)`)
@@ -800,9 +909,8 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       }
       expect(offences, 'блоки с текстом — отступ от границы ≥ 12 px (--sp-3)').toEqual([])
     } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
+      if (importDraft) await deleteImportDrafts(request, [importDraft])
+      if (cycleDraft) await deleteCycleDrafts(request, [cycleDraft])
     }
   })
 
@@ -1157,7 +1265,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     }
   })
 
-  test('[G14] крошка — пункт меню (Н6): каждая крошка-ссылка ведёт на адрес пункта единого меню; активный пункт виден и подсвечен', async ({ page, request }) => {
+  test('[G14] крошка — пункт меню (Н6): каждая крошка-ссылка ведёт на адрес пункта единого меню; активный пункт виден и подсвечен', async ({ page }) => {
     await login(page, USERS.admin)
     // login() только кладёт токен в localStorage — приложение открываем явно (иначе
     // страница остаётся about:blank и меню не смонтируется)
@@ -1179,40 +1287,19 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       if (href) menuAddresses.add(href.replace(/^#/, '').split('?')[0]!)
     }
     expect(menuAddresses.size, 'меню собрано').toBeGreaterThan(10)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    try {
-      deep = await collectDeepRoutes(page, request)
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        // страницы без пункта меню: «Моё ревью» — диплинк из заданий/уведомлений (Н9),
-        // «Уведомления» и «Журнал ошибок» — вход из шапки (Н11); у страницы без пункта
-        // нет и подсветки активного пункта — пропускаем только их (карточки сущностей
-        // остаются в гоне: их крошки — разделы-пункты меню)
-        if (NO_MENU_ROUTES.includes(route.split('?')[0]!)) continue
-        await open(page, route)
-        // каждая крошка-ссылка (в тропе это все, кроме последней на странице сущности)
-        // ведёт на адрес пункта меню — никаких «диплингов вглубь мимо меню»
-        const count = await layout.crumbCount()
-        if (count > 0) {
-          for (let i = 0; i < count; i++) {
-            const crumb = layout.crumb(i)
-            const href = await crumb.getAttribute('href')
-            if (href === null) continue // текущая страница — текст
-            const path = href.replace(/^#/, '').split('?')[0]!
-            expect(menuAddresses.has(path),
-               `${route}: крошка ${i} ведёт на «${path}» — не пункт меню`).toBe(true)
-          }
-        }
-        // активный пункт меню существует, виден (группа раскрыта) и подсвечен:
-        // крошки и меню — одно дерево (заказчик: «клики по хлебу должны вести в
-        // какой-то раздел слева»)
-        const current = page.locator('[data-testid="main-menu"] .p-panelmenu-item.is-current')
-        await expect(current, `${route}: активный пункт меню`).toHaveCount(1)
-        await expect(current).toBeVisible()
+    // тропы собраны сценой (один обход на файл) — сверяем с живым меню этой страницы
+    for (const probe of tour.menu) {
+      // каждая крошка-ссылка (в тропе это все, кроме последней на странице сущности)
+      // ведёт на адрес пункта меню — никаких «диплингов вглубь мимо меню»
+      for (const { i, path } of probe.links) {
+        expect(menuAddresses.has(path),
+           `${probe.route}: крошка ${i} ведёт на «${path}» — не пункт меню`).toBe(true)
       }
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
+      // активный пункт меню существует, виден (группа раскрыта) и подсвечен:
+      // крошки и меню — одно дерево (заказчик: «клики по хлебу должны вести в
+      // какой-то раздел слева»)
+      expect(probe.current, `${probe.route}: активный пункт меню`).toBe(1)
+      expect(probe.currentVisible, `${probe.route}: активный пункт меню`).toBe(true)
     }
   })
 
@@ -1338,62 +1425,15 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
    *  с рамкой или подложкой. Панорама с прокруткой внутри блока помечается
    *  data-ui-exempt="G18" с причиной. 22.12: спарклайны эффективности выходили из блока —
    *  инлайн-ширина svg не сжималась (К10 — соседний инвариант в calibration-pack-resize). */
-  test('[G18] графики — в границах своего блока на всех маршрутах', async ({ page, request }) => {
-    await login(page, USERS.admin)
-    let deep: Awaited<ReturnType<typeof collectDeepRoutes>> | null = null
-    const offences: string[] = []
-    let seen = 0
-    const chartRoutes: string[] = []
-    try {
-      deep = await collectDeepRoutes(page, request)
-      for (const route of [...SECTION_ROUTES, ...deep.routes]) {
-        await open(page, route)
-        const found = await page.evaluate(() => {
-          const main = document.querySelector('main')
-          if (!main) return { seen: 0, offences: [] as string[] }
-          const visible = (el: Element) => {
-            try { return (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null } catch { return false }
-          }
-          const out: string[] = []
-          let count = 0
-          for (const el of Array.from(main.querySelectorAll<Element>('svg, canvas'))) {
-            if (!visible(el) || el.closest('[data-ui-exempt~="G18"]')) continue
-            const r = el.getBoundingClientRect()
-            if (r.width < 120 || r.height < 30) continue
-            count++
-            let block: Element | null = el.parentElement
-            while (block && block !== document.body) {
-              const s = getComputedStyle(block)
-              const framed = [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth]
-                .some((v) => parseFloat(v) > 0)
-                || (s.backgroundColor !== 'transparent' && !/,\s*0\)$/.test(s.backgroundColor))
-              if (framed) break
-              block = block.parentElement
-            }
-            if (!block) continue
-            const b = block.getBoundingClientRect()
-            const over = Math.max(b.left - r.left, r.right - b.right)
-            if (over > 1) out.push(`${location.hash}: график выходит за границы блока на ${over.toFixed(0)} px`)
-          }
-          return { seen: count, offences: out }
-        })
-        seen += found.seen
-        if (found.seen) chartRoutes.push(`${route} (${found.seen})`)
-        offences.push(...found.offences)
-      }
-      test.info().annotations.push({ type: 'графики на маршрутах', description: chartRoutes.join(', ') || 'ни на одном' })
-      // тур не должен пройти вхолостую: графики видены и в числе, и больше чем на одном
-      // маршруте (22.12, после редизайна калибровки: на маршрутах тура три графика —
-      // схема переходов, радар сотрудника, пакет калибровки); при падении сообщение
-      // называет маршруты с графиками
-      expect(seen, `гон видел графики: ${chartRoutes.join(', ') || 'ни на одном маршруте'}`).toBeGreaterThanOrEqual(3)
-      expect(chartRoutes.length, `графики больше чем на одном маршруте: ${chartRoutes.join(', ')}`)
-        .toBeGreaterThanOrEqual(2)
-      expect(offences, 'К16: график в границах своего блока').toEqual([])
-    } finally {
-      if (deep) {
-        await cleanupDeep(request, deep)
-      }
-    }
+  test('[G18] графики — в границах своего блока на всех маршрутах', async () => {
+    test.info().annotations.push({ type: 'графики на маршрутах', description: tour.charts.routes.join(', ') || 'ни на одном' })
+    // тур не должен пройти вхолостую: графики видены и в числе, и больше чем на одном
+    // маршруте (22.12, после редизайна калибровки: на маршрутах тура три графика —
+    // схема переходов, радар сотрудника, пакет калибровки); при падении сообщение
+    // называет маршруты с графиками
+    expect(tour.charts.seen, `гон видел графики: ${tour.charts.routes.join(', ') || 'ни на одном маршруте'}`).toBeGreaterThanOrEqual(3)
+    expect(tour.charts.routes.length, `графики больше чем на одном маршруте: ${tour.charts.routes.join(', ')}`)
+      .toBeGreaterThanOrEqual(2)
+    expect(tour.charts.offences, 'К16: график в границах своего блока').toEqual([])
   })
 })
