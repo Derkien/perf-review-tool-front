@@ -384,7 +384,8 @@ import TabPanels from 'primevue/tabpanels'
 import Tabs from 'primevue/tabs'
 import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter,
+         type RouteLocationNormalized } from 'vue-router'
 import { ApiError, errMsg } from '../api/errors'
 import { cycleLaunchApi, positionsApi, staffApi,
          type CycleLaunchCheck, type CycleLaunchDraftBody, type CycleLaunchExcluded,
@@ -656,8 +657,7 @@ async function flushSave(): Promise<void> {
       if (draftId.value === null) {
         const id = (await cycleLaunchApi.createDraft(body)).id
         draftId.value = id
-        // адрес называет черновик: перезагрузка открывает его же
-        await router.replace({ query: { ...route.query, draft: String(id) } })
+        await nameDraftInAddress(id)
       } else {
         await cycleLaunchApi.saveDraft(draftId.value, body)
       }
@@ -673,11 +673,34 @@ async function flushSave(): Promise<void> {
   await saveChain
 }
 
+// --- мастер закрыт — адрес не его: поздний ответ сервера не делает router.replace.
+//     Иначе replace в полёте ухода отменял его («вернулся в мастер», тур под нагрузкой),
+//     а после ухода вписывал ?draft=N в чужой адрес. Закрытие — с началом ухода (другой
+//     раздел приложения — leave; соседняя вкладка или список админки — update того же
+//     роут-рекорда) либо размонтирование; уход, отменённый гвардом, — мастер снова открыт.
+//     shortcut: уход, упавший исключением в гварде (afterEach не зовётся), оставляет мастера
+//     закрытым до перемонтирования; усилить (router.onError), если появятся бросающие гварды ---
+let closed = false
+let awayTo: RouteLocationNormalized | null = null
+const namesWizard = (r: RouteLocationNormalized) =>
+  r.params.section === 'cycle-launch' && r.params.id === 'new'
+const offAfterEach = router.afterEach((to, _from, failure) => {
+  if (failure && to === awayTo) { closed = false; awayTo = null }
+})
+
+/** адрес называет черновик (перезагрузка открывает его же) — пока мастер открыт */
+function nameDraftInAddress(id: number) {
+  return closed ? undefined : router.replace({ query: { ...route.query, draft: String(id) } })
+}
+
 // уход из мастера (включая крошку «Запуски циклов») дожидается сохранения
-onBeforeRouteLeave(async () => { await flushSave() })
+onBeforeRouteLeave(async (to) => { closed = true; awayTo = to; await flushSave() })
+onBeforeRouteUpdate((to) => { closed = !namesWizard(to); awayTo = closed ? to : null })
 function onBeforeUnload() { void flushSave() }
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onUnmounted(() => {
+  offAfterEach()
+  closed = true
   window.removeEventListener('beforeunload', onBeforeUnload)
   clearTimeout(saveTimer)
   clearTimeout(qDebounce)
@@ -847,7 +870,7 @@ async function doLaunch() {
     clearTimeout(saveTimer)
     dirty.value = false
     draftId.value = null
-    await router.replace(`/admin/cycle-launch/${res.launch_id}`)
+    if (!closed) await router.replace(`/admin/cycle-launch/${res.launch_id}`)
   } catch (e) {
     // 409 — либо дубль имени (у поля имени, на «Настройке»), либо состав перестал
     // проходить проверку (сервер повторяет её) — ступень «Проверка» со свежим отчётом
@@ -879,7 +902,7 @@ async function resumeDraft(id: number) {
     const card = await cycleLaunchApi.card(id)
     if (card.status !== 'draft') {
       // уже запущен — мастер не правит запуски, открываем карточку
-      await router.replace(`/admin/cycle-launch/${id}`)
+      if (!closed) await router.replace(`/admin/cycle-launch/${id}`)
       return
     }
     draftId.value = id
@@ -918,7 +941,8 @@ async function createNewDraft() {
     dirty.value = false
     saveState.value = 'saved'
     savedAt.value = new Date()
-    await router.replace({ query: { ...route.query, draft: String(id) } })
+    await nameDraftInAddress(id)
+    if (closed) return // закрытому мастеру предпросмотр не нужен
   } catch {
     // не создался — следующая правка повторит создание (draftId остаётся null)
     saveState.value = 'error'

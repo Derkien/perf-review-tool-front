@@ -111,13 +111,14 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
   }
   return { launchMock, confirmAsk, toastAdd, push, replace }
 })
-// адрес — реактивный: вкладки админки не перемонтируются; guard ухода из мастера
-// перехватывается тестами автосохранения
-const { routeMock, leaveGuardBox } = await vi.hoisted(async () => {
+// адрес — реактивный: вкладки админки не перемонтируются; guard ухода из мастера и
+// afterEach роутера перехватываются тестами закрытого мастера
+const { routeMock, leaveGuardBox, afterEachBox } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     routeMock: reactive({ path: '/admin/cycle-launch', query: {} as Record<string, string> }),
-    leaveGuardBox: { guard: null as null | (() => Promise<void>) },
+    leaveGuardBox: { guard: null as null | ((to?: unknown) => Promise<void>) },
+    afterEachBox: { hook: null as null | ((to: unknown, from: unknown, failure: unknown) => void) },
   }
 })
 
@@ -239,9 +240,15 @@ vi.mock('vue-router', () => ({
                       resolve: (to: string | { path: string; query?: Record<string, string> }) => ({
                         href: typeof to === 'string' ? to
                           : `${to.path}?${new URLSearchParams(to.query || {}).toString()}`,
-                      }) }),
+                      }),
+                      // регистрация возвращает снятие хука — как настоящий
+                      afterEach: (hook: (to: unknown, from: unknown, failure: unknown) => void) => {
+                        afterEachBox.hook = hook
+                        return () => { afterEachBox.hook = null }
+                      } }),
   useRoute: () => routeMock,
-  onBeforeRouteLeave: (guard: () => Promise<void>) => { leaveGuardBox.guard = guard },
+  onBeforeRouteLeave: (guard: (to?: unknown) => Promise<void>) => { leaveGuardBox.guard = guard },
+  onBeforeRouteUpdate: () => {},
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // подтверждение мокается: тесты «клик → уходящий запрос» не зависят от UI модалки
@@ -1788,6 +1795,39 @@ describe('CycleLaunchWizard: автосохранение черновика', (
     w.unmount()
     await settle(700)
   })
+
+  // закрытый мастер адрес не трогает (Н.11): ответ создания пришёл после начала ухода
+  it('ответ создания пришёл после начала ухода — адрес не тронут', async () => {
+    setAuth(['ROLE_C_CYCLE'])
+    let answer!: (v: { id: number; updated_at: string | null }) => void
+    vi.mocked(cycleLaunchApi.createDraft).mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+    await settle()
+    // ушли, ответ создания ещё в полёте
+    await leaveGuardBox.guard!()
+    answer({ id: 777, updated_at: null })
+    await settle()
+    expect(replace).not.toHaveBeenCalled()
+    w.unmount()
+    await settle(700)
+  })
+
+  it('уход не состоялся (afterEach с неудачей по той же навигации) — мастер снова открыт: поздний ответ называет адрес',
+    async () => {
+      setAuth(['ROLE_C_CYCLE'])
+      let answer!: (v: { id: number; updated_at: string | null }) => void
+      vi.mocked(cycleLaunchApi.createDraft).mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      const w = mount(CycleLaunchWizard, { global: { stubs: { teleport: true } } })
+      await settle()
+      const away = { path: '/dashboard' }
+      await leaveGuardBox.guard!(away)
+      afterEachBox.hook!(away, {}, {})
+      answer({ id: 777, updated_at: null })
+      await settle()
+      expect(replace).toHaveBeenCalledWith({ query: { draft: '777' } })
+      w.unmount()
+      await settle(700)
+    })
 })
 
 describe('CycleDashboardView: дашборд — только просмотр (приказ 21.12)', () => {

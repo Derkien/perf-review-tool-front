@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 import { USERS, adminAuth, login } from './helpers'
 import { CycleDashboardPage } from './pages/CycleDashboardPage'
 import { CycleLaunchPage } from './pages/CycleLaunchPage'
@@ -421,3 +421,74 @@ test('масштаб (З.7): проверка и списки карточки �
     else await cleanupDraft(request, auth, draftId)
   }
 })
+
+/** Ответ запроса держим, пока тест не вызовет release; held — запрос ушёл и ждёт. */
+async function hold(page: Page, method: string, url: string):
+Promise<{ held: Promise<void>; release: () => void }> {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route(url, async (r) => {
+    if (r.request().method() === method) await gate
+    await r.continue()
+  })
+  const held = page.waitForRequest(url, { timeout: 10_000 })
+    .then((r) => { expect(r.method(), `держим ${method} ${url}`).toBe(method) })
+  return { held, release }
+}
+
+// закрытый мастер адрес не трогает (вопрос 11 хендоффа 22.12: тур под нагрузкой
+// возвращался в мастера). Мастер создаёт черновик при входе и, когда придёт ответ,
+// дописывает ?draft=N — без оглядки на то, открыт ли он ещё. Два окна: ответ пришёл,
+// пока уход в полёте (replace отменял уход) и после ухода (draft вписывался в чужой адрес)
+
+test('закрытый мастер адрес не трогает: уход в полёте — ответ создания черновика не возвращает в мастера',
+  async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    await login(page, USERS.admin)
+    const wizard = new CycleLaunchPage(page)
+    // создание черновика и страница ухода — под задержкой: уход висит на загрузке
+    // страницы назначения, ответ создания приходит в его полёте
+    const create = await hold(page, 'POST', '**/cycle-launch/drafts')
+    const away = await hold(page, 'GET', '**/MyReviewView-*.js')
+    const created = wizard.draftCreated()
+    await wizard.gotoSection('/admin/cycle-launch/new')
+    await create.held
+    try {
+      await wizard.gotoSection('/my-review')
+      await away.held
+      create.release()
+      // ответ обработан, уход ещё в полёте (мастер смонтирован): адрес ухода на месте —
+      // hash-переход пишет его сразу, поздний replace переписал бы его адресом мастера
+      await expect(wizard.saveState).toContainText('Сохранено')
+      await expect(page).toHaveURL(/#\/my-review$/)
+      away.release()
+      await expect(wizard.wizard).toHaveCount(0) // уход завершился
+    } finally {
+      create.release()
+      away.release()
+      await cleanupDraft(request, auth, await created)
+    }
+  })
+
+test('закрытый мастер адрес не трогает: уход завершён — ответ создания черновика не вписывает draft в чужой адрес',
+  async ({ page, request }) => {
+    const auth = await adminAuth(request)
+    await login(page, USERS.admin)
+    const wizard = new CycleLaunchPage(page)
+    const create = await hold(page, 'POST', '**/cycle-launch/drafts')
+    const created = wizard.draftCreated()
+    await wizard.gotoSection('/admin/cycle-launch/new')
+    await create.held
+    try {
+      // ушли в список раздела — смена адреса в том же роут-рекорде, мастер закрыт
+      await wizard.gotoSection('/admin/cycle-launch')
+      await expect(wizard.wizard).toHaveCount(0)
+      create.release()
+      await created
+      await page.waitForLoadState('networkidle')
+      await expect(page).toHaveURL(/#\/admin\/cycle-launch$/)
+    } finally {
+      create.release()
+      await cleanupDraft(request, auth, await created)
+    }
+  })
