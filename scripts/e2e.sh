@@ -15,6 +15,12 @@
 # Аргументы: подстроки имён спеков (без «--», например `assignments`) и опции Playwright
 # (с «--», например `--headed`); без аргументов — все спеки.
 set -e
+
+# Длинный прогон — под caffeinate: спящая машина вешает тесты на API-запросах (22.12 — прогон
+# 67 минут вместо 20). Один перезапуск самого себя, маркер — чтобы не зациклиться.
+if [ -z "$E2E_CAFFEINATED" ] && command -v caffeinate > /dev/null 2>&1; then
+  exec caffeinate -i env E2E_CAFFEINATED=1 sh "$0" "$@"
+fi
 cd "$(dirname "$0")/.."
 
 API_DIR=../perf-review-tool-api
@@ -93,11 +99,13 @@ run_shard() {  # $1 — номер стека: свой последовател
   while IFS= read -r spec; do [ -n "$spec" ] && set -- "$@" "$spec"; done <<EOF
 $(printf '%s\n' "$PLAN" | sed -n "$((n + 1))p" | tr ' ' '\n')
 EOF
-  # у каждого стека свой --output; у единственного — прежний test-results/.
+  # Своё дерево артефактов — вне test-results/: Playwright чистит каталог вывода в начале
+  # каждого запуска, и пробник из папки репо с выводом по умолчанию сносил трассы идущего
+  # прогона (22.12 — пять падений гонов). --forbid-only: .only — красный, а не прогон одного теста.
   # Список вживую и JSON-отчёт — источник времени спеков для раскладки следующего прогона.
   # Опции запуска идут последними и перекрывают обёрточные (своя --reporter оставит
   # время спеков не обновлённым)
-  [ "$N" -gt 1 ] && set -- "$@" "--output=test-results/shard-$n"
+  set -- "$@" "--output=test-results-e2e/stack-$n" --forbid-only
   set -- "$@" --reporter=list,json
   while IFS= read -r opt; do [ -n "$opt" ] && set -- "$@" "$opt"; done <<EOF
 $OPTS
@@ -142,5 +150,7 @@ while [ "$i" -lt "$N" ]; do
   [ "$code" = 0 ] || failed="$failed #$i"
   i=$((i + 1))
 done
-echo "e2e: стеков $N, спеков $total, время $(( $(date +%s) - started ))с; упавшие стеки:${failed:- нет}"
-[ -z "$failed" ]
+# скип в зелёном прогоне — красный (DEVELOPMENT.md: итог читать и по skipped)
+node scripts/e2e-skips.js "$TMP"/shard-*.json && skips=нет || skips=есть
+echo "e2e: стеков $N, спеков $total, время $(( $(date +%s) - started ))с; упавшие стеки:${failed:- нет}; пропущенные тесты: $skips"
+[ -z "$failed" ] && [ "$skips" = нет ]

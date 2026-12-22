@@ -70,7 +70,6 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
   })
 
   test('карточка сотрудника: разметка по новой версии, история, сравнение', async ({ page, request }) => {
-    test.skip(!nextVersion, 'первый тест не дошёл до активации')
     await login(page, USERS.admin)
     const card = new EmployeeCardPage(page)
     const id = await employeeId(page, USERS.employee.email)
@@ -154,7 +153,6 @@ test.describe.serial('Матрицы компетенций: e2e', () => {
   // приказ 22.12 (order:46): «не создавать черновик, а сразу в окошке после того, как загрузил
   // пользователь такой файл давать ответ что файл уже совпадает с той версией, которая есть»
   test('файл ≡ активной версии: «менять нечего» — черновик и пакет не создаются, активную можно скачать', async ({ page, request }) => {
-    test.skip(!nextVersion, 'первый тест не дошёл до активации')
     await login(page, USERS.admin)
     const schemas = new SchemasPage(page)
     await schemas.open()

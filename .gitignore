@@ -1,8 +1,10 @@
 node_modules/
 dist/
 
-# артефакты прогонов (playwright)
+# артефакты прогонов (playwright); test-results-e2e/ — дереву скрипта e2e.sh, чтобы пробник
+# с выводом по умолчанию не чистил трейсы идущего прогона
 test-results/
+test-results-e2e/
 playwright-report/
 .DS_Store
 openapi.json

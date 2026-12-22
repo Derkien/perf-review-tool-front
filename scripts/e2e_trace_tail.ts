@@ -3,7 +3,7 @@
 // с параметрами и отметкой, чем закончились (ошибка / без ответа — висит). Память
 // «E2E-отладка — trace первым»: по трейсу видно, какой клик висит и какого элемента нет.
 //
-//   unzip -d "$(mktemp -d /private/tmp/trace.XXXXXX)" "test-results/<тест>/trace.zip"
+//   unzip -d "$(mktemp -d /private/tmp/trace.XXXXXX)" "test-results-e2e/stack-0/<тест>/trace.zip"
 //   bun run scripts/e2e_trace_tail.ts <каталог trace> [N]
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
