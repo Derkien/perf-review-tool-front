@@ -10,17 +10,12 @@
 # кругу по алфавиту. Внутри стека порядок алфавитный: спек, меняющий мир (zz-…), идёт
 # последним. Раскладка печатается в шапке прогона — компания соседей зависит от замеров.
 # Live-стенд :8080 не участвует — e2e не оставляет следов в его БД по построению.
-# Подъём/снос/пересборка стека — ../perf-review-tool-api/scripts/e2e_stack.sh
+# Подъём/снос/пересборка стека и машинный замок прогонов — ../perf-review-tool-api/scripts/e2e_stack.sh
 # (общая логика с api/scripts/e2e_check.sh).
 # Аргументы: подстроки имён спеков (без «--», например `assignments`) и опции Playwright
-# (с «--», например `--headed`); без аргументов — все спеки.
+# (с «--», например `--headed`); без аргументов — все спеки. Опция со значением — одним
+# аргументом (`"--grep=шаблон"`): отдельное слово считается именем спеки.
 set -e
-
-# Длинный прогон — под caffeinate: спящая машина вешает тесты на API-запросах (22.12 — прогон
-# 67 минут вместо 20). Один перезапуск самого себя, маркер — чтобы не зациклиться.
-if [ -z "$E2E_CAFFEINATED" ] && command -v caffeinate > /dev/null 2>&1; then
-  exec caffeinate -i env E2E_CAFFEINATED=1 sh "$0" "$@"
-fi
 cd "$(dirname "$0")/.."
 
 API_DIR=../perf-review-tool-api
@@ -31,10 +26,12 @@ TMP=$(mktemp -d /tmp/e2e-run.XXXXXX)
 NL='
 '
 
+# машинный замок: второй e2e.sh или e2e_check.sh (соседний чат) ждёт этот прогон, а не убивает
+sh $STACK lock "$$" "e2e${*:+: $*}"
 # ensure-images резолвит пути от каталога api (e2e_stack делает cd к себе):
 # api-репо — «.», front — сосед (тот же контракт, что у api/scripts/e2e_check.sh)
+trap 'sh $STACK unlock "$$"; sh $STACK down all; rm -f $TMP/*; rmdir $TMP' EXIT INT TERM
 sh $STACK ensure-images . ../perf-review-tool-front
-trap 'sh $STACK down all; rm -f $TMP/*; rmdir $TMP' EXIT INT TERM
 sh $STACK down all   # сироты убитого прогона: мутированная БД и занятые порты
 
 # аргументы: подстроки имён — в список спеков, опции — построчно (пробелы внутри сохранятся)
