@@ -35,7 +35,7 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
     })),
     launch: vi.fn(async () => ({ launch_id: 8, selected: 3,
       created: { 'competency-self': 3 }, skipped: {}, no_assessor_details: {} })),
-    launches: vi.fn(async () => []),
+    launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
     launchCard: vi.fn(async () => { throw new Error('not used here') }),
     // черновик мастера: перед запуском сохраняется (launch-drafts)
     createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),

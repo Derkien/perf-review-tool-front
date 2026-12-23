@@ -81,7 +81,7 @@ vi.mock('../src/api/endpoints', () => ({
     list: vi.fn(async () => ({ items: [], total: 0,
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
   },
-  reassessmentApi: { launches: vi.fn(async () => []),
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
     launchCard: vi.fn(async () => ({ id: 3, kind: 'competency-reassessment', source: 'manual',
       cycle_id: null, created_at: null, due_date: null, cancelled_at: null, created_by: '',
       status: 'draft', counts: {}, skipped: [] })) },

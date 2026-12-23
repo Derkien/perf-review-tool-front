@@ -273,7 +273,7 @@ export const LINT_RULES: LintRule[] = [
     }).map((o) => ({ file, detail: `${relative(DOCS_ROOT, file)}: строка ${o.line}: ${o.detail}` }))),
   },
   {
-    id: 'L12',
+    id: 'L13',
     title: 'рабочий список объявлен (Т12): attention="queue|flags" либо attention-exempt="<категория>: <пояснение>" у каждой таблицы',
     run: () => vueFiles().flatMap((file) => appTables(file).flatMap((t, i) => {
       const problem = attentionOffence(t.attrs)

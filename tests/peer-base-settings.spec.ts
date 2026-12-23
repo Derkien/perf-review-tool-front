@@ -52,7 +52,7 @@ vi.mock('../src/api/endpoints', () => ({
     counts: { overdue: 0 } })) },
   adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0,
     counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
-  reassessmentApi: { launches: vi.fn(async () => []) },
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
   deliveryApi: {
     outbox: vi.fn(async () => ({ total: 0, items: [] })),

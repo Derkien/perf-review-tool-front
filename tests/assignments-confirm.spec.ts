@@ -57,7 +57,7 @@ vi.mock('../src/api/endpoints', () => ({
       created: { 'competency-self': 3, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
       skipped: {}, no_assessor_details: {},
     })),
-    launches: vi.fn(async () => []),
+    launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
     launchCard: vi.fn(async () => launchCard),
     // черновик мастера: перед запуском сохраняется (launch-drafts)
     createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
