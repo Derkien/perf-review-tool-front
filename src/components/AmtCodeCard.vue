@@ -4,10 +4,11 @@
        уровни должности — по каждой должности свои (лист «Справочник» файла).
        «Расшифровка для руководителей» удалена по приказу (FYI-история заказчика,
        в системе не нужна). Вторая информация — вкладкой (Т1 «раздел — одна
-       таблица»): «Уровни должности» и «Рыночные вилки» (зарплатные данные,
-       загружаются импортом «Вилки АМТ» — здесь только читаются). Перекрёстная
-       ссылка: должности со ставками этого кода — по зарплатному праву, сумм вилки
-       в строке нет -->
+       таблица»): «Уровни должности» и «Рыночные вилки». Уровни и вилки заносятся
+       импортом и правятся вручную (change amt-manual-edit): следующее применение
+       файла покажет в обзоре, какие ручные правки заменит значениями файла.
+       Перекрёстная ссылка: должности со ставками этого кода — по зарплатному праву,
+       сумм вилки в строке нет -->
   <div class="amt-card" data-testid="amt-card">
     <p v-if="loading" class="muted small">Должность загружается…</p>
     <Message v-else-if="failed" severity="error" :closable="false" data-testid="amt-card-error">
@@ -56,9 +57,17 @@
         </TabList>
         <TabPanels>
           <TabPanel value="levels">
-            <!-- уровни приносит файл-справочник; расшифровок уровней больше нет (приказ 21.12) -->
+            <!-- уровни приносит файл-справочник или добавляют здесь; расшифровок
+                 уровней больше нет (приказ 21.12) -->
+            <div class="tab-note muted small" data-testid="amt-levels-note">
+              Уровни загружаются импортом —
+              <RouterLink class="ulink" to="/imports/amt" data-testid="amt-levels-import-link">
+                Импорт данных → Справочник должностей АМТ</RouterLink>
+              — или правятся здесь: следующий импорт покажет в обзоре, какие ручные
+              правки он заменит значениями файла.
+            </div>
             <AppTable :value="levelRows" size="small" row-key="id" :rows="50"
-                      table-testid="amt-levels" empty-text="Уровней у должности нет — их приносит файл-справочник">
+                      table-testid="amt-levels" empty-text="Уровней у должности нет — добавьте первый">
               <template #filters>
                 <span class="f-search">
                   <i class="pi pi-search" />
@@ -66,16 +75,34 @@
                              class="w100" data-testid="filter-amt-level-q" />
                 </span>
               </template>
+              <!-- действие над справочником — рядом со счётчиком; по праву импорта (Ф2) -->
+              <template #actions>
+                <Button v-if="canEdit" icon="pi pi-plus" text rounded size="small" severity="secondary"
+                        aria-label="Добавить уровень" v-tooltip.top="'Добавить уровень вручную'"
+                        data-testid="amt-level-add" @click="openCreateLevel" />
+              </template>
               <Column field="level_code" header="Уровень" sortable style="width: 110px" />
               <Column field="level_title" header="Название" sortable style="min-width: 220px" />
               <Column field="description" header="Описание" style="min-width: 340px" />
+              <Column v-if="canEdit" header="Действия" frozen align-frozen="right" style="width: 96px">
+                <template #body="{ data: l }">
+                  <Button icon="pi pi-pencil" text rounded size="small" severity="secondary"
+                          aria-label="Изменить" v-tooltip.top="'Изменить уровень'"
+                          :data-testid="`amt-level-edit-${l.id}`" @click="openEditLevel(l)" />
+                  <Button icon="pi pi-trash" text rounded size="small" severity="danger"
+                          aria-label="Удалить" v-tooltip.top="'Удалить уровень'"
+                          :data-testid="`amt-level-remove-${l.id}`" @click="removeLevel(l)" />
+                </template>
+              </Column>
             </AppTable>
           </TabPanel>
           <TabPanel value="market">
-            <div class="market-note muted small" data-testid="amt-market-note">
+            <div class="tab-note muted small" data-testid="amt-market-note">
               Вилки загружаются импортом —
               <RouterLink class="ulink" to="/imports/amt-bands" data-testid="amt-market-import-link">
-                Импорт данных → Вилки АМТ</RouterLink>.
+                Импорт данных → Вилки АМТ</RouterLink>
+              — или правятся здесь: следующий импорт покажет в обзоре, какие ручные
+              правки он заменит значениями файла.
               Настроить нашу вилку и маппинг — в карточках должностей.
             </div>
             <!-- рыночные вилки — зарплатные данные: без права честно называем (право раньше списка) -->
@@ -84,7 +111,7 @@
             </p>
             <AppTable v-else :value="marketRows" size="small" row-key="id" :loading="marketLoading" :rows="50"
                       table-testid="amt-market-bands"
-                      empty-text="Рыночных вилок у кода нет — загрузите их импортом «Вилки АМТ»">
+                      empty-text="Рыночных вилок у кода нет — добавьте первую или загрузите импортом «Вилки АМТ»">
               <template #filters>
                 <span class="f-search">
                   <i class="pi pi-search" />
@@ -93,6 +120,11 @@
                 </span>
                 <Select v-model="marketGrade" :options="marketGradeOptions" placeholder="Уровень" size="small"
                         show-clear class="f-field" data-testid="filter-amt-market-grade" />
+              </template>
+              <template #actions>
+                <Button v-if="canEdit" icon="pi pi-plus" text rounded size="small" severity="secondary"
+                        aria-label="Добавить рыночную вилку" v-tooltip.top="'Добавить рыночную вилку вручную'"
+                        data-testid="amt-market-add" @click="openCreateMarket" />
               </template>
               <Column field="amt_grade" header="Уровень" sortable style="width: 110px" />
               <Column field="qualification" header="Квалификация" sortable style="min-width: 200px">
@@ -113,21 +145,36 @@
               <Column field="effective_from" header="Действует с" sortable style="width: 115px">
                 <template #body="{ data: b }">{{ dmy(b.effective_from) }}</template>
               </Column>
+              <Column v-if="canEdit" header="Действия" frozen align-frozen="right" style="width: 96px">
+                <template #body="{ data: b }">
+                  <Button icon="pi pi-pencil" text rounded size="small" severity="secondary"
+                          aria-label="Изменить" v-tooltip.top="'Изменить рыночную вилку'"
+                          :data-testid="`amt-market-edit-${b.id}`" @click="openEditMarket(b)" />
+                  <Button icon="pi pi-trash" text rounded size="small" severity="danger"
+                          aria-label="Удалить" v-tooltip.top="'Удалить рыночную вилку'"
+                          :data-testid="`amt-market-remove-${b.id}`" @click="removeMarket(b)" />
+                </template>
+              </Column>
             </AppTable>
           </TabPanel>
         </TabPanels>
       </Tabs>
 
       <AmtCodeDialog v-model:visible="codeDialogVisible" :code="code" @saved="load" />
+      <AmtLevelDialog v-model:visible="levelDialogVisible" :code="code" :level="editedLevel" @saved="load" />
+      <MarketBandDialog v-model:visible="marketDialogVisible" :code="code" :band="editedMarket"
+                        @saved="loadMarket" />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from './AppTable.vue'
 import AmtCodeDialog from './AmtCodeDialog.vue'
+import AmtLevelDialog from './AmtLevelDialog.vue'
+import MarketBandDialog from './MarketBandDialog.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
@@ -139,10 +186,12 @@ import Tabs from 'primevue/tabs'
 import TabPanel from 'primevue/tabpanel'
 import TabPanels from 'primevue/tabpanels'
 import {
-  amtApi, positionsApi, type AmtBandOut, type AmtCodeOut,
+  amtApi, positionsApi, type AmtBandOut, type AmtCodeLevelOut, type AmtCodeOut,
 } from '../api/endpoints'
-import { useAuth } from '../stores/auth'
+import { useAppConfirm } from '../composables/useAppConfirm'
 import { usePageLabel } from '../composables/usePageLabel'
+import { useAuth } from '../stores/auth'
+import { useToast } from 'primevue/usetoast'
 
 const props = defineProps<{ codeId: number }>()
 
@@ -150,6 +199,8 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 const pageLabel = usePageLabel()
+const { ask } = useAppConfirm()
+const toast = useToast()
 
 const code = ref<AmtCodeOut | null>(null)
 const loading = ref(false)
@@ -167,13 +218,25 @@ const companyBands = ref<{ position_id: number; position: string; grade: string;
 
 const codeDialogVisible = ref(false)
 
-/** вкладка карточки — в адресе (?tab=market), переживает обновление страницы */
+/** правка уровней и рыночных вилок — право импорта (те же люди, что правят описания
+ *  кода); без права кнопок и запросов нет (Ф2, Ф8) */
+const canEdit = computed(() => auth.can('ROLE_C_IMPORT'))
+const levelDialogVisible = ref(false)
+const editedLevel = ref<AmtCodeLevelOut | null>(null)
+const marketDialogVisible = ref(false)
+const editedMarket = ref<AmtBandOut | null>(null)
+
+/** вкладка карточки — в адресе (?tab=market), переживает обновление страницы; ссылка
+ *  гайда открытой карточкой меняет только ?tab= — компонент не перемонтируется, вкладку
+ *  переключает адрес (тот же идиом, что CycleLaunchCard; 23.12: шаг гида с ?tab=market
+ *  оставлял открытыми «Уровни должности») */
 const tab = ref<string>((route.query.tab as string) === 'market' ? 'market' : 'levels')
+watch(() => route.query.tab, (v) => { tab.value = v === 'market' ? 'market' : 'levels' })
 function goTab(v: string | number) {
-  tab.value = String(v)
+  const next = String(v)
   const query = { ...route.query }
-  if (tab.value === 'levels') delete query.tab
-  else query.tab = tab.value
+  if (next === 'levels') delete query.tab
+  else query.tab = next
   void router.replace({ query })
 }
 
@@ -255,6 +318,70 @@ function editCode() {
   codeDialogVisible.value = true
 }
 
+// --- уровни должности: добавить / изменить / удалить (change amt-manual-edit); удаление —
+//     модалкой с воздействием (Ф5), отказ сервера («в работе») показывает глобальный канал
+function openCreateLevel() {
+  editedLevel.value = null
+  levelDialogVisible.value = true
+}
+
+function openEditLevel(level: AmtCodeLevelOut) {
+  editedLevel.value = level
+  levelDialogVisible.value = true
+}
+
+async function removeLevel(level: AmtCodeLevelOut) {
+  const c = code.value
+  if (!c) return
+  const ok = await ask({
+    header: 'Удалить уровень?',
+    // объект подтверждения — «Что»: код · уровень — название; чем занят уровень
+    message: `Что: ${c.code} · ${level.level_code} — ${level.level_title || 'без названия'}. `
+      + 'Название и описание уровня будут удалены. Уровень, на который опираются рыночные '
+      + 'вилки или наши ставки, система удалить не даст.',
+    okLabel: 'Удалить',
+    danger: true,
+  })
+  if (ok === null) return
+  try {
+    await amtApi.removeLevel(level.id)
+    toast.add({ severity: 'success', life: 4000, summary: 'Уровень удалён',
+      detail: `${c.code} · ${level.level_code}` })
+    await load()
+  } catch { /* отказ («в работе») показал глобальный канал */ }
+}
+
+// --- рыночные вилки: добавить / изменить / удалить; окно открывается только с правами
+function openCreateMarket() {
+  editedMarket.value = null
+  marketDialogVisible.value = true
+}
+
+function openEditMarket(band: AmtBandOut) {
+  editedMarket.value = band
+  marketDialogVisible.value = true
+}
+
+async function removeMarket(band: AmtBandOut) {
+  const c = code.value
+  if (!c) return
+  const ok = await ask({
+    header: 'Удалить рыночную вилку?',
+    message: `Что: ${c.code} · ${band.amt_grade} · ${band.qualification || 'без квалификации'} — `
+      + `${fmt(band.min_rub)} – ${fmt(band.max_rub)}. Вилка будет удалена. Вилку, на которую `
+      + 'опираются наши ставки, система удалить не даст.',
+    okLabel: 'Удалить',
+    danger: true,
+  })
+  if (ok === null) return
+  try {
+    await amtApi.removeBand(band.id)
+    toast.add({ severity: 'success', life: 4000, summary: 'Рыночная вилка удалена',
+      detail: `${c.code} · ${band.amt_grade} · ${band.qualification}` })
+    await loadMarket()
+  } catch { /* отказ («в работе») показал глобальный канал */ }
+}
+
 function fmt(v: number): string {
   return Math.round(v).toLocaleString('ru-RU')
 }
@@ -274,7 +401,7 @@ onMounted(load)
 .desc { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; max-width: 860px; }
 .desc .short { margin: 0; }
 .desc p { margin: 0; }
-.market-note { margin: 0 0 var(--sp-2); }
+.tab-note { margin: 0 0 var(--sp-2); }
 .bands-note { margin: 0; font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 2px 6px;
   align-items: baseline; }
 .bands-note .band-position { white-space: nowrap; }

@@ -5,7 +5,8 @@ import { Locator, Page } from '@playwright/test'
  * «Должности» — внутренние должности таблицей, карточка — ставки (наша вилка +
  * маппинг на АМТ + рыночная вилка и «мы vs рынок»); «Должности АМТ» — коды
  * заказчика, карточка — уровни должности (без расшифровок) и рыночные вилки
- * вкладкой, должности со ставками этого кода.
+ * вкладкой, должности со ставками этого кода; уровни и вилки правятся вручную
+ * (change amt-manual-edit) — окна уровня и рыночной вилки.
  */
 export class JobDictionariesPage {
   readonly page: Page
@@ -14,6 +15,9 @@ export class JobDictionariesPage {
   readonly positionCard: Locator
   readonly amtCard: Locator
   readonly bandDialog: Locator
+  /** окна ручной правки в карточке должности АМТ (change amt-manual-edit) */
+  readonly levelDialog: Locator
+  readonly marketDialog: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -22,6 +26,13 @@ export class JobDictionariesPage {
     this.positionCard = page.getByTestId('position-card')
     this.amtCard = page.getByTestId('amt-card')
     this.bandDialog = page.getByTestId('band-dialog')
+    this.levelDialog = page.getByTestId('amt-level-dialog')
+    this.marketDialog = page.getByTestId('market-band-dialog')
+  }
+
+  /** таблица «Уровни должности» карточки должности АМТ */
+  levelsTable(): Locator {
+    return this.amtCard.getByTestId('amt-levels')
   }
 
   async openPositions() {

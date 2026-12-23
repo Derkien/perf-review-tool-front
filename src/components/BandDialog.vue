@@ -87,7 +87,7 @@
                 data-testid="band-take-market" @click="takeMarket" />
       </div>
       <div v-else-if="amtCode && amtGrade" class="market-line muted small" data-testid="band-market-missing">
-        Для этой тройки рыночной вилки нет — загрузите её импортом «Вилки АМТ».
+        Для этой тройки рыночной вилки нет — добавьте её в карточке должности АМТ.
       </div>
       <div class="our-head">Наша вилка <span class="muted small">— может отличаться от рыночной</span></div>
       <label>Min, ₽
@@ -151,7 +151,7 @@ import {
   amtApi, dictionariesApi, positionsApi,
   type AmtBandOut, type CompanyBandIn, type CompanyBandOut, type CompanyBandPatch,
 } from '../api/endpoints'
-import { ApiError } from '../api/errors'
+import { fieldErrors } from '../api/errors'
 import { useToast } from 'primevue/usetoast'
 import { SPEC_KINDS, type SpecKind } from '../domain/positionSpec'
 import { localIsoDate } from '../domain/date'
@@ -324,21 +324,6 @@ function validate(): boolean {
   return map.size === 0
 }
 
-/** отказ сервера 422 — перечень «поле — причина» ставится к тем же полям (detail из
- *  ApiError; по e.status не ветвим — он не заполнен) */
-function collectServerErrors(e: unknown): boolean {
-  const detail = e instanceof ApiError ? e.detail : undefined
-  if (!Array.isArray(detail)) return false
-  const map = new Map<string, string>()
-  for (const item of detail as { loc?: unknown[]; msg?: string }[]) {
-    const field = Array.isArray(item.loc) ? String(item.loc[1]) : ''
-    if (field && item.msg && !map.has(field)) map.set(field, item.msg)
-  }
-  if (!map.size) return false
-  errors.value = map
-  return true
-}
-
 async function submit() {
   if (!validate()) return
   busy.value = true
@@ -383,8 +368,10 @@ async function submit() {
     visible.value = false
     emit('saved')
   } catch (e) {
-    if (!collectServerErrors(e)) errors.value = new Map()
-    /* сам текст ошибки показан глобальным каналом; перечень — у полей */
+    // отказ сервера 422 — перечень «поле — причина» к тем же полям (по e.status не ветвим —
+    // он не заполнен); сам текст ошибки показал глобальный канал
+    const server = fieldErrors(e)
+    errors.value = server.size ? server : new Map()
   } finally {
     busy.value = false
   }

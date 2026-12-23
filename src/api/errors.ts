@@ -19,6 +19,20 @@ export class ApiError extends Error {
   }
 }
 
+/** отказ сервера списком «поле — причина» (detail: [{loc: ["body", поле], msg}]) — ошибки
+ *  по полям формы (ключ — имя поля тела, как в loc сервера); не список — карта пуста.
+ *  Сами ошибки API показывает глобальный канал, перечень встаёт к полям окна (Ф1) */
+export function fieldErrors(e: unknown): Map<string, string> {
+  const map = new Map<string, string>()
+  const detail = e instanceof ApiError ? e.detail : undefined
+  if (!Array.isArray(detail)) return map
+  for (const item of detail as { loc?: unknown[]; msg?: string }[]) {
+    const field = Array.isArray(item.loc) ? String(item.loc[1]) : ''
+    if (field && item.msg && !map.has(field)) map.set(field, item.msg)
+  }
+  return map
+}
+
 // Журнал ошибок: с контекстом (для копирования в поддержку/дебаг).
 // PII-правило: путь, статус, код, сообщение — токены и персональные данные не пишутся
 // (токен живёт в заголовке запроса, сюда не попадает; user_id — обезличенный идентификатор).

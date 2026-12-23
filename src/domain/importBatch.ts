@@ -96,10 +96,34 @@ export type SchemaChanges = {
     active_version: number; active_id: number }[]
 }
 
-/** части справочника АМТ: сколько записей файла создастся и обновится по ключам применения */
+/** действие записи файла в обзоре импорта справочника: создастся | обновится | не изменится */
+export type DictChangeAction = 'create' | 'update' | 'unchanged'
+
+/** запись файла в обзоре импорта справочника АМТ (change amt-manual-edit): действие
+ *  и изменившиеся поля «было → станет» (у «создастся» — все значения файла, old пуст;
+ *  у «не изменится» — пусто); manual — запись правлена руками, применение заменит её
+ *  значениями файла; id — карточка должности АМТ (ссылка из обзора), null — карточки нет */
+export type DictChangeRow = {
+  key: string
+  id: number | null
+  label: string
+  action: DictChangeAction
+  manual: boolean
+  fields: { field: string; old: string | number; new: string | number }[]
+}
+
+/** обзор импорта справочника должностей АМТ и вилок АМТ — построчный дифф: сводные
+ *  числа и части справочника со строками; «грейды и соответствия» заменяются файлом
+ *  целиком и строк не имеют (rule называет правило); manual_overwritten — число ручных
+ *  правок, которые применение заменит значениями файла */
 export type DictionaryChanges = {
+  create: number
+  update: number
+  unchanged: number
+  manual_overwritten: number
   new_positions: string[]
-  groups: { title: string; total: number; create: number; update: number; rule?: string }[]
+  groups: { title: string; total: number; create?: number; update?: number; unchanged?: number
+    manual_overwritten?: number; rows?: DictChangeRow[]; rule?: string }[]
 }
 
 /** показатели месяца по сотрудникам (светофор, эффективность): запись создаётся или обновляется */

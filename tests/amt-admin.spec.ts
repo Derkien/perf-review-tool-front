@@ -11,18 +11,24 @@ import type { ConfirmOptions } from '../src/composables/useAppConfirm'
 
 // Раздел «Должности АМТ» (change position-dictionaries, приказ 21.12): внешняя рамка
 // должностей (список → карточка с уровнями); «Расшифровка для руководителей» удалена
-// по приказу (FYI-история заказчика). Рыночные вилки кода — только чтение, вкладкой.
-// Мокается только API-слой и модалка подтверждения; действия проверяются
-// «клик → уходящий запрос с конкретными аргументами».
+// по приказу (FYI-история заказчика). Уровни и рыночные вилки правятся вручную
+// (change amt-manual-edit, заказчик 23.12: «должна быть возможность редактировать
+// вручную после импорта»). Мокается только API-слой и модалка подтверждения; действия
+// проверяются «клик → уходящий запрос с конкретными аргументами».
 const { ask, api, pushMock, replaceMock, backMock } = vi.hoisted(() => ({
   ask: vi.fn<(options: ConfirmOptions) => Promise<string | null>>(async () => ''),
   pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(),
   api: { codes: vi.fn(), patchCode: vi.fn(), bands: vi.fn(), positionsList: vi.fn(),
-    companyBands: vi.fn() },
+    companyBands: vi.fn(), qualifications: vi.fn(),
+    createLevel: vi.fn(), patchLevel: vi.fn(), removeLevel: vi.fn(),
+    createBand: vi.fn(), patchBand: vi.fn(), removeBand: vi.fn() },
 }))
 
 vi.mock('../src/api/endpoints', () => ({
-  amtApi: { codes: api.codes, patchCode: api.patchCode, bands: api.bands },
+  amtApi: { codes: api.codes, patchCode: api.patchCode, bands: api.bands,
+    qualifications: api.qualifications,
+    createLevel: api.createLevel, patchLevel: api.patchLevel, removeLevel: api.removeLevel,
+    createBand: api.createBand, patchBand: api.patchBand, removeBand: api.removeBand },
   positionsApi: { list: api.positionsList, companyBands: api.companyBands },
 }))
 vi.mock('../src/composables/useAppConfirm', () => ({
@@ -55,7 +61,7 @@ const CODES: AmtCodeOut[] = [
   { id: 8, code: '81.001', activity: 'Системный анализ', description: '', description_short: '',
     positions: 0, levels: [] },
 ]
-// рыночные вилки кода — импорт «Вилки АМТ», только чтение
+// рыночные вилки кода — импорт «Вилки АМТ» или вручную (change amt-manual-edit)
 const MARKET_BANDS: AmtBandOut[] = [
   { id: 31, amt_code: '79.315', amt_grade: 'с3', qualification: 'Инженер-разработчик',
     min_rub: 150000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25, effective_from: '2026-09-07' },
@@ -131,6 +137,16 @@ beforeEach(() => {
   api.bands.mockResolvedValue(MARKET_BANDS)
   api.positionsList.mockResolvedValue(POSITIONS)
   api.companyBands.mockResolvedValue(COMPANY_BANDS)
+  api.qualifications.mockResolvedValue(['Инженер-разработчик', 'Руководитель группы'])
+  api.createLevel.mockResolvedValue({ id: 73, amt_code: '79.315', level_code: 'с4',
+    level_title: 'Ведущий', description: '' })
+  api.patchLevel.mockResolvedValue({ ...CODES[0]!.levels[0]!, level_title: 'Старший профессионал' })
+  api.removeLevel.mockResolvedValue(undefined)
+  api.createBand.mockResolvedValue({ id: 33, amt_code: '79.315', amt_grade: 'с4',
+    qualification: 'Новая квалификация', min_rub: 300000, avg_rub: 350000, max_rub: 400000,
+    bonus_pct: 25, effective_from: '2026-12-23' })
+  api.patchBand.mockResolvedValue({ ...MARKET_BANDS[0]!, min_rub: 120000 })
+  api.removeBand.mockResolvedValue(undefined)
   // замена адреса (вкладка в query) — как настоящий роутер меняет адрес страницы
   replaceMock.mockImplementation(({ query }: { query: Record<string, string> }) => { route.query = query })
   signIn(['ROLE_V_EMPLOYEE_ANY'])
@@ -226,7 +242,7 @@ describe('«Должности АМТ» — список', () => {
 })
 
 describe('«Должности АМТ» — карточка кода', () => {
-  it('уровни без расшифровок: колонки «Уровень · Название · Описание», действий «Расшифровка» нет',
+  it('уровни без расшифровок: колонки «Уровень · Название · Описание · Действия», действия «Расшифровка» нет',
     async () => {
       signIn(['ROLE_C_IMPORT'])
       route.path = '/admin/amt/7'
@@ -244,13 +260,21 @@ describe('«Должности АМТ» — карточка кода', () => {
       expect(levels).toContain('Профессионал')
       expect(levels).toContain('Ведёт разработку ядра')
       expect(levels).toContain('р2')
-      // расшифровки удалены по приказу 21.12 (В.6): ни действия «Расшифровка»,
-      // ни «Добавить расшифровку», ни колонки «Тип», ни диалога глоссария
-      expect(w.find('[data-testid^="amt-level-edit-"]').exists()).toBe(false)
-      expect(w.find('[data-testid^="amt-level-add-"]').exists()).toBe(false)
+      // пояснение вкладки: уровни правятся здесь, следующий импорт назовёт ручные правки
+      // (заказчик 23.12: «написано, что только через импорт») — ссылкой на тип импорта
+      const note = w.find('[data-testid="amt-levels-note"]')
+      expect(note.text()).toContain('следующий импорт покажет')
+      expect(note.find('[data-testid="amt-levels-import-link"]').attributes('data-to')).toBe('/imports/amt')
+      // расшифровки удалены по приказу 21.12 (В.6): ни действия «Расшифровка», ни колонки
+      // «Тип»; уровни правятся вручную (change amt-manual-edit) — «Изменить» / «Удалить»
+      // в колонке «Действия» (Т4), окно закрыто
+      expect(w.find('[data-testid="amt-levels"]').text()).not.toContain('Расшифровка')
+      expect(button(w, 'amt-level-edit-71').exists()).toBe(true)
+      expect(button(w, 'amt-level-remove-71').exists()).toBe(true)
+      expect(button(w, 'amt-level-add').exists()).toBe(true)
       expect(w.find('[data-testid="amt-level-dialog"]').exists()).toBe(false)
       const heads = w.findAll('[data-testid="amt-levels"] thead th').map((th) => th.text().trim())
-      expect(heads).toEqual(['Уровень', 'Название', 'Описание'])
+      expect(heads).toEqual(['Уровень', 'Название', 'Описание', 'Действия'])
     })
 
   it('поиск уровней — по коду уровня, названию и описанию (Т2)', async () => {
@@ -309,6 +333,24 @@ describe('«Должности АМТ» — карточка кода', () => {
       await nextTick()
       expect(replaceMock).toHaveBeenLastCalledWith({ query: {} })
     })
+
+  it('открытая карточка: ссылка с ?tab=market переключает вкладку (адрес ведёт вкладку)', async () => {
+    // ссылка гида открытой карточкой меняет только query — компонент не перемонтируется;
+    // без слежки за адресом вкладка оставалась «Уровни должности» (проход по гайду 23.12)
+    signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
+    route.path = '/admin/amt/7'
+    const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+    await settle()
+    expect(w.find('[data-testid="amt-levels"]').isVisible()).toBe(true)
+    route.query = { tab: 'market' } // пришли по ссылке, карточка уже открыта
+    await nextTick()
+    expect(w.find('[data-testid="amt-market-bands"]').isVisible()).toBe(true)
+    expect(w.find('[data-testid="amt-levels"]').isVisible()).toBe(false)
+    route.query = {} // и обратно — адрес без tab
+    await nextTick()
+    expect(w.find('[data-testid="amt-levels"]').isVisible()).toBe(true)
+    expect(w.find('[data-testid="amt-market-bands"]').isVisible()).toBe(false)
+  })
 
   it('вкладка «Рыночные вилки»: фильтр уровня и поиск по квалификации (Т2)', async () => {
     signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
@@ -403,6 +445,141 @@ describe('«Должности АМТ» — карточка кода', () => {
     })
   })
 
+  // --- ручная правка уровней и рыночных вилок (change amt-manual-edit): клик → запрос с id ---
+
+  /** поле числа: InputNumber держит значение в модели — подаём как выбор пользователя */
+  function setNumber(w: ReturnType<typeof mount>, testid: string, value: number | null) {
+    comp(w, testid).vm.$emit('update:modelValue', value)
+  }
+  function setSelect(w: ReturnType<typeof mount>, testid: string, value: unknown) {
+    comp(w, testid).vm.$emit('update:modelValue', value)
+  }
+
+  it('«Добавить уровень» → окно → createLevel с кодом должности; без кода уровня запрос не уходит',
+    async () => {
+      signIn(['ROLE_C_IMPORT'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      await button(w, 'amt-level-add').trigger('click')
+      await settle()
+      expect(w.find('[data-testid="amt-level-dialog"]').exists()).toBe(true)
+      // код уровня обязателен (та же проверка, что на сервере — Ф1): ошибка у поля, запроса нет
+      await w.find('input[data-testid="amt-level-title-input"]').setValue('Ведущий')
+      await button(w, 'amt-level-submit').trigger('click')
+      await settle()
+      expect(api.createLevel).not.toHaveBeenCalled()
+      expect(w.find('[data-testid="amt-level-errors"]').text()).toContain('Ошибок: 1')
+      await w.find('input[data-testid="amt-level-code-input"]').setValue(' с4 ')
+      await button(w, 'amt-level-submit').trigger('click')
+      await settle()
+      expect(api.createLevel).toHaveBeenCalledTimes(1)
+      expect(api.createLevel).toHaveBeenCalledWith({
+        amt_code: '79.315', level_code: 'с4', level_title: 'Ведущий', description: '',
+      })
+      expect(api.codes).toHaveBeenCalledTimes(2) // уровни карточки перечитаны
+    })
+
+  it('«Изменить» уровень → patchLevel(71, название и описание); код уровня не редактируется',
+    async () => {
+      signIn(['ROLE_C_IMPORT'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      await button(w, 'amt-level-edit-71').trigger('click')
+      await settle()
+      const codeInput = w.find('input[data-testid="amt-level-code-input"]')
+      expect((codeInput.element as HTMLInputElement).value).toBe('с3')
+      expect(codeInput.attributes('disabled')).toBeDefined()
+      await w.find('input[data-testid="amt-level-title-input"]').setValue('Старший профессионал')
+      await button(w, 'amt-level-submit').trigger('click')
+      await settle()
+      expect(api.patchLevel).toHaveBeenCalledTimes(1)
+      expect(api.patchLevel).toHaveBeenCalledWith(71, {
+        level_title: 'Старший профессионал', description: 'Ведёт разработку ядра',
+      })
+    })
+
+  it('«Удалить» уровень — модалка называет «Что»; подтверждение → removeLevel(71), отмена — запроса нет',
+    async () => {
+      signIn(['ROLE_C_IMPORT'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      ask.mockResolvedValueOnce(null) // первая модалка — отмена
+      await button(w, 'amt-level-remove-71').trigger('click')
+      await settle()
+      expect(ask.mock.calls[0]![0].message).toContain('79.315 · с3 — Профессионал')
+      expect(api.removeLevel).not.toHaveBeenCalled()
+      await button(w, 'amt-level-remove-71').trigger('click')
+      await settle()
+      expect(api.removeLevel).toHaveBeenCalledWith(71)
+      expect(api.codes).toHaveBeenCalledTimes(2)
+    })
+
+  it('«Добавить вилку» → createBand(код, уровень, квалификация, суммы); вилка не растёт — запрос не уходит',
+    async () => {
+      signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      await button(w, 'amt-tab-market').trigger('click')
+      await nextTick()
+      await button(w, 'amt-market-add').trigger('click')
+      await settle()
+      expect(w.find('[data-testid="market-band-dialog"]').exists()).toBe(true)
+      expect(api.qualifications).toHaveBeenCalledTimes(1) // известные значения — подсказка ввода
+      await setSelect(w, 'market-band-grade-select', 'с3')
+      await setSelect(w, 'market-band-qualification-select', 'Новая квалификация') // новое значение
+      setNumber(w, 'market-band-min-input', 300000)
+      setNumber(w, 'market-band-avg-input', 200000) // Min > Avg
+      setNumber(w, 'market-band-max-input', 400000)
+      setNumber(w, 'market-band-bonus-input', 25)
+      await nextTick()
+      await button(w, 'market-band-submit').trigger('click')
+      await settle()
+      expect(api.createBand).not.toHaveBeenCalled()
+      expect(w.find('#market-band-err-min_rub').text()).toContain('Min ≤ Avg ≤ Max')
+      setNumber(w, 'market-band-avg-input', 350000)
+      await nextTick()
+      await button(w, 'market-band-submit').trigger('click')
+      await settle()
+      expect(api.createBand).toHaveBeenCalledWith({
+        amt_code: '79.315', amt_grade: 'с3', qualification: 'Новая квалификация',
+        min_rub: 300000, avg_rub: 350000, max_rub: 400000, bonus_pct: 25, effective_from: null,
+      })
+      expect(api.bands).toHaveBeenCalledTimes(2) // вкладка перечитана
+    })
+
+  it('«Изменить» вилку → patchBand(31, суммы и премия) — ключ и дата не уходят; «Удалить» → removeBand(32)',
+    async () => {
+      signIn(['ROLE_C_IMPORT', 'ROLE_V_AMT_BANDS'])
+      route.path = '/admin/amt/7'
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      await button(w, 'amt-tab-market').trigger('click')
+      await nextTick()
+      await button(w, 'amt-market-edit-31').trigger('click')
+      await settle()
+      expect(comp(w, 'market-band-grade-select').props('disabled')).toBe(true)
+      expect(comp(w, 'market-band-qualification-select').props('disabled')).toBe(true)
+      expect(comp(w, 'market-band-min-input').props('modelValue')).toBe(150000)
+      expect(w.find('[data-testid="market-band-from-input"]').exists()).toBe(false) // дата не правится
+      setNumber(w, 'market-band-min-input', 120000)
+      await nextTick()
+      await button(w, 'market-band-submit').trigger('click')
+      await settle()
+      expect(api.patchBand).toHaveBeenCalledTimes(1)
+      expect(api.patchBand).toHaveBeenCalledWith(31, {
+        min_rub: 120000, avg_rub: 200000, max_rub: 260000, bonus_pct: 25,
+      })
+      // удаление — модалка с «Что», подтверждение → запрос с id вилки
+      await button(w, 'amt-market-remove-32').trigger('click')
+      await settle()
+      expect(ask.mock.calls[0]![0].message).toContain('79.315 · р2 · Руководитель группы')
+      expect(api.removeBand).toHaveBeenCalledWith(32)
+    })
+
   it('должность не найдена — понятное пустое состояние', async () => {
     const w = mount(AmtTab, { props: { codeId: 99 }, ...MOUNT })
     await settle()
@@ -412,11 +589,22 @@ describe('«Должности АМТ» — карточка кода', () => {
     expect(button(w, 'amt-back').exists()).toBe(false)
   })
 
-  it('без права импорта — правок нет: ни описания, ни уровней', async () => {
-    const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
-    await settle()
-    expect(button(w, 'amt-card-edit').exists()).toBe(false)
-    // уровни и описания — на месте (чтение без права записи)
-    expect(w.find('[data-testid="amt-levels"]').text()).toContain('Профессионал')
-  })
+  it('без права импорта — правок нет: ни описания, ни уровней, ни вилок (право раньше кнопки, Ф2)',
+    async () => {
+      signIn(['ROLE_V_AMT_BANDS']) // вилки читаются, править нельзя
+      const w = mount(AmtTab, { props: { codeId: 7 }, ...MOUNT })
+      await settle()
+      expect(button(w, 'amt-card-edit').exists()).toBe(false)
+      // уровни — на месте (чтение без права записи); кнопки и колонки действий нет
+      const levels = w.find('[data-testid="amt-levels"]')
+      expect(levels.text()).toContain('Профессионал')
+      expect(button(w, 'amt-level-add').exists()).toBe(false)
+      expect(w.find('[data-testid^="amt-level-edit-"]').exists()).toBe(false)
+      expect(levels.text()).not.toContain('Действия')
+      await button(w, 'amt-tab-market').trigger('click')
+      await nextTick()
+      expect(w.find('[data-testid="amt-market-bands"]').text()).toContain('Инженер-разработчик')
+      expect(button(w, 'amt-market-add').exists()).toBe(false)
+      expect(w.find('[data-testid^="amt-market-edit-"]').exists()).toBe(false)
+    })
 })

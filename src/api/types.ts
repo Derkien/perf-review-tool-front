@@ -4357,16 +4357,46 @@ export interface paths {
         /**
          * Amt Bands
          * @description Рыночные вилки АМТ (чтение) — зарплатные данные: только по деньгам-правам.
-         *     Создание и правка — импортом «Вилки АМТ» (amt-bands); наша вилка и маппинг —
-         *     /staff/company-bands.
+         *     Создание и правка — импортом «Вилки АМТ» (amt-bands) или вручную (маршруты
+         *     ниже); наша вилка и маппинг — /staff/company-bands.
          */
         get: operations["amt_bands_api_v1_staff_amt_bands_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Amt Band
+         * @description Рыночная вилка АМТ вручную: ключ (код, уровень, квалификация) задаётся при
+         *     создании; без даты действия — действует с сегодня.
+         */
+        post: operations["create_amt_band_api_v1_staff_amt_bands_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/staff/amt/bands/{band_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Amt Band
+         * @description Удаление рыночной вилки; вилка, на которую опираются наши ставки, — «в работе».
+         */
+        delete: operations["delete_amt_band_api_v1_staff_amt_bands__band_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Amt Band
+         * @description Правка сумм и премии рыночной вилки; ключ и дата действия не меняются.
+         *     Проверяется состояние ПОСЛЕ правки — теми же правилами, что создание.
+         */
+        patch: operations["patch_amt_band_api_v1_staff_amt_bands__band_id__patch"];
         trace?: never;
     };
     "/staff/amt/codes": {
@@ -4425,6 +4455,51 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/staff/amt/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Amt Level
+         * @description Новый уровень должности АМТ вручную: код уровня — ключ, название и описание.
+         */
+        post: operations["create_amt_level_api_v1_staff_amt_levels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/amt/levels/{level_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Amt Level
+         * @description Удаление уровня должности АМТ; уровень, на который опираются рыночные вилки
+         *     или наши ставки, — «в работе» (ссылки строковые, удалять нельзя).
+         */
+        delete: operations["delete_amt_level_api_v1_staff_amt_levels__level_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Patch Amt Level
+         * @description Правка названия и описания уровня; код уровня — ключ, не меняется.
+         */
+        patch: operations["patch_amt_level_api_v1_staff_amt_levels__level_id__patch"];
         trace?: never;
     };
     "/staff/amt/qualifications": {
@@ -4778,6 +4853,29 @@ export interface components {
             type: string;
         };
         /**
+         * AmtBandIn
+         * @description Рыночная вилка АМТ вручную: ключ (код, уровень, квалификация) — при создании;
+         *     уровень — уровень этой должности АМТ, числа проверяет сервер (router._market_band_errors).
+         */
+        AmtBandIn: {
+            /** Amt Code */
+            amt_code: string;
+            /** Amt Grade */
+            amt_grade: string;
+            /** Avg Rub */
+            avg_rub: number;
+            /** Bonus Pct */
+            bonus_pct?: number | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Max Rub */
+            max_rub: number;
+            /** Min Rub */
+            min_rub: number;
+            /** Qualification */
+            qualification: string;
+        };
+        /**
          * AmtBandOut
          * @description Рыночная вилка АМТ (приказ 21.12): только сторона АМТ — код, уровень,
          *     квалификация; наши вилки — CompanyBandOut через /staff/company-bands.
@@ -4804,6 +4902,20 @@ export interface components {
             min_rub: number;
             /** Qualification */
             qualification: string;
+        };
+        /**
+         * AmtBandPatch
+         * @description Правка рыночной вилки: суммы и премия; ключ и дата действия не меняются.
+         */
+        AmtBandPatch: {
+            /** Avg Rub */
+            avg_rub?: number | null;
+            /** Bonus Pct */
+            bonus_pct?: number | null;
+            /** Max Rub */
+            max_rub?: number | null;
+            /** Min Rub */
+            min_rub?: number | null;
         };
         /**
          * AmtCodeLevelOut
@@ -4866,6 +4978,34 @@ export interface components {
             grade_gri_simple: string;
             /** Id */
             id: number;
+        };
+        /**
+         * AmtLevelIn
+         * @description Уровень должности АМТ вручную (change amt-manual-edit): код уровня задаётся
+         *     при создании и дальше не меняется — на него ссылаются вилки и наши ставки.
+         */
+        AmtLevelIn: {
+            /** Amt Code */
+            amt_code: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Level Code */
+            level_code: string;
+            /**
+             * Level Title
+             * @default
+             */
+            level_title: string;
+        };
+        /** AmtLevelPatch */
+        AmtLevelPatch: {
+            /** Description */
+            description?: string | null;
+            /** Level Title */
+            level_title?: string | null;
         };
         /** AnnulIn */
         AnnulIn: {
@@ -14837,6 +14977,105 @@ export interface operations {
             };
         };
     };
+    create_amt_band_api_v1_staff_amt_bands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmtBandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmtBandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_amt_band_api_v1_staff_amt_bands__band_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                band_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_amt_band_api_v1_staff_amt_bands__band_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                band_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmtBandPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmtBandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     amt_codes_api_v1_staff_amt_codes_get: {
         parameters: {
             query?: never;
@@ -14908,6 +15147,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AmtGradeMappingOut"][];
+                };
+            };
+        };
+    };
+    create_amt_level_api_v1_staff_amt_levels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmtLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmtCodeLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_amt_level_api_v1_staff_amt_levels__level_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_amt_level_api_v1_staff_amt_levels__level_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmtLevelPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmtCodeLevelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

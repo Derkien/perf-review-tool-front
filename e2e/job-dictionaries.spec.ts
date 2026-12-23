@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { APIRequestContext, Download } from '@playwright/test'
 import { adminAuth, login, USERS, type Auth } from './helpers'
+import { ImportsPage } from './pages/ImportsPage'
 import { JobDictionariesPage } from './pages/JobDictionariesPage'
 import { LayoutPage } from './pages/LayoutPage'
 import { StaffListPage } from './pages/StaffListPage'
@@ -29,7 +30,8 @@ type Band = { id: number; position_id: number; position: string; grade: string; 
   vs_market: string | null }
 /** рыночная вилка АМТ — только сторона АМТ */
 type MarketBand = { id: number; amt_code: string; amt_grade: string; qualification: string
-  min_rub: number; avg_rub: number; max_rub: number; bonus_pct: number | null }
+  min_rub: number; avg_rub: number; max_rub: number; bonus_pct: number | null
+  effective_from?: string }
 type Level = { id: number; level_code: string; level_title: string }
 type Code = { id: number; code: string; activity: string; description_short: string; levels: Level[] }
 type DictItem = { id: number; value: string; title: string }
@@ -324,11 +326,28 @@ test.describe('Справочники должностей', () => {
       await expect(page.getByTestId('amt-card-title')).toContainText(code.code)
       const levelTable = dicts.amtCard.getByTestId('amt-levels')
       for (const l of code.levels) await expect(levelTable).toContainText(l.level_title)
-      // расшифровки удалены по приказу 21.12 (В.6): никаких действий уровня нет
-      await expect(levelTable.locator('[data-testid^="amt-level-edit-"]')).toHaveCount(0)
-      await expect(levelTable.locator('[data-testid^="amt-level-add-"]')).toHaveCount(0)
+      // уровни правятся вручную (change amt-manual-edit, заказчик 23.12: «должна быть
+      // возможность редактировать вручную после импорта»): у каждой строки «Изменить» и
+      // «Удалить» (Т4 — значками в колонке «Действия»), над таблицей — «Добавить уровень»;
+      // расшифровок нет (В.6)
+      await expect(levelTable.locator('[data-testid^="amt-level-edit-"]')).toHaveCount(code.levels.length)
+      await expect(levelTable.locator('[data-testid^="amt-level-remove-"]')).toHaveCount(code.levels.length)
+      await expect(dicts.amtCard.getByTestId('amt-level-add')).toBeVisible()
+      // пояснение: уровни правятся здесь, следующий импорт назовёт ручные правки
+      await expect(page.getByTestId('amt-levels-note')).toContainText('следующий импорт покажет')
+      await expect(page.getByTestId('amt-levels-import-link')).toHaveAttribute('href', /#\/imports\/amt$/)
+      await expect(levelTable).not.toContainText('Расшифровка')
 
-      // рыночные вилки — вкладкой (Т1): вилки кода из импорта «Вилки АМТ», только чтение
+      // ссылка гида открытой карточкой меняет только ?tab= (компонент не перемонтируется) —
+      // вкладку переключает адрес (проход по гайду 23.12: шаг с ?tab=market оставался на «Уровнях»)
+      await page.goto(`#/admin/amt/${code.id}?tab=market`)
+      await expect(dicts.marketTable()).toBeVisible()
+      await expect(levelTable).toBeHidden()
+      await page.goto(`#/admin/amt/${code.id}`)
+      await expect(levelTable).toBeVisible()
+      await expect(dicts.marketTable()).toBeHidden()
+
+      // рыночные вилки — вкладкой (Т1): вилки кода из импорта «Вилки АМТ» или вручную
       const codeBands = bandsOf(code)
       await dicts.openMarketTab()
       const marketTable = dicts.marketTable()
@@ -339,9 +358,14 @@ test.describe('Справочники должностей', () => {
       await expect(marketTable).toContainText('Квалификация')
       await expect(marketTable).toContainText('Премия %')
       await expect(marketTable.locator('[data-testid^="amt-market-range-"]')).toHaveCount(codeBands.length)
+      // вилки правятся вручную (change amt-manual-edit): действия у каждой строки, «Добавить»
+      await expect(marketTable.locator('[data-testid^="amt-market-edit-"]')).toHaveCount(codeBands.length)
+      await expect(marketTable.locator('[data-testid^="amt-market-remove-"]')).toHaveCount(codeBands.length)
+      await expect(dicts.amtCard.getByTestId('amt-market-add')).toBeVisible()
       // пояснение «Вилки загружаются импортом» — ссылкой на направление импорта
       await expect(page.getByTestId('amt-market-import-link'))
         .toHaveAttribute('href', /#\/imports\/amt-bands$/)
+      await expect(page.getByTestId('amt-market-note')).toContainText('следующий импорт покажет')
       await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt-market.png` })
 
       // «Должности со ставками этого кода» — по зарплатному праву; сумм вилки нет
@@ -369,6 +393,177 @@ test.describe('Справочники должностей', () => {
       await expect(page).toHaveURL(/\/admin\/amt$/)
       await expect(dicts.amt).toBeVisible()
       await expect(links.first()).toBeVisible()
+    })
+
+  test('крошка-родитель после смены адреса браузером (диплинк открытой вкладкой, крошку до этого не трогали) ведёт к списку, а не назад в карточку',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+      const code = codes[0]!
+      await login(page, USERS.admin)
+      const dicts = new JobDictionariesPage(page)
+      const layout = new LayoutPage(page)
+      await dicts.openAmt()
+      await dicts.openCode(code.id)
+      // адрес сменил браузер (ссылка гида открытой вкладкой): под новой записью истории —
+      // карточка, а «откуда» в ней росчерком роутера — список; крошку ещё не нажимали —
+      // слежка за чужими записями подключена при создании роутера (useBack)
+      await page.goto(`#/admin/amt/${code.id}?tab=market`)
+      await expect(dicts.marketTable()).toBeVisible()
+      await layout.goBackToParent()
+      await expect(page).toHaveURL(/\/admin\/amt$/)
+      await expect(dicts.amt).toBeVisible()
+    })
+
+  /** загрузить файл в мастер импорта типа на странице типа: черновик открывается (id пакета) */
+  async function uploadToImport(page: Page, type: 'amt' | 'amt-bands', name: string, buffer: Buffer): Promise<number> {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST'
+        && r.url().includes(`/imports/${type}/preview`)),
+      page.locator('[data-testid="import-upload"] input[type="file"]')
+        .setInputFiles({ name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer }),
+    ])
+    expect(response.status(), `preview ${type}: ${await response.text()}`).toBe(200)
+    const { batch_id } = (await response.json()) as { batch_id: number }
+    await expect(page).toHaveURL(new RegExp(`/imports/${type}/${batch_id}$`))
+    return batch_id
+  }
+
+  /** «Шаблон с данными» типа импорта — снимок того, что уже в системе (байты xlsx) */
+  async function systemSnapshot(request: APIRequestContext, auth: Auth, type: 'amt' | 'amt-bands'): Promise<Buffer> {
+    const resp = await request.get(`/api/v1/imports/${type}/template?filled=1`, { headers: auth })
+    expect(resp.status(), `шаблон с данными ${type}`).toBe(200)
+    return resp.body()
+  }
+
+  // --- ручная правка → прежний файл → обзор импорта называет ручную правку (change
+  //     amt-manual-edit, заказчик 23.12: «при следующем импорте должно быть показано диф,
+  //     на что это повлияет в случае импорта»). Файл — «Шаблон с данными», снятый ДО правки:
+  //     это прежнее состояние системы, тот же файл, что его сеял ---
+
+  test('ручная правка уровня → прежний файл: обзор «обновится · заменится файлом» → применение возвращает файл',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const snapshot = await systemSnapshot(request, auth, 'amt')
+      const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+      const code = codes.find((c) => c.levels.some((l) => l.level_title))!
+      const level = code.levels.find((l) => l.level_title)!
+      const key = `${code.code}/${level.level_code}`
+      const MANUAL = `Правлено руками ${Date.now()}`
+
+      await login(page, USERS.admin)
+      const dicts = new JobDictionariesPage(page)
+      const imports = new ImportsPage(page)
+      try {
+        await dicts.openAmt()
+        await dicts.searchAmt(code.code)
+        await dicts.openCode(code.id)
+        // правка вручную: карандаш строки → окно уровня → название → «Сохранить»
+        await dicts.levelsTable().getByTestId(`amt-level-edit-${level.id}`).click()
+        await dicts.levelDialog.waitFor()
+        // код уровня — ключ: поле закрыто (на него ссылаются вилки и наши ставки)
+        await expect(dicts.levelDialog.getByTestId('amt-level-code-input')).toBeDisabled()
+        await dicts.levelDialog.getByTestId('amt-level-title-input').fill(MANUAL)
+        await dicts.levelDialog.getByTestId('amt-level-submit').click()
+        await expect(dicts.levelDialog).toBeHidden()
+        await expect(dicts.levelsTable()).toContainText(MANUAL)
+
+        // прежний файл — через мастер импорта: ступень «Что изменится» называет правку
+        await imports.open('amt')
+        await uploadToImport(page, 'amt', 'amt-snapshot.xlsx', snapshot)
+        await imports.toReview()
+        const table = page.getByTestId('dict-changes-table')
+        // менялась одна запись — и обновится одна: остальные «не изменится»
+        await expect(page.getByTestId('dict-changes-summary')).toContainText('обновится: 1')
+        await expect(page.getByTestId(`dict-changes-action-${key}`)).toHaveText('обновится')
+        await expect(table).toContainText(`Название: ${MANUAL} → ${level.level_title}`)
+        // ручная правка помечена; запись — ссылка в карточку должности АМТ (Н5)
+        await expect(page.getByTestId(`dict-changes-manual-${key}`)).toHaveText('заменится файлом')
+        await expect(page.getByTestId(`dict-changes-link-${key}`))
+          .toHaveAttribute('href', new RegExp(`#/admin/amt/${code.id}$`))
+        await expect(page.getByTestId('dict-changes-summary')).toContainText('ручные правки в ')
+        await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt-manual-diff.png` })
+
+        // применение заменяет ручное значение файлом — в системе и в карточке
+        const applied = await imports.apply()
+        expect((await applied.response())?.status(), 'применение пакета').toBe(200)
+        const after = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+        expect(after.find((c) => c.id === code.id)!.levels.find((l) => l.id === level.id)!.level_title)
+          .toBe(level.level_title)
+        await dicts.openAmt()
+        await dicts.searchAmt(code.code)
+        await dicts.openCode(code.id)
+        await expect(dicts.levelsTable()).toContainText(level.level_title)
+        await expect(dicts.levelsTable()).not.toContainText(MANUAL)
+      } finally {
+        // спек в любой компании не оставляет ручную правку (упавшее применение и т.п.)
+        const now = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+        if (now.find((c) => c.id === code.id)!.levels.find((l) => l.id === level.id)!.level_title === MANUAL) {
+          await request.patch(`/api/v1/staff/amt/levels/${level.id}`, { headers: auth, data: { level_title: level.level_title } })
+        }
+      }
+    })
+
+  test('ручная сумма рыночной вилки → прежний файл: обзор называет «Min: было → станет» с пометкой ручной правки',
+    async ({ page, request }) => {
+      const auth = await adminAuth(request)
+      const snapshot = await systemSnapshot(request, auth, 'amt-bands')
+      const bands = await get<MarketBand[]>(request, '/api/v1/staff/amt/bands', auth)
+      const band = bands.find((b) => b.min_rub > 1000) ?? bands[0]!
+      const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+      const code = codes.find((c) => c.code === band.amt_code)!
+      const key = `${band.amt_code}/${band.amt_grade}/${band.qualification}`
+      const MANUAL_MIN = band.min_rub > 1000 ? band.min_rub - 1000 : band.min_rub + 1000
+      const digits = (s: string) => s.replace(/\D/g, '')
+      let batchId: number | null = null
+
+      await login(page, USERS.admin)
+      const dicts = new JobDictionariesPage(page)
+      const imports = new ImportsPage(page)
+      try {
+        await dicts.openAmt()
+        await dicts.searchAmt(code.code)
+        await dicts.openCode(code.id)
+        await dicts.openMarketTab()
+        // правка вручную: карандаш строки → окно вилки → минимум → «Сохранить»
+        await dicts.marketTable().getByTestId(`amt-market-edit-${band.id}`).click()
+        await dicts.marketDialog.waitFor()
+        // ключ вилки (уровень, квалификация) закрыт: правятся суммы и премия
+        await expect(dicts.marketDialog.getByTestId('market-band-grade-select').getByRole('combobox'))
+          .toHaveAttribute('aria-disabled', 'true')
+        const minInput = dicts.marketDialog.getByTestId('market-band-min-input').locator('input')
+        await minInput.fill(String(MANUAL_MIN))
+        await minInput.press('Tab')
+        await expect(minInput).toHaveAttribute('aria-valuenow', String(MANUAL_MIN))
+        await dicts.marketDialog.getByTestId('market-band-submit').click()
+        await expect(dicts.marketDialog).toBeHidden()
+        const edited = (await get<MarketBand[]>(request, '/api/v1/staff/amt/bands', auth))
+          .find((b) => b.id === band.id)!
+        expect(edited.min_rub, 'сумма сохранена руками').toBe(MANUAL_MIN)
+        expect(edited.effective_from, 'дата «действует с» не правится').toBe(band.effective_from)
+
+        // прежний файл вилок — обзор называет ручной минимум; пакет НЕ применяется
+        // (применение подвинуло бы дату вилки — мир возвращаем правкой суммы)
+        await imports.open('amt-bands')
+        batchId = await uploadToImport(page, 'amt-bands', 'amt-bands-snapshot.xlsx', snapshot)
+        await imports.toReview()
+        const table = page.getByTestId('dict-changes-table')
+        // «Шаблон с данными» снят до правки: отличается только ручная вилка (23.12: шаблон писал
+        // премию процентами, разбор читал коэффициентом — «обновится» выходили все 56)
+        await expect(page.getByTestId('dict-changes-summary')).toContainText('обновится: 1')
+        await expect(page.getByTestId(`dict-changes-action-${key}`)).toHaveText('обновится')
+        const row = table.locator('tr', { has: page.getByTestId(`dict-changes-action-${key}`) })
+        await expect(row).toContainText('Min')
+        // «Min: ручное → из файла» — по цифрам (разделители разрядов у браузера свои)
+        expect(digits(await row.innerText()), 'Min: ручное → из файла')
+          .toContain(`${MANUAL_MIN}${band.min_rub}`)
+        await expect(page.getByTestId(`dict-changes-manual-${key}`)).toHaveText('заменится файлом')
+        await expect(page.getByTestId('dict-changes-summary')).toContainText('ручные правки в ')
+        await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/amt-bands-manual-diff.png` })
+      } finally {
+        if (batchId) await request.delete(`/api/v1/imports/${batchId}`, { headers: auth })
+        await request.patch(`/api/v1/staff/amt/bands/${band.id}`, { headers: auth, data: { min_rub: band.min_rub } })
+      }
     })
 
   test('окно ставки — в границах экрана при 390 и 1280; колонка «Должность» — не шире 45 % (П.5, П.8)',

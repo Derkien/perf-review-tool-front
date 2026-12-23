@@ -3,6 +3,7 @@ import { useAuth } from '../stores/auth'
 import { setUnauthorizedHandler } from '../api/client'
 import { ADMIN_ENTRY_PERMS } from '../layouts/adminMenu'
 import { homeForAuth } from '../layouts/breadcrumbs'
+import { watchForeignEntries } from '../composables/useBack'
 import { resolveDeepLink } from './deepLink'
 
 // реализация живёт в breadcrumbs.ts (первая крошка — на стартовую страницу пользователя)
@@ -104,6 +105,8 @@ const routes = [
 ]
 
 const router = createRouter({ history: createWebHashHistory(), routes })
+// чужая запись истории (адрес сменил браузер): возврат крошкой не врёт (useBack)
+watchForeignEntries(router)
 
 // протухший токен/сброс авторизации — клиент дропает localStorage, здесь чистится
 // pinia-стор и происходит переход; без хендлера пользователь оставался на странице

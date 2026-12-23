@@ -993,23 +993,93 @@ describe('Мастер импорта — обзор «Что изменится
     expect(api.apply).toHaveBeenCalledWith(5)
   })
 
-  it('справочник АМТ: части справочника «в файле / создастся / обновится» и новые должности', async () => {
-    const w = wizard(draftOf({ type: 'amt', step: 'review', changes: {
-      create: 5, update: 9, new_positions: ['Байер', 'Сенёр АМТ'],
-      groups: [
-        { title: 'Коды должностей АМТ', total: 3, create: 1, update: 2 },
-        { title: 'Грейды и соответствия', total: 14, rule: 'обновляются по файлу целиком (замена)' },
-        { title: 'Ставки', total: 109, create: 4, update: 7 },
-      ] } as unknown as ImportChangesPayload }))
-    await settle()
-    const table = el(w, 'dict-changes-table')
-    expect(table.text()).toContain('Коды должностей АМТ')
-    expect(table.text()).toContain('Ставки')
-    expect(table.text()).toContain('обновляются по файлу целиком')
-    expect(el(w, 'dict-new-positions').text()).toContain('Байер')
-    await w.find('[data-testid="dict-changes-q"]').setValue('Ставки')
-    expect(table.text()).not.toContain('Коды должностей АМТ')
-  })
+  it('справочник АМТ: построчный дифф — «было → станет», ручные правки с пометкой, плашки действий, фильтры',
+    async () => {
+      const w = wizard(draftOf({ type: 'amt', step: 'review', changes: {
+        create: 1, update: 2, unchanged: 1, manual_overwritten: 1, new_positions: [],
+        groups: [
+          { title: 'Коды должностей АМТ', total: 1, create: 0, update: 1, unchanged: 0,
+            manual_overwritten: 0,
+            rows: [{ key: '79.1', id: 5, label: '79.1 · Разработка', action: 'update', manual: false,
+              fields: [{ field: 'Направление', old: 'C++', new: 'C++ и Go' }] }] },
+          { title: 'Уровни должностей', total: 3, create: 1, update: 1, unchanged: 1, manual_overwritten: 1,
+            rows: [
+              { key: '79.315/с3', id: 7, label: '79.315 · с3 — Профессионал', action: 'update', manual: true,
+                fields: [{ field: 'Название', old: 'Правлено руками', new: 'Профессионал' }] },
+              { key: '79.1/р3', id: 5, label: '79.1 · р3 — Тимлид', action: 'create', manual: false,
+                fields: [{ field: 'Название', old: '', new: 'Тимлид' },
+                  { field: 'Описание', old: '', new: 'Ведёт команду' }] },
+              { key: '79.1/р1', id: 5, label: '79.1 · р1 — Джун', action: 'unchanged', manual: false,
+                fields: [] },
+            ] },
+          { title: 'Грейды и соответствия', total: 14, rule: 'обновляются по файлу целиком (замена)' },
+        ] } as unknown as ImportChangesPayload }))
+      await settle()
+      const table = el(w, 'dict-changes-table')
+      // сводка называет ручную правку к замене (заказчик 23.12: «должно быть показано диф»)
+      expect(el(w, 'dict-changes-summary').text()).toContain('ручные правки в 1 записи')
+      // по умолчанию открыта плашка «Изменить»: две строки, поля «было → станет», ручная — с пометкой
+      expect(table.text()).toContain('79.1 · Разработка')
+      expect(table.text()).toContain('Направление: C++ → C++ и Go')
+      expect(table.text()).toContain('Название: Правлено руками → Профессионал')
+      expect(el(w, 'dict-changes-manual-79.315/с3').text()).toBe('заменится файлом')
+      expect(table.text()).not.toContain('Тимлид') // «создастся» — другая плашка
+      // запись — ссылка в карточку должности АМТ (Н5)
+      expect(el(w, 'dict-changes-link-79.315/с3').attributes('data-to')).toBe('/admin/amt/7')
+      // плашки действий с числами (Т9)
+      expect(el(w, 'dict-changes-chip-update').text()).toContain('2')
+      await el(w, 'dict-changes-chip-create').trigger('click')
+      expect(table.text()).toContain('Тимлид')
+      expect(table.text()).toContain('Ведёт команду')
+      expect(el(w, 'dict-changes-link-79.1/р3').attributes('data-to')).toBe('/admin/amt/5')
+      await el(w, 'dict-changes-chip-unchanged').trigger('click')
+      expect(table.text()).toContain('совпадает с системой')
+      // часть справочника — фильтр выбором (Т2): только уровни
+      await el(w, 'dict-changes-chip-update').trigger('click')
+      el(w, 'dict-changes-part').findComponent(Select).vm.$emit('update:modelValue', 'Уровни должностей')
+      await settle()
+      expect(table.text()).not.toContain('79.1 · Разработка')
+      expect(table.text()).toContain('79.315 · с3 — Профессионал')
+      // признак ручной правки — фильтр выбором (Т2): строка без пометки скрыта
+      el(w, 'dict-changes-part').findComponent(Select).vm.$emit('update:modelValue', null)
+      el(w, 'dict-changes-manual').findComponent(Select).vm.$emit('update:modelValue', 'manual')
+      await settle()
+      expect(table.text()).toContain('79.315 · с3 — Профессионал')
+      expect(table.text()).not.toContain('79.1 · Разработка')
+      // поиск — по записи и по значениям полей
+      el(w, 'dict-changes-manual').findComponent(Select).vm.$emit('update:modelValue', null)
+      await w.find('[data-testid="dict-changes-q"]').setValue('C++ и Go')
+      await settle()
+      expect(table.text()).toContain('79.1 · Разработка')
+      expect(table.text()).not.toContain('79.315 · с3 — Профессионал')
+      // часть без строк — правилом применения под таблицей
+      expect(el(w, 'dict-changes-rule').text())
+        .toContain('Грейды и соответствия (14) — обновляются по файлу целиком')
+    })
+
+  it('справочник АМТ: файл без изменений — «применение ничего не изменит», пустые плашки выключены',
+    async () => {
+      const w = wizard(draftOf({ type: 'amt-bands', step: 'review', changes: {
+        create: 0, update: 0, unchanged: 2, manual_overwritten: 0, new_positions: [],
+        groups: [{ title: 'Рыночные вилки АМТ', total: 2, create: 0, update: 0, unchanged: 2,
+          manual_overwritten: 0,
+          rows: [
+            { key: '79.315/с3/Стандартная квалификация', id: 7,
+              label: '79.315 · с3 · Стандартная квалификация', action: 'unchanged', manual: false, fields: [] },
+            { key: '79.315/с4/Стандартная квалификация', id: 7,
+              label: '79.315 · с4 · Стандартная квалификация', action: 'unchanged', manual: false, fields: [] },
+          ] }] } as unknown as ImportChangesPayload }))
+      await settle()
+      const summary = el(w, 'dict-changes-summary').text()
+      expect(summary).toContain('применение ничего не изменит')
+      expect(summary).not.toContain('ручные правки в')
+      // действие без строк — плашка выключена; открыта первая непустая — «Не изменится»
+      expect(el(w, 'dict-changes-chip-create').attributes('disabled')).toBeDefined()
+      expect(el(w, 'dict-changes-table').text()).toContain('79.315 · с4 · Стандартная квалификация')
+      // у вилок одна часть справочника — фильтра части нет
+      expect(el(w, 'dict-changes-part').exists()).toBe(false)
+      expect(w.find('[data-testid="dict-changes-rule"]').exists()).toBe(false)
+    })
 
   it('светофор: записи месяца — создаётся/обновится, сотрудник ссылкой; поиск и фильтр действия', async () => {
     const w = wizard(draftOf({ type: 'traffic', month: '2026-07', step: 'review', changes: {

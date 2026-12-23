@@ -2138,7 +2138,11 @@ export const importsApi = {
 export type PositionOut = components['schemas']['PositionOut']
 export type AmtCodeOut = components['schemas']['AmtCodeOut']
 export type AmtCodeLevelOut = components['schemas']['AmtCodeLevelOut']
+export type AmtLevelIn = components['schemas']['AmtLevelIn']
+export type AmtLevelPatch = components['schemas']['AmtLevelPatch']
 export type AmtBandOut = components['schemas']['AmtBandOut']
+export type AmtBandIn = components['schemas']['AmtBandIn']
+export type AmtBandPatch = components['schemas']['AmtBandPatch']
 /** наша ставка: market — рыночная вилка АМТ по связи (null — маппинга нет); vs_market —
  *  equal | above | below | null; in_use — ставку получают сотрудники пары должность × грейд */
 export type CompanyBandOut = components['schemas']['CompanyBandOut']
@@ -2220,14 +2224,55 @@ export const amtApi = {
     if (error) raise(error, '/staff/amt/qualifications')
     return data as string[]
   },
-  /** рыночные вилки АМТ — только чтение (загружаются импортом «Вилки АМТ»); amtCode —
-   *  вилки кода (обратная ссылка из карточки должности АМТ) */
+  /** рыночные вилки АМТ: загружаются импортом «Вилки АМТ» или правятся вручную
+   *  (change amt-manual-edit); amtCode — вилки кода (карточка должности АМТ) */
   async bands(amtCode?: string): Promise<AmtBandOut[]> {
     const { data, error } = await client.GET('/staff/amt/bands', {
       params: { query: { ...(amtCode ? { amt_code: amtCode } : {}) } },
     })
     if (error) raise(error, '/staff/amt/bands')
     return data as AmtBandOut[]
+  },
+
+  // ---- уровни должности АМТ и рыночные вилки: ручная правка (change amt-manual-edit) ----
+  // ключи (код уровня; уровень и квалификация вилки) задаются при создании — на правке
+  // не меняются; занятая запись не удаляется (409 называет число ссылок)
+
+  async createLevel(body: AmtLevelIn): Promise<AmtCodeLevelOut> {
+    const { data, error } = await client.POST('/staff/amt/levels', { body })
+    if (error) raise(error, '/staff/amt/levels')
+    return data as AmtCodeLevelOut
+  },
+  async patchLevel(id: number, body: AmtLevelPatch): Promise<AmtCodeLevelOut> {
+    const { data, error } = await client.PATCH('/staff/amt/levels/{level_id}', {
+      params: { path: { level_id: id } }, body,
+    })
+    if (error) raise(error, '/staff/amt/levels/{level_id}')
+    return data as AmtCodeLevelOut
+  },
+  async removeLevel(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/amt/levels/{level_id}', {
+      params: { path: { level_id: id } },
+    })
+    if (error) raise(error, '/staff/amt/levels/{level_id}')
+  },
+  async createBand(body: AmtBandIn): Promise<AmtBandOut> {
+    const { data, error } = await client.POST('/staff/amt/bands', { body })
+    if (error) raise(error, '/staff/amt/bands')
+    return data as AmtBandOut
+  },
+  async patchBand(id: number, body: AmtBandPatch): Promise<AmtBandOut> {
+    const { data, error } = await client.PATCH('/staff/amt/bands/{band_id}', {
+      params: { path: { band_id: id } }, body,
+    })
+    if (error) raise(error, '/staff/amt/bands/{band_id}')
+    return data as AmtBandOut
+  },
+  async removeBand(id: number): Promise<void> {
+    const { error } = await client.DELETE('/staff/amt/bands/{band_id}', {
+      params: { path: { band_id: id } },
+    })
+    if (error) raise(error, '/staff/amt/bands/{band_id}')
   },
 }
 

@@ -160,7 +160,8 @@
 
           <!-- 3. Что изменится: у каждого типа импорта — своя модель изменений от сервера
              (Н.2): схема компетенций — пары «создастся / изменится / не изменится» со
-             ссылками на активные версии; справочник АМТ — части справочника с числами;
+             ссылками на активные версии; справочник АМТ и вилки АМТ — построчный
+             дифф с пометкой ручных правок (DictChangesTable);
              светофор и эффективность — записи месяца по сотрудникам; история — загрузка
              в цикл. У кадровой матрицы — плитки-сводки по типам действий с числами,
              выбор плитки открывает одну таблицу этого типа (пагинация 20/50/100, поиск
@@ -223,34 +224,10 @@
             </AppTable>
           </template>
 
-          <!-- справочник АМТ: части справочника — создаётся или обновится каждая -->
-          <template v-else-if="dictChanges">
-            <AppTable :value="dictGroups" :rows="20" row-key="title" table-testid="dict-changes-table"
-                      empty-text="Частей справочника с таким поиском нет">
-              <template #filters>
-                <span class="f-search">
-                  <i class="pi pi-search" />
-                  <InputText v-model="dictQ" placeholder="Поиск: часть справочника" size="small" class="w100"
-                             data-testid="dict-changes-q" />
-                </span>
-              </template>
-              <Column field="title" header="Часть справочника" sortable style="min-width: 260px" />
-              <Column field="total" header="В файле" sortable style="width: 120px" />
-              <Column field="create" header="Создастся" sortable style="width: 130px" />
-              <Column field="update" header="Обновится" sortable style="width: 130px" />
-              <Column field="rule" header="Правило" style="min-width: 300px">
-                <template #body="{ data: g }">
-                  {{ g.rule || 'новые записи создаются, существующие обновляются по ключу' }}</template>
-              </Column>
-            </AppTable>
-            <p v-if="dictChanges.new_positions.length" class="muted small step-note"
-               data-testid="dict-new-positions">
-              Новые внутренние должности ({{ dictChanges.new_positions.length }}) создадутся в справочнике:
-              {{ dictChanges.new_positions.slice(0, 10).join(', ')
-              }}<template v-if="dictChanges.new_positions.length > 10"> и ещё
-                {{ dictChanges.new_positions.length - 10 }}</template>.
-            </p>
-          </template>
+          <!-- справочник должностей АМТ и вилки АМТ: построчный дифф (change amt-manual-edit) —
+               создастся / обновится с полями «было → станет» / не изменится, ручные правки
+               с пометкой; фильтры — в блоке таблицы компонента -->
+          <DictChangesTable v-else-if="dictChanges" :changes="dictChanges" />
 
           <!-- светофор и эффективность: записи месяца — создаётся или обновится -->
           <template v-else-if="snapshotChanges">
@@ -589,6 +566,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AppTable from './AppTable.vue'
+import DictChangesTable from './DictChangesTable.vue'
 import FileControls from './FileControls.vue'
 import FilterChips from './FilterChips.vue'
 import HrEventsBlock, { effectStatus } from './HrEventsBlock.vue'
@@ -787,8 +765,13 @@ const impactNote = computed<string>(() => {
         + 'сотрудник: места в режиме «Автоматика» обработаются сразу, места в режиме «На '
         + 'утверждении» — через «Решения по событиям».'
     case 'amt':
-      return 'Справочники должностей обновятся по файлу-источнику: должности АМТ с уровнями, грейды '
-        + '(ру/англ), внутренние должности и ставки с вилками и премией.'
+      return 'Должности АМТ с уровнями обновятся по файлу. В таблице — по каждой записи файла, что '
+        + 'создастся и что изменится; ручные правки, которые применение заменит значениями файла, '
+        + '— с пометкой. Записи, которых в файле нет, остаются. Грейды и соответствия — по файлу целиком.'
+    case 'amt-bands':
+      return 'Рыночные вилки АМТ обновятся по файлу. В таблице — по каждой вилке, что создастся и какие '
+        + 'суммы изменятся; ручные правки, которые применение заменит значениями файла, — с пометкой. '
+        + 'Вилки, которых в файле нет, остаются; наши ставки импорт не трогает.'
     case 'traffic':
       return `Светофор за ${d.month || 'месяц'}: оценка каждого сотрудника файла сохранится или обновится за месяц.`
     case 'efficiency':
@@ -814,8 +797,9 @@ const impactNote = computed<string>(() => {
 // --- 3а. Обзор схем компетенций (Н.2): пары файла — создать / изменить (с диффом) /
 //     не изменится; плитки-сводка как у кадровой матрицы; активная версия — ссылкой
 const schemaChanges = computed<SchemaChanges | null>(() => {
+  // у обзора справочника АМТ тоже есть верхний `unchanged`, но числом — признак схем: массив
   const c: ImportChangesPayload | null = props.draft.changes
-  return c && 'unchanged' in c ? c : null
+  return c && 'unchanged' in c && Array.isArray(c.unchanged) ? (c as SchemaChanges) : null
 })
 /** строка таблицы обзора схем — пара одного из трёх действий (колонки общие) */
 type SchemaRow = {
@@ -875,17 +859,10 @@ const filteredSchemaRows = computed(() => schemaRows.value
   .filter((r) => r.kind === schemaType.value
     && (!schemaKind.value || r.type_code === schemaKind.value)))
 
-// --- 3б. Обзор справочника АМТ: части справочника — создаётся или обновится ---
+// --- 3б. Обзор справочника АМТ и вилок АМТ: построчный дифф (DictChangesTable) ---
 const dictChanges = computed<DictionaryChanges | null>(() => {
   const c: ImportChangesPayload | null = props.draft.changes
   return c && 'groups' in c ? c : null
-})
-const dictQ = ref('')
-const dictGroups = computed(() => {
-  const q = dictQ.value.trim().toLowerCase()
-  return dictChanges.value
-    ? dictChanges.value.groups.filter((g) => !q || g.title.toLowerCase().includes(q))
-    : []
 })
 
 // --- 3в. Обзор светофора и эффективности: записи месяца по сотрудникам ---
