@@ -1601,6 +1601,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/calibration/ai/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ai Template
+         * @description Пустой шаблон ответов AI (К11): та же книга, что AI-пакет, на вымышленных
+         *     сотрудниках, с листом «Как заполнять»; персональных данных нет. Право — как у
+         *     экспорта и импорта пакета.
+         */
+        get: operations["ai_template_api_v1_calibration_ai_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calibration/drafts": {
         parameters: {
             query?: never;
@@ -10237,6 +10259,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_template_api_v1_calibration_ai_template_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

@@ -12,18 +12,20 @@
         <!-- право раньше списка (Ф2): без права калибровок ни кнопки создания, ни запроса -->
         <Button v-if="auth.can('ROLE_C_CALIBRATION')" icon="pi pi-plus" label="Создать сессию"
                 :loading="creating" data-testid="calibration-create" @click="createDraft" />
-        <!-- AI-пакет — как работал (П2), за своим правом -->
-        <template v-if="auth.can('ROLE_U_AI_PACK')">
-          <Button icon="pi pi-sparkles" text rounded severity="secondary" aria-label="AI-пакет"
-                  v-tooltip.top="'Выгрузить AI-пакет цикла в Excel'" :disabled="!cycleId"
-                  data-testid="calibration-ai-export" @click="exportAi" />
-          <FileUpload mode="basic" custom-upload choose-label="Импорт AI-ответов"
-                      data-testid="calibration-ai-import" @select="importAi">
-            <!-- родная подпись выбранного файла («No file chosen») не показывается —
-                 как в FileControls -->
-            <template #filelabel><span /></template>
-          </FileUpload>
-        </template>
+        <!-- импорт ответов AI — блок «скачать → заполнить → загрузить» (К11), как у всех
+             импортов: пустой шаблон с примерами, AI-пакет выбранного цикла («Шаблон с
+             данными»; без выбранного цикла кнопки нет — Ф8) и выбор файла. За правом
+             AI-пакета (Ф2): без права ни кнопок, ни запроса -->
+        <FileControls v-if="auth.can('ROLE_U_AI_PACK')"
+                      template="Шаблон ответов AI"
+                      template-tip="Пустой шаблон с примерами: лист «Как заполнять» — правила и допустимые значения. Данные цикла — «Шаблон с данными»: выберите цикл в фильтре"
+                      template-testid="calibration-ai-template"
+                      :filled-label="cycleId ? 'Шаблон с данными' : null"
+                      filled-tip="AI-пакет выбранного цикла: данные сотрудников и инструкция для модели. Отдайте файл модели, её ответы загрузите обратно"
+                      filled-testid="calibration-ai-export"
+                      upload-label="Импорт AI-ответов…" :accept="'.xlsx'"
+                      upload-testid="calibration-ai-import"
+                      @template="downloadAiTemplate" @filled="exportAi" @select="importAi" />
       </div>
     </div>
 
@@ -149,7 +151,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
-import FileUpload from 'primevue/fileupload'
+import FileControls from '../components/FileControls.vue'
 import FilterChips from '../components/FilterChips.vue'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
@@ -358,13 +360,20 @@ async function removeDraft(r: CalibListRow) {
   await load()
 }
 
+// --- импорт ответов AI: блок «скачать → заполнить → загрузить» (К11). Ошибку API
+//     тостит один канал — raise в endpoints; здесь только результат ---
+
+async function downloadAiTemplate() {
+  downloadBlob(await calibrationApi.aiTemplate(), 'ai-answers-template.xlsx')
+}
+
+/** «Шаблон с данными» — AI-пакет цикла из фильтра; кнопка есть только при выбранном цикле */
 async function exportAi() {
   if (!cycleId.value) return
   downloadBlob(await calibrationApi.aiExport(cycleId.value), `ai-pack-cycle${cycleId.value}.xlsx`)
 }
 
-async function importAi(ev: { files: File[] }) {
-  const file = ev.files[0]
+async function importAi(file: File) {
   const r = await calibrationApi.aiImport(file)
   const conflicts = (r.conflicts as unknown[])?.length || 0
   toast.add({ severity: conflicts ? 'warn' : 'success',

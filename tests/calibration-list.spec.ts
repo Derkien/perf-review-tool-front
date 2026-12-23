@@ -54,6 +54,7 @@ vi.mock('../src/api/endpoints', () => ({
       author_user_id: 1, confirmed_step: 'composition', launched_at: null,
       buckets: [], excluded: [], sessions: [] })),
     deleteDraft: vi.fn(async () => ({ ok: true })),
+    aiTemplate: vi.fn(async () => new Blob(['t'])),
     aiExport: vi.fn(async () => new Blob(['x'])),
     aiImport: vi.fn(async () => ({ imported: 1, conflicts: [] })),
   },
@@ -343,5 +344,63 @@ describe('CalibrationListView: одна таблица черновиков и �
     expect(w.find('[data-testid="calibration-delete-3"]').exists()).toBe(false)
     // сессию открыть можно — просмотр не требует права калибровок
     expect(w.find('[data-testid="calibration-open-5"]').exists()).toBe(true)
+  })
+})
+
+describe('CalibrationListView: импорт ответов AI — блок «скачать → заполнить → загрузить» (К11)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('рядом с выбором файла — подписанная кнопка шаблона; клик скачивает пустой шаблон, пакет не выгружается', async () => {
+    const w = mountPage()
+    await settle()
+    const origCreate = URL.createObjectURL
+    URL.createObjectURL = () => 'blob:test'
+    try {
+      expect(w.find('[data-testid="calibration-ai-template"]').text()).toBe('Шаблон ответов AI')
+      // без выбранного цикла «Шаблона с данными» нет (Ф8): неприменимое не показывается
+      expect(w.find('[data-testid="calibration-ai-export"]').exists()).toBe(false)
+      await w.find('[data-testid="calibration-ai-template"]').trigger('click')
+      await settle()
+      expect(calibrationApi.aiTemplate).toHaveBeenCalledTimes(1)
+      expect(calibrationApi.aiExport).not.toHaveBeenCalled()
+    } finally {
+      URL.createObjectURL = origCreate
+    }
+  })
+
+  it('«Шаблон с данными» появляется при выборе цикла и уходит с id этого цикла; выбор файла — импорт с этим файлом', async () => {
+    const w = mountPage()
+    await settle()
+    const origCreate = URL.createObjectURL
+    URL.createObjectURL = () => 'blob:test'
+    try {
+      await pick(w, 'calibration-cycle-filter', 3)
+      await w.find('[data-testid="calibration-ai-export"]').trigger('click')
+      await settle()
+      expect(calibrationApi.aiExport).toHaveBeenCalledWith(3)
+      const file = new File(['x'], 'ai-answers.xlsx')
+      const input = w.find('[data-testid="calibration-ai-import"] input')
+      Object.defineProperty(input.element, 'files', { value: [file], configurable: true })
+      await input.trigger('change')
+      await settle()
+      expect(calibrationApi.aiImport).toHaveBeenCalledWith(file)
+    } finally {
+      URL.createObjectURL = origCreate
+    }
+  })
+
+  it('право раньше списка: без ROLE_U_AI_PACK нет ни шаблона, ни кнопок, ни выбора файла (Ф2)', async () => {
+    setActivePinia(createPinia())
+    useAuth().me = {
+      id: 2, email: 'v@example.com', full_name: 'V', role: 'user', roles: ['user'],
+      permissions: ['ROLE_V_REVIEW_RESULT'], has_subordinates: false,
+    } as any
+    const w = mount(CalibrationListView, {
+      global: { stubs: { teleport: true, RouterLink: RouterLinkStub } },
+    })
+    await settle()
+    for (const testid of ['calibration-ai-template', 'calibration-ai-export', 'calibration-ai-import']) {
+      expect(w.find(`[data-testid="${testid}"]`).exists()).toBe(false)
+    }
   })
 })

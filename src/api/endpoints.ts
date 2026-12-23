@@ -1720,6 +1720,12 @@ export const calibrationApi = {
     if (error) raise(error, '/calibration/ai/import')
     return data as Record<string, unknown>
   },
+  /** Пустой шаблон ответов AI (К11): та же книга, что AI-пакет, на вымышленных сотрудниках. */
+  async aiTemplate(): Promise<Blob> {
+    const { data, error } = await client.GET('/calibration/ai/template', { parseAs: 'blob' })
+    if (error) raise(error, '/calibration/ai/template')
+    return data as Blob
+  },
 }
 
 export const decisionsApi = {
