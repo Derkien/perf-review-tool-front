@@ -22,6 +22,7 @@ import './theme.css'
 
 import App from './App.vue'
 import { startTheme } from './composables/useTheme'
+import { startTooltipTouch } from './composables/useTooltipTouch'
 import router from './router'
 
 const app = createApp(App)
@@ -89,6 +90,7 @@ app.use(createPinia())
 app.use(router)
 startTheme()
 app.directive('tooltip', Tooltip)
+startTooltipTouch()
 app.use(ToastService)
 // тема оформления — класс .app-dark на <html> (openspec: app-color-scheme-toggle): по нему
 // включаются тёмные токены PrimeVue и токены приложения. Дефолтный 'system' (медиазапрос темы
