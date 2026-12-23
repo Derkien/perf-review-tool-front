@@ -156,7 +156,9 @@ function render() {
     push('Норма грейда', normData, c.faint)
   }
   chart.setOption({
-    tooltip: { trigger: 'item' },
+    // узкий экран (К19): подсказка в границах холста — без confine ECharts ставит её на 20 px от пальца,
+    // не влезла вправо — уезжает влево за край экрана; длинная строка переносится, ширина — не шире холста
+    tooltip: { trigger: 'item', confine: true, extraCssText: 'white-space:normal;max-width:100%' },
     legend: { bottom: 0, textStyle: { color: c.label } },
     radar: {
       indicator: props.axis.map((a) => ({ name: wrapLabel(a), max: 10 })),
@@ -170,8 +172,15 @@ function render() {
   } as never, true)
 }
 
+/** касание гасит подсказку (К19: «тап мимо убирает»): ECharts слушает только свой холст, тапом по
+ *  странице подсказка не закрывалась; тап по точке тот же жест тут же показывает снова */
+function hideTipOnTouch(e: PointerEvent) {
+  if (e.pointerType === 'touch') chart?.dispatchAction({ type: 'hideTip' })
+}
+
 onMounted(() => {
   render()
+  document.addEventListener('pointerdown', hideTipOnTouch, true)
   // перерисовка при появлении контейнера (вкладка стала активной) и при ресайзе
   ro = new ResizeObserver(() => {
     if (el.value?.clientWidth) {
@@ -186,6 +195,7 @@ watch(() => [props.axis, props.self, props.manager, props.norm, props.session1, 
   props.session1Self, props.session2Self, props.session1SelfDefault, props.session2SelfDefault], render)
 watch(isDark, render)  // смена темы — перерисовать ряды и оси
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', hideTipOnTouch, true)
   ro?.disconnect()
   chart?.dispose()
 })

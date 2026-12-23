@@ -1,6 +1,6 @@
 import { SESSION_GOALS } from './goals'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { flushPromises, mount, config } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount, config } from '@vue/test-utils'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import ToastService from 'primevue/toastservice'
@@ -11,14 +11,18 @@ import { nextTick } from 'vue'
 
 // Радар компетенций по категориям (change competency-grade-norms, задачи 4.1–4.3):
 // полигон нормы в RadarChart, чипы категорий с детализацией, переключатель norm_grade.
+// размонтировать после каждого теста: слушатели документа радара не должны течь в следующие тесты
+enableAutoUnmount(afterEach)
 
 const radarMock = vi.fn()
 const setOptionMock = vi.fn()
 const zrOnMock = vi.fn()
+const dispatchActionMock = vi.fn()
 
 vi.mock('echarts', () => ({
   init: vi.fn(() => ({
     setOption: setOptionMock,
+    dispatchAction: dispatchActionMock,
     resize: vi.fn(),
     dispose: vi.fn(),
     getZr: () => ({ on: zrOnMock }),
@@ -169,6 +173,31 @@ describe('RadarChart: категорийные оси и полигон норм
     handler({ offsetX: 200, offsetY: 170 })  // центр — клик по данным, не выбор категории
     handler({ target: {} })                   // клик по интерактивному элементу (легенда/точка)
     expect(w.emitted('axis-click')).toHaveLength(3)
+  })
+
+  it('подсказка (К19): в границах холста, длинная строка переносится; касание гасит, мышь — как прежде', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth',
+      { configurable: true, get: () => 400 })
+    const w = mount(RadarChart, { props: { axis: ['A', 'B'], norm: 5 }, attachTo: document.body })
+    await nextTick()
+    const tooltip = setOptionMock.mock.calls[0][0].tooltip
+    expect(tooltip.confine).toBe(true)
+    expect(tooltip.extraCssText).toContain('white-space:normal')
+    const fire = (pointerType: string) => {
+      const event = new Event('pointerdown', { bubbles: true })
+      Object.defineProperty(event, 'pointerType', { value: pointerType })
+      document.body.dispatchEvent(event)
+    }
+    dispatchActionMock.mockClear()
+    fire('mouse')
+    expect(dispatchActionMock).not.toHaveBeenCalled()  // мышь: ECharts гасит сам
+    fire('touch')
+    expect(dispatchActionMock).toHaveBeenCalledTimes(1)
+    expect(dispatchActionMock).toHaveBeenCalledWith({ type: 'hideTip' })
+    w.unmount()
+    dispatchActionMock.mockClear()
+    fire('touch')
+    expect(dispatchActionMock).not.toHaveBeenCalled()  // слушатель снят вместе с компонентом
   })
 })
 
