@@ -802,12 +802,12 @@ async function checkWorkList(page: Page, list: WorkList, world: G19World): Promi
   }
   if (again) {
     const body = await (await again).json() as ListBody
-    // закрытые строки за первой страницей (D9: уведомления — непрочитанные первыми,
-    // прочитанные в конце; после соседних спек непрочитанных больше страницы):
-    // контроль показывает их с последней страницы
+    // закрытые строки за первой страницей (страница короче списка; D9: уведомления —
+    // непрочитанные первыми, прочитанные в конце): контроль показывает их с последней
+    // страницы; таблица — видимая (прежние разделы остаются смонтированными)
     if ((body.total ?? 0) > (body.items ?? []).length) {
       const last = listResponse()
-      await page.locator('.app-table .p-paginator-last').click()
+      await page.locator('main .app-table:visible .p-paginator-last').click()
       await last
     }
     // ответ получен — таблица перерисовывается следующим тиком; дать ему время
