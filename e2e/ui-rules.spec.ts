@@ -662,7 +662,11 @@ async function approvalSession(request: APIRequestContext, auth: { Authorization
     const closed = await request.post('/api/v1/admin/competency-reassessment/force-close', {
       headers: auth, data: { employee_id: employee, matrix_id, assessor_kind: kind,
         reason: 'Истёк срок разметки' } })
-    expect(closed.status(), `force-close ${kind} ${matrix_id}: ${await closed.text()}`).toBe(200)
+    const text = await closed.text()
+    // сторона, уже закрытая соседними спеками полного прогона: разметка по схеме полная,
+    // сервер отвечает 409 — сторона закрыта и без гона
+    const alreadyComplete = closed.status() === 409 && text.includes('уже полная')
+    expect(closed.status() === 200 || alreadyComplete, `force-close ${kind} ${matrix_id}: ${text}`).toBe(true)
   }
 }
 
@@ -688,22 +692,39 @@ async function g19World(request: APIRequestContext): Promise<G19World> {
   expect(queueSession, 'идущая сессия калибровки в цикле сида').toBeTruthy()
   // сотрудник без сессий в мире сида — своя сессия «на утверждении» ничего не вытесняет
   const employee = await employeeId(request, USERS.lineManager.email)
-  await approvalSession(request, auth, employee)
-  const cancelled = await launchCycleLaunch(request, auth)
-  await cancelCycles(request, [cancelled.cycleId])
-  const launch = await launchCycleLaunch(request, auth)
-  const session = await createCalibrationSession(request, auth, launch.cycleId)
-  const cancelledSession = await request.post(`/api/v1/calibration/sessions/${session}/cancel`,
-    { headers: auth, data: { reason: 'Сессия не нужна', comment: 'e2e [G19]: закрытая строка калибровок' } })
-  expect(cancelledSession.status(), `отмена своей сессии #${session}: ${await cancelledSession.text()}`)
-    .toBeLessThan(300)
+  // заведённое убирается и при падении заводчика: иначе след гона (сессия «на утверждении»)
+  // ломает идущие следом спеки — zz-assessor-exception не снимает последнего ответственного
+  const cycleIds: number[] = []
+  const created: number[] = []
+  try {
+    await approvalSession(request, auth, employee)
+    const cancelled = await launchCycleLaunch(request, auth)
+    created.push(cancelled.cycleId)
+    await cancelCycles(request, [cancelled.cycleId])
+    const launch = await launchCycleLaunch(request, auth)
+    created.push(launch.cycleId)
+    cycleIds.push(launch.cycleId)
+    const session = await createCalibrationSession(request, auth, launch.cycleId)
+    const cancelledSession = await request.post(`/api/v1/calibration/sessions/${session}/cancel`,
+      { headers: auth, data: { reason: 'Сессия не нужна', comment: 'e2e [G19]: закрытая строка калибровок' } })
+    expect(cancelledSession.status(), `отмена своей сессии #${session}: ${await cancelledSession.text()}`)
+      .toBeLessThan(300)
+  } catch (error) {
+    // уборка — из лучших сил (каждый цикл сам по себе: уже отменённый ответит отказом):
+    // наверх идёт исходная ошибка, а не её
+    await Promise.allSettled([
+      ...created.map((id) => request.post(`/api/v1/reviews/cycles/${id}/cancel`,
+        { headers: auth, data: { reason: 'Цикл создан по ошибке' } })),
+      resetFreshSessions(request, auth, employee)])
+    throw error
+  }
   const inbox = await (await request.get('/api/v1/notifications/mine', { headers: auth })).json() as
     { items: { id: number }[] }
   if (inbox.items[0]) {
     const read = await request.post(`/api/v1/notifications/${inbox.items[0].id}/read`, { headers: auth })
     expect(read.status(), 'прочтение уведомления').toBeLessThan(300)
   }
-  return { selfReviewsCycleId: closed.id, queueSessionId: queueSession.id, cycleIds: [launch.cycleId],
+  return { selfReviewsCycleId: closed.id, queueSessionId: queueSession.id, cycleIds,
     cleanupEmployees: [employee] }
 }
 
