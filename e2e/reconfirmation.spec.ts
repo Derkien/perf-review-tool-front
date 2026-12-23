@@ -213,15 +213,14 @@ test('снятие → повторное подтверждение → воз�
     await openRegistry()
     await schemas.pickAssessor(KOVALEV)
     await schemas.assessorsDialog.getByTestId('assessors-assign').click()
-    const choice = page.getByRole('dialog').filter({ hasText: 'Вернуть прежние подтверждения?' })
+    const choice = schemas.returningQuestion
     await choice.waitFor()
     await expect(choice).toContainText('Кого: Ковалёв Тимур')
     await expect(choice).toContainText('1 сторона открытых сессий ждут повторного подтверждения')
     await shot('06-choice')
     const assigning = page.waitForResponse((r) => r.request().method() === 'POST'
       && r.url().endsWith(registryPath))
-    await choice.getByRole('button', { name: 'Оставить преемнику' }).click()
-    await choice.getByRole('button', { name: 'Назначить' }).click()
+    await schemas.keepConfirmations()
     expect((await assigning).status(), 'назначение').toBe(200)
     await choice.waitFor({ state: 'hidden' })
     const restore = schemas.restoreAction(KOVALEV)

@@ -208,6 +208,18 @@ export class SchemasPage extends AdminPage {
     return this.assessorsDialog.getByTestId(`assessor-awaiting-${employeeId}`)
   }
 
+  /** Вопрос продукта до запроса назначения: у исключённого остались нетронутые подтверждения —
+   *  «Вернуть прежние подтверждения?» (change competency-assessor-reconfirmation). */
+  get returningQuestion(): Locator {
+    return this.page.getByRole('dialog').filter({ hasText: 'Вернуть прежние подтверждения?' })
+  }
+
+  /** Ответ на вопрос: «Оставить преемнику» + «Назначить» — уходит только назначение. */
+  async keepConfirmations() {
+    await this.returningQuestion.getByRole('button', { name: 'Оставить преемнику' }).click()
+    await this.returningQuestion.getByRole('button', { name: 'Назначить' }).click()
+  }
+
   /** Назначить сотрудника ответственным версии. Диалог после назначения остаётся
    *  открытым (результат виден сразу) — закрывает сценарий.
    *  Исключённого ранее, у которого остались нетронутые подтверждения, продукт о том
@@ -220,12 +232,8 @@ export class SchemasPage extends AdminPage {
     const assigning = this.page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
     await this.assessorsDialog.getByTestId('assessors-assign').click()
-    const question = this.page.getByRole('dialog').filter({ hasText: 'Вернуть прежние подтверждения?' })
-    await Promise.race([assigning, question.waitFor()])
-    if (await question.isVisible()) {
-      await question.getByRole('button', { name: 'Оставить преемнику' }).click()
-      await question.getByRole('button', { name: 'Назначить' }).click()
-    }
+    await Promise.race([assigning, this.returningQuestion.waitFor()])
+    if (await this.returningQuestion.isVisible()) await this.keepConfirmations()
     await assigning
     await this.page.keyboard.press('Escape')
     await this.assessorsDialog.waitFor({ state: 'hidden' })
