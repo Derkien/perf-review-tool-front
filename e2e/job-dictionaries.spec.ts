@@ -566,6 +566,79 @@ test.describe('Справочники должностей', () => {
       }
     })
 
+  test('новая рыночная вилка с датой «действует с» из окна: запрос несёт дату, строка — с ней; удаление возвращает мир',
+    async ({ page, request }) => {
+      // заказчик 23.12 (приёмка): «на сохранении вилки я словил ошибку» — аудит не переваривал
+      // дату из окна; путь «окно → запрос с датой» до этого не ходил ни один тест
+      const auth = await adminAuth(request)
+      const codes = await get<Code[]>(request, '/api/v1/staff/amt/codes', auth)
+      const code = codes.find((c) => c.code === '79.315')!
+      expect(code.levels.map((l) => l.level_code)).toContain('с3')
+      const QUAL = 'Проверочная e2e'
+      const DAY = '2026-12-23'
+      const mine = async () => (await get<MarketBand[]>(request, '/api/v1/staff/amt/bands', auth))
+        .filter((b) => b.amt_code === code.code && b.qualification === QUAL)
+      expect(await mine(), 'мир до спека без такой вилки').toHaveLength(0)
+
+      await login(page, USERS.admin)
+      const dicts = new JobDictionariesPage(page)
+      try {
+        await dicts.openAmt()
+        await dicts.searchAmt(code.code)
+        await dicts.openCode(code.id)
+        await dicts.openMarketTab()
+        await dicts.amtCard.getByTestId('amt-market-add').click()
+        await dicts.marketDialog.waitFor()
+        await expect(dicts.marketDialog.getByTestId('market-band-dicts-loading')).toHaveCount(0)
+        await dicts.marketDialog.getByTestId('market-band-grade-select').click()
+        await page.getByRole('option', { name: /^с3/ }).click()
+        const qual = dicts.marketDialog.getByTestId('market-band-qualification-select').getByRole('combobox')
+        await qual.click()
+        await qual.fill(QUAL)
+        await qual.press('Enter')
+        await page.keyboard.press('Escape')
+        for (const [tid, value] of [['market-band-min-input', '300000'], ['market-band-avg-input', '400000'],
+          ['market-band-max-input', '500000']] as const) {
+          const input = dicts.marketDialog.getByTestId(tid).locator('input')
+          await input.fill(value)
+          await input.press('Tab')
+        }
+        // дата «действует с»: ввод в поле календаря; открытую панель закрывает Escape
+        const from = dicts.marketDialog.getByTestId('market-band-from-input').locator('input')
+        await from.fill(DAY)
+        await from.press('Escape')
+        await expect(page.locator('.p-datepicker-panel')).toHaveCount(0)
+        const [created] = await Promise.all([
+          page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/staff/amt/bands')),
+          dicts.marketDialog.getByTestId('market-band-submit').click(),
+        ])
+        expect(created.status(), 'вилка с датой сохранена').toBe(201)
+        expect(created.request().postDataJSON()).toMatchObject({
+          amt_code: code.code, amt_grade: 'с3', qualification: QUAL, effective_from: DAY })
+        await expect(dicts.marketDialog).toBeHidden()
+        const saved = (await mine())[0]
+        expect(saved?.effective_from).toBe(DAY)
+        const row = dicts.marketTable().locator('tr', { has: page.getByTestId(`amt-market-edit-${saved!.id}`) })
+        await expect(row).toContainText(QUAL)
+        await expect(row).toContainText('23.12.2026')
+
+        // удаление — модалкой с воздействием; строка уходит
+        await row.getByTestId(`amt-market-remove-${saved!.id}`).click()
+        const confirm = page.getByRole('dialog').filter({ has: page.locator('.confirm-message') }).last()
+        await expect(confirm).toContainText('Удалить рыночную вилку?')
+        const [removed] = await Promise.all([
+          page.waitForResponse((r) => r.request().method() === 'DELETE'
+            && r.url().includes(`/staff/amt/bands/${saved!.id}`)),
+          confirm.getByRole('button', { name: 'Удалить', exact: true }).click(),
+        ])
+        expect(removed.status()).toBe(200)
+        await expect(row).toHaveCount(0)
+      } finally {
+        // спек в любой компании не оставляет вилку в мире
+        for (const b of await mine()) await request.delete(`/api/v1/staff/amt/bands/${b.id}`, { headers: auth })
+      }
+    })
+
   test('окно ставки — в границах экрана при 390 и 1280; колонка «Должность» — не шире 45 % (П.5, П.8)',
     async ({ page, request }) => {
       const auth = await adminAuth(request)
