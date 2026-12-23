@@ -1,4 +1,4 @@
-import { expect, Locator, Page } from '@playwright/test'
+import { expect, Locator, Page, type Request } from '@playwright/test'
 import { pickReasonPreset } from '../helpers'
 import { AdminPage } from './AdminPage'
 
@@ -13,12 +13,21 @@ export class SelfReviewsPage extends AdminPage {
   readonly table: Locator
   readonly cycleFilter: Locator
   readonly search: Locator
+  /** шапка выбора «отметить всех» — сам input (toBeChecked / toBeDisabled работают с input) */
+  readonly checkAll: Locator
+  /** галочки строк (без шапки) — только у применимых строк (Т7) */
+  readonly rowChecks: Locator
+  /** плавающая панель массы — видна, только когда есть выбор */
+  readonly massBar: Locator
 
   constructor(page: Page) {
     super(page)
     this.table = page.getByTestId('self-reviews-table')
     this.cycleFilter = page.getByTestId('self-reviews-cycle')
     this.search = page.getByTestId('self-reviews-q')
+    this.checkAll = this.table.getByTestId('self-reviews-check-all').locator('input')
+    this.rowChecks = this.table.locator('[data-testid^="self-reviews-check-"]:not([data-testid="self-reviews-check-all"])')
+    this.massBar = page.getByRole('toolbar', { name: 'Действия с выбранными' })
   }
 
   async open(cycleId?: number) {
@@ -73,9 +82,14 @@ export class SelfReviewsPage extends AdminPage {
       .catch(() => {})
   }
 
+  /** Галочка массы у строки анкеты (есть только у применимых строк, Т7). */
+  rowCheck(employeeName: string): Locator {
+    return this.row(employeeName).locator('[data-testid^="self-reviews-check-"]')
+  }
+
   /** Отметить строку галочкой массы (только применимые строки дают галочку, Т7). */
   async checkRow(employeeName: string) {
-    await this.row(employeeName).locator('[data-testid^="self-reviews-check-"]').click()
+    await this.rowCheck(employeeName).click()
   }
 
   /** Принять анкету: подтверждение с «Кого: ФИО» → запрос → тост. */
@@ -157,18 +171,22 @@ export class SelfReviewsPage extends AdminPage {
       blocked: { id: number; employee_name: string; reason: string }[] }>
   }
 
-  /** Массовая отправка выбранных (Т7: один запрос со всеми id). */
-  async sendSelected() {
-    const sent = this.page.waitForResponse((r) => {
-      const url = new URL(r.url())
-      return r.request().method() === 'POST' && url.pathname.endsWith('/reviews/self-reviews/send')
-    })
+  /** Массовая отправка выбранных (Т7: масса — ровно один запрос со всеми id):
+   *  подтверждение → все тела запросов рассылки равны [ids] (порядок не контракт)
+   *  → тост «Отправлено: N». */
+  async sendSelected(ids: number[]) {
+    const bodies: number[][] = []
+    const collect = (rq: Request) => {
+      if (rq.method() === 'POST' && new URL(rq.url()).pathname.endsWith('/reviews/self-reviews/send')) {
+        bodies.push(((rq.postDataJSON() as { ids: number[] }).ids).sort((a, b) => a - b))
+      }
+    }
+    this.page.on('request', collect)
     await this.page.getByTestId('self-rev-mass-send').click()
     await this.dialog().getByRole('button', { name: 'Отправить', exact: true }).click()
-    const res = await sent
-    expect(res.ok(), 'массовая рассылка').toBe(true)
-    return (await res.json()) as Promise<{ sent: number;
-      blocked: { id: number; employee_name: string; reason: string }[] }>
+    await expect(this.page.getByText(`Отправлено: ${ids.length}`, { exact: true })).toBeVisible()
+    this.page.off('request', collect)
+    expect(bodies, 'масса — один запрос со всеми id').toEqual([[...ids].sort((a, b) => a - b)])
   }
 
   /** Модалка отказов «Не отправлено — нет пиров» — закрыть «Понятно». */

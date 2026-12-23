@@ -8,9 +8,10 @@ import Aura from '@primevue/themes/aura'
 config.global.config.warnHandler = () => undefined
 config.global.plugins = [[PrimeVue, { theme: { preset: Aura } }]]
 
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import Column from 'primevue/column'
 import AppTable from '../src/components/AppTable.vue'
+import MassActionBar from '../src/components/MassActionBar.vue'
 import { localIsoDate } from '../src/domain/date'
 
 function rows(n: number) {
@@ -176,6 +177,70 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(selected.value.has('2')).toBe(true)   // прежний выбор живёт
     // indeterminate на select-all (выбраны не все)
     expect(w.find('[data-testid="t5-check-all"]').attributes('data-p-indeterminate')).toBeDefined()
+  })
+
+  // Т7 (change tables-select-all; заказчик 23.12: «Стоит галочка в шапке таблицы…
+  // Она отмечена как чекнутая, но никакие галочки дальше не чекаются. Как будто бы
+  // масс-экшен не работает»): строк с галочкой нет — «выбраны все» не бывает.
+  // По пустому набору every давал true: шапка выглядела отмеченной, клик лишь
+  // очищал пустой выбор. Нет выбираемых — шапка не отмечена и выключена
+  it('строки есть, выбираемых нет — шапка не отмечена и выключена, клик ничего не эмитит', async () => {
+    const onToggleAll = vi.fn()
+    const w = mount(AppTable, {
+      props: { value: rows(3), rowKey: 'id', tableTestid: 't7a', selectedKeys: new Set<string>(),
+        selectable: () => false, onToggleAll },
+      slots: { default: () => h(Column, { field: 'name', header: 'N' }) },
+    })
+    const head = () => w.find('[data-testid="t7a-check-all"]')
+    expect(head().attributes('data-p-checked'), 'шапка не отмечена').not.toBe('true')
+    expect(head().attributes('data-p-indeterminate')).toBeUndefined()
+    expect(head().find('input').attributes('disabled'), 'шапка выключена').toBeDefined()
+    await head().find('input').trigger('change')
+    expect(onToggleAll).not.toHaveBeenCalled()
+    // единственная галочка таблицы — сама шапка: у неприменимых строк галочек нет
+    expect(w.findAll('[data-testid^="t7a-check-"]').map((c) => c.attributes('data-testid')))
+      .toEqual(['t7a-check-all'])
+  })
+
+  // выбираемые есть — шапка отмечает именно их (не неприменимые), масса считает выбор;
+  // после массового действия строки перестали быть применимыми и выбор снят (как в
+  // «Анкетах цикла» после рассылки) — шапка выключается, а не выглядит отмеченной
+  it('есть выбираемые — клик по шапке отмечает их, масса считает; выбирать стало нечего — шапка выключена', async () => {
+    const tableRows = ref(rows(3).map((r) => ({ ...r, applicable: r.id !== 2 })))
+    const selected = ref(new Set<string>())
+    const selectable = (row: object) => (row as { applicable: boolean }).applicable
+    const host = defineComponent({
+      setup: () => () => h('div', [
+        h(AppTable, {
+          value: tableRows.value, rowKey: 'id', tableTestid: 't7b',
+          selectedKeys: selected.value, selectable,
+          onToggleAll: (checked: boolean) => {
+            selected.value = new Set(checked
+              ? tableRows.value.filter(selectable).map((r) => String(r.id)) : [])
+          },
+        }, () => [h(Column, { field: 'name', header: 'N' })]),
+        h(MassActionBar, { count: selected.value.size }),
+      ]),
+    })
+    const w = mount(host)
+    const head = () => w.find('[data-testid="t7b-check-all"]')
+    expect(head().find('input').attributes('disabled')).toBeUndefined()
+    expect(w.find('[data-testid="t7b-check-2"]').exists()).toBe(false) // неприменимая — без галочки
+
+    await head().find('input').trigger('change')
+    expect([...selected.value]).toEqual(['1', '3'])
+    expect(w.find('[data-testid="t7b-check-1"]').attributes('data-p-checked')).toBe('true')
+    expect(w.find('[data-testid="t7b-check-3"]').attributes('data-p-checked')).toBe('true')
+    expect(head().attributes('data-p-checked')).toBe('true') // выбраны все выбираемые
+    expect(w.find('.mass-bar').text()).toContain('выбрано: 2')
+
+    // массовое действие выполнено: применять больше не к чему, выбор снят
+    tableRows.value = tableRows.value.map((r) => ({ ...r, applicable: false }))
+    selected.value = new Set()
+    await nextTick()
+    expect(w.find('.mass-bar').exists()).toBe(false)
+    expect(head().attributes('data-p-checked'), 'шапка не отмечена').not.toBe('true')
+    expect(head().find('input').attributes('disabled'), 'шапка выключена').toBeDefined()
   })
 
   it('без selectedKeys колонки выбора нет', () => {

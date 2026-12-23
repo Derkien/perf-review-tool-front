@@ -60,7 +60,7 @@
            unreliable при смене :value — инцидент 17.11, см. docs/standards/02-TABLES) -->
       <Column v-if="selectedKeys" :style="{ width: '3rem' }">
         <template #header>
-          <Checkbox :model-value="allChecked" binary
+          <Checkbox :model-value="allChecked" binary :disabled="keys.size === 0"
                     :indeterminate="someChecked && !allChecked"
                     :data-testid="`${tableTestid}-check-all`"
                     @update:model-value="(v: boolean) => $emit('toggle-all', v)" />
@@ -149,12 +149,14 @@ defineOptions({ inheritAttrs: false })
 function isSelectable(row: object): boolean {
   return !props.selectable || props.selectable(row)
 }
-/** ключи строк, имеющих галочку: «выбраны все» считается по ним */
+/** ключи строк, имеющих галочку: «выбраны все» считается по ним; выбираемых нет —
+ *  выбранного не бывает (every по пустому набору давал true: шапка выглядела отмеченной,
+ *  клик чистил пустой выбор — заказчик 23.12, Т7) и шапку нечем заполнить — выключена */
 const keys = computed(() =>
   new Set(props.value.filter(isSelectable)
     .map((r) => String((r as Record<string, unknown>)[props.rowKey]))))
 const allChecked = computed(() =>
-  props.value.length > 0 && [...keys.value].every((k) => props.selectedKeys?.has(k)))
+  keys.value.size > 0 && [...keys.value].every((k) => props.selectedKeys?.has(k)))
 function keyOf(row: object): string {
   return String((row as Record<string, unknown>)[props.rowKey])
 }
