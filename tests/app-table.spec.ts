@@ -179,33 +179,32 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(w.find('[data-testid="t5-check-all"]').attributes('data-p-indeterminate')).toBeDefined()
   })
 
-  // Т7 (change tables-select-all; заказчик 23.12: «Стоит галочка в шапке таблицы…
-  // Она отмечена как чекнутая, но никакие галочки дальше не чекаются. Как будто бы
-  // масс-экшен не работает»): строк с галочкой нет — «выбраны все» не бывает.
-  // По пустому набору every давал true: шапка выглядела отмеченной, клик лишь
-  // очищал пустой выбор. Нет выбираемых — шапка не отмечена и выключена
-  it('строки есть, выбираемых нет — шапка не отмечена и выключена, клик ничего не эмитит', async () => {
-    const onToggleAll = vi.fn()
-    const w = mount(AppTable, {
-      props: { value: rows(3), rowKey: 'id', tableTestid: 't7a', selectedKeys: new Set<string>(),
-        selectable: () => false, onToggleAll },
+  // Т7 (change tables-select-all; заказчик 23.12: «Стоит галочка в шапке таблицы… Она
+  // отмечена как чекнутая, но никакие галочки дальше не чекаются. Как будто бы
+  // масс-экшен не работает»; «если в таблице масс-экшены не предусмотрены, не выводи
+  // эту колонку. Зачем эта пустая галочка, которая вызывает недоумевание только?»):
+  // строк, к которым применимо массовое действие, нет — колонки выбора нет вовсе.
+  // Прежде «выбраны все» считался every по пустому набору (true): шапка выглядела
+  // отмеченной, клик лишь очищал пустой выбор; выключенная пустая шапка — недоумение
+  it('строки есть, выбираемых нет — колонки выбора нет (ни шапки, ни галочек); пустая таблица — тоже', () => {
+    const table = (value: object[], testid: string) => mount(AppTable, {
+      props: { value, rowKey: 'id', tableTestid: testid, selectedKeys: new Set<string>(),
+        selectable: () => false },
       slots: { default: () => h(Column, { field: 'name', header: 'N' }) },
     })
-    const head = () => w.find('[data-testid="t7a-check-all"]')
-    expect(head().attributes('data-p-checked'), 'шапка не отмечена').not.toBe('true')
-    expect(head().attributes('data-p-indeterminate')).toBeUndefined()
-    expect(head().find('input').attributes('disabled'), 'шапка выключена').toBeDefined()
-    await head().find('input').trigger('change')
-    expect(onToggleAll).not.toHaveBeenCalled()
-    // единственная галочка таблицы — сама шапка: у неприменимых строк галочек нет
-    expect(w.findAll('[data-testid^="t7a-check-"]').map((c) => c.attributes('data-testid')))
-      .toEqual(['t7a-check-all'])
+    const filled = table(rows(3), 't7a')
+    expect(filled.find('[data-testid="t7a-check-all"]').exists(), 'шапки выбора нет').toBe(false)
+    expect(filled.find('[data-testid^="t7a-check-"]').exists(), 'галочек нет ни у одной строки').toBe(false)
+    // данные таблицы не задеты
+    expect(filled.text()).toContain('Строка 2')
+    const empty = table([], 't7e')
+    expect(empty.find('[data-testid="t7e-check-all"]').exists(), 'пустой таблице — без колонки').toBe(false)
   })
 
   // выбираемые есть — шапка отмечает именно их (не неприменимые), масса считает выбор;
   // после массового действия строки перестали быть применимыми и выбор снят (как в
-  // «Анкетах цикла» после рассылки) — шапка выключается, а не выглядит отмеченной
-  it('есть выбираемые — клик по шапке отмечает их, масса считает; выбирать стало нечего — шапка выключена', async () => {
+  // «Анкетах цикла» после рассылки) — колонка выбора уходит
+  it('есть выбираемые — клик по шапке отмечает их, масса считает; выбирать стало нечего — колонки выбора нет', async () => {
     const tableRows = ref(rows(3).map((r) => ({ ...r, applicable: r.id !== 2 })))
     const selected = ref(new Set<string>())
     const selectable = (row: object) => (row as { applicable: boolean }).applicable
@@ -239,8 +238,9 @@ describe('AppTable: системный компонент таблиц', () => {
     selected.value = new Set()
     await nextTick()
     expect(w.find('.mass-bar').exists()).toBe(false)
-    expect(head().attributes('data-p-checked'), 'шапка не отмечена').not.toBe('true')
-    expect(head().find('input').attributes('disabled'), 'шапка выключена').toBeDefined()
+    expect(head().exists(), 'колонки выбора нет').toBe(false)
+    expect(w.find('[data-testid^="t7b-check-"]').exists()).toBe(false)
+    expect(w.text(), 'данные таблицы не задеты').toContain('Строка 2')
   })
 
   it('без selectedKeys колонки выбора нет', () => {

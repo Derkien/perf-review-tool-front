@@ -3,12 +3,14 @@ import { adminAuth, employeeId, login, userAuth, USERS, type Auth } from './help
 import { SelfReviewsPage } from './pages/SelfReviewsPage'
 
 /**
- * Шапка выбора «отметить всех» и масса (change tables-select-all, Т7). Заказчик 23.12:
- * «Стоит галочка в шапке таблицы рядом с сотрудником. Она отмечена как чекнутая, но
- * никакие галочки дальше не чекаются. Как будто бы масс-экшен не работает». Причина —
- * AppTable: строк с галочкой нет, а «выбраны все» по пустому набору давал true. Правило:
- * выбираемых строк нет — шапка не отмечена и выключена; есть — отмечает именно их.
- * Страница — «Анкеты цикла»: whom дать галочку, считает сервер (can_send).
+ * Колонка выбора и масса (change tables-select-all, Т7). Заказчик 23.12: «Стоит галочка
+ * в шапке таблицы рядом с сотрудником. Она отмечена как чекнутая, но никакие галочки
+ * дальше не чекаются. Как будто бы масс-экшен не работает»; «если в таблице масс-экшены
+ * не предусмотрены, не выводи эту колонку. Зачем эта пустая галочка, которая вызывает
+ * недоумевание только?». Причина — AppTable: строк с галочкой нет, а «выбраны все» по
+ * пустому набору давал true. Правило: строк, к которым применима масса, нет — колонки
+ * выбора нет вовсе; есть — шапка отмечает именно их. Страница — «Анкеты цикла»:
+ * кому дать галочку, считает сервер (can_send).
  *
  * В демо-мире выбираемых анкет нет ни в одном цикле: в поздних циклах анкеты разосланы
  * самим переходом «Начать оценки пиров», в ранних рассылка не открыта. Поэтому «рассылка
@@ -111,7 +113,7 @@ async function openSendWindow(r: APIRequestContext, admin: Auth) {
 }
 
 test.describe('«Анкеты цикла»: шапка «отметить всех» и масса (change tables-select-all, Т7)', () => {
-  test('рассылка открыта: шапка отмечает только неотправленные, «Отправить на оценку» — один запрос со всеми id; после — шапка выключена', async ({ page, request }) => {
+  test('рассылка открыта: шапка отмечает только неотправленные, «Отправить на оценку» — один запрос со всеми id; после — колонки выбора нет', async ({ page, request }) => {
     test.setTimeout(120_000)
     const admin = await adminAuth(request)
     const before = await ok<{ peers_min: number }>(await request.get('/api/v1/admin/settings', { headers: admin }), 'настройки')
@@ -138,11 +140,11 @@ test.describe('«Анкеты цикла»: шапка «отметить все
 
       await registry.sendSelected(scene.unsent.map((row) => row.id))
 
-      // отправлены — выбирать больше нечего: шапка не отмечена и выключена, панель массы ушла
-      await expect(registry.checkAll).toBeDisabled()
-      await expect(registry.checkAll).not.toBeChecked()
+      // отправлены — выбирать больше нечего: колонки выбора нет, панель массы ушла
+      await expect(registry.checkAll).toHaveCount(0)
       await expect(registry.rowChecks).toHaveCount(0)
       await expect(registry.massBar).toHaveCount(0)
+      await expect(registry.firstHeader, 'первая колонка — данные').toContainText('Сотрудник')
     } finally {
       if (cycleId) {
         await ok(await request.post(`/api/v1/reviews/cycles/${cycleId}/cancel`, { headers: admin,
@@ -152,7 +154,7 @@ test.describe('«Анкеты цикла»: шапка «отметить все
     }
   })
 
-  test('рассылка закрыта: строки есть, выбираемых нет — шапка не отмечена и выключена, у строк галочек нет', async ({ page, request }) => {
+  test('рассылка закрыта: строки есть, выбирать нечего — колонки выбора нет, у строк галочек нет', async ({ page, request }) => {
     const admin = await adminAuth(request)
     // как открывал заказчик — без цикла в адресе (цикл по умолчанию — где анкеты уже есть);
     // затем сидовый цикл поздней стадии по имени: анкеты разосланы переходом, досылать нечего
@@ -165,11 +167,12 @@ test.describe('«Анкеты цикла»: шапка «отметить все
     for (const cycleId of [undefined, later.id]) {
       await registry.open(cycleId)
       await expect(registry.table.getByRole('row').nth(1), 'строки анкет на экране').toBeVisible()
-      await expect(registry.checkAll).toBeDisabled()
-      await expect(registry.checkAll).not.toBeChecked()
+      // пустой галочки, вызывающей недоумение, нет: ни шапки, ни галочек строк
+      await expect(registry.checkAll).toHaveCount(0)
       await expect(registry.rowChecks).toHaveCount(0)
+      await expect(registry.firstHeader, 'первая колонка — данные').toContainText('Сотрудник')
       await expect(registry.massBar).toHaveCount(0)
-      if (cycleId) await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/tables-select-all/02-check-all-disabled.png' })
+      if (cycleId) await page.screenshot({ animations: 'disabled', path: 'e2e/screenshots/tables-select-all/02-no-selection-column.png' })
     }
   })
 })

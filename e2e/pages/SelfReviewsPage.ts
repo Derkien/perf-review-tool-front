@@ -13,10 +13,13 @@ export class SelfReviewsPage extends AdminPage {
   readonly table: Locator
   readonly cycleFilter: Locator
   readonly search: Locator
-  /** шапка выбора «отметить всех» — сам input (toBeChecked / toBeDisabled работают с input) */
+  /** шапка выбора «отметить всех» — сам input (toBeChecked работает с input); колонки
+   *  выбора может не быть — отметить нечего (Т7): тогда count 0 */
   readonly checkAll: Locator
   /** галочки строк (без шапки) — только у применимых строк (Т7) */
   readonly rowChecks: Locator
+  /** первая ячейка заголовков: с колонкой выбора она пустая, без неё — «Сотрудник» */
+  readonly firstHeader: Locator
   /** плавающая панель массы — видна, только когда есть выбор */
   readonly massBar: Locator
 
@@ -27,6 +30,7 @@ export class SelfReviewsPage extends AdminPage {
     this.search = page.getByTestId('self-reviews-q')
     this.checkAll = this.table.getByTestId('self-reviews-check-all').locator('input')
     this.rowChecks = this.table.locator('[data-testid^="self-reviews-check-"]:not([data-testid="self-reviews-check-all"])')
+    this.firstHeader = this.table.locator('thead th').first()
     this.massBar = page.getByRole('toolbar', { name: 'Действия с выбранными' })
   }
 

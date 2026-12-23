@@ -57,10 +57,12 @@
                  : 'FirstPageLink PrevPageLink CurrentPageReport NextPageLink LastPageLink'"
                :current-page-report-template="'{first}–{last} из {totalRecords}'">
       <!-- выбор по ключам: переживает фильтр/страницу (события DataTable-селекции
-           unreliable при смене :value — инцидент 17.11, см. docs/standards/02-TABLES) -->
-      <Column v-if="selectedKeys" :style="{ width: '3rem' }">
+           unreliable при смене :value — инцидент 17.11, см. docs/standards/02-TABLES).
+           Строк с галочкой нет — колонки выбора нет: пустая шапка-галочка лишь вызывает
+           недоумевание (заказчик 23.12, Т7) -->
+      <Column v-if="selectedKeys && keys.size > 0" :style="{ width: '3rem' }">
         <template #header>
-          <Checkbox :model-value="allChecked" binary :disabled="keys.size === 0"
+          <Checkbox :model-value="allChecked" binary
                     :indeterminate="someChecked && !allChecked"
                     :data-testid="`${tableTestid}-check-all`"
                     @update:model-value="(v: boolean) => $emit('toggle-all', v)" />
@@ -149,9 +151,9 @@ defineOptions({ inheritAttrs: false })
 function isSelectable(row: object): boolean {
   return !props.selectable || props.selectable(row)
 }
-/** ключи строк, имеющих галочку: «выбраны все» считается по ним; выбираемых нет —
- *  выбранного не бывает (every по пустому набору давал true: шапка выглядела отмеченной,
- *  клик чистил пустой выбор — заказчик 23.12, Т7) и шапку нечем заполнить — выключена */
+/** ключи строк, имеющих галочку: «выбраны все» считается по ним, и по ним же решается,
+ *  выводить ли колонку выбора; выбранных строк нет — выбранного не бывает (every по пустому
+ *  набору давал true: шапка выглядела отмеченной, клик чистил пустой выбор — заказчик 23.12, Т7) */
 const keys = computed(() =>
   new Set(props.value.filter(isSelectable)
     .map((r) => String((r as Record<string, unknown>)[props.rowKey]))))
