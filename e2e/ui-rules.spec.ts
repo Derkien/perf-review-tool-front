@@ -642,11 +642,14 @@ type G19World = { selfReviewsCycleId: number; queueSessionId: number; cycleIds: 
 
 /** сессия «На утверждении» — закрытая строка «Анкет ассесментов» (список отдаёт только
  *  активные анкеты: в работе и на утверждении). В мире сида таких нет: свой запуск
- *  сотруднику без открытой сессии, стороны закрыты принудительно (рецепт session-review) */
+ *  сотруднику без открытой сессии, стороны закрыты принудительно (рецепт session-review).
+ *  Запуск — с причиной: в полном прогоне соседние спеки уже запускали этому сотруднику
+ *  сессию, без причины минимальный период (90 дн) отвечает 422 */
 async function approvalSession(request: APIRequestContext, auth: { Authorization: string },
                                employee: number): Promise<void> {
   const launched = await request.post('/api/v1/competencies/assessment-sessions', {
-    headers: auth, data: { employee_id: employee, goal: 'regular' } })
+    headers: auth, data: { employee_id: employee, goal: 'regular',
+      reason: 'e2e [G19]: сессия «на утверждении» — закрытая строка анкет ассесментов' } })
   expect(launched.status(), `запуск сессии «на утверждении»: ${await launched.text()}`).toBe(201)
   const sessionId = ((await launched.json()) as { id: number }).id
   const kinds = new Map<string, Set<number>>()
@@ -798,7 +801,15 @@ async function checkWorkList(page: Page, list: WorkList, world: G19World): Promi
     await page.getByTestId(list.closed!).click()
   }
   if (again) {
-    await again
+    const body = await (await again).json() as ListBody
+    // закрытые строки за первой страницей (D9: уведомления — непрочитанные первыми,
+    // прочитанные в конце; после соседних спек непрочитанных больше страницы):
+    // контроль показывает их с последней страницы
+    if ((body.total ?? 0) > (body.items ?? []).length) {
+      const last = listResponse()
+      await page.locator('.app-table .p-paginator-last').click()
+      await last
+    }
     // ответ получен — таблица перерисовывается следующим тиком; дать ему время
     await page.waitForTimeout(300)
   } else await page.waitForTimeout(600)
