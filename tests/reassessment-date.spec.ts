@@ -35,7 +35,7 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
     })),
     launch: vi.fn(async () => ({ launch_id: 8, selected: 3,
       created: { 'competency-self': 3 }, skipped: {}, no_assessor_details: {} })),
-    launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
+    launches: vi.fn(async () => ({ items: [], status_counts: {} })),
     launchCard: vi.fn(async () => { throw new Error('not used here') }),
     // черновик мастера: перед запуском сохраняется (launch-drafts)
     createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
@@ -49,7 +49,8 @@ const { toastAdd, confirmAsk, staffMock, reassessmentMock, replace } = vi.hoiste
 vi.mock('../src/api/endpoints', () => ({
   staffApi: staffMock,
   reassessmentApi: reassessmentMock,
-  adminAssignmentsApi: { list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [], counts: { overdue: 0 } })),
+  adminAssignmentsApi: { list: vi.fn(async () => ({ total: 0, kind_titles: {}, items: [], counts: { overdue: 0 },
+    status_counts: {} })),
                          cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn() },
   adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0, counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
   competenciesApi: { schemas: vi.fn(async () => ({ groups: [] })) },

@@ -51,21 +51,19 @@
     <AppTable v-else :value="filtered" :loading="loading" size="small" row-key="id" :rows="50"
               table-testid="imports-table" attention="queue"
               :empty-text="emptyText">
-      <template #quick>
-        <!-- Т12: состояние рабочего списка — «Открытые» (черновик, ошибка, истёк)
-             нажато по умолчанию, применённые — под «Закрытые»; числа — сервер (Т9) -->
-        <AttentionChips :model="state" :counts="counts" testid="imports-table"
-                        @update:model="state = $event" />
-      </template>
       <template #filters>
         <Select v-model="fType" :options="filterTypeOptions" option-label="label" option-value="value"
                 placeholder="Тип импорта" size="small" show-clear class="f-field"
                 data-testid="imports-type-filter" />
-        <!-- конкретный статус сужает запрос на сервере (D8: состояние и статус — до limit);
-             пока держится — открыты все состояния (D5), снятие возвращает «Открытые» -->
-        <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-                placeholder="Состояние" size="small" show-clear class="f-field"
-                data-testid="imports-status-filter" @update:model-value="reload" />
+        <!-- состояние рабочего списка — сам фильтр статуса (Т12): по умолчанию выбраны
+             все открытые, пусто — все статусы; числа статусов — сервер (Т9) -->
+        <MultiSelect v-model="fStatus" :options="statusOptions" option-label="label" option-value="value"
+                     placeholder="Состояние" size="small" show-clear class="f-field wide"
+                     data-testid="imports-status-filter" @update:model-value="reload">
+          <template #option="{ option }">
+            {{ option.label }}<template v-if="option.count !== undefined"> · {{ option.count }}</template>
+          </template>
+        </MultiSelect>
         <span class="f-search">
           <i class="pi pi-search" />
           <InputText v-model="fQ" placeholder="Поиск: файл, автор" size="small" class="w100"
@@ -137,7 +135,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
-import AttentionChips from '../components/AttentionChips.vue'
 import FileControls from '../components/FileControls.vue'
 import ImportIdenticalDialog from '../components/ImportIdenticalDialog.vue'
 import ImportRowsCell from '../components/ImportRowsCell.vue'
@@ -146,11 +143,11 @@ import Card from 'primevue/card'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { importsApi, type SchemaDiffPair } from '../api/endpoints'
 import { usePageLabel } from '../composables/usePageLabel'
-import type { AttentionState, StateCounts } from '../domain/attention'
 import { IMPORT_STATUS_SEVERITY, importWhen, saveBlob, type ImportBatchRow,
   type ImportDirection, type ImportStatus } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
@@ -187,15 +184,14 @@ const typeOptions = computed(() => directions.value.map((d) => ({ value: d.type,
 const batches = ref<ImportBatchRow[]>([])
 const loading = ref(true)
 const failed = ref(false)
-/** Т12: старт «Открытые» — черновики, ошибки применения, истёкшие; применённые
- *  (закрытые) — под плашкой «Закрытые» */
-const state = ref<AttentionState>('open')
-const counts = ref<StateCounts | null>(null)
-const fStatus = ref<ImportStatus | null>(null)
 const fQ = ref('')
-// D5: фильтр конкретного статуса (в том числе спрятанных — «Применён») обязан
-// показывать свои строки — пока держится, открыты все состояния
-const effState = computed<AttentionState>(() => (fStatus.value ? 'all' : state.value))
+/** Т12: старт — все открытые (черновик, ошибка применения, истёк); пусто — все статусы */
+const OPEN_STATUSES: ImportStatus[] = ['draft', 'failed', 'expired']
+const fStatus = ref<ImportStatus[]>([...OPEN_STATUSES])
+/** числа статусов в поле — сервер под остальными фильтрами (Т9), не клиентский счёт */
+const statusCounts = ref<Record<string, number>>({})
+const statusOptions = computed(() =>
+  STATUS_OPTIONS.map((o) => ({ ...o, count: statusCounts.value[o.value] })))
 /** типы фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден
  *  здесь) плюс предвыбранный адресом и справочник типов у кого есть право: под
  *  «Открытыми» закрытых пакетов в ответе нет, но фильтр готовится заранее */
@@ -210,9 +206,9 @@ const filtered = computed(() => batches.value.filter((b) =>
   (!fType.value || b.type === fType.value)
   && (!fQ.value.trim() || `${b.filename} ${b.author_email ?? ''}`.toLowerCase()
     .includes(fQ.value.trim().toLowerCase()))))
-/** пустое состояние (К5): под «Открытыми» называет, где закрытые */
-const emptyText = computed(() => effState.value === 'open' && !fType.value && !fQ.value.trim()
-  ? 'Открытых пакетов нет — черновиков, ошибок и истёкших нет; применённые — под плашкой «Закрытые»'
+/** пусто под выбранными статусами — называем, где остальное (К5) */
+const emptyText = computed(() => fStatus.value.length
+  ? 'Нет пакетов с выбранными статусами — снимите фильтр «Состояние», чтобы увидеть все'
   : 'Пакетов с такими фильтрами нет — загрузите файл выше')
 
 /** возврат из карточки пакета — черновики и последний пакет свежие; вкладки не перемонтируются */
@@ -233,16 +229,14 @@ watch(() => route.query.draft, async (raw) => {
 }, { immediate: true })
 
 function reload() { void load() }
-// смена плашек состояния («Открытые»/«Закрытые»/«Все») — перечитывание
-watch(state, () => { if (!fStatus.value) reload() })
 
 async function load() {
   loading.value = true
   failed.value = false
   try {
-    const res = await importsApi.list(null, fStatus.value, effState.value)
+    const res = await importsApi.list(null, fStatus.value.join(',') || undefined)
     batches.value = res.items
-    counts.value = res.counts
+    statusCounts.value = res.status_counts
     if (canImport.value) directions.value = await importsApi.directions()
   } catch { failed.value = true } /* raise показал причину */
   finally { loading.value = false }

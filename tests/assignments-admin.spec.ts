@@ -26,7 +26,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
     })),
     // список запусков — справочник фильтра «Запуск» реестра заданий (строка LaunchRow)
     launches: vi.fn(async (): Promise<{ items: LaunchRow[];
-      counts: { open: number; closed: number } }> => ({
+      status_counts: Record<string, number> }> => ({
       items: [
         { id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
           created_at: '2026-11-01T10:00:00', due_date: null, cancelled_at: null,
@@ -34,7 +34,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
           counts: { employees: 3, sessions: 2, sessions_filled: 1, on_approval: 0,
                     tasks_open: 2, tasks_done: 1, tasks_total: 3 } },
       ],
-      counts: { open: 1, closed: 0 },
+      status_counts: {},
     })),
     cancelLaunch: vi.fn(async () => ({ ok: true, cancelled: 2 })),
     forceClose: vi.fn(async () => ({ system_marks: 3, assessed_on: '2026-11-10',
@@ -52,7 +52,8 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
   const registryMock = {
     list: vi.fn(async () => ({
       total: 2, kind_titles: { 'competency-self': 'Самооценка компетенций' },
-      counts: { overdue: 1, open: 1, closed: 1 },
+      counts: { overdue: 1 },
+      status_counts: { pending: 3, notified: 4, done: 5, cancelled: 6 },
       items: [
         registryRow({}),
         registryRow({ id: 22, kind: 'peer-review', kind_title: 'Оценка коллеги',
@@ -69,6 +70,7 @@ const { reassessmentMock, registryMock, confirmAsk, toastAdd, registryRow, sessi
     list: vi.fn(async () => ({
       total: 2,
       counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 },
+      status_counts: {},
       items: [
         { id: 31, employee: { id: 5, full_name: 'Иванов И.И.' }, org_unit: null, goal: 'regular',
           status: 'open', deadline: '2026-11-30', overdue: false, deadline_changes: 0,
@@ -180,6 +182,7 @@ import OutboxLogTab from '../src/components/OutboxLogTab.vue'
 import AdminAssignmentsTab from '../src/components/AdminAssignmentsTab.vue'
 import AdminView from '../src/views/AdminView.vue'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import InputNumber from 'primevue/inputnumber'
 import { reassessmentApi, adminAssignmentsApi, adminSessionsApi } from '../src/api/endpoints'
 import { useAuth } from '../src/stores/auth'
@@ -189,9 +192,9 @@ async function settle(ms = 20) {
   await new Promise((r) => setTimeout(r, ms))
 }
 
-/** PrimeVue Select: выбор = эмит update:modelValue + change (тест «клик → запрос») */
-async function pick(w: ReturnType<typeof mount>, testid: string, value: string | number) {
-  const sel = w.findAllComponents(Select)
+/** PrimeVue Select/MultiSelect: выбор = эмит update:modelValue + change (тест «клик → запрос») */
+async function pick(w: ReturnType<typeof mount>, testid: string, value: string | number | string[]) {
+  const sel = [...w.findAllComponents(Select), ...w.findAllComponents(MultiSelect)]
     .find((c) => c.attributes('data-testid') === testid)
   if (!sel) throw new Error(`Select ${testid} not found`)
   sel.vm.$emit('update:modelValue', value)
@@ -360,7 +363,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('задание вне сессии: предупреждения об отмене сессии нет, сообщение без сессий', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 1, kind_titles: {}, counts: { overdue: 0 },
+      total: 1, kind_titles: {}, counts: { overdue: 0 }, status_counts: {},
       items: [registryRow({ session_id: null })] } as never)
     const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -377,7 +380,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('force-close из строки: сообщение называет закрытую сторону, если система её зафиксировала', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 1, kind_titles: {}, counts: { overdue: 0 },
+      total: 1, kind_titles: {}, counts: { overdue: 0 }, status_counts: {},
       items: [registryRow({ kind: 'competency-manager', kind_title: 'Оценка компетенций подчинённого',
                                  progress: { matrices: [{ type_code: 'soft', specialty: 'backend', version: 2,
                                                           matrix_id: 9, covered: 1, total: 4, complete: false }] } })] } as never)
@@ -417,7 +420,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('строка: «ждёт: причина» под статусом; запуск — ссылкой в карточку; роль пиры — под именем', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 2, kind_titles: {}, counts: { overdue: 0 },
+      total: 2, kind_titles: {}, counts: { overdue: 0 }, status_counts: {},
       items: [
         registryRow({ blocked_reason: 'селф-ревью коллеги не отправлено', launch_id: 7 }),
         registryRow({ id: 22, kind: 'peer-review', kind_title: 'Оценка коллеги',
@@ -585,7 +588,7 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
   it('плашка «Просрочено» — с числом сервера: нажатая уходит overdue=true, отжатая — поля нет', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     vi.mocked(adminAssignmentsApi.list).mockResolvedValueOnce({
-      total: 2, kind_titles: {}, counts: { overdue: 1 },
+      total: 2, kind_titles: {}, counts: { overdue: 1 }, status_counts: {},
       items: [registryRow({}), registryRow({ id: 22 })] } as never)
     const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -609,11 +612,10 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
     try {
       const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
       await settle()
-      // адрес на строку держит состояние «Все» — строка не может быть спрятана (D5)
+      // адрес на строку виден при любом её статусе — статусы не выбраны (D5)
       expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ assignment_id: 22, state: 'all', page: 1 }))
+        expect.objectContaining({ assignment_id: 22, status: undefined, page: 1 }))
       expect(w.find('[data-testid="filter-assignment-chip"]').text()).toContain('задание #22')
-      expect(w.find('[data-testid="assignments-all"]').classes()).toContain('on')
 
       // вкладки админки не перемонтируются: тот же адрес позже — снова на строке задания
       routeMock.query = {}
@@ -632,32 +634,38 @@ describe('AdminAssignmentsTab: реестр заданий (13.2)', () => {
       await settle()
       expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ assignment_id: expect.anything() }))
-      // снятие адресного фильтра возвращает «Открытые» (D5)
+      // снятие адресного фильтра возвращает открытые статусы по умолчанию
       expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ state: 'open' }))
+        expect.objectContaining({ status: 'pending,notified' }))
       expect(w.find('[data-testid="filter-assignment-chip"]').exists()).toBe(false)
     } finally {
       routeMock.query = {}
     }
   })
 
-  // Т12: первый запрос — «Открытые»; закрытый статус держит «Все», очистка возвращает (D5);
-  // числа плашек — из counts сервера (Т9)
-  it('состояние: первый запрос state=open; закрытый статус держит «Все»; числа — с сервера', async () => {
+  // Т12: первый запрос — все открытые статусы; состояние — сам фильтр статуса,
+  // закрытый статус и очистка — тем же полем; числа опций — из status_counts (Т9)
+  it('состояние: первый запрос с открытыми статусами; числа в поле — с сервера; закрытый статус и очистка', async () => {
     setAuth(['ROLE_U_ASSIGNMENTS'])
     const w = mount(AdminAssignmentsTab, { global: { stubs: { teleport: true } } })
     await settle()
     expect(adminAssignmentsApi.list).toHaveBeenCalledWith(
-      expect.objectContaining({ state: 'open' }))
-    expect(w.find('[data-testid="assignments-open"]').text()).toContain('· 1')
-    expect(w.find('[data-testid="assignments-closed"]').text()).toContain('· 1')
+      expect.objectContaining({ status: 'pending,notified' }))
+    const statusField = w.findAllComponents(MultiSelect)
+      .find((c) => c.attributes('data-testid') === 'filter-status')!
+    expect(statusField.props('options')).toEqual([
+      { label: 'открыто (ждёт)', value: 'pending', count: 3 },
+      { label: 'открыто (уведомлено)', value: 'notified', count: 4 },
+      { label: 'выполнено', value: 'done', count: 5 },
+      { label: 'отменено', value: 'cancelled', count: 6 },
+    ])
 
-    await pick(w, 'filter-status', 'done')
+    await pick(w, 'filter-status', ['done'])
     expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 'done', state: 'all' }))
-    await pick(w, 'filter-status', null as unknown as string)
+      expect.objectContaining({ status: 'done' }))
+    await pick(w, 'filter-status', [])
     expect(adminAssignmentsApi.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ state: 'open' }))
+      expect.objectContaining({ status: undefined }))
     w.unmount()
   })
 

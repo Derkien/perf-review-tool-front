@@ -139,13 +139,14 @@ vi.mock('../src/api/endpoints', () => ({
   trackAction: vi.fn(),
   // соседние вкладки админки (реестры) монтируются вместе со всей страницей
   adminAssignmentsApi: {
-    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 } })),
+    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 },
+      status_counts: {} })),
   },
   adminSessionsApi: {
     list: vi.fn(async () => ({ items: [], total: 0,
-      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }, status_counts: {} })),
   },
-  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })) },
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], status_counts: {} })) },
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),
     orgLevels: vi.fn(async () => []) },
   hrEventsApi: { places: vi.fn(async () => []), decisions: vi.fn(async () => []) },

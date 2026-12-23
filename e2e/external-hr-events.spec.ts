@@ -168,8 +168,8 @@ test.describe.serial('Внешние кадровые события (change ext
     expect(row.pending).toBe(0)
     const incoming = new IncomingPage(page)
     await incoming.open()
-    // применённый пакет закрыт — по умолчанию спрятан (Т12): строка — в «Все»
-    await page.getByTestId('imports-table-all').click()
+    // применённый пакет закрыт — по умолчанию спрятан (Т12): строка — без выбора статусов
+    await incoming.showAllStatuses()
     const line = incoming.batchRow(batch)
     await expect(line).toContainText('staff-hr-no-lead.xlsx')
     await expect(line).toContainText(USERS.admin.email)

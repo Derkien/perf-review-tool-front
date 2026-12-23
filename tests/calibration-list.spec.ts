@@ -45,7 +45,6 @@ vi.mock('../src/api/endpoints', () => ({
           confirmed_step: 'params', launched: false, can_open: false },
       ],
       total: 5,
-      counts: { open: 4, closed: 2 },
       facets: { draft: 4, scheduled: 1, in_progress: 1, finalizing: 0, closed: 2, cancelled: 0 },
       date_facets: { week: 1, month: 0, later: 0 },
       hosts: [{ user_id: 2, name: 'Лидеров Лид' }, { user_id: 9, name: 'Чужой Чуж' }],
@@ -103,19 +102,21 @@ async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown)
 describe('CalibrationListView: одна таблица черновиков и сессий (К.2)', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('Т12: старт на «Открытых» — первый запрос state=open, числа плашек состояния — сервера', async () => {
+  // Т12: статус-фильтр и есть состояние списка — по умолчанию выбраны все открытые
+  // статусы; закрытые (завершена, отменена) сняты
+  it('Т12: дефолт — открытые статусы выбраны: первый запрос с ними, плашки нажаты', async () => {
     const w = mountPage()
     await settle()
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ state: 'open', page: 1 }))
-    const openChip = w.find('[data-testid="calibration-open"]')
-    expect(openChip.attributes('aria-pressed')).toBe('true')
-    expect(openChip.text()).toBe('Открытые · 4')
-    expect(w.find('[data-testid="calibration-closed"]').text()).toBe('Закрытые · 2')
-    expect(w.find('[data-testid="calibration-all"]').text()).toBe('Все')
+      expect.objectContaining({ status: 'draft,scheduled,in_progress,finalizing', page: 1 }))
+    for (const s of ['draft', 'scheduled', 'in_progress', 'finalizing']) {
+      expect(w.find(`[data-testid="calibration-status-chip-${s}"]`).attributes('aria-pressed')).toBe('true')
+    }
+    expect(w.find('[data-testid="calibration-status-chip-closed"]').attributes('aria-pressed')).toBe('false')
+    expect(w.find('[data-testid="calibration-status-chip-cancelled"]').attributes('aria-pressed')).toBe('false')
   })
 
-  it('порядок — ответ сервера (внимания, Т12); клик «Закрытые» — запрос state=closed', async () => {
+  it('порядок — ответ сервера (внимания, Т12); клик «Завершена» добавляет закрытый статус к выбранным', async () => {
     const w = mountPage()
     await settle()
     // строки в том порядке, как отдал сервер: черновик #3, #4, сессии, черновик другого цикла
@@ -125,49 +126,38 @@ describe('CalibrationListView: одна таблица черновиков и �
     expect(rows[2]).toContain('Сессия бэкенд')
     expect(rows[4]).toContain('Черновик другого цикла')
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    await w.find('[data-testid="calibration-closed"]').trigger('click')
+    await w.find('[data-testid="calibration-status-chip-closed"]').trigger('click')
     await settle()
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ state: 'closed' }))
+      expect.objectContaining({ status: 'draft,scheduled,in_progress,finalizing,closed' }))
   })
 
-  it('D5: плашка «Завершена» держит state=all; снятие возвращает open', async () => {
+  it('снятие всех статусов — запрос без status (видны все), возврат возвращает дефолт', async () => {
     const w = mountPage()
     await settle()
+    // снять четыре открытых — параметр status не уходит
+    for (const s of ['draft', 'scheduled', 'in_progress', 'finalizing']) {
+      await w.find(`[data-testid="calibration-status-chip-${s}"]`).trigger('click')
+      await settle()
+    }
+    expect(calibrationApi.sessions).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ status: expect.anything() }))
+    expect(w.find('[data-testid="calibration-status-chip-closed"]').attributes('aria-pressed')).toBe('false')
+    // вернуть один статус — он добавляется к выбору
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
     await w.find('[data-testid="calibration-status-chip-closed"]').trigger('click')
     await settle()
-    expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'closed', state: 'all' }))
-    // снятие — возврат к «Открытым»
-    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    await w.find('[data-testid="calibration-status-chip-closed"]').trigger('click')
-    await settle()
-    expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: undefined, state: 'open' }))
+    expect(calibrationApi.sessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'closed' }))
   })
 
-  it('D5: при зажатом статусе плашки состояния держат «Все»; снятие статуса — один запрос', async () => {
+  it('пусто на открытых — сказано, где остальные (К5)', async () => {
+    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      items: [], total: 0, counts: {}, facets: {}, date_facets: {}, hosts: [] })
     const w = mountPage()
     await settle()
-    await w.find('[data-testid="calibration-status-chip-closed"]').trigger('click')
-    await settle()
-    expect(w.find('[data-testid="calibration-all"]').attributes('aria-pressed')).toBe('true')
-    // строки идут по статусу, «Открытые» под ними — ложь: нажатие при зажатом статусе
-    // ничего не меняет и запроса не шлёт
-    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    await w.find('[data-testid="calibration-open"]').trigger('click')
-    await settle()
-    expect(w.find('[data-testid="calibration-all"]').attributes('aria-pressed')).toBe('true')
-    expect(w.find('[data-testid="calibration-open"]').attributes('aria-pressed')).toBe('false')
-    expect(calibrationApi.sessions).not.toHaveBeenCalled()
-    // снятие статуса — возврат к «Открытым» одним запросом
-    ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
-    await w.find('[data-testid="calibration-status-chip-closed"]').trigger('click')
-    await settle()
-    expect(calibrationApi.sessions).toHaveBeenCalledTimes(1)
-    expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: undefined, state: 'open' }))
+    expect(w.find('[data-testid="calibration-empty"]').text())
+      .toContain('Открытых калибровок нет — завершённые и отменённые выберите в плашках статусов')
   })
 
   it('черновики и сессии — одна таблица, статус плашкой с подписью', async () => {
@@ -240,17 +230,18 @@ describe('CalibrationListView: одна таблица черновиков и �
     const chips = w.findAll('[data-testid^="calibration-status-chip-"]').map((c) => c.text())
     expect(chips).toEqual(['Черновик · 4', 'Запланирована · 1', 'Идёт · 1', 'Итоги · 0',
                            'Завершена · 2', 'Отменена · 0'])
+    // «Черновик» нажата по умолчанию (Т12) — клик снимает её из запроса
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
     await w.find('[data-testid="calibration-status-chip-draft"]').trigger('click')
     await settle()
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: 'draft', page: 1 }))
-    // повторный клик отжимает — статус уходит из запроса
+      expect.objectContaining({ status: 'scheduled,in_progress,finalizing', page: 1 }))
+    // повторный клик возвращает — статус снова в запросе
     ;(calibrationApi.sessions as ReturnType<typeof vi.fn>).mockClear()
     await w.find('[data-testid="calibration-status-chip-draft"]').trigger('click')
     await settle()
     expect(calibrationApi.sessions).toHaveBeenCalledWith(
-      expect.objectContaining({ status: undefined }))
+      expect.objectContaining({ status: 'scheduled,in_progress,finalizing,draft' }))
   })
 
   it('дата — плашки по смыслу из date_facets сервера; «Сотрудников» — сортируемая колонка (Т2/Т9)', async () => {

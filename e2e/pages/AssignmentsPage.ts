@@ -1,5 +1,5 @@
-import { Locator, Page } from '@playwright/test'
-import { pickReasonPreset } from '../helpers'
+import { expect, Locator, Page } from '@playwright/test'
+import { pickReasonPreset, setStatuses } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -46,25 +46,20 @@ export class AssignmentsPage extends AdminPage {
     await this.chip.waitFor()
   }
 
-  /** «Все» — состояние рабочего списка (Т12): по умолчанию реестр показывает только
-   *  открытые; спекам с выполненным/отменённым заданием — сюда. */
-  async showAllStates() {
-    await this.scope.getByTestId('assignments-all').click()
-    await this.page.waitForTimeout(600)
+  /** Все статусы (Т12): по умолчанию в поле «Статус» выбраны только открытые —
+   *  спекам с выполненным/отменённым заданием — сюда. */
+  async showAllStatuses() {
+    await setStatuses(this.page, this.scope.getByTestId('filter-status'), [], '/admin/assignments')
   }
 
   /** Фильтр статуса скоупится на вкладку: filter-status есть и в «Логе рассылки».
-   *  Выбор ждёт перезагрузку списка: до ответа в таблице ещё строки прежнего фильтра —
-   *  первая строка до и после не одна и та же (Т12: список открывается на «Открытых»). */
+   *  Поле множественное: остаётся ровно выбранный статус. Выбор ждёт перезагрузку
+   *  списка: до ответа в таблице ещё строки прежнего состава (Т12: список открывается
+   *  на открытых статусах) — первая строка до и после не одна и та же. */
   async selectStatus(name: string) {
-    const listed = this.page.waitForResponse((r) => r.request().method() === 'GET'
-      && new URL(r.url()).pathname.endsWith('/admin/assignments'))
-    await this.scope.getByTestId('filter-status').click()
-    await this.page.getByRole('option', { name }).click()
-    await listed
-    await this.page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 })
-      .catch(() => {})
-    await this.page.waitForTimeout(300)
+    const res = await setStatuses(this.page, this.scope.getByTestId('filter-status'), [name],
+      '/admin/assignments')
+    expect(res, `список под статусом «${name}»`).not.toBeNull()
   }
 
   /** Фильтр списком (PrimeVue Select с поиском): исполнитель / объект / запуск. */

@@ -32,21 +32,28 @@ export class CalibrationListPage extends AdminPage {
       .or(this.page.getByTestId(`calibration-resume-${id}`)) })
   }
 
-  /** Плашка статуса — быстрый фильтр (Т9): клик оставляет в таблице строки только
-   *  этого статуса. Подпись на ответ ставится до клика; ответ — страница сессий.
-   *  Возвращает total ответа и параметр state запроса (D5: плашка спрятанного
-   *  состояния держит state=all). */
-  async clickStatusChip(value: 'draft' | 'closed'): Promise<{ total: number; state: string | null }> {
+  /** Плашка статуса — быстрый фильтр (Т9): в таблице остаются строки только этого
+   *  статуса — прочие нажатые снимаются (при открытии нажаты открытые статусы, Т12);
+   *  состав перечитывается после каждого клика. Подпись на ответ ставится до первого
+   *  клика. Возвращает total ответа — страница сессий. */
+  async clickStatusChip(value: string): Promise<{ total: number }> {
     const listed = this.page.waitForResponse((r) => {
       const url = new URL(r.url())
       return r.request().method() === 'GET' && url.pathname.endsWith('/calibration/sessions')
         && url.searchParams.get('status') === value
     })
-    await this.table.getByTestId(`calibration-status-chip-${value}`).click()
+    const chip = (v: string) => this.table.getByTestId(`calibration-status-chip-${v}`)
+    const pressed = () => this.table.locator('[data-testid^="calibration-status-chip-"][aria-pressed="true"]')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')!.slice('calibration-status-chip-'.length)))
+    for (;;) {
+      const others = (await pressed()).filter((v) => v !== value)
+      if (!others.length) break
+      await chip(others[0]!).click()
+    }
+    if (!(await pressed()).includes(value)) await chip(value).click()
     const res = await listed
-    expect(res.ok(), `список под плашкой «${value}»`).toBe(true)
-    const body = await res.json() as { total: number }
-    return { total: body.total, state: new URL(res.url()).searchParams.get('state') }
+    expect(res.ok(), `список под статусом «${value}»`).toBe(true)
+    return { total: ((await res.json()) as { total: number }).total }
   }
 
   /** Подписи плашек статуса в строках, которые показывает таблица. */

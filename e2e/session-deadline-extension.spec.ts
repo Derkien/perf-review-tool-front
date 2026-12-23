@@ -118,7 +118,7 @@ test('реестр: департамент охватывает подчинён
   const sessionsPage = new AssessmentSessionsPage(page)
   await sessionsPage.open()
   // счётчик сравнивается со всеми сессиями департамента — состояние «Все» (Т12)
-  await sessionsPage.showAllStates()
+  await sessionsPage.showAllStatuses()
   await sessionsPage.pickOrgUnit(dept.name)
   await expect(sessionsPage.table.getByText(`строк: ${byDept.length}`)).toBeVisible()
   // массовая панель появляется после отметки строки; «все по фильтру» шире выборки
@@ -160,7 +160,7 @@ test('реестр: продлевать нечего — инлайн, без �
   const sessionsPage = new AssessmentSessionsPage(page)
   await sessionsPage.open()
   // строка выборки может быть закрытой — отмечаем в «Все» (Т12)
-  await sessionsPage.showAllStates()
+  await sessionsPage.showAllStatuses()
   await sessionsPage.checkRow(all[0]!.id)
   // фильтров нет — «все по фильтру» покрывает всю выборку
   await sessionsPage.bulkExtendFiltered.click()

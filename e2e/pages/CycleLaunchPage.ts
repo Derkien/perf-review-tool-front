@@ -1,7 +1,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 import { pickOrgUnit } from './OrgUnitPicker'
-import { pickReasonPreset } from '../helpers'
+import { pickReasonPreset, setStatuses } from '../helpers'
 
 /**
  * Раздел «Запуски циклов» (change cycle-launch): список-таблица (/admin/cycle-launch),
@@ -221,11 +221,11 @@ export class CycleLaunchPage extends AdminPage {
     await this.launchesTable.waitFor()
   }
 
-  /** «Все» — состояние рабочего списка (Т12): по умолчанию список показывает только
-   *  открытые; спекам с завершённым циклом — сюда. */
-  async showAllStates() {
-    await this.launchesTable.getByTestId('cycle-launch-table-all').click()
-    await this.page.waitForTimeout(600)
+  /** Все статусы (Т12): по умолчанию в поле «Статус» выбраны только открытые; спекам
+   *  с завершённым циклом — сюда. */
+  async showAllStatuses() {
+    await setStatuses(this.page, this.launchesTable.getByTestId('cycle-launch-status-filter'), [],
+      '/admin/cycle-launch/drafts')
   }
 
   /** Новый мастер: вход создаёт черновик (POST) — адрес сразу называет его. */

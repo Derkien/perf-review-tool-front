@@ -57,7 +57,7 @@ vi.mock('../src/api/endpoints', () => ({
       created: { 'competency-self': 3, 'competency-manager-soft': 0, 'competency-manager-hard': 0 },
       skipped: {}, no_assessor_details: {},
     })),
-    launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
+    launches: vi.fn(async () => ({ items: [], status_counts: {} })),
     launchCard: vi.fn(async () => launchCard),
     // черновик мастера: перед запуском сохраняется (launch-drafts)
     createDraft: vi.fn(async () => ({ id: 900, updated_at: '2026-12-16T12:00:00' })),
@@ -68,7 +68,7 @@ vi.mock('../src/api/endpoints', () => ({
   adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0, counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
   adminAssignmentsApi: {
     list: vi.fn(async () => ({
-      total: 2, kind_titles: {}, counts: { overdue: 0 },
+      total: 2, kind_titles: {}, counts: { overdue: 0 }, status_counts: {},
       items: [
         { id: 21, kind: 'competency-self', kind_title: 'Самооценка', status: 'pending',
           due_date: null, overdue: false, blocked_reason: null, session_id: null,

@@ -75,13 +75,14 @@ vi.mock('../src/api/endpoints', () => ({
   // реестры админки монтируются вместе со всей страницей: пустые страницы с числами
   // плашек (контракт списков API) и справочники фильтров
   adminAssignmentsApi: {
-    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 } })),
+    list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {}, counts: { overdue: 0 },
+      status_counts: {} })),
   },
   adminSessionsApi: {
     list: vi.fn(async () => ({ items: [], total: 0,
-      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }, status_counts: {} })),
   },
-  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], status_counts: {} })),
     launchCard: vi.fn(async () => ({ id: 3, kind: 'competency-reassessment', source: 'manual',
       cycle_id: null, created_at: null, due_date: null, cancelled_at: null, created_by: '',
       status: 'draft', counts: {}, skipped: [] })) },

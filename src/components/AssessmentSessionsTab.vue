@@ -25,9 +25,13 @@
               removable-sort :sort-field="sort.field.value" :sort-order="sort.order.value"
               @sort="sort.onSort">
       <template #filters>
+        <!-- статус-фильтр = состояние списка (Т12): по умолчанию выбраны все открытые,
+             число у варианта — сервер под прочими фильтрами (Т9) -->
         <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-                     placeholder="Статус" size="small" show-clear class="f-field"
-                     data-testid="filter-status" @update:model-value="onStatusChange" />
+                     placeholder="Статус" size="small" show-clear class="f-field wide"
+                     data-testid="filter-status" @update:model-value="reload">
+          <template #option="{ option }">{{ option.label }} · {{ statusCounts[option.value] ?? 0 }}</template>
+        </MultiSelect>
         <OrgUnitTreeSelect v-model="fOrgUnit" size="small" class="f-field" testid="filter-org-unit"
                            @update:model-value="reload" />
         <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
@@ -60,11 +64,9 @@
         </span>
       </template>
       <!-- быстрые фильтры — плашки с числами (числа — под остальными фильтрами, без
-           статуса): состояние (Т12) — первым рядом, три признака сочетаются,
-           «на утверждении» — выбор статуса одной плашкой -->
+           статуса): закрытое прячется статус-фильтром (Т12), «на утверждении» —
+           выбор статуса одной плашкой -->
       <template #quick>
-        <AttentionChips :model="state" :counts="counts" testid="assessment-sessions"
-                        aria-label="Состояние сессий" @update:model="setAttention" />
         <FilterChips v-model="quickFlags" testid="filter" aria-label="Быстрые фильтры сессий"
                      :options="[
                        { value: 'overdue', label: 'Просрочено', count: counts.overdue },
@@ -260,7 +262,6 @@ import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
-import AttentionChips from './AttentionChips.vue'
 import FilterChips from './FilterChips.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
 import SessionReviewDialog from './SessionReviewDialog.vue'
@@ -277,7 +278,6 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { adminSessionsApi, competenciesApi, dictionariesApi, type AdminSessionRow,
   type AnnulSelection, type SessionRegistryFilter } from '../api/endpoints'
-import { type AttentionState } from '../domain/attention'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
@@ -291,6 +291,8 @@ import { useToast } from 'primevue/usetoast'
 /** подписи состояний — общие для всех списков сессий (domain/assessment) */
 const STATUS_OPTIONS = Object.entries(SESSION_STATUS_LABELS)
   .map(([value, label]) => ({ value, label }))
+/** открытые статусы (Т12): дефолт статус-фильтра — рабочее состояние списка */
+const ACTIVE_STATUSES = ['open', 'pending_approval']
 const END_REASONS: Record<string, string> = {
   tasks_cancelled: 'отменены все задания', deadline: 'истёк дедлайн', closed: 'закрыта',
   approved: 'утверждена', annulled_active: 'аннулирована', annulled_results: 'аннулирована — результат снят',
@@ -321,12 +323,13 @@ const props = defineProps<{ embedded?: boolean; launchId?: number }>()
 // --- реестр: серверная пагинация и сортировка, выбор по ключам ---
 const items = ref<AdminSessionRow[]>([])
 const total = ref(0)
-/** числа быстрых фильтров и состояния (Т9) — сервер считает их под остальными
- *  фильтрами, без статуса и без самих плашек */
-const counts = ref<{ overdue: number; needs_review: number; filled: number; on_approval: number;
-                     open: number; closed: number }>({
-  overdue: 0, needs_review: 0, filled: 0, on_approval: 0, open: 0, closed: 0,
+/** числа быстрых фильтров (Т9) — сервер считает их под остальными фильтрами, без
+ *  статуса и без самих плашек */
+const counts = ref<{ overdue: number; needs_review: number; filled: number; on_approval: number }>({
+  overdue: 0, needs_review: 0, filled: 0, on_approval: 0,
 })
+/** числа по статусам для вариантов фильтра «Статус» (Т9) — без самого фильтра статуса */
+const statusCounts = ref<Record<string, number>>({})
 const page = ref(1)
 const pageSize = 50
 const loading = ref(false)
@@ -350,7 +353,9 @@ function toggleAll(checked: boolean) {
 }
 function clearSelection() { selectedKeys.value = new Set() }
 
-const fStatus = ref<string[]>([])
+/** статус-фильтр и есть состояние списка (Т12): дефолт — все открытые; пустой выбор —
+ *  все статусы (параметр не уходит) */
+const fStatus = ref<string[]>([...ACTIVE_STATUSES])
 const fOrgUnit = ref<number | null>(null)
 const fMatrix = ref<number | null>(null)
 const fEndReason = ref<string | null>(null)
@@ -374,37 +379,17 @@ function clearApprover() {
   void router.replace({ query: { ...route.query, approver_id: undefined } })
 }
 
-/** состояние рабочего списка (Т12): по умолчанию «Открытые» — активные + «требует
- *  разбора», состав решает сервер. Статус из закрытых держит «Все», пока фильтр
- *  стоит; статус из адреса (ссылка «Открытых сессий N») — тоже; снятие и ручной
- *  выбор статуса возвращают «Открытые» (D5) */
-const attention = ref<AttentionState>('open')
-const stateForcedByLink = ref(false)
-const state = computed({
-  get: () => (stateForced.value ? 'all' as const : attention.value),
-  set: (v: AttentionState) => { attention.value = v },
-})
-const stateForced = computed(() =>
-  stateForcedByLink.value || fStatus.value.some((s) => !ACTIVE_STATUSES.includes(s)))
-function setAttention(v: AttentionState) {
-  if (attention.value === v) return
-  attention.value = v
-  reload()
-}
-/** выбор статуса полем — ручной: действие адресной ссылки снято; закрытый статус
- *  держит «Все», очистка и открытый возвращают «Открытые» (D5) */
-function onStatusChange() {
-  stateForcedByLink.value = false
-  if (!stateForced.value) attention.value = 'open'
-  reload()
-}
-/** пустое состояние говорит, где закрытое (К5) */
+/** пустое состояние (К5): на открытых говорит, где остальное — в поле «Статус» */
 const emptyText = computed(() =>
-  state.value === 'open' && !loading.value && !total.value
-    ? 'Открытых нет — закрытые сессии под плашкой «Закрытые»'
+  fStatus.value.length && fStatus.value.every((s) => ACTIVE_STATUSES.includes(s))
+    && !loading.value && !total.value
+    ? 'Нет сессий, требующих действия, — остальные выберите в поле «Статус»'
     : undefined)
 
-/** быстрые фильтры: три признака — любым сочетанием */
+/** быстрые фильтры: три признака — любым сочетанием. Строки признака бывают закрытыми
+ *  по статусу («Требует разбора» — закрытые сессии, «Заполнено» — в том числе
+ *  утверждённые), а по умолчанию в поле только открытые: нажатая плашка снимает выбор
+ *  статусов (явный фильтр важнее дефолта, Т12), снятие последней — возвращает открытые */
 const quickFlags = computed({
   get: () => [
     ...(fOverdue.value ? ['overdue'] : []),
@@ -412,25 +397,26 @@ const quickFlags = computed({
     ...(fFilled.value ? ['filled'] : []),
   ],
   set: (values: string[]) => {
+    const was = quickFlags.value.length > 0
     fOverdue.value = values.includes('overdue')
     fNeedsReview.value = values.includes('needs-review')
     fFilled.value = values.includes('filled')
+    if (values.length && !was) fStatus.value = []
+    else if (!values.length && was && !fStatus.value.length) fStatus.value = [...ACTIVE_STATUSES]
     reload()
   },
 })
-/** «на утверждении» — тот же фильтр статуса, нажатый одной плашкой; ручной выбор —
- *  действие адресной ссылки снято, очистка возвращает «Открытые» (D5) */
+/** «на утверждении» — тот же фильтр статуса, нажатый одной плашкой; снятие
+ *  возвращает дефолт — открытые статусы */
 const onApproval = computed(() =>
   fStatus.value.length === 1 && fStatus.value[0] === 'pending_approval')
 function setOnApproval(on: boolean) {
-  fStatus.value = on ? ['pending_approval'] : []
-  stateForcedByLink.value = false
-  if (!on) attention.value = 'open'
+  fStatus.value = on ? ['pending_approval'] : [...ACTIVE_STATUSES]
   reload()
 }
 
 /** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра;
- *  состояние уходит параметром: выгрузка и масса — по строкам текущего состояния (Т12) */
+ *  выгрузка и масса — по строкам текущего статус-фильтра (Т12) */
 function currentFilter(): SessionRegistryFilter {
   const reason = fEndReason.value
   return {
@@ -446,7 +432,6 @@ function currentFilter(): SessionRegistryFilter {
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
     launch_id: fLaunch.value || undefined,
     approver_id: fApprover.value || undefined,
-    state: state.value,
   }
 }
 
@@ -478,6 +463,7 @@ async function load() {
     items.value = res.items
     total.value = res.total
     counts.value = res.counts
+    statusCounts.value = res.status_counts
     // lazy-страница: ключи вне страницы неактуальны (семантика AdminAssignmentsTab)
     const pageIds = new Set(res.items.map((i) => String(i.id)))
     selectedKeys.value = new Set([...selectedKeys.value].filter((k) => pageIds.has(k)))
@@ -522,7 +508,6 @@ onMounted(async () => {
       load().catch(() => undefined)
     },
     { immediate: true })
-  if (!presetLoaded) load().catch(() => undefined)
   // ссылка на сессии утверждающего (?approver_id=N — остаток смены роли, change
   // access-rights-matrix): берётся из адреса один раз и расходуется — адрес
   // очищается, дальше фильтром управляет чип. Адрес слушается, а не читается при
@@ -554,17 +539,19 @@ onMounted(async () => {
       if (key === consumedLink) return
       consumedLink = key
       if (matrix > 0) fMatrix.value = matrix
-      // статус из адреса — указание на конкретное состояние: держит «Все» (D5),
-      // пока фильтр не снят или не заменён ручным выбором
+      // статус из адреса (ссылка «Открытых сессий N») — готовый выбор фильтра:
+      // расходуется один раз, дальше им управляет поле
       if (status) {
         fStatus.value = status.split(',')
-        stateForcedByLink.value = true
       }
       page.value = 1
       void router.replace({ query: { ...route.query, matrix_id: undefined, status: undefined } })
       load().catch(() => undefined)
     },
     { immediate: true })
+  // без запуска первый запрос уходит здесь — ПОСЛЕ адресных ссылок выше: их фильтры
+  // выставлены раньше, и первый запрос несёт ровно их
+  if (!presetLoaded) load().catch(() => undefined)
   // возврат на вкладку перечитывает реестр с теми же фильтрами: вкладки админки
   // не перемонтируются, иначе после запуска из карточки сотрудника реестр устаревал.
   // Регистрируется последним: при приходе со ссылкой фильтры выставляются раньше
@@ -605,7 +592,6 @@ function progressLines(s: AdminSessionRow): {
 }
 
 // --- продление дедлайна (change assessment-session-deadline-extension) ---
-const ACTIVE_STATUSES = ['open', 'pending_approval']
 /** подсказка пометки в колонке «Дедлайн»: сколько раз и последний, ниже — его причина */
 function extendedTip(s: AdminSessionRow): string {
   const last = s.last_extension

@@ -141,12 +141,12 @@ vi.mock('../src/api/endpoints', () => ({
   },
   adminSessionsApi: {
     list: vi.fn(async () => ({ items: [], total: 0,
-      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })),
+      counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }, status_counts: {} })),
   },
-  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })) },
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], status_counts: {} })) },
   // раздел «Запуски циклов» (в тестах есть ROLE_C_CYCLE) монтируется вместе со
   // страницей: список пуст
-  cycleLaunchApi: { list: vi.fn(async () => []), card: vi.fn(), createDraft: vi.fn(),
+  cycleLaunchApi: { list: vi.fn(async () => ({ items: [], status_counts: {} })), card: vi.fn(), createDraft: vi.fn(),
     saveDraft: vi.fn(), deleteDraft: vi.fn(), preview: vi.fn(), check: vi.fn(), launch: vi.fn() },
   positionsApi: { list: vi.fn(async () => []) },
   staffApi: { listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []),

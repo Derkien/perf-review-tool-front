@@ -243,7 +243,7 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await expect(imports.panel).toHaveCount(0)
       // пакеты — в единой таблице раздела (вкладок нет); применённый пакет —
       // закрытое состояние (Т12): по умолчанию спрятан, «Все» показывает
-      await new IncomingPage(page).showAllStates()
+      await new IncomingPage(page).showAllStatuses()
       const line = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${fixedId}`) })
       await expect(line).toContainText('Применён')
       await expect(line).toContainText('1/1')

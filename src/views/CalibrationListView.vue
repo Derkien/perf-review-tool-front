@@ -61,13 +61,9 @@
                 @click="reload" />
       </template>
       <template #quick>
-        <!-- Т12: состояние списка — «Открытые» нажата по умолчанию, закрытые за
-             плашкой с числом сервера (Т9); первым в ряду быстрых фильтров -->
-        <AttentionChips :model="effState" :counts="counts" testid="calibration"
-                        @update:model="state = $event" />
-        <!-- B2/Т9: статусы — одна плашка «фильтр = счётчик»; число считает сервер
-             под остальными фильтрами (facets), статус один — multiple=false -->
-        <FilterChips v-model="statusChips" :options="statusChipOptions" :multiple="false"
+        <!-- Т12: состояние списка — статус-фильтр: по умолчанию выбраны все открытые
+             статусы, закрытые снимаются с плашки; числа — сервер (Т9) -->
+        <FilterChips v-model="statusChips" :options="statusChipOptions"
                      aria-label="Быстрый фильтр по статусам" testid="calibration-status-chip" />
         <!-- дата — плашка по смыслу (матрица Т2): когда откроется запланированная -->
         <FilterChips v-model="dateChips" :options="dateChipOptions" :multiple="false"
@@ -146,7 +142,6 @@
 
 <script setup lang="ts">
 import AppTable from '../components/AppTable.vue'
-import AttentionChips from '../components/AttentionChips.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
@@ -164,7 +159,6 @@ import { useServerSort } from '../composables/useServerSort'
 import { fetchAll } from '../domain/fetchAll'
 import { CALIB_DATE_BUCKETS, CALIB_STATUSES, CALIB_STATUS_LABELS, CALIB_STATUS_SEVERITY,
          confirmedStep, scheduledAtLabel } from '../domain/calibration'
-import type { AttentionState, StateCounts } from '../domain/attention'
 import type { CalibListRow } from '../domain/calibration'
 import type { Cycle } from '../api/endpoints'
 
@@ -176,17 +170,11 @@ const confirmDialog = useAppConfirm()
 
 const rows = ref<CalibListRow[]>([])
 const cycles = ref<Cycle[]>([])
-/** состояние рабочего списка (Т12): старт «Открытые» — закрытые (завершена, отменена)
- *  спрятаны за плашкой; числа плашек — сервер под прочими фильтрами */
-const state = ref<AttentionState>('open')
-const counts = ref<StateCounts | null>(null)
-// D5 (явный выбор открывает всё): плашка статуса — и спрятанных состояний тоже
-// («Завершена», «Отменена») — обязана показывать свои строки, поэтому пока держится,
-// список во всех состояниях. Действующее состояние — то, что уходит в запрос и что
-// показывают плашки: нажатие «Открытые» при зажатом статусе ничего не меняет
-const effState = computed<AttentionState>(() => (statusChips.value[0] ? 'all' : state.value))
-/** статусы — плашки-счётчики (Т9): модель FilterChips; один статус или ни одного */
-const statusChips = ref<string[]>([])
+/** открытые статусы (Т12): дефолт статус-фильтра — рабочее состояние списка */
+const OPEN_STATUSES = ['draft', 'scheduled', 'in_progress', 'finalizing']
+/** статус-фильтр и есть состояние списка (Т12): закрытое снимается с плашки,
+ *  пустой выбор — все статусы (параметр не уходит) */
+const statusChips = ref<string[]>([...OPEN_STATUSES])
 const facets = ref<Record<string, number>>({})
 /** дата — плашки по смыслу (неделя / до месяца / дальше): одна или ни одной */
 const dateChips = ref<string[]>([])
@@ -201,11 +189,12 @@ const page = ref(1)
 const pageSize = 50
 const total = ref(0)
 
-/** пустое состояние (К5): при «Открытых» называет, где закрытые и как создать */
-const emptyText = computed(() => effState.value === 'open'
-  ? 'Открытых калибровок нет — завершённые и отменённые под плашкой «Закрытые»; '
-    + 'нажмите «Создать сессию», система предложит состав по зонам цикла'
-  : 'Калибровок нет — нажмите «Создать сессию», система предложит состав по зонам цикла')
+/** пустое состояние (К5): на открытых называет, где закрытые и как создать */
+const emptyText = computed(() =>
+  statusChips.value.length && statusChips.value.every((s) => OPEN_STATUSES.includes(s))
+    ? 'Открытых калибровок нет — завершённые и отменённые выберите в плашках статусов; '
+      + 'нажмите «Создать сессию», система предложит состав по зонам цикла'
+    : 'Калибровок нет — нажмите «Создать сессию», система предложит состав по зонам цикла')
 
 /** плашка «фильтр = счётчик»: число — facets сервера под остальными фильтрами (Т9) */
 const statusChipOptions = computed(() => CALIB_STATUSES.map((value) => ({
@@ -215,15 +204,8 @@ const dateChipOptions = computed(() => CALIB_DATE_BUCKETS.map((b) => ({
   ...b, count: dateFacets.value[b.value] ?? 0,
 })))
 
-// снятие плашки статуса возвращает состояние по умолчанию (спека: «Снятие фильтра
-// возвращает состояние по умолчанию»); перечитывание — в следующем ватче, через
-// действующее состояние. Порядок создания обязателен: сброс должен отработать
-// раньше перечитывания того же кадра
-watch(statusChips, (v) => {
-  if (!v[0] && state.value !== 'open') state.value = 'open'
-})
-// перечитывание — по смене набора статусов или действующего состояния
-watch([statusChips, effState], () => reload())
+// перечитывание — по смене набора статусов
+watch(statusChips, () => reload())
 watch(dateChips, () => reload())
 
 let debounce: ReturnType<typeof setTimeout> | undefined
@@ -246,19 +228,17 @@ async function load() {
   loading.value = true
   try {
     const res = await calibrationApi.sessions({
-      status: statusChips.value[0] || undefined,
+      status: statusChips.value.join(',') || undefined,
       cycle_id: cycleId.value || undefined,
       host_user_id: hostUserId.value || undefined,
       date: dateChips.value[0] || undefined,
       q: q.value.trim() || undefined,
-      state: effState.value,
       page: page.value, page_size: pageSize,
       ...sort.query(),
     })
     if (seq !== loadSeq) return
     rows.value = res.items
     total.value = res.total
-    counts.value = (res.counts as StateCounts) || null
     facets.value = res.facets || {}
     dateFacets.value = res.date_facets || {}
     hosts.value = res.hosts || []
@@ -270,12 +250,11 @@ async function load() {
 /** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
 function listPage(p: number) {
   return calibrationApi.sessions({
-    status: statusChips.value[0] || undefined,
+    status: statusChips.value.join(',') || undefined,
     cycle_id: cycleId.value || undefined,
     host_user_id: hostUserId.value || undefined,
     date: dateChips.value[0] || undefined,
     q: q.value.trim() || undefined,
-    state: effState.value,
     page: p, page_size: pageSize,
     ...sort.query(),
   })

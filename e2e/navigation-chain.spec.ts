@@ -33,7 +33,7 @@ test.describe('возврат по цепочке входа', () => {
     const layout = new LayoutPage(page)
     await page.goto(REGISTRY)
     // Т12: список открыт на «Открытых» — для перехода годится любой пакет
-    await new IncomingPage(page).showAllStates()
+    await new IncomingPage(page).showAllStatuses()
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     await link.click()
@@ -54,7 +54,7 @@ test.describe('возврат по цепочке входа', () => {
   test('по прямой ссылке (истории под карточкой нет): родительская крошка открывает реестр', async ({ page }) => {
     const layout = new LayoutPage(page)
     await page.goto(REGISTRY)
-    await new IncomingPage(page).showAllStates()
+    await new IncomingPage(page).showAllStatuses()
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     // адрес карточки пакета — из testid действия строки (тип пакета — реальный)

@@ -3,6 +3,8 @@ import { adminAuth, login, userAuth, USERS } from './helpers'
 import { CalibrationListPage } from './pages/CalibrationListPage'
 import { CalibrationDraftPage } from './pages/CalibrationDraftPage'
 import { CalibrationSessionPage } from './pages/CalibrationSessionPage'
+/** открытые статусы списка калибровок (Т12) — состав первого запроса раздела */
+const CALIBRATION_OPEN = ['draft', 'scheduled', 'in_progress', 'finalizing']
 
 /**
  * Полный путь калибровки (change calibration-session-management, tasks 5.1):
@@ -161,14 +163,14 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
 
       // --- список: одна таблица, черновик виден, «Продолжить» — на подтверждённом этапе ---
       const t0 = Date.now()
-      // Т12: раздел открывается на «Открытых» — первый запрос несёт state=open
+      // Т12: раздел открывается на открытых статусах — первый запрос несёт их состав
       const firstList = page.waitForResponse((r) => {
         const url = new URL(r.url())
         return url.pathname.endsWith('/calibration/sessions')
-          && url.searchParams.get('state') === 'open'
+          && url.searchParams.get('status') === CALIBRATION_OPEN.join(',')
       })
       await list.open()
-      expect((await firstList).status(), 'первый запрос списка — state=open (Т12)').toBe(200)
+      expect((await firstList).status(), 'первый запрос списка — открытые статусы (Т12)').toBe(200)
       await list.table.waitFor()
       const listRenderMs = Date.now() - t0
       expect(listRenderMs, 'П1: список рендерится заметно быстрее секунды').toBeLessThan(1000)
@@ -310,11 +312,11 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       // --- список: плашка статуса — фильтр (Т9): под «Завершена» — только завершённые,
       //     число плашки = число строк; под «Черновик» — только черновики (баг 21.12:
       //     фильтр лишь прятал черновики, под любой плашкой шли все сессии подряд).
-      //     D5: плашка спрятанного состояния («Завершена») держит state=all.
+      //     Плашки статусов множественные (Т12): при открытии нажаты открытые статусы;
+      //     плашка оставляет только свой статус.
       //     Ассерты — под toPass: ответ пришёл раньше перерисовки таблицы ---
       await list.open()
       const closedPage = await list.clickStatusChip('closed')
-      expect(closedPage.state, 'плашка «Завершена» открыла все состояния (D5)').toBe('all')
       await expect(async () => {
         const labels = await list.rowStatusLabels()
         expect(labels.length, 'под плашкой «Завершена» есть строки').toBeGreaterThan(0)

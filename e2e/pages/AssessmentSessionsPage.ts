@@ -1,6 +1,7 @@
 import { expect, Locator, Page } from '@playwright/test'
 import { AdminPage } from './AdminPage'
 import { pickOrgUnit } from './OrgUnitPicker'
+import { setStatuses } from '../helpers'
 
 /**
  * Админка → «Ассесмент-сессии»: реестр сессий (фильтры, точечные и массовые
@@ -95,11 +96,10 @@ export class AssessmentSessionsPage extends AdminPage {
     await pickOrgUnit(this.page, this.filterOrgUnit, name)
   }
 
-  /** «Все» — состояние рабочего списка (Т12): по умолчанию таблица показывает только
-   *  открытые; спекам с закрытой строкой — сюда. */
-  async showAllStates() {
-    await this.scope.getByTestId('assessment-sessions-all').click()
-    await this.page.waitForTimeout(600)
+  /** Все статусы (Т12): по умолчанию в поле «Статус» выбраны только активные; спекам
+   *  с закрытой строкой — сюда. */
+  async showAllStatuses() {
+    await setStatuses(this.page, this.scope.getByTestId('filter-status'), [], '/admin/competency-sessions')
   }
 
   rowExtend(id: number): Locator {

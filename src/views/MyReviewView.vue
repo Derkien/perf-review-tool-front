@@ -245,9 +245,9 @@ async function loadCycle() {
   applyMine(mine)
   // ссылка на карточку цикла — тем, кто управляет циклами (Ф2: право раньше запроса)
   if (auth.can('ROLE_C_CYCLE')) {
-    // все запуски, без состояния рабочего списка (Т12): ссылку на карточку нужно найти
+    // все запуски, без фильтра статусов: ссылку на карточку нужно найти
     // и для завершённого цикла
-    cycleLaunchApi.list('all')
+    cycleLaunchApi.list(null)
       .then(({ items }) => {
         if (seq !== loadSeq) return
         const launch = items.find((l) => l.cycle_id === cycle.value?.id)

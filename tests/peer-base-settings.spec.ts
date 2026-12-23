@@ -49,10 +49,10 @@ vi.mock('../src/api/endpoints', () => ({
     orgLevels: vi.fn(async () => []) },
   assignmentsApi: {},
   adminAssignmentsApi: { list: vi.fn(async () => ({ items: [], total: 0, kind_titles: {},
-    counts: { overdue: 0 } })) },
+    counts: { overdue: 0 }, status_counts: {} })) },
   adminSessionsApi: { list: vi.fn(async () => ({ items: [], total: 0,
-    counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 } })) },
-  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })) },
+    counts: { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }, status_counts: {} })) },
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], status_counts: {} })) },
   notificationsApi: { unreadCount: vi.fn(async () => ({ count: 0 })) },
   deliveryApi: {
     outbox: vi.fn(async () => ({ total: 0, items: [] })),

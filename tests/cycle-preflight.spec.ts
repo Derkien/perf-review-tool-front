@@ -89,7 +89,7 @@ vi.mock('../src/api/endpoints', () => ({
     people: vi.fn(async () => ({ total: 4, rows: [], facets: {
       org_units: [], grades: [], functional_groups: [], reasons: [] } })),
     // строки запусков — для ссылки «Управлять циклом» дашборда
-    list: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
+    list: vi.fn(async () => ({ items: [], status_counts: {} })),
   },
   positionsApi: { list: vi.fn(async () => []) },
   reviewsApi: {

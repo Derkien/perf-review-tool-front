@@ -1,5 +1,5 @@
 import { Locator, Page } from '@playwright/test'
-import { pickReasonPreset } from '../helpers'
+import { pickReasonPreset, setStatuses } from '../helpers'
 import { AdminPage } from './AdminPage'
 
 /**
@@ -43,11 +43,11 @@ export class ReassessmentPage extends AdminPage {
     await this.page.getByRole('option', { name: '100', exact: true }).click()
   }
 
-  /** «Все» — состояние рабочего списка (Т12): по умолчанию список показывает только
-   *  открытые; спекам с завершённым/отменённым запуском — сюда. */
-  async showAllStates() {
-    await this.launchesTable.getByTestId('launches-table-all').click()
-    await this.page.waitForTimeout(600)
+  /** Все статусы (Т12): по умолчанию в поле «Статус» выбраны только открытые; спекам
+   *  с завершённым/отменённым запуском — сюда. */
+  async showAllStatuses() {
+    await setStatuses(this.page, this.launchesTable.getByTestId('launch-status-filter'), [],
+      '/admin/competency-reassessment/launches')
   }
 
   async openWizard() {

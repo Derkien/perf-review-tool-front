@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import { adminAuth, login, USERS } from './helpers'
+import { adminAuth, login, setStatuses, USERS } from './helpers'
 import { AdminPage } from './pages/AdminPage'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { LaunchWizardPage } from './pages/LaunchWizardPage'
@@ -209,7 +209,7 @@ test.describe('Оргструктура любой глубины (change org-st
     const registry = new AssessmentSessionsPage(page)
     await registry.open()
     // эталон — сессии всех состояний (Т12): счётчик сравнивается с полным ответом API
-    await registry.showAllStates()
+    await registry.showAllStatuses()
     const byDept = listByUnit(page, '/api/v1/admin/competency-sessions', it.id)
     await registry.pickOrgUnit(it.name)
     await byDept
@@ -225,8 +225,8 @@ test.describe('Оргструктура любой глубины (change org-st
       { org_unit_id: backend.id, page_size: 1 })) as { total: number }).total
     await admin.gotoSection('/admin/assignments')
     const assignments = admin.panel('Задания')
-    // эталон — все задания API: счётчик против состояния «Все» (Т12)
-    await assignments.getByTestId('assignments-all').click()
+    // эталон — все задания API: счётчик против списка без выбора статусов (Т12)
+    await setStatuses(page, assignments.getByTestId('filter-status'), [], '/admin/assignments')
     const assignmentsByTeam = listByUnit(page, '/api/v1/admin/assignments', backend.id)
     await pickOrgUnit(page, assignments.getByTestId('filter-org-unit'), backend.name)
     await assignmentsByTeam
@@ -240,8 +240,9 @@ test.describe('Оргструктура любой глубины (change org-st
       { items: unknown[] }).items.length
     await admin.gotoSection('/admin/reassessment')
     const launches = admin.panel('Запуски')
-    // эталон — все запуски API: счётчик против состояния «Все» (Т12)
-    await launches.getByTestId('launches-table-all').click()
+    // эталон — все запуски API: счётчик против списка без выбора статусов (Т12)
+    await setStatuses(page, launches.getByTestId('launch-status-filter'), [],
+      '/competency-reassessment/launches')
     const launchesByTeam = listByUnit(page, '/competency-reassessment/launches', backend.id)
     await pickOrgUnit(page, launches.getByTestId('launch-unit-filter'), backend.name)
     await launchesByTeam

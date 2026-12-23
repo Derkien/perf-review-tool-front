@@ -4,6 +4,7 @@ import { defineComponent, h, reactive } from 'vue'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import { createPinia, setActivePinia } from 'pinia'
 import FileControls from '../src/components/FileControls.vue'
 import ImportBatchTracking from '../src/components/ImportBatchTracking.vue'
@@ -24,10 +25,10 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
   pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(), toastAdd: vi.fn(),
   positions: { create: vi.fn(async (name: string) => ({ id: 9, name, employees: 0, rates: 0 })) },
   api: {
-    // рабочий список (Т12): { items, counts }, состояние и статус — параметры сервера
-    list: vi.fn(async (_type?: string | null, _status?: string | null, _state?: string):
-      Promise<{ items: ImportBatchRow[]; counts: { open: number; closed: number } }> =>
-      ({ items: [], counts: { open: 0, closed: 0 } })),
+    // рабочий список (Т12): { items, status_counts }, статусы — параметр сервера
+    list: vi.fn(async (_type?: string | null, _status?: string | null):
+      Promise<{ items: ImportBatchRow[]; status_counts: Record<string, number> }> =>
+      ({ items: [], status_counts: {} })),
     directions: vi.fn(async (): Promise<ImportDirection[]> => []),
     get: vi.fn(),
     preview: vi.fn(async (_type: string, _file: File,
@@ -179,7 +180,7 @@ beforeEach(() => {
 
 describe('Импорт данных — единая таблица раздела (Н.1)', () => {
   /** пакеты всех типов импорта: черновик, истёкший и применённый; другой черновик —
-   *  другого типа. Хаб (/imports) — все пакеты; состояние и статус фильтрует сервер
+   *  другого типа. Хаб (/imports) — все пакеты; статусы фильтрует сервер
    *  (Т12/D8) — мок отвечает по аргументам, как настоящий */
   async function screen() {
     route.params = {}
@@ -193,59 +194,55 @@ describe('Импорт данных — единая таблица раздел
         ready: true, rows_total: 6, rows_ok: 6, rows_errors: 0, summary: 'загружено 6',
         conflicts_count: 0, created_at: AT, author_email: 'a@itgri.ru', step: 'result' },
     ] as ImportBatchRow[]
-    api.list.mockImplementation(async (_type?: string | null, status?: string | null,
-                                       state?: string) => ({
-      items: all.filter((b) => (!status || b.status === status)
-        && (!state || state === 'all' || (state === 'closed') === (b.status === 'applied'))),
-      counts: { open: 2, closed: 1 },
+    api.list.mockImplementation(async (_type?: string | null, status?: string | null) => ({
+      items: all.filter((b) => !status || status.split(',').includes(b.status)),
+      status_counts: { draft: 1, applied: 1, failed: 0, expired: 1 },
     }))
     const w = mount(ImportsView, MOUNT)
     await settle()
     return w
   }
 
-  it('Т12/D8: первый запрос state=open, открытые в таблице, применённые — под «Закрытыми»; порядок — ответ сервера', async () => {
+  it('Т12: первый запрос — открытые статусы, применённые спрятаны; порядок — ответ сервера; числа статусов — сервер (Т9)', async () => {
     const w = await screen()
     const rows = () => w.findAll('[data-testid="imports-table"] tbody tr')
-    expect(api.list).toHaveBeenCalledWith(null, null, 'open')
+    expect(api.list).toHaveBeenCalledWith(null, 'draft,failed,expired')
     expect(rows()).toHaveLength(2)
     // порядок — как отдал сервер (внимания): черновик — первый
     expect(rows()[0].text()).toContain('staffing.xlsx')
     expect(rows()[0].text()).toContain('Кадровая матрица')
     expect(rows()[1].text()).toContain('Светофор')
     expect(rows().map((r) => r.text()).join('')).not.toContain('done.xlsx')
-    // плашки состояния — числа сервера (Т9); «Закрытые» — запрос state=closed
-    expect(w.find('[data-testid="imports-table-open"]').text()).toBe('Открытые · 2')
-    expect(w.find('[data-testid="imports-table-closed"]').text()).toBe('Закрытые · 1')
-    await w.find('[data-testid="imports-table-closed"]').trigger('click')
-    await settle()
-    expect(api.list).toHaveBeenLastCalledWith(null, null, 'closed')
-    expect(rows()).toHaveLength(1)
-    expect(rows()[0].text()).toContain('done.xlsx')
+    // числа статусов в поле — сервера (Т9), у «Ошибки применения» — 0
+    const statusField = w.findAllComponents(MultiSelect)
+      .find((c) => c.attributes('data-testid') === 'imports-status-filter')!
+    expect(statusField.props('options')).toEqual([
+      { value: 'draft', label: 'Черновик', count: 1 },
+      { value: 'applied', label: 'Применён', count: 1 },
+      { value: 'failed', label: 'Ошибка применения', count: 0 },
+      { value: 'expired', label: 'Истёк', count: 1 },
+    ])
     // поиск — клиент, по файлу и автору
-    await w.find('[data-testid="imports-table-open"]').trigger('click')
-    await settle()
     await w.find('[data-testid="imports-q"]').setValue('light')
     expect(rows()).toHaveLength(1)
     expect(rows()[0].text()).toContain('Истёк')
   })
 
-  it('статус-фильтр — серверу (D8), D5: пока держится — открыты все состояния', async () => {
+  it('статус-фильтр — серверу: «Применён» — спрятанное состояние, выбирается тем же полем; очистка — все статусы', async () => {
     const w = await screen()
     const rows = () => w.findAll('[data-testid="imports-table"] tbody tr')
     expect(el(w, 'imports-type-filter').exists()).toBe(true)
     expect(el(w, 'imports-status-filter').exists()).toBe(true)
-    // «Применён» — спрятанное состояние: фильтр держит state=all и показывает своё
-    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', 'applied')
+    await el(w, 'imports-status-filter').findComponent(MultiSelect).vm.$emit('update:modelValue', ['applied'])
     await settle()
-    expect(api.list).toHaveBeenLastCalledWith(null, 'applied', 'all')
+    expect(api.list).toHaveBeenLastCalledWith(null, 'applied')
     expect(rows()).toHaveLength(1)
     expect(rows()[0].text()).toContain('done.xlsx')
-    // снятие возвращает «Открытые»
-    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    // очистка поля — параметра нет: все статусы
+    await el(w, 'imports-status-filter').findComponent(MultiSelect).vm.$emit('update:modelValue', [])
     await settle()
-    expect(api.list).toHaveBeenLastCalledWith(null, null, 'open')
-    expect(rows()).toHaveLength(2)
+    expect(api.list).toHaveBeenLastCalledWith(null, undefined)
+    expect(rows()).toHaveLength(3)
   })
 
   it('предвыбранный адресом тип импорта фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
@@ -267,21 +264,21 @@ describe('Импорт данных — единая таблица раздел
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/7')
   })
 
-  it('действия — значками: «Продолжить» у черновика ведёт на страницу пакета, у применённого «Открыть» (под «Закрытыми»), у истёкшего «Пересобрать»', async () => {
+  it('действия — значками: «Продолжить» у черновика ведёт на страницу пакета, у применённого «Открыть», у истёкшего «Пересобрать»', async () => {
     const w = await screen()
     const cont = el(w, 'import-open-7')
     expect(cont.attributes('aria-label')).toBe('Продолжить')
     expect(cont.html()).toContain('pi-pencil')
     await cont.trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/7')
-    // применённый — закрытое состояние (Т12): под «Закрытыми» с действием «Открыть»
+    // применённый по умолчанию спрятан (Т12): показывается выбором статуса в поле
     expect(el(w, 'import-open-6').exists()).toBe(false)
-    await w.find('[data-testid="imports-table-closed"]').trigger('click')
+    await el(w, 'imports-status-filter').findComponent(MultiSelect).vm.$emit('update:modelValue', ['applied'])
     await settle()
     const open = el(w, 'import-open-6')
     expect(open.attributes('aria-label')).toBe('Открыть')
     expect(el(w, 'import-rebuild-6').exists()).toBe(false)
-    await w.find('[data-testid="imports-table-open"]').trigger('click')
+    await el(w, 'imports-status-filter').findComponent(MultiSelect).vm.$emit('update:modelValue', [])
     await settle()
     await el(w, 'import-rebuild-8').trigger('click')
     const input = w.find('[data-testid="import-rebuild-input"]')
@@ -314,7 +311,7 @@ describe('Импорт данных — единая таблица раздел
 describe('Импорт данных — страница типа импорта (предвыбор)', () => {
   beforeEach(() => {
     api.list.mockResolvedValue({ items: [{ ...draftOf({ id: 7 }), step: 'review' }],
-      counts: { open: 1, closed: 0 } })
+      status_counts: {} })
     api.directions.mockResolvedValue([directionOf(), directionOf('traffic')])
   })
 

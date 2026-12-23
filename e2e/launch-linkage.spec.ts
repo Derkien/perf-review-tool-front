@@ -207,7 +207,7 @@ test('список запусков: сортировка заголовком, 
   expect((await cancelling).body.reason, 'запрос отмены несёт выбранный пресет (Ф6)')
     .toBe(REASON.launchCancel)
   // отменённый запуск закрыт — по умолчанию спрятан (Т12): смотрим в «Все»
-  await launches.showAllStates()
+  await launches.showAllStatuses()
   await expect(launches.launchRow(launchId)).toContainText('отменён')
   // выбор снят, панели нет; у отменённого запуска галочки нет
   await expect(launches.bulkCancel()).toHaveCount(0)
@@ -390,7 +390,7 @@ test('отмена запуска строкой списка: иконка с �
   expect((await cancelling).body.reason, 'запрос отмены несёт выбранный пресет (Ф6)')
     .toBe(REASON.launchCancel)
   // отменённый запуск закрыт — по умолчанию спрятан (Т12): смотрим в «Все»
-  await launches.showAllStates()
+  await launches.showAllStatuses()
   await expect(launches.launchRow(launchId)).toContainText('отменён')
   // у отменённого запуска действия в строке нет
   await expect(launches.rowCancel(launchId)).toHaveCount(0)
@@ -486,7 +486,7 @@ test('повторить запуск: строкой списка и из ка�
   const launches = new ReassessmentPage(page)
   await launches.open()
   // отменённый запуск закрыт — по умолчанию спрятан (Т12): «Повторить запуск» — в «Все»
-  await launches.showAllStates()
+  await launches.showAllStatuses()
   // у отменённого — «Повторить запуск» строкой
   await expect(launches.rowCancel(launchId)).toHaveCount(0)
   await launches.rowRepeat(launchId).click()

@@ -12,18 +12,19 @@
             :selected-keys="selectedKeys" :selectable="(row: object) => isActive(row as LaunchRow)"
             @toggle-key="toggleKey" @toggle-all="toggleAll"
             removable-sort>
-    <!-- состояние рабочего списка (Т12) — первым рядом быстрых фильтров -->
-    <template #quick>
-      <AttentionChips :model="state" :counts="counts" testid="launches-table"
-                      aria-label="Состояние запусков" @update:model="setAttention" />
-    </template>
     <template #filters>
       <Select v-model="f.kind" :options="KIND_OPTIONS" option-label="label" option-value="value"
               size="small" class="f-field" data-testid="launch-kind-filter"
               @update:model-value="reload" />
-      <Select v-model="f.status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
-              placeholder="Статус" size="small" show-clear class="f-field"
-              data-testid="launch-status-filter" @update:model-value="onStatusChange" />
+      <!-- состояние рабочего списка — сам фильтр статуса (Т12): по умолчанию выбраны
+           все открытые, пусто — все статусы; числа статусов — сервер (Т9) -->
+      <MultiSelect v-model="f.status" :options="statusOptions" option-label="label" option-value="value"
+                   placeholder="Статус" size="small" show-clear class="f-field wide"
+                   data-testid="launch-status-filter" @update:model-value="reload">
+        <template #option="{ option }">
+          {{ option.label }}<template v-if="option.count !== undefined"> · {{ option.count }}</template>
+        </template>
+      </MultiSelect>
       <OrgUnitTreeSelect v-model="f.orgUnitId" size="small" class="f-field" testid="launch-unit-filter"
                          @update:model-value="reload" />
       <!-- «Запустил» — списком пользователей; он читается по праву ROLE_R_USERS -->
@@ -146,11 +147,11 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
-import AttentionChips from './AttentionChips.vue'
 import MassActionBar from './MassActionBar.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
+import MultiSelect from 'primevue/multiselect'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import ReasonDialog from './ReasonDialog.vue'
@@ -158,7 +159,6 @@ import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, reassessmentApi, type LaunchRow } from '../api/endpoints'
-import { type AttentionState } from '../domain/attention'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { plural } from '../domain/plural'
@@ -179,38 +179,25 @@ const KIND_OPTIONS = [
 ]
 const STATUS_OPTIONS = Object.entries(LAUNCH_STATUS_LABELS)
   .map(([value, label]) => ({ value, label }))
+/** открытые статусы — выбор по умолчанию (Т12): черновики и в работе, закрытое не требует внимания */
+const OPEN_STATUSES = ['draft', 'active']
 
 const launches = ref<LaunchRow[]>([])
 const loading = ref(false)
 /** состояние фильтров; в параметры запроса переводится в load() */
-const f = ref<{ kind: string; status: string | null; orgUnitId: number | null; createdBy: number | null; q: string }>({
-  kind: 'competency-reassessment', status: null, orgUnitId: null, createdBy: null, q: '',
+const f = ref<{ kind: string; status: string[]; orgUnitId: number | null; createdBy: number | null; q: string }>({
+  kind: 'competency-reassessment', status: [...OPEN_STATUSES], orgUnitId: null, createdBy: null, q: '',
 })
 const authors = ref<{ label: string; value: number }[]>([])
+/** числа статусов в поле — сервер под остальными фильтрами (Т9), не клиентский счёт */
+const statusCounts = ref<Record<string, number>>({})
+const statusOptions = computed(() =>
+  STATUS_OPTIONS.map((o) => ({ ...o, count: statusCounts.value[o.value] })))
 
-/** состояние рабочего списка (Т12): по умолчанию «Открытые» (черновики и в работе).
- *  Статус из закрытых держит «Все», пока фильтр стоит, — снятие возвращает «Открытые» (D5) */
-const CLOSED_STATUSES = ['completed', 'cancelled']
-const attention = ref<AttentionState>('open')
-const counts = ref<{ open: number; closed: number }>({ open: 0, closed: 0 })
-const state = computed({
-  get: () => (CLOSED_STATUSES.includes(f.value.status || '') ? 'all' as const : attention.value),
-  set: (v: AttentionState) => { attention.value = v },
-})
-function setAttention(v: AttentionState) {
-  if (attention.value === v) return
-  attention.value = v
-  reload()
-}
-/** выбор статуса: закрытый держит «Все» (D5), очистка и открытый возвращают «Открытые» */
-function onStatusChange() {
-  if (!CLOSED_STATUSES.includes(f.value.status || '')) attention.value = 'open'
-  reload()
-}
-
+/** пусто под выбранными статусами — называем, где остальное (К5) */
 const emptyText = computed(() =>
-  state.value === 'open' && !loading.value && !launches.value.length
-    ? 'Открытых нет — закрытые запуски под плашкой «Закрытые»'
+  f.value.status.length && !loading.value && !launches.value.length
+    ? 'Нет запусков с выбранными статусами — снимите фильтр «Статус», чтобы увидеть все'
     : `Запусков «${LAUNCH_KIND_LABELS[f.value.kind]}» с такими фильтрами нет`)
 
 // --- выбор и массовая отмена: отметить можно только активный запуск ---
@@ -256,13 +243,13 @@ async function load() {
   loading.value = true
   try {
     const res = await reassessmentApi.launches({
-      kind: f.value.kind || undefined, status: f.value.status || undefined,
+      kind: f.value.kind || undefined, status: f.value.status.join(',') || undefined,
       org_unit_id: f.value.orgUnitId || undefined, created_by: f.value.createdBy || undefined,
-      q: f.value.q.trim() || undefined, state: state.value,
+      q: f.value.q.trim() || undefined,
     })
     if (seq !== loadSeq) return
     launches.value = res.items
-    counts.value = res.counts
+    statusCounts.value = res.status_counts
     selectedKeys.value = new Set(
       [...selectedKeys.value].filter((k) => res.items.some((l) => String(l.id) === k)))
   } finally {

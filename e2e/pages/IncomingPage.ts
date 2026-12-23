@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import { setStatuses } from '../helpers'
 
 /**
  * Поток кадровых данных (change external-hr-events; единый импорт 20.12): «Импорт
@@ -39,10 +40,10 @@ export class IncomingPage {
     await this.batches.waitFor()
   }
 
-  /** все состояния таблицы пакетов (Т12: по умолчанию открыты только открытые,
-   *  применённые спрятаны за «Закрытыми») — клик по плашке «Все» */
-  async showAllStates() {
-    await this.page.getByTestId('imports-table-all').click()
+  /** все статусы таблицы пакетов (Т12: по умолчанию выбраны открытые — черновик,
+   *  ошибка, истёк; применённые пакеты — сюда) */
+  async showAllStatuses() {
+    await setStatuses(this.page, this.page.getByTestId('imports-status-filter'), [], '/imports')
   }
 
   /** очередь ждущих решений — отдельный раздел */

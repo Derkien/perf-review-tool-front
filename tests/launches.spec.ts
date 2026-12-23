@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import DatePicker from 'primevue/datepicker'
 import type { LaunchCard, LaunchPreviewRow, LaunchRow, ReassessmentSummary } from '../src/api/endpoints'
 
@@ -17,7 +18,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
   const push = vi.fn()
   const replace = vi.fn(async () => undefined)
   const reassessmentMock = {
-    launches: vi.fn(async (): Promise<{ items: LaunchRow[]; counts: { open: number; closed: number } }> => ({
+    launches: vi.fn(async (): Promise<{ items: LaunchRow[]; status_counts: Record<string, number> }> => ({
       items: [
       { id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
         created_at: '2026-11-01T10:00:00', due_date: '2026-11-20', cancelled_at: null,
@@ -30,7 +31,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
         counts: { employees: 2, sessions: 0, sessions_filled: 0, on_approval: 0,
                   tasks_open: 1, tasks_done: 0, tasks_total: 2 } },
       ],
-      counts: { open: 1, closed: 1 },
+      status_counts: { draft: 1, active: 2, completed: 3, cancelled: 4 },
     })),
     launchCard: vi.fn(async (): Promise<LaunchCard> => ({
       id: 7, kind: 'competency-reassessment', source: 'cycle_start', cycle_id: 3,
@@ -96,7 +97,7 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
   }
   const registryMock = {
     list: vi.fn(async () => ({
-      total: 2, kind_titles: {}, counts: { overdue: 0 },
+      total: 2, kind_titles: {}, counts: { overdue: 0 }, status_counts: {},
       items: [
         { id: 21, kind: 'competency-manager', kind_title: 'Оценка', status: 'pending',
           due_date: null, overdue: false, blocked_reason: null, session_id: null,
@@ -187,9 +188,10 @@ function setAuth(perms: string[]) {
   return auth
 }
 
-/** PrimeVue Select: выбор = эмит update:modelValue (как выбрал пользователь) */
+/** PrimeVue Select/MultiSelect: выбор = эмит update:modelValue (как выбрал пользователь) */
 async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown) {
-  const sel = w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)
+  const sel = [...w.findAllComponents(Select), ...w.findAllComponents(MultiSelect)]
+    .find((c) => c.attributes('data-testid') === testid)
   if (!sel) throw new Error(`Select ${testid} not found`)
   sel.vm.$emit('update:modelValue', value)
   await settle()
@@ -215,8 +217,17 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
+    // первый запрос — все открытые статусы (Т12); числа статусов поля — сервер (Т9)
     expect(reassessmentApi.launches).toHaveBeenCalledWith(
-      { kind: 'competency-reassessment', state: 'open' })
+      { kind: 'competency-reassessment', status: 'draft,active' })
+    const statusField = w.findAllComponents(MultiSelect)
+      .find((c) => c.attributes('data-testid') === 'launch-status-filter')!
+    expect(statusField.props('options')).toEqual([
+      { value: 'draft', label: 'черновик', count: 1 },
+      { value: 'active', label: 'в работе', count: 2 },
+      { value: 'completed', label: 'завершён', count: 3 },
+      { value: 'cancelled', label: 'отменён', count: 4 },
+    ])
     const text = w.find('[data-testid="launches-table"]').text()
     // статус, заполненность сессий («N из M»), задания, дедлайн, автор, источник
     expect(w.find('[data-testid="launch-status-7"]').text()).toBe('в работе')
@@ -291,7 +302,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
                 tasks_open: 2, tasks_done: 1, tasks_total: 3 },
     })
     reassessmentMock.launches.mockResolvedValueOnce({
-      items: [row(7, 'active'), row(8, 'completed')], counts: { open: 1, closed: 1 } } as never)
+      items: [row(7, 'active'), row(8, 'completed')], status_counts: {} } as never)
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
     const cancel = w.find('[data-testid="launch-cancel-7"]')
@@ -338,7 +349,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
           counts: { employees: 5, sessions: 5, sessions_filled: 0, on_approval: 0,
                     tasks_open: 4, tasks_done: 0, tasks_total: 4 } },
       ],
-      counts: { open: 2, closed: 1 },
+      status_counts: {},
     } as never)
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -390,7 +401,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     const base = (await reassessmentMock.launches()).items
     reassessmentMock.launches.mockResolvedValue({
       items: [base[0]!, { ...base[1]!, status: 'active' as const }],
-      counts: { open: 2, closed: 0 } })
+      status_counts: {} })
     reassessmentMock.cancelLaunch
       .mockResolvedValueOnce({ ok: true, cancelled: 2 })
       .mockRejectedValueOnce(new Error('boom'))
@@ -418,21 +429,21 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
 
   it('фильтры — параметрами запроса; поиск с дебаунсом; пустой текст называет тип', async () => {
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
-    reassessmentMock.launches.mockResolvedValueOnce({ items: [], counts: { open: 0, closed: 0 } })
+    reassessmentMock.launches.mockResolvedValueOnce({ items: [], status_counts: {} })
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
-    // по умолчанию «Открытые»: пустое состояние говорит, где закрытое (К5)
+    // по умолчанию выбраны открытые статусы: пустое состояние говорит, где остальное (К5)
     expect(w.find('[data-testid="launches-table-empty"]').text())
-      .toBe('Открытых нет — закрытые запуски под плашкой «Закрытые»')
+      .toBe('Нет запусков с выбранными статусами — снимите фильтр «Статус», чтобы увидеть все')
 
-    await pick(w, 'launch-status-filter', 'completed')
-    // закрытый статус держит «Все» (D5)
+    // закрытый статус — тем же полем, одним значением
+    await pick(w, 'launch-status-filter', ['completed'])
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: 'completed', state: 'all' }))
-    // очистка статуса возвращает «Открытые»
-    await pick(w, 'launch-status-filter', null)
+      expect.objectContaining({ status: 'completed' }))
+    // очистка поля — параметра статуса нет: все статусы
+    await pick(w, 'launch-status-filter', [])
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ status: expect.anything(), state: 'all' }))
+      expect.objectContaining({ status: undefined }))
     await pickUnit(w, 'launch-unit-filter', 1)
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
       expect.objectContaining({ org_unit_id: 1 }))
@@ -448,7 +459,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     await settle()
     await pick(w, 'launch-kind-filter', 'peer-review')
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: 'peer-review', state: 'open' }))
+      expect.objectContaining({ kind: 'peer-review', status: 'draft,active' }))
   })
 
   it('«Повторить запуск» — иконка у завершённого/отменённого; серверный черновик, мастер открывается на нём', async () => {
@@ -477,7 +488,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
           counts: { employees: 3, sessions: 0, sessions_filled: 0, on_approval: 0,
                     tasks_open: 0, tasks_done: 0, tasks_total: 0 } },
       ],
-      counts: { open: 1, closed: 0 },
+      status_counts: {},
     } as never)
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
@@ -517,7 +528,7 @@ describe('ReassessmentTab: список запусков (assessment-launch-link
     setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
     const w = mount(ReassessmentTab, { global: { stubs: { teleport: true } } })
     await settle()
-    await pick(w, 'launch-status-filter', 'draft')
+    await pick(w, 'launch-status-filter', ['draft'])
     expect(reassessmentApi.launches).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'draft' }))
     w.unmount()

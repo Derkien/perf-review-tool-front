@@ -1,7 +1,8 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { adminAuth, allAssignments, createDraft, employeeId, login, resetFreshSessions, userAuth, USERS } from './helpers'
+import { adminAuth, allAssignments, createDraft, employeeId, login, resetFreshSessions, setStatuses,
+  userAuth, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
 import { SelfReviewsPage } from './pages/SelfReviewsPage'
 import { SECTION_ROUTES } from './routes'
@@ -301,9 +302,11 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
 const tables = (page: Page) => page.locator('main .p-datatable:visible')
 
 /** проба внимания таблиц маршрута ([G19]): у каждой видимой таблицы main — объявление
- *  каркаса (data-attention на .app-table) и нажата ли плашка «Открытые», если она есть */
+ *  каркаса (data-attention на .app-table) и нет ли отдельной плашки состояния — кнопки
+ *  с подписью ровно «Открытые» / «Закрытые» (заказчик 23.12: «не выводил бы отдельные три
+ *  чипсины - это перегружает интерфейс»): состояние списка держит фильтр статусов */
 function attentionProbe(page: Page): Promise<{ table: string; attention: string | null;
-  open: string | null; exempt: string | null }[]> {
+  stateChip: string | null; exempt: string | null }[]> {
   return page.evaluate(() => Array.from(document.querySelectorAll('main .p-datatable'))
     .filter((el) => (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null)
     .map((el) => {
@@ -311,7 +314,9 @@ function attentionProbe(page: Page): Promise<{ table: string; attention: string 
       return {
         table: frame?.getAttribute('data-testid') ?? el.getAttribute('data-testid') ?? '',
         attention: frame?.getAttribute('data-attention') ?? null,
-        open: frame?.querySelector('[data-testid$="-open"]')?.getAttribute('aria-pressed') ?? null,
+        stateChip: Array.from(frame?.querySelectorAll<HTMLElement>('[aria-pressed]') ?? [])
+          .map((b) => (b.innerText ?? '').split('·')[0]!.trim())
+          .find((t) => t === 'Открытые' || t === 'Закрытые') ?? null,
         exempt: frame?.getAttribute('data-attention-exempt') ?? null,
       }
     }))
@@ -547,7 +552,7 @@ const tour = {
   charts: { seen: 0, routes: [] as string[], offences: [] as string[] },
   // [G19]: объявление внимания у каждой таблицы маршрута; очередь с плашками состояния,
   // открывшаяся не на «Открытых»
-  attention: { seen: 0, undeclared: [] as string[], notOpen: [] as string[],
+  attention: { seen: 0, undeclared: [] as string[], stateChips: [] as string[],
     exempt: new Map<string, Set<string>>() },
 }
 
@@ -606,25 +611,34 @@ const LIST_ROWS = 'main .p-datatable:visible tbody tr:not(.p-datatable-empty-mes
 const rowKeys = (rows: Locator) => rows.evaluateAll((els) =>
   els.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()))
 
-/** число на плашке («Открытые · 12») или null — плашки без числа */
+/** число на плашке («Требует действия · 12») или null — плашки без числа */
 async function chipNumber(chip: Locator): Promise<number | null> {
   const m = (await chip.innerText()).match(/·\s*(\d+)\s*$/)
   return m ? Number(m[1]) : null
 }
 
-type ListBody = { total?: number; counts?: { open: number; closed: number }; items?: unknown[] }
+type ListBody = { total?: number; items: { status?: string }[] }
 
 /** контроль «закрытые строки» — выбором: у списка нет плашек закрытых */
 type PickControl = { testid: string; openLabel: string; closedLabel: string }
 
-/** Рабочий список правила — строка таблицы гона: адрес, пользователь, нажатый при
- *  открытии контроль открытого состояния и контроль, показывающий закрытые строки
- *  (у списков из одной плашки — та же плашка: снятие). api — хвост пути GET списка:
- *  число плашки сверяется с ответом, строки на экране — со страницей ответа. */
+/** Статусный фильтр рабочего списка (Т12; правка заказчика 23.12: состояние держит
+ *  сам фильтр статусов — отдельных плашек «Открытые / Закрытые / Все» нет): при
+ *  открытии выбраны ровно открытые статусы; закрытые строки показываются выбором
+ *  остальных статусов — всеми вариантами поля (field — css-селектор множественного
+ *  поля), всеми ненажатыми плашками ряда (chips — префикс testid) или одной плашкой
+ *  «Все» (chip — testid) */
+type StatusFilter = { open: string[]; field?: string; chips?: string; chip?: string }
+
+/** Рабочий список правила — строка таблицы гона: адрес, пользователь, контроль
+ *  открытого состояния и контроль, показывающий закрытые строки (у списков из одной
+ *  плашки — та же плашка: снятие). api — хвост пути GET списка: выбранные статусы
+ *  сверяются с запросом, строки на экране — со страницей ответа. */
 type WorkList = {
   name: string
   route: string | ((world: G19World) => string)
   user?: (typeof USERS)[keyof typeof USERS]
+  status?: StatusFilter
   open?: string
   closed?: string
   pick?: PickControl
@@ -729,18 +743,18 @@ async function g19World(request: APIRequestContext): Promise<G19World> {
 }
 
 const WORK_LISTS: WorkList[] = [
-  { name: 'Реестр заданий', route: '/admin/assignments', open: 'assignments-open',
-    closed: 'assignments-closed', api: '/admin/assignments' },
+  { name: 'Реестр заданий', route: '/admin/assignments', api: '/admin/assignments',
+    status: { open: ['pending', 'notified'], field: '[data-testid="filter-status"]:visible' } },
   { name: 'Хаб «Оценки»', route: '/assessments', user: USERS.employee, open: 'hub-state-action',
     closed: 'hub-state-done' },
-  { name: 'Запуски', route: '/admin/reassessment', open: 'launches-table-open',
-    closed: 'launches-table-closed', api: '/admin/competency-reassessment/launches' },
-  { name: 'Запуски циклов', route: '/admin/cycle-launch', open: 'cycle-launch-table-open',
-    closed: 'cycle-launch-table-closed', api: '/admin/cycle-launch/drafts' },
-  { name: 'Ассесмент-сессии', route: '/admin/assessment-sessions', open: 'assessment-sessions-open',
-    closed: 'assessment-sessions-closed', api: '/admin/competency-sessions' },
-  { name: 'Калибровки', route: '/calibration', open: 'calibration-open', closed: 'calibration-closed',
-    api: '/calibration/sessions' },
+  { name: 'Запуски', route: '/admin/reassessment', api: '/admin/competency-reassessment/launches',
+    status: { open: ['draft', 'active'], field: '[data-testid="launch-status-filter"]' } },
+  { name: 'Запуски циклов', route: '/admin/cycle-launch', api: '/admin/cycle-launch/drafts',
+    status: { open: ['draft', 'active'], field: '[data-testid="cycle-launch-status-filter"]' } },
+  { name: 'Ассесмент-сессии', route: '/admin/assessment-sessions', api: '/admin/competency-sessions',
+    status: { open: ['open', 'pending_approval'], field: '[data-testid="filter-status"]:visible' } },
+  { name: 'Калибровки', route: '/calibration', api: '/calibration/sessions',
+    status: { open: ['draft', 'scheduled', 'in_progress', 'finalizing'], chips: 'calibration-status-chip-' } },
   // очередь — пункт за пунктом до финала (calibration-flow): зафиксированный скрыт
   // по умолчанию, снятие плашки показывает его
   { name: 'Очередь калибровки', route: (w) => `/calibration/${w.queueSessionId}`,
@@ -748,15 +762,16 @@ const WORK_LISTS: WorkList[] = [
     elsewhere: ['calibration-flow.spec.ts', ['sessionPage.showFixed()',
       'await expect(sessionPage.queueRow(chosenName)).toHaveCount(1)']] },
   { name: 'Анкеты цикла', route: (w) => `/self-reviews?cycle_id=${w.selfReviewsCycleId}`,
-    open: 'self-reviews-open', closed: 'self-reviews-closed', api: '/reviews/self-reviews' },
+    api: '/reviews/self-reviews',
+    status: { open: ['submitted', 'edit-requested'], chip: 'self-reviews-status-all' } },
   // список отдаёт только активные анкеты: кроме «в работе» есть лишь «На утверждении» —
   // её и показывает выбор (в мире сида такая сессия заведена гоном)
   { name: 'Анкеты ассесментов', route: '/questionnaires',
     pick: { testid: 'anketa-state', openLabel: 'Требует действий', closedLabel: 'На утверждении' } },
   { name: 'Номинации', route: '/nominations', open: 'nomination-fchip-submitted',
     closed: 'nomination-fchip-approved' },
-  { name: 'Пакеты импорта', route: '/imports', open: 'imports-table-open', closed: 'imports-table-closed',
-    api: '/imports' },
+  { name: 'Пакеты импорта', route: '/imports', api: '/imports',
+    status: { open: ['draft', 'failed', 'expired'], field: '[data-testid="imports-status-filter"]' } },
   // одна плашка: снятие показывает и прочитанные
   { name: 'Уведомления', route: '/notifications', open: 'unread-unread', closed: 'unread-unread',
     api: '/notifications/mine' },
@@ -766,40 +781,65 @@ const WORK_LISTS: WorkList[] = [
     elsewhere: ['external-hr-events.spec.ts', ['incoming.applyDecision(decision.id)', 'incoming.expectPending(0)']] },
 ]
 
-/** один список: при открытии нажат контроль открытого состояния и его число — число
- *  строк; закрытая строка спрятана и показывается своим контролем. Возвращает нарушения. */
+/** выбранные статусы из запроса списка — сортированный список (пустой — все) */
+const requestedStatuses = (res: Response): string[] =>
+  (new URL(res.url()).searchParams.get('status') ?? '').split(',').filter(Boolean).sort()
+
+/** один список: при открытии выбраны ровно открытые статусы (нажат контроль открытого
+ *  состояния, его число — число строк), закрытая строка спрятана и показывается
+ *  выбором своего статуса / своим контролем. Возвращает нарушения. */
 async function checkWorkList(page: Page, list: WorkList, world: G19World): Promise<string[]> {
   const route = typeof list.route === 'string' ? list.route : list.route(world)
   const at = (what: string) => `${list.name} (${route}): ${what}`
   const out: string[] = []
   const listResponse = () => page.waitForResponse((r) => r.request().method() === 'GET'
     && new URL(r.url()).pathname.endsWith(list.api!), { timeout: 15_000 })
+  const settle = async () => {
+    await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
+    await page.waitForTimeout(300)
+  }
   const first = list.api ? listResponse() : null
   await open(page, route)
   const rows = page.locator(list.rows ?? LIST_ROWS)
   const before = await rowKeys(rows)
+  // последний запрос списка: поле статусов возвращает его само, плашки — по клику
+  let last: Promise<Response | null> | null = null
 
-  if (list.pick) {
-    const label = (await page.getByTestId(list.pick.testid).innerText()).replace(/\s+/g, ' ').trim()
-    if (!label.startsWith(list.pick.openLabel)) out.push(at(`открыт на «${label}», а не на «${list.pick.openLabel}»`))
-  } else if (list.open) {
-    const chip = page.getByTestId(list.open)
-    if (await chip.count() === 0) out.push(at(`нет контроля открытого состояния «${list.open}»`))
-    else {
-      if (await chip.getAttribute('aria-pressed') !== 'true')
-        out.push(at(`контроль «${list.open}» не нажат — закрытые строки не спрятаны`))
-      const n = await chipNumber(chip)
-      if (n !== null && !first && n !== before.length)
-        out.push(at(`число на плашке ${n} ≠ строк на экране ${before.length}`))
-    }
-  }
-  if (first) {
-    const body = await (await first).json() as ListBody
+  if (list.status) {
+    const firstRes = (await first)!
+    const want = [...list.status.open].sort()
+    const got = requestedStatuses(firstRes)
+    if (got.join() !== want.join())
+      out.push(at(`при открытии выбраны не открытые статусы: в запросе «${got.join(', ') || 'нет status» — все'}», ожидалось «${want.join(', ')}»`))
+    const body = await firstRes.json() as ListBody
     if ((body.items ?? []).length !== before.length)
       out.push(at(`строк на экране ${before.length} ≠ строк в ответе ${(body.items ?? []).length}`))
-    const n = list.open ? await chipNumber(page.getByTestId(list.open)) : null
-    if (n !== null && body.total !== undefined && n !== body.total)
-      out.push(at(`число на плашке ${n} ≠ числу строк ответа ${body.total}`))
+    const closedRows = (body.items ?? []).filter((x) => !want.includes(x.status ?? ''))
+    if (closedRows.length)
+      out.push(at(`в открытом списке ${closedRows.length} строк закрытого статуса (например «${closedRows[0]!.status}»)`))
+  } else {
+    if (list.pick) {
+      const label = (await page.getByTestId(list.pick.testid).innerText()).replace(/\s+/g, ' ').trim()
+      if (!label.startsWith(list.pick.openLabel)) out.push(at(`открыт на «${label}», а не на «${list.pick.openLabel}»`))
+    } else if (list.open) {
+      const chip = page.getByTestId(list.open)
+      if (await chip.count() === 0) out.push(at(`нет контроля открытого состояния «${list.open}»`))
+      else {
+        if (await chip.getAttribute('aria-pressed') !== 'true')
+          out.push(at(`контроль «${list.open}» не нажат — закрытые строки не спрятаны`))
+        const n = await chipNumber(chip)
+        if (n !== null && !first && n !== before.length)
+          out.push(at(`число на плашке ${n} ≠ строк на экране ${before.length}`))
+      }
+    }
+    if (first) {
+      const body = await (await first).json() as ListBody
+      if ((body.items ?? []).length !== before.length)
+        out.push(at(`строк на экране ${before.length} ≠ строк в ответе ${(body.items ?? []).length}`))
+      const n = list.open ? await chipNumber(page.getByTestId(list.open)) : null
+      if (n !== null && body.total !== undefined && n !== body.total)
+        out.push(at(`число на плашке ${n} ≠ числу строк ответа ${body.total}`))
+    }
   }
   if (list.everyRowHas) {
     const withAction = await rows.filter({ has: page.locator(list.everyRowHas) }).count()
@@ -813,27 +853,41 @@ async function checkWorkList(page: Page, list: WorkList, world: G19World): Promi
     return out
   }
 
-  // закрытая строка: спрятана при открытии, показывается своим контролем
-  const again = list.api ? listResponse() : null
-  if (list.pick) {
+  // закрытая строка: спрятана при открытии, показывается выбором своего статуса
+  // (Т12: поле — все варианты, ряд плашек — все ненажатые, «Все» — одна плашка) или
+  // своим контролом; закрытые за первой страницей (страница короче списка; D9: у
+  // уведомлений прочитанные в конце) — с последней страницы видимой таблицы (прежние
+  // разделы остаются смонтированными)
+  if (list.status?.field) {
+    last = setStatuses(page, page.locator(list.status.field), 'all', list.api!)
+  } else if (list.status?.chips) {
+    const ids = await page.locator(`[data-testid^="${list.status.chips}"][aria-pressed="false"]`)
+      .evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')!))
+    for (const id of ids) { last = listResponse(); await page.getByTestId(id).click() }
+  } else if (list.status?.chip) {
+    last = listResponse()
+    await page.getByTestId(list.status.chip).click()
+  } else if (list.pick) {
     await page.getByTestId(list.pick.testid).click()
     await page.getByRole('option', { name: list.pick.closedLabel, exact: true }).click()
   } else {
+    // хаб и номинации фильтруют у себя — своего GET списка нет, ответа не ждать
+    last = list.api ? listResponse() : null
     await page.getByTestId(list.closed!).click()
   }
-  if (again) {
-    const body = await (await again).json() as ListBody
-    // закрытые строки за первой страницей (страница короче списка; D9: уведомления —
-    // непрочитанные первыми, прочитанные в конце): контроль показывает их с последней
-    // страницы; таблица — видимая (прежние разделы остаются смонтированными)
-    if ((body.total ?? 0) > (body.items ?? []).length) {
-      const last = listResponse()
-      await page.locator('main .app-table:visible .p-paginator-last').click()
-      await last
+  if (last) {
+    const res = await last
+    // ответа не было — состав в поле уже был «все варианты»: закрытых строк в мире нет
+    if (res) {
+      const body = await res.json() as { total?: number; items?: unknown[] }
+      if ((body.total ?? 0) > (body.items ?? []).length) {
+        const tail = listResponse()
+        await page.locator('main .app-table:visible .p-paginator-last').click()
+        await tail
+      }
     }
-    // ответ получен — таблица перерисовывается следующим тиком; дать ему время
-    await page.waitForTimeout(300)
   } else await page.waitForTimeout(600)
+  await settle()
   const after = await rowKeys(rows)
   if (!after.some((k) => !before.includes(k)))
     out.push(at(`не проверен: в мире нет закрытой строки (строк было ${before.length}, стало ${after.length})`))
@@ -876,13 +930,13 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         // [G09]: отступы текста в рамках/подложке
         tour.padding.push(...await paddingOffences(page, route))
         // [G19]: объявление внимания у каждой таблицы (атрибуты — на каркасе AppTable);
-        // рабочий список с плашками состояния должен открываться на «Открытых»
+        // отдельных плашек состояния нет — рабочий список открывается выбором в фильтре статусов
         for (const found of await attentionProbe(page)) {
           tour.attention.seen += 1
           if (found.attention === null || found.attention === 'none')
             tour.attention.undeclared.push(`${route}: ${found.table || 'таблица без testid'}`)
-          if (found.attention === 'queue' && found.open !== null && found.open !== 'true')
-            tour.attention.notOpen.push(`${route}: ${found.table} — «Открытые» не нажата`)
+          if (found.stateChip)
+            tour.attention.stateChips.push(`${route}: ${found.table} — плашка состояния «${found.stateChip}»`)
           if (found.attention === 'exempt' && found.exempt)
             tour.attention.exempt.set(found.exempt, (tour.attention.exempt.get(found.exempt) ?? new Set()).add(route))
         }
@@ -969,10 +1023,9 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     // маршруты с вкладками: открытая вкладка — одна таблица, остальные не собраны (lazy)
     await login(page, USERS.admin)
     await open(page, '/imports')
-    // пакеты сида — применённые, закрытые строки списка (Т12): «Все» показывает их
-    const listed = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/v1/imports'))
-    await page.getByTestId('imports-table-all').click()
-    await listed
+    // пакеты сида — применённые, закрытые строки списка (Т12): пустой выбор статусов
+    // (параметра в запросе нет) показывает их
+    await setStatuses(page, page.getByTestId('imports-status-filter'), [], '/imports')
     // список пакетов всегда непустой (пакеты собирает демо-сид); вкладки журналов —
     // у применённого пакета, на ступени «Результат»
     const link = page.locator('[data-testid="imports-table"] tbody tr')
@@ -1309,7 +1362,13 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       },
       {
         name: 'окно разбора сессии', route: '/admin/assessment-sessions',
-        open: (p) => p.locator('[data-testid^="row-review-"]').first().click({ timeout: 8000 }),
+        // разбор — у сессии, закрытой по статусу: по умолчанию она спрятана (Т12),
+        // плашка «Требует разбора» снимает выбор статусов и показывает её
+        open: async (p) => {
+          const chip = p.getByTestId('filter-needs-review')
+          if (await chip.getAttribute('aria-pressed') !== 'true') await chip.click()
+          await p.locator('[data-testid^="row-review-"]').first().click({ timeout: 8000 })
+        },
         dialog: (p) => p.locator('.p-dialog.review-dialog'),
       },
       {
@@ -1356,7 +1415,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       const srAccepted = await selfReviewAt(request, auth, 'accepted')
       // принятая анкета — закрытая строка реестра (Т12): «Все» показывает её
       // (первый клик включает, дальше — уже нажата)
-      const showEveryState = async (p: Page) => { await new SelfReviewsPage(p).showAllStates() }
+      const showEveryState = async (p: Page) => { await new SelfReviewsPage(p).showAllStatuses() }
       const acceptedWindows: WinSpec[] = [
         {
           name: 'окно отмены принятия анкеты',
@@ -1724,12 +1783,13 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
   /** Т12 (заказчик 23.12: «то, что закрыто, то, что не требует от меня внимания, оно должно
    *  быть спрятано»; «Примени это правило касательно всего, поставив выставку гварды»):
    *  тур — у каждой таблицы маршрута объявлено внимание (очередь, реестр с признаками
-   *  или причина «вне правила»), очередь с плашками состояния открыта на «Открытых»;
-   *  затем — каждый рабочий список правила: при открытии нажат контроль открытого
-   *  состояния, закрытая строка спрятана и показывается своим контролем. Список без
+   *  или причина «вне правила»), отдельных плашек состояния нет — заказчик 23.12:
+   *  «не выводил бы отдельные три чипсины - это перегружает интерфейс»; затем — каждый
+   *  рабочий список правила: при открытии в фильтре статусов выбраны ровно открытые
+   *  статусы, закрытая строка спрятана и показывается своим контролом. Список без
    *  закрытой строки в мире — «не проверен», падение; две очереди (фиксация пункта
    *  калибровки, применение решения) закрытую строку проверяют спеками своих потоков. */
-  test('[G19] у каждой таблицы объявлено внимание, рабочий список с плашками состояния открыт на «Открытых» (тур)', async () => {
+  test('[G19] у каждой таблицы объявлено внимание, отдельных плашек состояния нет (тур)', async () => {
     test.info().annotations.push({ type: 'таблиц на маршрутах тура', description: String(tour.attention.seen) })
     // отчёт заказчику «какие таблицы вне правила и почему» — причины по категориям
     const byCategory = new Map<string, string[]>()
@@ -1742,11 +1802,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         `${category} — ${reasons.length} таблиц(ы): ${reasons.join('; ')}`).join(' | ') || 'ни одной' })
     expect(tour.attention.seen, 'тур видел таблицы').toBeGreaterThan(20)
     expect(tour.attention.undeclared, 'Т12: у каждой таблицы объявлено внимание (queue | flags) или причина «вне правила»').toEqual([])
-    expect(tour.attention.notOpen, 'Т12: рабочий список с плашками состояния открыт на «Открытых»').toEqual([])
+    expect(tour.attention.stateChips, 'Т12: состояние списка держит фильтр статусов, отдельных плашек нет').toEqual([])
   })
 
   /** по каждому списку правила — отдельно от тура: гоняется и один, без обхода маршрутов */
-  test('[G19] по каждому рабочему списку: закрытая строка спрятана при открытии и показывается своим контролом', async ({ page, request }) => {
+  test('[G19] по каждому рабочему списку: закрытая строка спрятана при открытии и показывается выбором своего статуса', async ({ page, request }) => {
     test.setTimeout(300_000)
     await login(page, USERS.admin)
     const world = await g19World(request)
@@ -1761,7 +1821,9 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
           await login(page, who)
           signed = who
         }
-        offences.push(...await checkWorkList(page, list, world))
+        // проверка сломалась действием (ждун, клик) — имя списка не терять
+        offences.push(...await checkWorkList(page, list, world)
+          .catch((e: Error) => [`${list.name}: проверка сломалась — ${e.message.split('\n')[0]}`]))
       }
     } finally {
       await cancelCycles(request, world.cycleIds)

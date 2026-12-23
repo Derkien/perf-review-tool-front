@@ -36,16 +36,15 @@ export interface paths {
         /**
          * Assignments Registry
          * @description Реестр всех заданий: страница — типовой обвязкой (сортировка по колонкам);
-         *     фильтры — по каждой колонке: тип, статус, исполнитель, объект, запуск, задание,
-         *     просроченность, задания выбранных сессий (session_ids — через запятую), подразделение
-         *     объекта — узел со всеми вложенными (единое правило выбора подразделения), цикл
-         *     (cycle_id — ссылка-число гайда стадии); поиск — по
-         *     исполнителю и объекту; человекочитаемые типы из реестра kinds. counts.overdue — число
-         *     для плашки «Просрочено» под остальными фильтрами (openspec: tables-unified-format).
-         *     state — состояние рабочего списка (Т12): открытые / закрытые / все; без параметра —
-         *     все состояния (дефолт определяет запрос клиента); counts.open/closed — числа плашек
-         *     под прочими фильтрами, без самого state; порядок по умолчанию — внимания
-         *     (openspec: lists-attention-first).
+         *     фильтры — по каждой колонке: тип, статус (одно значение или несколько через
+         *     запятую — это и есть «состояние» рабочего списка, Т12: открытые шлёт клиент),
+         *     исполнитель, объект, запуск, задание, просроченность, задания выбранных сессий
+         *     (session_ids — через запятую), подразделение объекта — узел со всеми вложенными
+         *     (единое правило выбора подразделения), цикл (cycle_id — ссылка-число гайда
+         *     стадии); поиск — по исполнителю и объекту; человекочитаемые типы из реестра
+         *     kinds. counts.overdue — число для плашки «Просрочено» под остальными фильтрами,
+         *     status_counts — числа плашек статусов под прочими фильтрами, без самого статуса
+         *     (Т9); порядок по умолчанию — внимания (openspec: lists-attention-first).
          */
         get: operations["assignments_registry_api_v1_admin_assignments_get"];
         put?: never;
@@ -260,12 +259,13 @@ export interface paths {
         };
         /**
          * Reassessment Launches
-         * @description Список запусков (D7): фильтры тип/статус/подразделение (с поддеревом)/
-         *     автор/поиск по ФИО сотрудника запуска; state — состояние рабочего списка
-         *     (Т12: открыто — черновики и в работе, закрыто — завершённые и отменённые);
-         *     состояние, фильтр статуса и порядок внимания — до усечения limit(200) (D8),
-         *     числа — по всей базе списка. Статус производный (отменён / в работе /
-         *     завершён), поэтому отбирается после прочих фильтров.
+         * @description Список запусков (D7): фильтры тип/статус (одно значение или несколько через
+         *     запятую — это и есть «состояние» рабочего списка, Т12: открытые шлёт клиент)/
+         *     подразделение (с поддеревом)/автор/поиск по ФИО сотрудника запуска; фильтр
+         *     статуса и порядок внимания — до усечения limit(200) (D8), status_counts —
+         *     по всей базе списка под прочими фильтрами, без самого статуса (Т9). Статус
+         *     производный (отменён / в работе / завершён), поэтому отбирается после прочих
+         *     фильтров.
          *     shortcut: строки считаются по всем запускам после фильтров выборки — при
          *     тысячах запусков статус уйти в SQL.
          */
@@ -331,13 +331,13 @@ export interface paths {
          * Competency Sessions Registry
          * @description Реестр всех сессий ассесмента: фильтры, страница типовой обвязкой (сортировка
          *     по сессии, сотруднику, статусу, дедлайну) и числа быстрых фильтров (counts);
-         *     скрытые сессии не показываются. annul_reason — точное значение справочника
-         *     «Причины аннулирования сессии»; needs_review — true только «требует разбора»,
-         *     false — все остальные; launch_id и filled — состав запуска и «заполнено N»
-         *     карточки запуска (assessment-launch-linkage); approver_id — сессии, где
-         *     утверждающим назначен пользователь, в массовых действиях участвуют как
-         *     обычный фильтр. state — состояние рабочего списка (Т12); без параметра — все
-         *     состояния (lists-attention-first).
+         *     скрытые сессии не показываются. status — одно значение или несколько через
+         *     запятую (это и есть «состояние» рабочего списка, Т12: открытые шлёт клиент).
+         *     annul_reason — точное значение справочника «Причины аннулирования сессии»;
+         *     needs_review — true только «требует разбора», false — все остальные; launch_id
+         *     и filled — состав запуска и «заполнено N» карточки запуска
+         *     (assessment-launch-linkage); approver_id — сессии, где утверждающим назначен
+         *     пользователь, в массовых действиях участвуют как обычный фильтр.
          */
         get: operations["competency_sessions_registry_api_v1_admin_competency_sessions_get"];
         put?: never;
@@ -448,7 +448,7 @@ export interface paths {
          * Competency Sessions Export
          * @description Выгрузка реестра сессий по текущему фильтру (те же параметры, без пагинации):
          *     признаки неполноценности и разбора — xlsx (change assessment-session-review).
-         *     state — состояние рабочего списка реестра (Т12), тот же перечень, что у GET.
+         *     status — тот же перечень списком, что у GET («состояние» рабочего списка, Т12).
          */
         get: operations["competency_sessions_export_api_v1_admin_competency_sessions_export_get"];
         put?: never;
@@ -565,11 +565,12 @@ export interface paths {
         };
         /**
          * Cycle Launch Drafts
-         * @description Список черновиков и запусков цикла (D7-образец): производный статус,
-         *     автор, название, число состава. state — состояние рабочего списка (Т12:
-         *     открыто — черновики и запущенные, закрыто — завершённые); состояние, фильтр
-         *     статуса и порядок внимания — до усечения limit(200) (D8), числа — по всей
-         *     базе. Статус производный, поэтому отбирается после прочих данных.
+         * @description Список черновиков и запусков цикла (D7-образец): производный статус
+         *     (одно значение или несколько через запятую — это и есть «состояние» рабочего
+         *     списка, Т12: открытые шлёт клиент), автор, название, число состава. Фильтр
+         *     статуса и порядок внимания — до усечения limit(200) (D8), status_counts —
+         *     по всей базе под прочими фильтрами, без самого статуса (Т9). Статус
+         *     производный, поэтому отбирается после прочих данных.
          *     shortcut: строки считаются по всем запускам — при тысячах статус уйти в SQL.
          */
         get: operations["cycle_launch_drafts_api_v1_admin_cycle_launch_drafts_get"];
@@ -1765,12 +1766,11 @@ export interface paths {
         };
         /**
          * List Sessions
-         * @description Одна таблица черновиков и сессий: фильтры по статусу, циклу, ведущему,
-         *     горизонту даты (week|month|later — запланированные), поиск, сортировка,
-         *     серверная пагинация. state — состояние рабочего списка (Т12: открыто —
-         *     черновик и не закрывшие сессии, закрыто — завершённые и отменённые), без
-         *     параметра — все состояния; порядок по умолчанию — внимания
-         *     (lists-attention-first), прежнее «черновики сверху» снято.
+         * @description Одна таблица черновиков и сессий: фильтры по статусу (одно значение или
+         *     несколько через запятую — это и есть «состояние» рабочего списка, Т12: открытые
+         *     шлёт клиент), циклу, ведущему, горизонту даты (week|month|later —
+         *     запланированные), поиск, сортировка, серверная пагинация; порядок по умолчанию —
+         *     внимания (lists-attention-first), прежнее «черновики сверху» снято.
          */
         get: operations["list_sessions_api_v1_calibration_sessions_get"];
         put?: never;
@@ -3382,10 +3382,11 @@ export interface paths {
         /**
          * List Imports
          * @description Пакеты импорта — единая таблица раздела «Импорт данных» (все направления, фильтр
-         *     по типу и статусу): видна с правом импорта или правом аудита. state — состояние
-         *     рабочего списка (Т12: открыто — черновики, с ошибкой применения и истёкшие,
-         *     закрыто — применённые); состояние и порядок внимания — до усечения limit(100)
-         *     (D8); counts — числа плашек под прочими фильтрами, без самого state (Т9).
+         *     по типу и статусу): видна с правом импорта или правом аудита. status — одно
+         *     значение или несколько через запятую: это и есть «состояние» рабочего списка
+         *     (Т12: открытые — черновики, с ошибкой применения и истёкшие — шлёт клиент);
+         *     порядок внимания — до усечения limit(100) (D8); status_counts — числа плашек
+         *     статусов под прочими фильтрами, без самого статуса (Т9).
          */
         get: operations["list_imports_api_v1_imports_get"];
         put?: never;
@@ -4193,8 +4194,9 @@ export interface paths {
         /**
          * Self Reviews Registry
          * @description Реестр «Анкеты цикла»: строки с правами действий, фасеты статусов и
-         *     руководителей, число анкет без пиров, числа плашек состояния. scope=to_accept —
-         *     submitted-анкеты моих подчинённых. state — рабочее состояние списка (Т12).
+         *     руководителей, число анкет без пиров. scope=to_accept — submitted-анкеты моих
+         *     подчинённых. status — одно значение или несколько через запятую: это и есть
+         *     «состояние» рабочего списка (Т12).
          */
         get: operations["self_reviews_registry_api_v1_reviews_self_reviews_get"];
         put?: never;
@@ -5810,10 +5812,6 @@ export interface components {
         };
         /** CalibrationSessionPageOut */
         CalibrationSessionPageOut: {
-            /** Counts */
-            counts: {
-                [key: string]: number;
-            };
             /** Date Facets */
             date_facets: {
                 [key: string]: number;
@@ -7829,7 +7827,6 @@ export interface operations {
                 session_ids?: string | null;
                 org_unit_id?: number | null;
                 cycle_id?: number | null;
-                state?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -8209,7 +8206,6 @@ export interface operations {
                 org_unit_id?: number | null;
                 created_by?: number | null;
                 q?: string | null;
-                state?: string | null;
             };
             header?: never;
             path?: never;
@@ -8315,7 +8311,6 @@ export interface operations {
                 launch_id?: number | null;
                 filled?: boolean | null;
                 approver_id?: number | null;
-                state?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -8491,7 +8486,6 @@ export interface operations {
                 annul_reason?: string | null;
                 needs_review?: boolean | null;
                 approver_id?: number | null;
-                state?: string | null;
             };
             header?: never;
             path?: never;
@@ -8686,7 +8680,6 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string | null;
-                state?: string | null;
             };
             header?: never;
             path?: never;
@@ -10544,7 +10537,6 @@ export interface operations {
                 q?: string | null;
                 host_user_id?: number | null;
                 date?: string | null;
-                state?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;
@@ -13279,10 +13271,8 @@ export interface operations {
             query?: {
                 /** @description направление импорта */
                 type?: string | null;
-                /** @description draft|applied|failed|expired */
+                /** @description одно значение или несколько через запятую: draft|applied|failed|expired */
                 status?: string | null;
-                /** @description open|closed|all — состояние рабочего списка */
-                state?: string | null;
             };
             header?: never;
             path?: never;
@@ -14691,7 +14681,6 @@ export interface operations {
                 manager_id?: number | null;
                 q?: string | null;
                 scope?: string | null;
-                state?: string | null;
                 page?: number;
                 page_size?: number;
                 sort_by?: string | null;

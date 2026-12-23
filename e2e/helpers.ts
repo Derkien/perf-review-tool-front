@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect } from '@playwright/test'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page, Response } from '@playwright/test'
 
 /** Тестовые пользователи e2e-мира (dev-режим; сотрудников создаёт scripts/seed_demo.py). */
 export const USERS = {
@@ -26,6 +26,63 @@ export const REASON = {
 export async function pickReasonPreset(page: Page, preset: string) {
   await page.getByTestId('reason-preset').click()
   await page.getByRole('option', { name: preset, exact: true }).click()
+}
+
+/** Поле «Статус» — множественный выбор (PrimeVue MultiSelect): состав задаётся точно —
+ *  лишние снимаются, недостающие выбираются; 'all' — выбрать все варианты поля, [] — ничего.
+ *  Т12 (правка заказчика 23.12): состояние списка держит сам фильтр статусов — при
+ *  открытии выбраны открытые статусы, пустой состав — все. Возвращает последний ответ
+ *  списка (listPath — хвост пути его GET) или null: состав уже такой, запроса не было.
+ *  Состав сверяется по факту, клик — по подписи варианта и только по устоявшемуся оверлею:
+ *  после клика поле перерисовывается и панель переезжает — захваченные по индексу элементы
+ *  уходят, а клик по старой позиции попадает в соседний вариант (23.12, гон [G19]).
+ *  Панель закрывается Escape и ждётся закрытой: кнопки у поля без поиска нет, а вкладки
+ *  админки живут в DOM одновременно — незакрытая панель смешивает варианты соседних списков. */
+export async function setStatuses(page: Page, field: Locator, labels: string[] | 'all',
+                                  listPath: string): Promise<Response | null> {
+  const overlay = page.locator('.p-multiselect-overlay:visible')
+  const options = overlay.locator('[role="option"][aria-label]')
+  const wanted = new Set(labels === 'all' ? [] : labels)
+  const take = (label: string) => labels === 'all' || wanted.has(label)
+  const listed = () => page.waitForResponse((r) => r.request().method() === 'GET'
+    && new URL(r.url()).pathname.endsWith(listPath))
+  /** панель устояла: рамка та же два интервала подряд */
+  const settle = async () => {
+    let prev = await overlay.boundingBox()
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(120)
+      const next = await overlay.boundingBox().catch(() => null)
+      if (next && prev && next.y === prev.y && next.height === prev.height) return
+      prev = next
+    }
+  }
+  const state = () => options.evaluateAll((els) => els.map((el) => ({
+    label: el.getAttribute('aria-label') ?? '', on: el.getAttribute('aria-selected') === 'true' })))
+
+  await field.click()
+  await options.first().waitFor()
+  let last: Response | null = null
+  let seen = await state()
+  for (let guard = 0; ; guard++) {
+    const next = seen.find((o) => o.label && o.on !== take(o.label))
+    if (!next) break
+    if (guard >= 24) throw new Error(`мультивыбор «Статус»: состав не установился — ${JSON.stringify(seen)}`)
+    await settle()
+    const response = listed()
+    await overlay.locator(`[role="option"][aria-label="${next.label}"]`).click()
+    // ответ списка — поле перерисуется по нему; запроса может не быть, если клик лишь
+    // вернул прежнее значение, — тогда ждун снимается
+    const res = await Promise.race([response.catch(() => null), page.waitForTimeout(4000).then(() => null)])
+    if (res) last = res
+    seen = await state()
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.p-multiselect-overlay'), undefined,
+    { timeout: 4000 }).catch(() => {})
+  if (!last) return null
+  await page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
+  await page.waitForTimeout(300)
+  return last
 }
 
 type StaffPreview = { batch_id: number; hr_events: { events: unknown[]; pending: number } | null }

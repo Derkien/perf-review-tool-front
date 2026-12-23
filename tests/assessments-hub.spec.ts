@@ -208,7 +208,7 @@ vi.mock('../src/api/endpoints', () => ({
   reassessmentApi: {
     forceClose: vi.fn(async () => ({ system_marks: 5, assessed_on: '2026-11-10',
                                      closed_assignments: [2] })),
-    preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })), cancelLaunch: vi.fn(),
+    preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => ({ items: [], status_counts: {} })), cancelLaunch: vi.fn(),
   },
   staffApi: { card: vi.fn(async () => ({ full_name: 'Иванов И.И.', grade: 'Старший 1' })),
     listEmployees: vi.fn(async () => []), orgUnits: vi.fn(async () => []) },

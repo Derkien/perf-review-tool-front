@@ -4,6 +4,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import Select from 'primevue/select'
+import MultiSelect from 'primevue/multiselect'
 import DatePicker from 'primevue/datepicker'
 import DataTable from 'primevue/datatable'
 import { ApiError } from '../src/api/errors'
@@ -19,8 +20,8 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
   const push = vi.fn()
   const replace = vi.fn(async () => undefined)
   const launchMock = {
-    list: vi.fn(async (state?: string): Promise<{ items: CycleLaunchRow[];
-      counts: { open: number; closed: number } }> => ({
+    list: vi.fn(async (status?: string | null): Promise<{ items: CycleLaunchRow[];
+      status_counts: Record<string, number> }> => ({
       items: [
         { id: 12, status: 'draft', name: 'Черновик №12',
           author: { id: 2, name: 'Рукля Рукля Рукляевна' },
@@ -33,7 +34,7 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
           cycle_id: 44, employees: 25,
           summary: { employees: 25, out_of_scope: 6, excluded: 1 } },
       ],
-      counts: { open: 2, closed: 0 },
+      status_counts: { draft: 1, active: 1, completed: 0 },
     })),
     card: vi.fn(async (): Promise<CycleLaunchCardData> => ({
       id: 301, status: 'active', name: 'H1 2027',
@@ -300,9 +301,10 @@ function setAuth(perms: string[]) {
   return auth
 }
 
-/** PrimeVue Select: выбор = эмит update:modelValue (как выбрал пользователь) */
+/** PrimeVue Select/MultiSelect: выбор = эмит update:modelValue (как выбрал пользователь) */
 async function pick(w: ReturnType<typeof mount>, testid: string, value: unknown) {
-  const sel = w.findAllComponents(Select).find((c) => c.attributes('data-testid') === testid)
+  const sel = [...w.findAllComponents(Select), ...w.findAllComponents(MultiSelect)]
+    .find((c) => c.attributes('data-testid') === testid)
   if (!sel) throw new Error(`Select ${testid} not found`)
   sel.vm.$emit('update:modelValue', value)
   await settle()
@@ -335,8 +337,8 @@ describe('CycleLaunchTab: список запусков цикла', () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchTab, { global: { stubs: { teleport: true } } })
     await settle()
-    // первый запрос — состояние «Открытые» (Т12)
-    expect(cycleLaunchApi.list).toHaveBeenCalledWith('open')
+    // первый запрос — все открытые статусы (Т12)
+    expect(cycleLaunchApi.list).toHaveBeenCalledWith('draft,active')
     const text = w.find('[data-testid="cycle-launch-table"]').text()
     // серверное «Черновик №12» печатается номером через «#»
     expect(text).toContain('Черновик #12')
@@ -433,18 +435,18 @@ describe('CycleLaunchTab: список запусков цикла', () => {
     w.unmount()
   })
 
-  it('фильтры по выведенным колонкам: статус, автор (за ROLE_R_USERS), поиск по названию — на клиенте', async () => {
+  it('фильтры по выведенным колонкам: статус — запросом и на клиенте; автор (за ROLE_R_USERS) и поиск — на клиенте', async () => {
     setAuth(['ROLE_C_CYCLE', 'ROLE_R_USERS'])
     const w = mount(CycleLaunchTab, { global: { stubs: { teleport: true } } })
     await settle()
     expect(w.find('[data-testid="cycle-launch-author-filter"]').exists()).toBe(true)
     const rows = () => w.findAll('tbody tr').length
 
-    await pick(w, 'cycle-launch-status-filter', 'draft')
-    expect(cycleLaunchApi.list).toHaveBeenCalledTimes(1) // фильтр клиентский
+    await pick(w, 'cycle-launch-status-filter', ['draft'])
+    expect(cycleLaunchApi.list).toHaveBeenLastCalledWith('draft')
     expect(rows()).toBe(1)
 
-    await pick(w, 'cycle-launch-status-filter', null)
+    await pick(w, 'cycle-launch-status-filter', [])
     expect(rows()).toBe(2)
     await pick(w, 'cycle-launch-author-filter', 2)
     expect(rows()).toBe(1) // у запуска автор не записан
@@ -1900,14 +1902,14 @@ describe('CycleDashboardView: дашборд — только просмотр (
     // создание цикла — только из раздела «Запуски циклов»
     expect(w.find('[data-testid="btn-new-cycle"]').exists()).toBe(false)
     // «Управлять циклом» — карточка ЭТОГО цикла: строка запуска найдена по cycle_id;
-    // читатель «нужны все» — дашборд просит все состояния (Т12)
-    expect(cycleLaunchApi.list).toHaveBeenCalledWith('all')
+    // читатель «нужны все» — дашборд просит все статусы (без параметра)
+    expect(cycleLaunchApi.list).toHaveBeenCalledWith(null)
     expect(w.find('[data-testid="manage-cycle-link"]').text()).toContain('Управлять циклом')
     expect(w.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch/301')
     w.unmount()
 
     // запуска у цикла нет (нет строки с cycle_id) — ссылка ведёт в список запусков
-    launchMock.list.mockResolvedValueOnce({ items: [], counts: { open: 0, closed: 0 } })
+    launchMock.list.mockResolvedValueOnce({ items: [], status_counts: {} })
     const w2 = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(w2.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch')

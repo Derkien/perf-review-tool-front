@@ -108,7 +108,7 @@ vi.mock('../src/api/endpoints', () => ({
     cancel: vi.fn(async () => ({ ok: true })),
   },
   reviewsApi: { submitPeerReview: vi.fn(async () => ({ ok: true })) },
-  reassessmentApi: { launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })), forceClose: vi.fn(), preview: vi.fn() },
+  reassessmentApi: { launches: vi.fn(async () => ({ items: [], status_counts: {} })), forceClose: vi.fn(), preview: vi.fn() },
   staffApi: { listEmployees: vi.fn(async () => []), card: vi.fn(async () => ({})) },
   adminSessionsApi: {
     // состав стороны для модалки ответственных (вход «Заменить…» из блока решения)

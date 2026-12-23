@@ -9,7 +9,6 @@ import type { CalibAnalytics, CalibCloseOut, CalibDraft, CalibDraftPatch, CalibD
                CalibResults, CalibRevealOut, CalibRevoteOut, CalibSessionDetail,
                CalibStatusOut, CalibTransferOut, CalibTypeOption, CalibUser } from '../domain/calibration'
 import type { SortQuery } from '../composables/useServerSort'
-import type { AttentionState, StateCounts } from '../domain/attention'
 import { client } from './client'
 import { ApiError, notifyApiError } from './errors'
 
@@ -1463,9 +1462,10 @@ export const calibrationApi = {
   /** Одна таблица черновиков и сессий (К.2): фильтр по статусу, цикл, поиск,
    *  серверная сортировка/пагинация; порядок по умолчанию — внимания (Т12: открытое
    *  раньше, справа налево по статусу); facets — счётчики статусов сервером под
-   *  остальными фильтрами (Т9), counts — числа состояния; state — рабочий список */
+   *  остальными фильтрами (Т9); status — статусы через запятую, дефолт (открытые)
+   *  выбирает клиент (Т12) */
   async sessions(params: { status?: string; cycle_id?: number; q?: string;
-                           host_user_id?: number; date?: string; state?: AttentionState;
+                           host_user_id?: number; date?: string;
                            page?: number; page_size?: number } & SortQuery = {}):
     Promise<CalibPage> {
     const { data, error } = await client.GET('/calibration/sessions', {
@@ -2027,12 +2027,13 @@ export const notificationsApi = {
 export type ImportApplyParams = { month?: string; deactivate_missing?: boolean }
 
 export const importsApi = {
-  /** пакеты — рабочий список (Т12): state=open — незавершённые (черновик, ошибка, истёк),
-   *  по умолчанию его просит клиент; без state — все; порядок внимания задаёт сервер */
-  async list(type?: string | null, status?: string | null, state?: AttentionState):
-    Promise<{ items: ImportBatchRow[]; counts: StateCounts }> {
+  /** пакеты — рабочий список (Т12): status — статусы через запятую, по умолчанию клиент
+   *  просит открытые (черновик, ошибка, истёк); без статусов — все; порядок внимания
+   *  задаёт сервер; status_counts — числа по статусам под прочими фильтрами (Т9) */
+  async list(type?: string | null, status?: string | null):
+    Promise<{ items: ImportBatchRow[]; status_counts: Record<string, number> }> {
     const { data, error } = await client.GET('/imports', {
-      params: { query: { type: type || undefined, status: status || undefined, state } as never },
+      params: { query: { type: type || undefined, status: status || undefined } as never },
     })
     if (error) raise(error, '/imports')
     return data as never
@@ -2577,8 +2578,6 @@ export type LaunchRow = {
 }
 export type LaunchListFilter = {
   kind?: string; status?: string; org_unit_id?: number; created_by?: number; q?: string
-  /** состояние рабочего списка (Т12): open — черновики и запуски в работе */
-  state?: AttentionState
 }
 /** Почему сотрудник пропущен запуском целиком: у строки предпросмотра и в сводке
  *  запуска. text называет суть (тип, дату, номер), ссылки — по коду причины. */
@@ -2684,16 +2683,15 @@ export type RegistryFilters = {
   cycle_id?: number
   overdue?: boolean; q?: string; page?: number; page_size?: number
   sort_by?: string; sort_order?: 'asc' | 'desc'
-  /** состояние рабочего списка (Т12): open — ждущие исполнителя (pending, notified) */
-  state?: AttentionState
 }
 
 export const adminAssignmentsApi = {
   async list(filters: RegistryFilters = {}): Promise<{
     total: number; items: AssignmentDto[]; kind_titles: Record<string, string>
     /** overdue — число строк для плашки «Просрочено» под остальными фильтрами;
-     *  open / closed — числа состояния (Т12) */
-    counts: { overdue: number } & StateCounts
+     *  status_counts — числа по статусам без самого фильтра статуса (Т9, Т12) */
+    counts: { overdue: number }
+    status_counts: Record<string, number>
   }> {
     const { data, error } = await client.GET('/admin/assignments', {
       params: { query: filters as never },
@@ -2805,9 +2803,10 @@ export const reassessmentApi = {
     if (error) raise(error, '/admin/competency-reassessment/launch')
     return data as never
   },
-  /** список запусков — рабочий список (Т12): порядок внимания задаёт сервер, counts —
-   *  числа состояния под прочими фильтрами */
-  async launches(filters: LaunchListFilter = {}): Promise<{ items: LaunchRow[]; counts: StateCounts }> {
+  /** список запусков — рабочий список (Т12): порядок внимания задаёт сервер, status_counts —
+   *  числа по статусам под прочими фильтрами */
+  async launches(filters: LaunchListFilter = {}):
+    Promise<{ items: LaunchRow[]; status_counts: Record<string, number> }> {
     const { data, error } = await client.GET('/admin/competency-reassessment/launches', {
       params: { query: filters as never },
     })
@@ -2959,8 +2958,6 @@ export type SelfReviewRegistry = {
   /** числа плашек статусов и варианты фильтра руководителя — сервер под
    *  остальными фильтрами (Т9: вариант = число строк под ним) */
   facets: { status: Record<string, number>; manager: { id: number; name: string; count: number }[] }
-  /** числа плашек состояния (Т12): открыто — «Отправлена» и «Запрошена правка» */
-  counts?: StateCounts
   no_peers: number
 }
 
@@ -2976,8 +2973,6 @@ export type SelfReviewRegistryQuery = {
   status?: string | null; department_id?: number | null; manager_id?: number | null
   q?: string | null
   scope?: 'to_accept' | null
-  /** состояние рабочего списка (Т12): без параметра — все состояния */
-  state?: AttentionState | null
   page?: number; page_size?: number
   sort_by?: string | null; sort_order?: 'asc' | 'desc'
 }
@@ -3054,11 +3049,13 @@ export const cycleLaunchApi = {
     if (error) raise(error, '/admin/cycle-launch/drafts')
     return data as never
   },
-  /** черновики и запуски — рабочий список (Т12): state=open — черновики и запущенные
-   *  циклы; без state — все; порядок внимания задаёт сервер */
-  async list(state?: AttentionState): Promise<{ items: CycleLaunchRow[]; counts: StateCounts }> {
+  /** черновики и запуски — рабочий список (Т12): status — статусы через запятую, по
+   *  умолчанию клиент просит открытые (черновик, запущенные); порядок внимания задаёт
+   *  сервер, status_counts — числа по статусам под прочими фильтрами */
+  async list(status?: string | null):
+    Promise<{ items: CycleLaunchRow[]; status_counts: Record<string, number> }> {
     const { data, error } = await client.GET('/admin/cycle-launch/drafts',
-      { params: { query: { state } } })
+      { params: { query: { status: status || undefined } } })
     if (error) raise(error, '/admin/cycle-launch/drafts')
     return data as never
   },
@@ -3189,8 +3186,6 @@ export type SessionRegistryFilter = {
   launch_id?: number
   /** сессии, где пользователь — утверждающий (ссылка остатков, change access-rights-matrix) */
   approver_id?: number
-  /** состояние рабочего списка (Т12): open — активные и «требует разбора» */
-  state?: AttentionState
 }
 /** Выборка аннулирования: ids выбранных ИЛИ фильтр реестра (ровно один). */
 export type AnnulSelection = { ids?: number[]; filter?: SessionRegistryFilter }
@@ -3274,7 +3269,9 @@ export const adminSessionsApi = {
   async list(filters: SessionRegistryFilter & { page?: number; page_size?: number;
     sort_by?: string; sort_order?: 'asc' | 'desc' } = {}): Promise<{
     items: AdminSessionRow[]; total: number
-    counts: { overdue: number; needs_review: number; filled: number; on_approval: number } & StateCounts
+    counts: { overdue: number; needs_review: number; filled: number; on_approval: number }
+    /** числа по статусам без самого фильтра статуса (Т9, Т12) */
+    status_counts: Record<string, number>
   }> {
     const { data, error } = await client.GET('/admin/competency-sessions', {
       params: { query: filters as never },
