@@ -22,7 +22,7 @@ function registryRows(text: string): Row[] {
     const cells = line.split('|').map((c) => c.trim())
     if (cells.length < 6 || !/^[ТНКФП]\d+$/.test(cells[1])) return []
     // гварды перечислены через запятую; запятые внутри пояснения проверяльщика — не разделитель
-    return [{ id: cells[1], guards: cells[4] ? cells[4].split(/,\s+(?=(?:G\d+|L\d+|vitest:|e2e:|проверяльщик:|процесс:))/) : [] }]
+    return [{ id: cells[1], guards: cells[4] ? cells[4].split(/,\s+(?=(?:G\d+|L\d+|vitest:|e2e:|pytest:|проверяльщик:|процесс:))/) : [] }]
   })
 }
 
@@ -41,7 +41,7 @@ describe('реестр правил интерфейса', () => {
   })
 
   it('[L3] у каждого правила есть гвард известного вида', () => {
-    const known = /^(G\d+|L\d+|vitest:\S+|e2e:\S+|проверяльщик:\s*\S.{9,}|процесс:\S+.*)$/
+    const known = /^(G\d+|L\d+|vitest:\S+|e2e:\S+|pytest:\S+|проверяльщик:\s*\S.{9,}|процесс:\S+.*)$/
     const problems = rows.flatMap((row) => {
       if (row.guards.length === 0) return [`${row.id}: нет гварда — правило без гварда не принимается (П5)`]
       return row.guards.filter((g) => !known.test(g)).map((g) => `${row.id}: гвард «${g}» неизвестного вида`)
@@ -57,6 +57,9 @@ describe('реестр правил интерфейса', () => {
       if (file) return existsSync(join(FRONT_ROOT, 'tests', file)) ? [] : [`нет tests/${file}`]
       const spec = /^e2e:(.+)$/.exec(g)?.[1]
       if (spec) return existsSync(join(FRONT_ROOT, 'e2e', spec)) ? [] : [`нет e2e/${spec}`]
+      // гвард на стороне api: файл теста в соседнем репозитории
+      const pytest = /^pytest:(.+)$/.exec(g)?.[1]
+      if (pytest) return existsSync(join(FRONT_ROOT, '..', 'perf-review-tool-api', 'tests', pytest)) ? [] : [`нет tests/${pytest} в api`]
       return []
     })
     expect(missing).toEqual([])

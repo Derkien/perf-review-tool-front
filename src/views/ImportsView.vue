@@ -123,6 +123,8 @@
       <template v-if="auth.can('ROLE_U_SETTINGS')">Места в режиме «На утверждении» —
         <router-link to="/admin/hr-decisions" class="ulink">«Решения по событиям»</router-link>.</template>
     </p>
+    <!-- ui-exempt L14: пересборка черновика — тот же файл того же типа, шаблон — в блоке
+         загрузки этой страницы; выбор файла ведёт кнопка «Пересобрать» строки пакета -->
     <input ref="rebuildInput" type="file" accept=".xlsx" class="hidden-input" data-testid="import-rebuild-input"
            @change="onRebuildFile" />
     <!-- файл схем совпал с активными версиями (приказ 22.12): черновик-дубль не

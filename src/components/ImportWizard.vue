@@ -120,6 +120,8 @@
             </TabPanels>
           </Tabs>
           <div v-if="isDraft" class="step-actions">
+            <!-- ui-exempt L14: замена файла черновика исправленным — тот же тип импорта,
+                 шаблон — в блоке загрузки страницы «Импорт данных», откуда открыт мастер -->
             <FileControls upload-label="Загрузить исправленный файл" :accept="'.xlsx'"
                           upload-testid="import-replace" @select="replace" />
             <Button v-if="draft.conflicts.length" icon="pi pi-download" label="Скачать ошибки" size="small"

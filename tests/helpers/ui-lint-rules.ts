@@ -134,6 +134,36 @@ export function interruptCallerOffence(relPath: string, code: string, names: str
   return `${relPath}: вызывает прерывание (${called.join(', ')}) без окна причины — ReasonDialog/AnnulSessionDialog или пометка «<!-- ui-exempt Ф6: причина -->»`
 }
 
+/** К11 (заказчик 23.12: «скачать шаблон с примерами → загрузить, как во всех импортах.
+ *  Плюс аудит всех импортов на это правило + гвард»): выбор файла импорта — только домашним
+ *  FileControls и с кнопкой шаблона. Сырой FileUpload не exempt-ится: вне FileControls.vue
+ *  ему места нет. Замена файла того же типа внутри мастера и своё поле файла — только с
+ *  пометкой «ui-exempt L14: причина» в файле */
+const FILE_CONTROLS = 'src/components/FileControls.vue'
+const UPLOAD_EXEMPT = 'ui-exempt L14:'
+
+/** нарушения блока загрузки в одном файле: сырой FileUpload вне FileControls, FileControls
+ *  без кнопки шаблона, своё поле файла — без пометки-причины */
+export function uploadOffences(relPath: string, src: string): string[] {
+  const out: string[] = []
+  if (/<FileUpload\b/.test(src) && relPath !== FILE_CONTROLS) {
+    out.push(`${relPath}: сырой FileUpload — загрузка импорта только блоком FileControls с кнопкой шаблона`)
+  }
+  if (src.includes(UPLOAD_EXEMPT)) return out
+  for (const m of src.matchAll(/<FileControls\b/g)) {
+    const end = tagEnd(src, m.index)
+    if (end < 0) continue
+    const attrs = src.slice(m.index + '<FileControls'.length, end)
+    if (!/(?<![\w-]):?template\s*=/.test(attrs) || !/@template\s*=/.test(attrs)) {
+      out.push(`${relPath}: FileControls без кнопки шаблона — нужны template= и @template, или пометка «<!-- ui-exempt L14: причина -->»`)
+    }
+  }
+  if (/<input\b[^>]*type="file"/.test(src)) {
+    out.push(`${relPath}: своё поле файла без пометки «<!-- ui-exempt L14: причина -->»`)
+  }
+  return out
+}
+
 export const LINT_RULES: LintRule[] = [
   {
     id: 'L1',
@@ -279,6 +309,11 @@ export const LINT_RULES: LintRule[] = [
       const problem = attentionOffence(t.attrs)
       return problem ? [{ file, detail: `${rel(file)} · таблица ${i + 1}: ${problem}` }] : []
     })),
+  },
+  {
+    id: 'L14',
+    title: 'загрузка импорта — блоком FileControls с кнопкой шаблона (К11): сырой FileUpload запрещён, своё поле файла — только с пометкой ui-exempt L14',
+    run: () => vueFiles().flatMap((file) => uploadOffences(rel(file), read(file)).map((detail) => ({ file, detail }))),
   },
 ]
 

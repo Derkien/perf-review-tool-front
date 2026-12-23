@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { appTablesIn, attentionOffence, bareLinkLines, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
-  interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX } from './helpers/ui-lint-rules'
+  interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX,
+  uploadOffences } from './helpers/ui-lint-rules'
 
 // Статические гварды правил интерфейса: // правил интерфейса: идентификаторы L1, L2, L4…L8 — из реестра
 // docs/standards/UI-RULES.md (колонка «Гвард»); реестр сверяет ui-rules-registry.spec.ts.
@@ -219,5 +220,38 @@ describe('линт правил интерфейса', () => {
     // атрибут attention не путается с attention-exempt
     const src = '<AppTable :value="x" attention-exempt="журнал: записи только читают" />'
     expect(appTablesIn(src).map((t) => attentionOffence(t.attrs))).toEqual([null])
+  })
+})
+
+describe('[L14] разбор блока загрузки импорта', () => {
+  it('сырой FileUpload и FileControls без кнопки шаблона красные; пометка и сам FileControls — зелёные', () => {
+    // заказчик 23.12: «скачать шаблон с примерами → загрузить, как во всех импортах.
+    // Плюс аудит всех импортов на это правило + гвард»
+    const block = '<FileControls template="Шаблон" upload-label="Загрузить…" @template="download" />'
+    expect(uploadOffences('src/views/X.vue', block)).toEqual([])
+    // подпись кнопки — выражение (для части типов может быть пустой): атрибут на месте
+    expect(uploadOffences('src/views/X.vue',
+      '<FileControls :template="label || null" upload-label="…" @template="download" />')).toEqual([])
+    // сам домашний компонент держит FileUpload — ему можно
+    expect(uploadOffences('src/components/FileControls.vue', '<FileUpload mode="basic" />')).toEqual([])
+    // сырой FileUpload — нарушение везде, кроме FileControls.vue; пометкой не снимается
+    const raw = 'src/views/X.vue: сырой FileUpload — загрузка импорта только блоком FileControls с кнопкой шаблона'
+    expect(uploadOffences('src/views/X.vue', '<FileUpload mode="basic" choose-label="Импорт" />')).toEqual([raw])
+    expect(uploadOffences('src/views/X.vue', '<!-- ui-exempt L14: причина -->\n<FileUpload />')).toEqual([raw])
+    // блок без кнопки шаблона — нарушение; «>» внутри атрибута — не конец тега
+    const noTemplate = 'src/views/X.vue: FileControls без кнопки шаблона — нужны template= и @template, или пометка «<!-- ui-exempt L14: причина -->»'
+    expect(uploadOffences('src/views/X.vue', '<FileControls upload-label="…" />')).toEqual([noTemplate])
+    expect(uploadOffences('src/views/X.vue',
+      '<FileControls :disabled="rows.filter((r) => r.n > 1).length > 0" upload-label="…" />')).toEqual([noTemplate])
+    expect(uploadOffences('src/views/X.vue', '<FileControls template="Шаблон" upload-label="…" />')).toEqual([noTemplate])
+    // замена файла того же типа внутри мастера — с причиной (пересборка черновика — не новый вход)
+    expect(uploadOffences('src/views/X.vue', '<!-- ui-exempt L14: замена файла черновика — тот же тип -->\n<FileControls upload-label=… />')).toEqual([])
+    // своё поле файла — только с причиной
+    const own = 'src/views/X.vue: своё поле файла без пометки «<!-- ui-exempt L14: причина -->»'
+    expect(uploadOffences('src/views/X.vue', '<input type="file" class="hidden-input" />')).toEqual([own])
+    expect(uploadOffences('src/views/X.vue',
+      '<!-- ui-exempt L14: пересборка черновика — тот же файл того же типа -->\n<input type="file" />')).toEqual([])
+    // поле не для файла линт не трогает
+    expect(uploadOffences('src/views/X.vue', '<InputText type="text" />')).toEqual([])
   })
 })
