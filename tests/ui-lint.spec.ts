@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appTablesIn, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
+import { appTablesIn, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
   interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX } from './helpers/ui-lint-rules'
 
 // Статические гварды правил интерфейса: // правил интерфейса: идентификаторы L1, L2, L4…L8 — из реестра
@@ -156,5 +156,38 @@ describe('линт правил интерфейса', () => {
     expect(gluedJoinsIn(joined("'\\n'"))).toEqual([])
     // одна мысль длиннее порога — пометка в файле с причиной
     expect(tipOffences('src/X.vue', `<!-- ui-exempt L11: подпись кнопки одной строкой -->\n${vue(`'${long}'`)}`)).toEqual([])
+  })
+
+  it('[L12] колонка «Автотесты» гайда: отметка у каждого шага, у ✅ и ◐ — ссылка на файл теста, у ◐ — что руками (П11)', () => {
+    // заказчик 23.12: «мне нужна галочка покрыта или нет, а в случае… если это покрыто частично, значит
+    // пояснение, что покрыто частично, что я сам должен там проверить»; «Ты написал мне отдельным блоком
+    // список, так не пойдет» — отметка в строке шага, не блоком после проверок
+    const e2e = '../../perf-review-tool-front/e2e/job-dictionaries.spec.ts'
+    const pytest = '../../perf-review-tool-api/tests/test_amt_manual_edit.py'
+    const known = new Set([e2e, pytest])
+    const problems = (md: string) => coverageOffences(md, (t) => known.has(t)).map((o) => `строка ${o.line}: ${o.detail}`)
+    // примеры ячеек — из docs/ACCEPTANCE-DEEP-LINKS.md, держать одинаковыми
+    const ok = `✅ [e2e](${e2e})`
+    const partial = `◐ частично: [pytest](${pytest}) — API; руками: окно добавления и модалка удаления`
+    const head = '| № | Делаю | Ссылка | Ожидаю | Автотесты |\n|---|---|---|---|---|\n'
+    const row = (num: string, cell: string) => `| ${num} | делаю | [ссылка](http://localhost:8080/#/x) | ожидаю | ${cell} |`
+    // верные: три отметки; номер с буквой и якорем в ячейке — шаг (гайд tooltip-lines); колонка не последняя;
+    // ссылки вне таблиц и таблицы без номеров гвард не читает
+    expect(problems(head + row('3', ok) + row('6', partial) + row('17', 'руками'))).toEqual([])
+    expect(problems('| № | Делаю | Автотесты | Ссылка | Ожидаю |\n|---|---|---|---|---|\n'
+      + `| 9б <a id="t-x"></a> | делаю | ${ok} | (шаг 3) | ожидаю |`
+      + `\n\nВступление: [e2e](${e2e})\n\n| Кто | email |\n|---|---|\n| Админ | a@b.ru |`)).toEqual([])
+    // нарушение в каждом — с номером шага и строкой
+    expect(problems(head + row('1', ''))).toEqual([`строка 3: шаг 1: нет отметки — ✅ [тест](файл) / ◐ частично: что руками / руками`])
+    expect(problems(head + row('2', 'покрыто e2e'))).toEqual(['строка 3: шаг 2: отметка «покрыто e2e» не распознана — ✅ [тест](файл) / ◐ частично: что руками / руками'])
+    expect(problems(head + row('3', '✅'))).toEqual(['строка 3: шаг 3: покрыт, а ссылки на файл теста нет'])
+    expect(problems(head + row('4', `✅ [e2e](../../perf-review-tool-front/src/router.ts)`)))
+      .toEqual(['строка 3: шаг 4: ссылка «../../perf-review-tool-front/src/router.ts» — файл теста не найден (путь от папки гайда; тест — test_*.py, *.spec.ts, *.test.ts, e2e_check.py)'])
+    expect(problems(head + row('5', `◐ частично: [e2e](${e2e})`))).toEqual(['строка 3: шаг 5: частично — нет пояснения, что проверить руками'])
+    expect(problems(head + row('6', `руками: [e2e](${e2e})`))).toEqual(['строка 3: шаг 6: «руками» со ссылкой на тест: есть проверенный тестом путь — значит ◐ частично'])
+    // таблица без колонки: у каждого её шага; заголовок соседней таблицы не наследуется
+    const bare = '\n\n| № | Делаю | Ссылка | Ожидаю |\n|---|---|---|---|\n'
+    expect(problems(head + row('1', ok) + bare + row('2', ok) + '\n' + row('3', 'руками')))
+      .toEqual(['строка 7: шаг 2: в таблице шагов нет колонки «Автотесты»', 'строка 8: шаг 3: в таблице шагов нет колонки «Автотесты»'])
   })
 })

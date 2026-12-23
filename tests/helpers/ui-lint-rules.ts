@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { parse } from 'vue/compiler-sfc'
 import { DEV_ROLES } from '../../src/router/deepLink'
 import type { FaqArticle } from '../../src/faq/types'
@@ -14,6 +14,10 @@ export const FRONT_ROOT = resolve(__dirname, '../..')
 export const REGISTRY = resolve(FRONT_ROOT, '../docs/standards/UI-RULES.md')
 export const DOCS_ROOT = resolve(FRONT_ROOT, '../docs')
 export const HANDOFF = join(DOCS_ROOT, 'SESSION-HANDOFF.md')
+export const ACCEPTANCE_DIR = join(DOCS_ROOT, 'acceptance')
+
+/** файл теста по имени: pytest (`test_*.py`), vitest и e2e (`*.spec.ts`, `*.test.ts`), чек-лист API */
+const TEST_FILE = /(test_[^/]+\.py|e2e_check\.py|[^/]+\.spec\.ts|[^/]+\.test\.ts)$/
 
 export interface LintOffence { file: string; detail: string }
 export interface LintRule { id: string; title: string; run: () => LintOffence[] | Promise<LintOffence[]> }
@@ -217,6 +221,14 @@ export const LINT_RULES: LintRule[] = [
     id: 'L11',
     title: 'подсказка из нескольких фактов — строками (К18): текст длиннее строки широкой подсказки без переноса — слитые «кто, когда, почему»',
     run: () => vueFiles().flatMap((file) => tipOffences(rel(file), read(file))),
+  },
+  {
+    id: 'L12',
+    title: 'приёмка — колонка «Автотесты»: у каждого шага гайда вывод ✅ / ◐ / руками, у ✅ и ◐ — ссылка на существующий файл теста, у ◐ — что руками (П11)',
+    run: () => acceptanceGuides().flatMap((file) => coverageOffences(read(file), (target) => {
+      const test = resolve(dirname(file), target)
+      return TEST_FILE.test(test) && existsSync(test)
+    }).map((o) => ({ file, detail: `${relative(DOCS_ROOT, file)}: строка ${o.line}: ${o.detail}` }))),
   },
 ]
 
@@ -470,6 +482,52 @@ export function deepLinkProblem(link: string): { route: string; problem: string 
       : { route: path, problem: 'для /login нужен redirect=/<раздел>' }
   }
   return { route: path, problem: null }
+}
+
+/** действующие гайды приёмки — файлы верхнего уровня `docs/acceptance/` (архив принятых лежит ниже, гвард его не читает) */
+export function acceptanceGuides(): string[] {
+  return existsSync(ACCEPTANCE_DIR)
+    ? readdirSync(ACCEPTANCE_DIR).filter((name) => name.endsWith('.md')).sort().map((name) => join(ACCEPTANCE_DIR, name))
+    : []
+}
+
+/** что не так с ячейкой «Автотесты» шага (null — верно). Отметка — первым знаком ячейки:
+ *  `✅ [тест](файл)` — покрыто; `◐ частично: [тест](файл) — что покрыто; руками: что проверить заказчику`;
+ *  `руками` — тестов нет. testFile(target) — ссылка ведёт на файл теста (путь — от папки гайда) */
+export function coverageProblem(cell: string, testFile: (target: string) => boolean): string | null {
+  const hint = '✅ [тест](файл) / ◐ частично: что руками / руками'
+  const links = [...cell.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]!)
+  if (/^руками/.test(cell)) {
+    return links.length ? '«руками» со ссылкой на тест: есть проверенный тестом путь — значит ◐ частично' : null
+  }
+  if (!/^[✅◐]/.test(cell)) return cell ? `отметка «${cell.slice(0, 40)}» не распознана — ${hint}` : `нет отметки — ${hint}`
+  if (!links.length) return 'покрыт, а ссылки на файл теста нет'
+  const broken = links.filter((target) => !testFile(target))
+  if (broken.length) {
+    return `ссылка «${broken.join('», «')}» — файл теста не найден (путь от папки гайда; тест — test_*.py, *.spec.ts, *.test.ts, e2e_check.py)`
+  }
+  // у ◐ заказчик читает, что осталось руками (заказчик 23.12: «если это покрыто частично, значит пояснение,
+  // что покрыто частично, что я сам должен там проверить») — без слова «руками» пояснения нет
+  return cell.startsWith('◐') && !/руками/i.test(cell) ? 'частично — нет пояснения, что проверить руками' : null
+}
+
+/** нарушения колонки «Автотесты» гайда приёмки (П11): шаг — строка таблицы с номером в первой ячейке
+ *  (буквенный суффикс и якорь `<a id="t-…">` допустимы), колонка — по заголовку её таблицы */
+export function coverageOffences(md: string, testFile: (target: string) => boolean = () => true): { line: number; detail: string }[] {
+  const lines = md.split('\n')
+  let at = -1 // индекс колонки «Автотесты» в текущей таблице
+  const out: { line: number; detail: string }[] = []
+  lines.forEach((line, i) => {
+    if (!line.startsWith('|')) { at = -1; return }
+    const row = line.split('|').map((c) => c.trim())
+    // первая строка таблицы — заголовок
+    if (i === 0 || !lines[i - 1]!.startsWith('|')) at = row.indexOf('Автотесты')
+    const num = /^(\d+[а-я]*)/.exec(row[1] ?? '')?.[1]
+    if (!num) return
+    const problem = at < 0 ? 'в таблице шагов нет колонки «Автотесты»' : coverageProblem(row[at] ?? '', testFile)
+    if (problem) out.push({ line: i + 1, detail: `шаг ${num}: ${problem}` })
+  })
+  return out
 }
 
 /** корень рабочей папки: пути spec у статей FAQ — от него (openspec/, docs/) */
