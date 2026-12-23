@@ -175,26 +175,52 @@ describe('RadarChart: категорийные оси и полигон норм
     expect(w.emitted('axis-click')).toHaveLength(3)
   })
 
-  it('подсказка (К19): в границах холста, длинная строка переносится; касание гасит, мышь — как прежде', async () => {
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth',
-      { configurable: true, get: () => 400 })
-    const w = mount(RadarChart, { props: { axis: ['A', 'B'], norm: 5 }, attachTo: document.body })
-    await nextTick()
-    const tooltip = setOptionMock.mock.calls[0][0].tooltip
-    expect(tooltip.confine).toBe(true)
-    expect(tooltip.extraCssText).toContain('white-space:normal')
+  it('подсказка (К19): узкий экран — в границах холста, длинная строка переносится; широкий — как прежде; касание гасит', async () => {
+    const realMatchMedia = window.matchMedia
+    const RealResizeObserver = globalThis.ResizeObserver
+    // стаб из tests/setup.ts всегда «широкий» (matches: false) — подменяем на время теста; наблюдатель
+    // холста — держит колбэк, чтобы рукой сымитировать пересечение порога каркаса
+    const stubMatchMedia = (matches: boolean) => {
+      window.matchMedia = ((query: string) => ({ matches, media: query })) as unknown as typeof window.matchMedia
+    }
+    let onResize: (() => void) | undefined
+    // eslint-disable-next-line @typescript-eslint/no-extraneous-class
+    globalThis.ResizeObserver = class {
+      constructor(cb: () => void) { onResize = cb }
+      observe() { /* noop */ }
+      unobserve() { /* noop */ }
+      disconnect() { /* noop */ }
+    } as unknown as typeof ResizeObserver
     const fire = (pointerType: string) => {
       const event = new Event('pointerdown', { bubbles: true })
       Object.defineProperty(event, 'pointerType', { value: pointerType })
       document.body.dispatchEvent(event)
     }
-    dispatchActionMock.mockClear()
-    fire('mouse')
-    expect(dispatchActionMock).not.toHaveBeenCalled()  // мышь: ECharts гасит сам
-    fire('touch')
-    expect(dispatchActionMock).toHaveBeenCalledTimes(1)
-    expect(dispatchActionMock).toHaveBeenCalledWith({ type: 'hideTip' })
-    w.unmount()
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth',
+      { configurable: true, get: () => 400 })
+    const w = mount(RadarChart, { props: { axis: ['A', 'B'], norm: 5 }, attachTo: document.body })
+    try {
+      await nextTick()
+      const tooltipOf = () => setOptionMock.mock.calls.at(-1)![0].tooltip
+      expect(tooltipOf().confine).toBe(false)  // широкий экран — как прежде
+      expect(tooltipOf().extraCssText).toBeUndefined()
+
+      stubMatchMedia(true)
+      onResize!()  // пересекли порог каркаса — подсказка меняет режим
+      expect(tooltipOf().confine).toBe(true)
+      expect(tooltipOf().extraCssText).toContain('white-space:normal')
+
+      dispatchActionMock.mockClear()
+      fire('mouse')
+      expect(dispatchActionMock).not.toHaveBeenCalled()  // мышь: ECharts гасит сам
+      fire('touch')
+      expect(dispatchActionMock).toHaveBeenCalledTimes(1)
+      expect(dispatchActionMock).toHaveBeenCalledWith({ type: 'hideTip' })
+    } finally {
+      w.unmount()
+      window.matchMedia = realMatchMedia
+      globalThis.ResizeObserver = RealResizeObserver
+    }
     dispatchActionMock.mockClear()
     fire('touch')
     expect(dispatchActionMock).not.toHaveBeenCalled()  // слушатель снят вместе с компонентом

@@ -45,10 +45,15 @@ const RADIUS_NARROW = 48  // узкий холст — звезду поджим
 // шрифт подписей 11px: при 12px строка в 15 симв (~108px) не влезает в поле
 // между вершиной оси и краем холста даже на широком экране
 const LABEL_FONT = 11
+// узкий экран — порог каркаса (как в useTooltipTouch): подсказка подгоняется в окно только здесь,
+// широкий экран — как прежде (К19)
+const NARROW = '(max-width: 800px)'
+const isNarrow = () => window.matchMedia(NARROW).matches
 
 const el = ref<HTMLElement>()
 let chart: echarts.ECharts | null = null
 let ro: ResizeObserver | null = null
+let narrow = false  // для какой ширины считалась подсказка в последнем render
 const palette = chartColors(isDark)
 
 /** радиус в % от min(w,h)/2 — один источник для опции радара и геометрии клика */
@@ -155,10 +160,14 @@ function render() {
       : props.axis.map(() => props.norm as number)
     push('Норма грейда', normData, c.faint)
   }
+  narrow = isNarrow()
   chart.setOption({
     // узкий экран (К19): подсказка в границах холста — без confine ECharts ставит её на 20 px от пальца,
     // не влезла вправо — уезжает влево за край экрана; длинная строка переносится, ширина — не шире холста
-    tooltip: { trigger: 'item', confine: true, extraCssText: 'white-space:normal;max-width:100%' },
+    tooltip: {
+      trigger: 'item', confine: narrow,
+      extraCssText: narrow ? 'white-space:normal;max-width:100%' : undefined,
+    },
     legend: { bottom: 0, textStyle: { color: c.label } },
     radar: {
       indicator: props.axis.map((a) => ({ name: wrapLabel(a), max: 10 })),
@@ -184,8 +193,8 @@ onMounted(() => {
   // перерисовка при появлении контейнера (вкладка стала активной) и при ресайзе
   ro = new ResizeObserver(() => {
     if (el.value?.clientWidth) {
-      if (chart) chart.resize()
-      else render()
+      if (!chart || isNarrow() !== narrow) render()  // пересекли порог каркаса — подсказка меняет режим
+      else chart.resize()
     }
   })
   if (el.value) ro.observe(el.value)
