@@ -42,7 +42,8 @@ const shot = (page: Page, name: string) =>
 /** «строк: N» — точное число: иначе «строк: 3» находило бы и «строк: 30» */
 const countIs = (table: Locator, n: number) =>
   expect(table.getByText(new RegExp(`^строк: ${n}$`))).toBeVisible()
-/** номер колонки по заголовку */
+/** номер колонки по заголовку — только когда строки уже пришли: колонка выбора (AppTable) выводится
+ *  лишь при выбираемых строках и сдвигает ячейки, по шапке пустой таблицы индекс врёт на единицу */
 async function columnIndex(table: Locator, header: string): Promise<number> {
   const names = await table.locator('thead th').allInnerTexts()
   const idx = names.findIndex((t) => t.trim() === header)
@@ -266,9 +267,15 @@ test.describe('Оргструктура любой глубины (change org-st
 
     await login(page, USERS.admin)
     const staff = new StaffListPage(page)
+    // список — с задержкой на каждый ответ: шапка таблицы отрисована раньше строк (под нагрузкой
+    // 23.12 так и было — гонка), индекс колонки поэтому считается после строк (см. columnIndex);
+    // на каждый — иначе поздний ответ без фильтра пришёл бы за ответом по отделу и затёр его
+    await page.route(/\/api\/v1\/staff\/employees\?/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.continue()
+    })
     await staff.open()
     const field = page.getByTestId('staff-unit-filter')
-    const unitCol = await columnIndex(staff.table, 'Подразделение')
 
     // отдел: запрос с id отдела, строки — сотрудники всех его команд
     const byDept = listByUnit(page, '/api/v1/staff/employees', it.id)
@@ -282,7 +289,7 @@ test.describe('Оргструктура любой глубины (change org-st
     await countIs(staff.table, teamIds.length)
     const rows = staff.table.locator('tbody tr')
     await expect(rows).toHaveCount(teamIds.length)
-    await columnIs(rows, unitCol, backend.name)
+    await columnIs(rows, await columnIndex(staff.table, 'Подразделение'), backend.name)
     await shot(page, '06-staff-by-team')
 
     // поиск в дереве — по названию и по пути: «backend» оставляет команду и путь к ней
