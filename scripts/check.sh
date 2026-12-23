@@ -13,10 +13,16 @@ step() {  # step <ступень> <проверка…> — провал ухо�
 }
 
 types_drift() {  # дрейф — «types.ts ≠ того, что даёт схема», а не «types.ts не закоммичен»:
-  # гейт рабочее дерево не переписывает и от git не зависит (как openapi-дрейф в api/scripts/check.sh)
-  OPENAPI_TYPES_OUT=/tmp/types.gate.ts ./scripts/gen-api-types.sh > /dev/null &&
-    cmp -s /tmp/types.gate.ts src/api/types.ts || {
-    echo "ДРЕЙФ types.ts — схема новее типов: npm run api:types, закоммитьте src/api/types.ts"; return 1; }
+  # гейт рабочее дерево не переписывает и от git не зависит (как openapi-дрейф в api/scripts/check.sh);
+  # временный файл — свой на процесс: гейты двух деревьев (основное и дерево чата) идут одновременно
+  out=/tmp/types.gate.$$.ts
+  if OPENAPI_TYPES_OUT=$out ./scripts/gen-api-types.sh > /dev/null && cmp -s $out src/api/types.ts; then
+    rm -f $out
+    return 0
+  fi
+  rm -f $out
+  echo "ДРЕЙФ types.ts — схема новее типов: npm run api:types, закоммитьте src/api/types.ts"
+  return 1
 }
 e2e_types() {  # типы e2e: каталог вне основного tsconfig (process/fs/path — dev-зависимость @types/node);
   # без пакета ступень не пропускается — ошибка типов ловится здесь, а не на живом прогоне

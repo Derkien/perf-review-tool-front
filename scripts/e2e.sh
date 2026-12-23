@@ -11,7 +11,8 @@
 # последним. Раскладка печатается в шапке прогона — компания соседей зависит от замеров.
 # Live-стенд :8080 не участвует — e2e не оставляет следов в его БД по построению.
 # Подъём/снос/пересборка стека и машинный замок прогонов — ../perf-review-tool-api/scripts/e2e_stack.sh
-# (общая логика с api/scripts/e2e_check.sh).
+# (общая логика с api/scripts/e2e_check.sh); оттуда же — порты стека: в дереве чата (git worktree)
+# свой диапазон, образы, стеки и замок — команды те же, из каталогов дерева (openspec: worktree-parallel).
 # Аргументы: подстроки имён спеков (без «--», например `assignments`) и опции Playwright
 # (с «--», например `--headed`); без аргументов — все спеки. Опция со значением — одним
 # аргументом (`"--grep=шаблон"`): отдельное слово считается именем спеки.
@@ -41,7 +42,7 @@ for arg in "$@"; do
     --*) OPTS="$OPTS$NL$arg" ;;
     *) found=''
        for f in e2e/*.spec.ts; do case $f in *"$arg"*) found="$found$NL$f" ;; esac; done
-       [ -n "$found" ] || { echo "спек по «$arg» не найден в e2e/" >&2; exit 2; }
+       [ -n "$found" ] || { echo "спек по «${arg}» не найден в e2e/" >&2; exit 2; }
        SPECS="$SPECS$found" ;;
   esac
 done
@@ -87,7 +88,8 @@ PLAN=$(assign)
 
 bring_up() {  # $1 — номер стека: подъём + демо-сид в его пустую базу
   E2E_SHARD=$1 sh $STACK up \
-    && $API_DIR/.venv/bin/python $API_DIR/scripts/seed_demo.py --base-url http://localhost:$((8001 + $1))
+    && $API_DIR/.venv/bin/python $API_DIR/scripts/seed_demo.py \
+         --base-url "http://localhost:$(E2E_SHARD=$1 sh $STACK port api)"
 }
 run_shard() {  # $1 — номер стека: свой последовательный прогон со своим --output
   n=$1
@@ -107,7 +109,8 @@ EOF
   while IFS= read -r opt; do [ -n "$opt" ] && set -- "$@" "$opt"; done <<EOF
 $OPTS
 EOF
-  { E2E_BASE_URL=http://localhost:$((8081 + n)) PLAYWRIGHT_JSON_OUTPUT_NAME="$TMP/shard-$n.json" \
+  { E2E_BASE_URL="http://localhost:$(E2E_SHARD=$n sh $STACK port front)" \
+      PLAYWRIGHT_JSON_OUTPUT_NAME="$TMP/shard-$n.json" \
       npx playwright test "$@"
     echo $? > "$TMP/shard-$n.code"
   } 2>&1 | awk -v p="[стек $n] " '{ print p $0; fflush() }'
@@ -119,7 +122,7 @@ while [ "$i" -lt "$N" ]; do bring_up "$i" > "$TMP/up-$i.log" 2>&1 & i=$((i + 1))
 wait
 i=0
 while [ "$i" -lt "$N" ]; do
-  if ! { curl -fsS "http://localhost:$((8001 + i))/healthz" > /dev/null 2>&1 \
+  if ! { curl -fsS "http://localhost:$(E2E_SHARD=$i sh $STACK port api)/healthz" > /dev/null 2>&1 \
          && grep -q 'SEED OK' "$TMP/up-$i.log"; }; then
     echo "стек #$i не поднялся или не засеян:" >&2; cat "$TMP/up-$i.log" >&2; exit 1
   fi

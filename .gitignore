@@ -1,4 +1,6 @@
-node_modules/
+# без слеша: и каталог, и симлинк — в дереве чата node_modules ведёт на основное дерево
+# (api/scripts/worktree.sh)
+node_modules
 dist/
 
 # артефакты прогонов (playwright); test-results-e2e/ — дереву скрипта e2e.sh, чтобы пробник
