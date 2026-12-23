@@ -249,6 +249,11 @@ test.describe('Ответственные стороны сессии (change as
         '/api/v1/admin/competency-sessions?status=annulled&page_size=1', { headers: auth })).json()) as
         { items: { id: number }[] }).items[0]
     expect(closed, 'в мире есть завершённая сессия').toBeTruthy()
+    // проверка не «зелёная случайно»: закрытая строка видна в «Все» (Т12),
+    // и действия «Ответственные» у неё нет
+    await registry.searchQ('')
+    await registry.showAllStates()
+    await expect(registry.table.getByTestId(`session-status-${closed!.id}`)).toBeVisible()
     await expect(registry.rowResponsibles(closed!.id)).toHaveCount(0)
   })
 

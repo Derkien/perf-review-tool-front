@@ -153,8 +153,9 @@ test.describe('Гейты ревью по ассесментам (change 5; ст
       // «запустить»: сессия цель review каждому run-участнику
       for (const r of runRows) expect(await ofCycle(r.employee_id), r.name).toHaveLength(1)
       // автозапуск виден в «Запусках»: пометка цикла, источник — старт цикла
-      const launches = (await (await request.get('/api/v1/admin/competency-reassessment/launches',
-        { headers: auth })).json()) as { id: number; source: string; cycle_id: number | null }[]
+      const launches = ((await (await request.get('/api/v1/admin/competency-reassessment/launches',
+        { headers: auth })).json()) as { items: { id: number; source: string;
+          cycle_id: number | null }[] }).items
       const auto = launches.find((l) => l.source === 'cycle_start' && l.cycle_id === cycleId)
       expect(auto, 'запуск решений preflight — в списке запусков').toBeDefined()
 

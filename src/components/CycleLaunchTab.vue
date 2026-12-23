@@ -10,11 +10,17 @@
             @click="router.push('/admin/cycle-launch/new')" />
   </div>
   <AppTable :value="filtered" row-key="id" size="small" table-testid="cycle-launch-table"
-            :loading="loading" :empty-text="emptyText" scrollable compact removable-sort>
+            :loading="loading" :empty-text="emptyText" scrollable compact removable-sort
+            attention="queue">
+    <!-- состояние рабочего списка (Т12) — первым рядом быстрых фильтров -->
+    <template #quick>
+      <AttentionChips :model="state" :counts="counts" testid="cycle-launch-table"
+                      aria-label="Состояние запусков циклов" @update:model="setAttention" />
+    </template>
     <template #filters>
       <Select v-model="f.status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
               placeholder="Статус" size="small" show-clear class="f-field"
-              data-testid="cycle-launch-status-filter" />
+              data-testid="cycle-launch-status-filter" @update:model-value="onStatusChange" />
       <!-- «Автор» — списком пользователей; он читается по праву ROLE_R_USERS -->
       <Select v-if="auth.can('ROLE_R_USERS')" v-model="f.author" :options="authors"
               option-label="label" option-value="value" placeholder="Автор" size="small"
@@ -79,6 +85,7 @@
 
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
+import AttentionChips from './AttentionChips.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
@@ -88,6 +95,7 @@ import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, cycleLaunchApi, type CycleLaunchRow } from '../api/endpoints'
+import { type AttentionState } from '../domain/attention'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { CYCLE_LAUNCH_STATUS_LABELS, CYCLE_LAUNCH_STATUS_SEVERITY, launchTitle, launchWhen as when } from '../domain/cycleLaunch'
@@ -103,11 +111,34 @@ const STATUS_OPTIONS = Object.entries(CYCLE_LAUNCH_STATUS_LABELS)
 const rows = ref<(CycleLaunchRow & { date: string | null; dateLabel: string })[]>([])
 const loading = ref(false)
 /** фильтры по выведенным колонкам; список приходит целиком (шапка 200 строк) —
- *  фильтр и поиск применяются на клиенте, как у «Пользователей и ролей» */
+ *  фильтр и поиск применяются на клиенте, как у «Пользователей и ролей»;
+ *  состояние запрошено у сервера (D8) */
 const f = ref<{ status: string | null; author: number | null; q: string }>({
   status: null, author: null, q: '',
 })
 const authors = ref<{ label: string; value: number }[]>([])
+
+/** состояние рабочего списка (Т12): по умолчанию «Открытые» (черновики и запущенные).
+ *  Статус из закрытых держит «Все», пока фильтр стоит, — снятие возвращает «Открытые» (D5) */
+const CLOSED_STATUSES = ['closed', 'cancelled']
+const attention = ref<AttentionState>('open')
+const counts = ref<{ open: number; closed: number }>({ open: 0, closed: 0 })
+const state = computed({
+  get: () => (CLOSED_STATUSES.includes(f.value.status || '') ? 'all' as const : attention.value),
+  set: (v: AttentionState) => { attention.value = v },
+})
+function setAttention(v: AttentionState) {
+  if (attention.value === v) return
+  attention.value = v
+  void load()
+}
+/** выбор статуса: закрытый держит «Все» (D5), снятие и открытый возвращают «Открытые»;
+ *  перезапрос — только при смене состояния, сам фильтр статусный клиентский */
+function onStatusChange() {
+  const before = state.value
+  if (!CLOSED_STATUSES.includes(f.value.status || '')) attention.value = 'open'
+  if (state.value !== before) void load()
+}
 
 const filtered = computed(() => rows.value.filter((r) => {
   if (f.value.status && r.status !== f.value.status) return false
@@ -117,14 +148,17 @@ const filtered = computed(() => rows.value.filter((r) => {
 }))
 
 const emptyText = computed(() =>
-  `Запусков циклов с такими фильтрами нет`)
+  state.value === 'open' && !loading.value && !rows.value.length
+    ? 'Открытых нет — закрытые запуски под плашкой «Закрытые»'
+    : `Запусков циклов с такими фильтрами нет`)
 
 async function load() {
   loading.value = true
   try {
-    const list = await cycleLaunchApi.list()
+    const res = await cycleLaunchApi.list(state.value)
+    counts.value = res.counts
     // дата колонки «Дата» — по состоянию: черновик менялся, запуск состоялся
-    rows.value = list.map((r) => ({
+    rows.value = res.items.map((r) => ({
       ...r,
       date: r.status === 'draft' ? r.updated_at : r.launched_at,
       dateLabel: r.status === 'draft' ? 'Изменён' : 'Запущен',

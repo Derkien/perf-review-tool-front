@@ -77,6 +77,18 @@ describe('AssessorsTab: перечень «Оценивающие» (change comp
     routeMock.path = '/admin/assessors'
   })
 
+  it('Т12/D6: порядок внимания — сервера (требует замены, без права первыми), клиент строк не переставляет', async () => {
+    // сервер отдаёт назначения с признаками внимания первыми
+    registry.mockResolvedValue({ ...PAGE, items: [PAGE.items[1], PAGE.items[2], PAGE.items[0]],
+      total: 3 })
+    const w = await mountTab()
+    const rows = w.findAll('[data-testid="assessors-table"] tbody tr').map((r) => r.text())
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toContain('Уволенов Уволн')
+    expect(rows[1]).toContain('Безправов Безпр')
+    expect(rows[2]).toContain('Логинов Пётр')
+  })
+
   it('строка «сотрудник × версия × тип»: кто, версия с типом, ролью и статусом, статус назначения, открытые сессии', async () => {
     const w = await mountTab()
     expect(w.find('.journal-title').text()).toBe('Оценивающие')

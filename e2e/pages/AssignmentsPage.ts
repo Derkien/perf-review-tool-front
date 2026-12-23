@@ -46,6 +46,13 @@ export class AssignmentsPage extends AdminPage {
     await this.chip.waitFor()
   }
 
+  /** «Все» — состояние рабочего списка (Т12): по умолчанию реестр показывает только
+   *  открытые; спекам с выполненным/отменённым заданием — сюда. */
+  async showAllStates() {
+    await this.scope.getByTestId('assignments-all').click()
+    await this.page.waitForTimeout(600)
+  }
+
   /** Фильтр статуса скоупится на вкладку: filter-status есть и в «Логе рассылки». */
   async selectStatus(name: string) {
     await this.scope.getByTestId('filter-status').click()

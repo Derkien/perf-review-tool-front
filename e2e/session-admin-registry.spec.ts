@@ -123,6 +123,8 @@ test('аннулирование активной сессии из реестр
   await sessionsPage.annulConfirm.click()
   // активная сессия — без второго «точно?»: результата ещё нет
   await expect(page.getByText(/Аннулировано: 1 · пропущено: 0/)).toBeVisible()
+  // аннулированная закрыта — по умолчанию спрятана (Т12), строку смотрим в «Все»
+  await sessionsPage.showAllStates()
   await expect(sessionsPage.sessionStatus(sessionId)).toHaveText('аннулирована')
   await expect(sessionsPage.sessionEndReason(sessionId)).toHaveText(OTHER_REASON)
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-annulled-row.png` })
@@ -144,6 +146,8 @@ test('аннулирование завершённой сессии: цена �
   await login(page, USERS.admin)
   const sessionsPage = new AssessmentSessionsPage(page)
   await sessionsPage.open()
+  // завершённая закрыта — по умолчанию спрятана (Т12): ищем её в «Все»
+  await sessionsPage.showAllStates()
   await sessionsPage.searchQ('Дзюба')
   await expect(sessionsPage.row(`#${sessionId}`)).toBeVisible()
   await sessionsPage.checkRow(sessionId)
@@ -174,6 +178,7 @@ test('аннулирование завершённой сессии: цена �
   await expect(confirmDialog).toBeVisible()
   await confirmDialog.getByRole('button', { name: 'Аннулировать' }).click()
   await expect(page.getByText(/Аннулировано: 1 · пропущено: 0/)).toBeVisible()
+  // после аннулирования сессия закрыта: состояние уже «Все» (нажато выше) — строка на месте
   await expect(sessionsPage.sessionStatus(sessionId)).toHaveText('аннулирована')
   await expect(sessionsPage.sessionEndReason(sessionId)).toHaveText(REASON)
   // результат завершённой снят — пометка в строке

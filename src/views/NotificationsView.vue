@@ -1,10 +1,11 @@
 <template>
   <!-- Уведомления пользователя — журнал по общему каркасу (openspec:
        notifications-journal-table): таблица (время, вид с иконкой, текст, прочтение,
-       действия), фильтры в блоке таблицы, плашка «Непрочитанные · N». Строка —
-       не кнопка: «Открыть» и «Прочитать» — действиями в колонке. Массово: галочки
-       (только у непрочитанных) → «Прочитать выбранные» одним запросом; «Прочитать все» —
-       кнопка с подписью (заказчик 20.12: значок не находили) -->
+       действия), фильтры в блоке таблицы, плашка «Непрочитанные · N» нажата по
+       умолчанию (Т12/D9). Строка — не кнопка: «Открыть» и «Прочитать» — действиями
+       в колонке. Массово: галочки (только у непрочитанных) → «Прочитать выбранные»
+       одним запросом; «Прочитать все» — кнопка с подписью (заказчик 20.12: значок
+       не находили) -->
   <div class="page">
     <section class="journal" data-testid="notifications-journal">
       <div class="journal-head">
@@ -19,7 +20,7 @@
       <!-- реестр — lazy: страницы грузит сервер (openspec: notifications-journal-table);
            сортировки на сервере нет — колонки без sortable, порядок «свежие сверху» -->
       <AppTable :value="rows" :loading="loading" size="small" row-key="id" scrollable
-                table-testid="notifications-table" empty-text="Уведомлений нет"
+                table-testid="notifications-table" attention="queue" :empty-text="emptyText"
                 :row-class="(d: NotificationItem) => (d.is_read ? null : 'row-unread')"
                 lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
                 :total-records="total" :total="total" :load-all="loadAllRows"
@@ -139,7 +140,14 @@ const page = ref(1)
 const loading = ref(false)
 const fQ = ref('')
 const fEvent = ref<string | null>(null)
-const unreadOnly = ref(false)
+// Т12/D9: «Непрочитанные» нажата по умолчанию — непрочитанные первым запросом
+// (unread=true), свежие сверху; прочитанные — по снятию плашки
+const unreadOnly = ref(true)
+
+/** пустое состояние (К5): под «Непрочитанными» называет, где прочитанные */
+const emptyText = computed(() => unreadOnly.value
+  ? 'Непрочитанных нет — прочитанные показаны снятием плашки «Непрочитанные»'
+  : 'Уведомлений нет')
 
 /** карта «прикольных» иконок видов (из карточек; неизвестный вид — колокольчик) */
 const icons: Record<string, string> = {

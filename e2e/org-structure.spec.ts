@@ -208,6 +208,8 @@ test.describe('Оргструктура любой глубины (change org-st
     // реестр сессий: отдел — сессии всех команд, команда — только свои
     const registry = new AssessmentSessionsPage(page)
     await registry.open()
+    // эталон — сессии всех состояний (Т12): счётчик сравнивается с полным ответом API
+    await registry.showAllStates()
     const byDept = listByUnit(page, '/api/v1/admin/competency-sessions', it.id)
     await registry.pickOrgUnit(it.name)
     await byDept
@@ -223,6 +225,8 @@ test.describe('Оргструктура любой глубины (change org-st
       { org_unit_id: backend.id, page_size: 1 })) as { total: number }).total
     await admin.gotoSection('/admin/assignments')
     const assignments = admin.panel('Задания')
+    // эталон — все задания API: счётчик против состояния «Все» (Т12)
+    await assignments.getByTestId('assignments-all').click()
     const assignmentsByTeam = listByUnit(page, '/api/v1/admin/assignments', backend.id)
     await pickOrgUnit(page, assignments.getByTestId('filter-org-unit'), backend.name)
     await assignmentsByTeam
@@ -232,9 +236,12 @@ test.describe('Оргструктура любой глубины (change org-st
     // список запусков (в интерфейсе — по умолчанию только переоценки)
     const launchTotal = ((await getJson(request, auth,
       '/api/v1/admin/competency-reassessment/launches',
-      { kind: 'competency-reassessment', org_unit_id: backend.id })) as unknown[]).length
+      { kind: 'competency-reassessment', org_unit_id: backend.id })) as
+      { items: unknown[] }).items.length
     await admin.gotoSection('/admin/reassessment')
     const launches = admin.panel('Запуски')
+    // эталон — все запуски API: счётчик против состояния «Все» (Т12)
+    await launches.getByTestId('launches-table-all').click()
     const launchesByTeam = listByUnit(page, '/competency-reassessment/launches', backend.id)
     await pickOrgUnit(page, launches.getByTestId('launch-unit-filter'), backend.name)
     await launchesByTeam

@@ -112,7 +112,10 @@ function rowOf(extra: Partial<SelfReviewRow> = {}): SelfReviewRow {
 function registryOf(items: SelfReviewRow[], noPeers = 0): SelfReviewRegistry {
   const facets: Record<string, number> = {}
   for (const r of items) facets[r.status] = (facets[r.status] || 0) + 1
-  return { items, total: items.length, facets: { status: facets, manager: [] }, no_peers: noPeers }
+  // числа плашек состояния (Т12): открыто — ждут решения («Отправлена», «Запрошена правка»)
+  const open = items.filter((r) => ['submitted', 'edit-requested'].includes(r.status)).length
+  return { items, total: items.length, facets: { status: facets, manager: [] },
+    counts: { open, closed: items.length - open }, no_peers: noPeers }
 }
 
 /** вход: права и подчинённость — по сценарию теста */
@@ -140,6 +143,13 @@ async function screen(items: SelfReviewRow[], noPeers = 0,
   const w = mount(SelfReviewsView, MOUNT)
   await settle()
   return w
+}
+
+/** показать строки всех состояний: список открывается на «Открытых» (Т12) —
+ *  принятые и черновики в сцене видны после «Все» */
+async function showAll(w: ReturnType<typeof mount>) {
+  await el(w, 'self-reviews-all').trigger('click')
+  await settle()
 }
 
 enableAutoUnmount(afterEach)
@@ -214,20 +224,67 @@ describe('реестр «Анкеты цикла» — загрузка и фи�
     expect(w.find('[data-testid="self-reviews-empty"]').exists()).toBe(false)
     release(registryOf([]))
     await settle()
+    // на «Все» пусто значит «анкет нет вовсе»
+    await el(w, 'self-reviews-all').trigger('click')
+    await settle()
     const text = w.find('[data-testid="self-reviews-empty"]').text()
     expect(text).toContain('В цикле «Новый цикл · подготовка» ещё нет анкет')
     expect(text).toContain('выберите другой цикл в фильтре «Цикл»')
   })
 
-  it('плашка статуса — запрос с status (Т9: под плашкой только её строки)', async () => {
+  it('Т12: список открывается на «Открытых» — первый запрос state=open без фильтра статусов; числа плашек — сервера', async () => {
+    const w = await screen([rowOf(), rowOf({ id: 6, status: 'accepted', status_label: 'принято' })])
+    expect(api.selfReviews).toHaveBeenCalledWith(3, expect.objectContaining(
+      { state: 'open', status: undefined }))
+    expect(el(w, 'self-reviews-open').attributes('aria-pressed')).toBe('true')
+    expect(el(w, 'self-reviews-open').text()).toBe('Открытые · 1')
+    expect(el(w, 'self-reviews-closed').text()).toBe('Закрытые · 1')
+    // плашки статусов — явный фильтр, по умолчанию ни одной не нажато
+    expect(el(w, 'self-reviews-status-submitted').attributes('aria-pressed')).toBe('false')
+    // «Закрытые» — запрос state=closed
+    await el(w, 'self-reviews-closed').trigger('click')
+    await settle()
+    expect(api.selfReviews).toHaveBeenLastCalledWith(3, expect.objectContaining({ state: 'closed' }))
+  })
+
+  it('плашка статуса спрятанного состояния («Принята») — под ней только её строки (D5): state=all и один статус; снятие — возврат к «Открытым» одним запросом', async () => {
     const w = await screen([rowOf()])
-    await el(w, 'self-reviews-status-draft').trigger('click')
+    await el(w, 'self-reviews-status-accepted').trigger('click')
     await settle()
-    expect(api.selfReviews).toHaveBeenLastCalledWith(3, expect.objectContaining({ status: 'draft' }))
-    // отжатие — снова все статусы (запрос без status)
-    await el(w, 'self-reviews-status-draft').trigger('click')
+    expect(api.selfReviews).toHaveBeenLastCalledWith(3, expect.objectContaining(
+      { status: 'accepted', state: 'all' }))
+    // действующее состояние показывают плашки: «Все» нажата, «Открытые» — нет
+    expect(el(w, 'self-reviews-all').attributes('aria-pressed')).toBe('true')
+    expect(el(w, 'self-reviews-open').attributes('aria-pressed')).toBe('false')
+    // нажатие «Открытые» при зажатом статусе ничего не меняет и запроса не шлёт
+    ;(api.selfReviews as ReturnType<typeof vi.fn>).mockClear()
+    await el(w, 'self-reviews-open').trigger('click')
     await settle()
-    expect(api.selfReviews).toHaveBeenLastCalledWith(3, expect.objectContaining({ status: undefined }))
+    expect(el(w, 'self-reviews-all').attributes('aria-pressed')).toBe('true')
+    expect(api.selfReviews).not.toHaveBeenCalled()
+    // снятие статуса — состояние по умолчанию, один запрос
+    await el(w, 'self-reviews-status-accepted').trigger('click')
+    await settle()
+    expect(api.selfReviews).toHaveBeenCalledTimes(1)
+    expect(api.selfReviews).toHaveBeenLastCalledWith(3, expect.objectContaining(
+      { status: undefined, state: 'open' }))
+    expect(el(w, 'self-reviews-open').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('пусто на «Открытых» — сказано, где остальные (К5)', async () => {
+    route.query = { cycle_id: '9' }
+    signIn(['ROLE_R_SELF_REVIEWS'], true)
+    api.cycles.mockResolvedValue(PREPARING_FIRST)
+    api.selfReviews.mockResolvedValue(registryOf([]))
+    const w = mount(SelfReviewsView, MOUNT)
+    await settle()
+    const text = w.find('[data-testid="self-reviews-empty"]').text()
+    expect(text).toContain('нет анкет, требующих решения')
+    expect(text).toContain('под плашками «Закрытые» и «Все»')
+    // на «Все» — прежний текст с советом про другой цикл
+    await showAll(w)
+    expect(w.find('[data-testid="self-reviews-empty"]').text())
+      .toContain('ещё нет анкет — сотрудники отправляют их')
   })
 
   it('клик по заголовку — уходящий запрос с sort_by (Т2): руководитель, подразделение, даты, пиры', async () => {
@@ -300,6 +357,7 @@ describe('действия строки — только применимые к
     const draft = rowOf({ id: 7, status: 'draft', status_label: 'черновик',
       can_accept: false, can_return: false, submitted_at: null })
     const w = await screen([accepted, draft])
+    await showAll(w)
     expect(el(w, 'self-rev-reopen-6').exists()).toBe(true)
     expect(el(w, 'self-rev-correct-6').exists()).toBe(true)
     expect(el(w, 'self-rev-send-6').exists()).toBe(true)
@@ -349,6 +407,7 @@ describe('действия строки — только применимые к
   it('«Отменить принятие» — с причиной (Ф6): единое окно, без пресета запрос не уходит, запрос — reason + comment', async () => {
     const w = await screen([rowOf({ id: 6, status: 'accepted', status_label: 'Принята',
       can_accept: false, can_return: false, can_reopen: true, can_correct: true })])
+    await showAll(w)
     await el(w, 'self-rev-reopen-6').trigger('click')
     await settle()
     const dialog = w.findComponent({ name: 'ReasonDialog' })
@@ -369,6 +428,7 @@ describe('действия строки — только применимые к
     })
     const w = await screen([rowOf({ id: 6, status: 'accepted', status_label: 'Принята',
       can_accept: false, can_return: false, can_reopen: true, can_correct: true })])
+    await showAll(w)
     await el(w, 'self-rev-correct-6').trigger('click')
     await settle()
     // параметры запроса — из открываемой анкеты (стандарт диалога с загрузкой)
@@ -389,6 +449,7 @@ describe('действия строки — только применимые к
     api.selfReview.mockRejectedValue(new Error('403'))
     const w = await screen([rowOf({ id: 6, status: 'accepted', status_label: 'Принята',
       can_accept: false, can_return: false, can_reopen: true, can_correct: true })])
+    await showAll(w)
     await el(w, 'self-rev-correct-6').trigger('click')
     await settle()
     expect(el(w, 'self-rev-correct-load-error').exists()).toBe(true)
@@ -406,6 +467,7 @@ describe('отправка на оценки — масса одним запр�
 
   it('галочки только у применимых строк (accepted + can_send); масса — один запрос со всеми id', async () => {
     const w = await screen([accepted(5), accepted(6), rowOf({ id: 9 })])
+    await showAll(w)
     // submitted без can_send галочки не имеет
     expect(el(w, 'self-reviews-check-9').exists()).toBe(false)
     await el(w, 'self-reviews-check-5').findComponent(Checkbox).vm.$emit('update:modelValue', true)
@@ -424,6 +486,7 @@ describe('отправка на оценки — масса одним запр�
     api.sendSelfReviews.mockResolvedValue({ sent: 1, blocked: [
       { id: 6, employee_name: 'Безпиров Пир', reason: 'no_peers' }] })
     const w = await screen([accepted(5), accepted(6, { peers_count: 0, has_peers: false })])
+    await showAll(w)
     await el(w, 'self-reviews-check-5').findComponent(Checkbox).vm.$emit('update:modelValue', true)
     await el(w, 'self-reviews-check-6').findComponent(Checkbox).vm.$emit('update:modelValue', true)
     await settle()
@@ -440,6 +503,7 @@ describe('отправка на оценки — масса одним запр�
 
   it('строковая отправка — тот же контракт с одним id', async () => {
     const w = await screen([accepted(5)])
+    await showAll(w)
     await el(w, 'self-rev-send-5').trigger('click')
     await settle()
     expect(api.sendSelfReviews).toHaveBeenCalledWith([5])
@@ -474,6 +538,7 @@ describe('рассылка — путь один: из цикла при пер�
 
   it('accepted без can_send: кнопки нет, пояснение «уйдёт пирам при переходе» на месте', async () => {
     const w = await screen([acceptedRow(5)])
+    await showAll(w)
     expect(el(w, 'self-rev-send-5').exists()).toBe(false)
     const note = el(w, 'self-rev-send-note-5')
     expect(note.exists()).toBe(true)
@@ -483,6 +548,7 @@ describe('рассылка — путь один: из цикла при пер�
 
   it('accepted с can_send (стадия перешла): кнопка «Отправить на оценку» возвращается', async () => {
     const w = await screen([acceptedRow(5, { can_send: true })])
+    await showAll(w)
     expect(el(w, 'self-rev-send-5').exists()).toBe(true)
     expect(el(w, 'self-rev-send-note-5').exists()).toBe(false)
     w.unmount()

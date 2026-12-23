@@ -145,6 +145,8 @@ test.describe('Анкеты цикла: приём и рассылка (change s
     await login(page, USERS.admin)
     const registry = new SelfReviewsPage(page)
     await registry.open(cycle.id)
+    // реестр открывается на «Открытых» (Т12): принятая анкета — закрытая строка
+    await registry.showAllStates()
     await registry.expectStatus('Бэкендов Борис', /Принята/i)
     // у каждого сотрудника есть база пиров (сид; order:90 — анкета без пиров не
     // отправляется): пометки «без пиров» у строки нет
@@ -193,6 +195,7 @@ test.describe('Анкеты цикла: приём и рассылка (change s
     const later = ((await (await request.get('/api/v1/reviews/cycles', { headers: admin })).json()) as Cycle[])
       .find((c) => c.name === 'Тестовый цикл · peer-review')!
     await registry.open(later.id)
+    await registry.showAllStates()
     await registry.expectStatus('Бэкендов Борис', /Принята/i)
     await expect(registry.rowAction('Бэкендов Борис', 'Отправить на оценку')).toHaveCount(0)
   })

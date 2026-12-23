@@ -43,6 +43,13 @@ export class ReassessmentPage extends AdminPage {
     await this.page.getByRole('option', { name: '100', exact: true }).click()
   }
 
+  /** «Все» — состояние рабочего списка (Т12): по умолчанию список показывает только
+   *  открытые; спекам с завершённым/отменённым запуском — сюда. */
+  async showAllStates() {
+    await this.launchesTable.getByTestId('launches-table-all').click()
+    await this.page.waitForTimeout(600)
+  }
+
   async openWizard() {
     await this.open()
     await this.scope.getByTestId('btn-new-launch').click()

@@ -170,7 +170,9 @@ test.describe('Исполнитель по разрешению админист
     const hub = new AssessmentsHubPage(page)
     await hub.open()
     await hub.selectState('Все оценки')
-    const taskRow = hub.taskRow('Дзюба', 'Оценка')
+    // разрешение выдано soft-стороне — метка у «Оценка · soft»; фильтр по виду,
+    // иначе первым совпадёт другая строка Дзюбы (порядок внимания, Т12)
+    const taskRow = hub.taskRow('Дзюба', 'Оценка · soft')
     await expect(taskRow.getByTestId('task-by-permission')).toBeVisible()
     await shot(page, '06-hub-by-permission')
 

@@ -23,7 +23,8 @@
     </div>
 
     <AppTable :value="rows" size="small" row-key="id" table-testid="self-reviews"
-              data-testid="self-reviews-table" scrollable striped-rows :loading="loading"
+              data-testid="self-reviews-table" attention="queue"
+              scrollable striped-rows :loading="loading"
               :empty-text="emptyText"
               lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
               :total="total" :load-all="loadAllRows" :first="(page - 1) * pageSize"
@@ -59,8 +60,13 @@
                 data-testid="self-reviews-refresh" @click="reload" />
       </template>
       <template #quick>
+        <!-- Т12: состояние списка — «Открытые» нажата по умолчанию: анкеты «Отправлена»
+             и «Запрошена правка» ждут решения, остальные спрятаны; числа плашек —
+             сервер под остальными фильтрами (Т9); первым в ряду быстрых фильтров -->
+        <AttentionChips :model="effState" :counts="counts" testid="self-reviews"
+                        @update:model="state = $event" />
         <!-- статусы — плашки-счётчики (Т9): число считает сервер под остальными
-             фильтрами; статус один — multiple=false; отжатые плашки — «Все» -->
+             фильтрами; статус один — multiple=false; отжатые плашки — все статусы -->
         <FilterChips v-model="statusChips" :options="statusChipOptions" :multiple="false"
                      aria-label="Быстрый фильтр по статусам" testid="self-reviews-status" />
       </template>
@@ -251,6 +257,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
 import AchievementEditor from '../components/AchievementEditor.vue'
+import AttentionChips from '../components/AttentionChips.vue'
 import FilterChips from '../components/FilterChips.vue'
 import MassActionBar from '../components/MassActionBar.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
@@ -271,6 +278,7 @@ import { useServerSort } from '../composables/useServerSort'
 import { usePageLabel } from '../composables/usePageLabel'
 import { fetchAll } from '../domain/fetchAll'
 import { isActiveCycle } from '../domain/cycle'
+import type { AttentionState, StateCounts } from '../domain/attention'
 import { staffDetails } from '../domain/confirmDetails'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
@@ -289,7 +297,19 @@ const cycleId = ref<number | null>(null)
 const departmentId = ref<number | null>(null)
 const managerId = ref<number | null>(null)
 const q = ref('')
+// Т12: состояние рабочего списка — старт «Открытые»: анкеты «Отправлена» и «Запрошена
+// правка» ждут решения руководителя, прочие (черновик, открытая правка, принятая)
+// спрятаны за плашкой; числа плашек — сервер под прочими фильтрами
+const state = ref<AttentionState>('open')
+const counts = ref<StateCounts | null>(null)
+/** статусы — плашки-счётчики (Т9): модель FilterChips; один статус или ни одной */
 const statusChips = ref<string[]>([])
+// D5 (явный выбор открывает всё): плашка статуса — и спрятанных состояний тоже
+// («Принята», «Черновик») — обязана показывать свои строки (канон: под плашкой
+// «Принята» — одна строка), поэтому пока держится, список во всех состояниях.
+// Действующее состояние уходит в запрос и показывают плашки: нажатие «Открытые»
+// при зажатом статусе ничего не меняет
+const effState = computed<AttentionState>(() => (statusChips.value[0] ? 'all' : state.value))
 const facets = ref<SelfReviewRegistry['facets']>({ status: {}, manager: [] })
 const noPeers = ref(0)
 // до первого ответа — загрузка: иначе на первом кадре мигает «ещё нет анкет» (заказчик
@@ -302,11 +322,17 @@ const pageSize = 50
 const total = ref(0)
 
 /** пусто — с именем выбранного цикла и куда идти: циклы зовутся похоже, «пусто» без
- *  имени цикла читается как «реестр не работает» */
+ *  имени цикла читается как «реестр не работает»; на «Открытых» пусто значит
+ *  «работы для руководителя нет» (К5) */
 const emptyText = computed(() => {
   const name = cycles.value.find((c) => c.id === cycleId.value)?.name
-  return `В цикле${name ? ` «${name}»` : ''} ещё нет анкет — сотрудники отправляют их`
-    + ' из «Моё ревью»' + (cycles.value.length > 1 ? '; выберите другой цикл в фильтре «Цикл»' : '')
+  const inCycle = `В цикле${name ? ` «${name}»` : ''}`
+  const advice = cycles.value.length > 1 ? '; выберите другой цикл в фильтре «Цикл»' : ''
+  if (effState.value === 'open') {
+    return `${inCycle} нет анкет, требующих решения, — принять или вернуть нечего; `
+      + `остальные — под плашками «Закрытые» и «Все»${advice}`
+  }
+  return `${inCycle} ещё нет анкет — сотрудники отправляют их из «Моё ревью»${advice}`
 })
 
 // пределы редактора достижений — настройки процесса (как на «Моём ревью»)
@@ -331,7 +357,21 @@ const statusChipOptions = computed(() => {
   return [{ value: 'all', label: 'Все', count: sum },
     ...STATUS_CHIPS.map((s) => ({ ...s, count: statusFacets[s.value] ?? 0 }))]
 })
-watch(statusChips, () => reload())
+// снятие плашки статуса возвращает состояние по умолчанию (спека: «Снятие фильтра
+// возвращает состояние по умолчанию»); перечитывание — в следующем ватче, через
+// действующее состояние. Порядок создания обязателен: сброс должен отработать
+// раньше перечитывания того же кадра
+watch(statusChips, (v) => {
+  if (!v[0] && state.value !== 'open') state.value = 'open'
+})
+// перечитывание — по смене набора статусов или действующего состояния
+watch([statusChips, effState], () => reload())
+
+/** статус запроса: «Все» или ни одной плашки — без фильтра */
+const statusParam = computed(() => {
+  const s = statusChips.value[0]
+  return s && s !== 'all' ? s : undefined
+})
 
 /** варианты фильтра руководителя — фасет сервера, число варианта = число строк
  *  под ним (Т9); частые первыми — порядок сервера */
@@ -372,7 +412,8 @@ async function load() {
   loading.value = true
   try {
     const res = await reviewsApi.selfReviews(cycleId.value, {
-      status: statusChips.value[0] || undefined,
+      status: statusParam.value,
+      state: effState.value,
       department_id: departmentId.value || undefined,
       manager_id: managerId.value || undefined,
       q: q.value.trim() || undefined,
@@ -382,6 +423,7 @@ async function load() {
     if (seq !== loadSeq) return
     rows.value = res.items
     total.value = res.total
+    counts.value = res.counts ?? null
     facets.value = { status: res.facets?.status ?? {}, manager: res.facets?.manager ?? [] }
     noPeers.value = res.no_peers
   } finally {
@@ -392,7 +434,8 @@ async function load() {
 /** одна страница реестра текущими фильтрами — та же для таблицы и «Скачать таблицу» */
 function listPage(p: number) {
   return reviewsApi.selfReviews(cycleId.value!, {
-    status: statusChips.value[0] || undefined,
+    status: statusParam.value,
+    state: effState.value,
     department_id: departmentId.value || undefined,
     manager_id: managerId.value || undefined,
     q: q.value.trim() || undefined,

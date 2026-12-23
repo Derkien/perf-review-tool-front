@@ -19,18 +19,22 @@ const { launchMock, confirmAsk, toastAdd, push, replace } = vi.hoisted(() => {
   const push = vi.fn()
   const replace = vi.fn(async () => undefined)
   const launchMock = {
-    list: vi.fn(async (): Promise<CycleLaunchRow[]> => [
-      { id: 12, status: 'draft', name: 'Черновик №12',
-        author: { id: 2, name: 'Рукля Рукля Рукляевна' },
-        created_at: '2026-12-20T09:00:00', updated_at: '2026-12-20T11:30:00',
-        launched_at: null, cycle_id: null,
-        employees: 3, summary: null },
-      { id: 301, status: 'active', name: 'H1 2027', author: null,
-        created_at: '2026-12-19T09:00:00', updated_at: '2026-12-20T10:00:00',
-        launched_at: '2026-12-20T10:00:00',
-        cycle_id: 44, employees: 25,
-        summary: { employees: 25, out_of_scope: 6, excluded: 1 } },
-    ]),
+    list: vi.fn(async (state?: string): Promise<{ items: CycleLaunchRow[];
+      counts: { open: number; closed: number } }> => ({
+      items: [
+        { id: 12, status: 'draft', name: 'Черновик №12',
+          author: { id: 2, name: 'Рукля Рукля Рукляевна' },
+          created_at: '2026-12-20T09:00:00', updated_at: '2026-12-20T11:30:00',
+          launched_at: null, cycle_id: null,
+          employees: 3, summary: null },
+        { id: 301, status: 'active', name: 'H1 2027', author: null,
+          created_at: '2026-12-19T09:00:00', updated_at: '2026-12-20T10:00:00',
+          launched_at: '2026-12-20T10:00:00',
+          cycle_id: 44, employees: 25,
+          summary: { employees: 25, out_of_scope: 6, excluded: 1 } },
+      ],
+      counts: { open: 2, closed: 0 },
+    })),
     card: vi.fn(async (): Promise<CycleLaunchCardData> => ({
       id: 301, status: 'active', name: 'H1 2027',
       author: { id: 2, name: 'Рукля Рукля Рукляевна' },
@@ -331,7 +335,8 @@ describe('CycleLaunchTab: список запусков цикла', () => {
     setAuth(['ROLE_C_CYCLE'])
     const w = mount(CycleLaunchTab, { global: { stubs: { teleport: true } } })
     await settle()
-    expect(cycleLaunchApi.list).toHaveBeenCalledWith()
+    // первый запрос — состояние «Открытые» (Т12)
+    expect(cycleLaunchApi.list).toHaveBeenCalledWith('open')
     const text = w.find('[data-testid="cycle-launch-table"]').text()
     // серверное «Черновик №12» печатается номером через «#»
     expect(text).toContain('Черновик #12')
@@ -1894,14 +1899,15 @@ describe('CycleDashboardView: дашборд — только просмотр (
     expect(w.text()).not.toContain('до-джойн')
     // создание цикла — только из раздела «Запуски циклов»
     expect(w.find('[data-testid="btn-new-cycle"]').exists()).toBe(false)
-    // «Управлять циклом» — карточка ЭТОГО цикла: строка запуска найдена по cycle_id
-    expect(cycleLaunchApi.list).toHaveBeenCalledWith()
+    // «Управлять циклом» — карточка ЭТОГО цикла: строка запуска найдена по cycle_id;
+    // читатель «нужны все» — дашборд просит все состояния (Т12)
+    expect(cycleLaunchApi.list).toHaveBeenCalledWith('all')
     expect(w.find('[data-testid="manage-cycle-link"]').text()).toContain('Управлять циклом')
     expect(w.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch/301')
     w.unmount()
 
     // запуска у цикла нет (нет строки с cycle_id) — ссылка ведёт в список запусков
-    launchMock.list.mockResolvedValueOnce([])
+    launchMock.list.mockResolvedValueOnce({ items: [], counts: { open: 0, closed: 0 } })
     const w2 = mount(CycleDashboardView, { global: { stubs: { teleport: true } } })
     await settle()
     expect(w2.find('[data-testid="manage-cycle-link"]').attributes('href')).toBe('/admin/cycle-launch')

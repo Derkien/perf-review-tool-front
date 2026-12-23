@@ -41,12 +41,18 @@ test('колокольчик → таблица; плашка с числом о
   await expect(inbox.bellCount).toHaveText('1')
   await expect(inbox.rows()).toHaveCount(1)
   await expect(inbox.table).toContainText('Первый вход')
+  // Т12/D9: «Непрочитанные» нажата по умолчанию — первый запрос уже с unread=true
+  expect(new URL((await mineResp).url()).searchParams.get('unread'), 'первый запрос — unread=true')
+    .toBe('true')
+  await expect(inbox.chipUnread).toHaveAttribute('aria-pressed', 'true')
   await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/01-table.png` })
 
-  // включение плашки — уходящий запрос с unread=true
-  const withUnread = inbox.waitForMineParam('unread', 'true')
+  // снятие плашки — запрос без unread: у свежего пользователя прочитанных нет,
+  // так что строка всё одна
+  const withoutUnread = page.waitForResponse((r) => r.url().includes('/notifications/mine')
+    && new URL(r.url()).searchParams.get('unread') === null)
   await inbox.chipUnread.click()
-  expect((await withUnread).status()).toBe(200)
+  expect((await withoutUnread).status()).toBe(200)
   await expect(inbox.rows()).toHaveCount(1)
 
   // фильтр вида — вариант из ответа (название вида с числом), запрос с event
@@ -71,6 +77,8 @@ test('«Прочитать все» обнуляет счётчик колоко
   expect((await read).status()).toBe(200)
   await expect(inbox.bellCount).toHaveCount(0)
   await expect(inbox.chipUnread).toHaveText('Непрочитанные · 0')
+  // пусто под «Непрочитанными» называет, где прочитанные (К5)
+  await expect(inbox.empty).toContainText('Непрочитанных нет')
 })
 
 // телефон (openspec: adaptive-layout): юнит-тесты не считают media-правила — геометрия
@@ -181,8 +189,11 @@ test('массовая отметка: галочки у непрочитанн�
   expect(body.ids.slice().sort(), 'один запрос с id выбранных').toEqual(sent.map((n) => n.id).sort())
   expect(read.status()).toBe(200)
 
-  // строки прочитаны, выбор снят, счётчик плашки — уменьшен на две
+  // строки прочитаны, выбор снят, счётчик плашки — уменьшен на две;
+  // отмеченные ушли из списка («Непрочитанные» по умолчанию, Т12) — прочитанные
+  // видны после снятия плашки
   await expect(bar).toHaveCount(0)
+  await inbox.showAll()
   for (const n of sent) {
     await expect(inbox.readTag(n.id)).toHaveText('прочитано')
   }

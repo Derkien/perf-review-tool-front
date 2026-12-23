@@ -15,7 +15,8 @@
          выбирает, какие строки показаны («Все» снимает фильтр состояния — поиск
          и прочие фильтры тогда по всем оценкам). У ожидающих — причина и следующий шаг -->
     <section :data-testid="`hub-${stateFilter}`">
-      <AppTable :value="stateRows" row-key="key" data-testid="assignments-table" removable-sort>
+      <AppTable :value="stateRows" row-key="key" data-testid="assignments-table" removable-sort
+                attention="queue">
         <template #filters>
           <!-- поиск — общий вид всех таблиц: рамка с лупой (f-search); текст «Поиск:» в
                подсказке не нужен — и в ряду четырёх полей он обрезался -->
@@ -354,6 +355,10 @@ type HubRow = {
   employeeId: number | null
   name: string; spec: string; grade: string; unit: string
   typeKey: string; typeTitle: string
+  /** стадия строки в машине своей сущности и момент требования — порядок внимания
+   *  (Т12): источники отдают их строкой, хаб мерджит четыре источника у себя */
+  stage: number | null
+  moment: string | null
   /** сторона самооценки из контекста задания («харды» / «софты»); у прочих строк пусто */
   sideLabel: string
   /** задание исполняется по разрешению администратора (change
@@ -418,6 +423,8 @@ function taskRow(a: AssignmentDto): HubRow {
     name: a.subject?.name || a.assignee?.name || '—',
     spec: a.subject?.functional_group || '', grade: a.subject?.grade || '', unit: a.subject?.org_unit || '',
     typeKey: typeKey(a), typeTitle: typeTitle(a),
+    stage: a.stage ?? null,
+    moment: a.moment ?? null,
     sideLabel: String(a.context?.side_label || ''),
     byPermission: a.by_permission === true,
     reconfirmation: a.reconfirmation ?? null,
@@ -448,6 +455,8 @@ function approvalRow(r: ApprovalQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'approval', typeTitle: 'Утверждение сессии',
+    stage: r.stage ?? null,
+    moment: r.moment ?? null,
     sideLabel: '',
     byPermission: false,
     reconfirmation: null,
@@ -477,6 +486,8 @@ function reviewRow(r: ReviewQueueRow): HubRow {
     name: r.employee.name,
     spec: r.employee.functional_group || '', grade: r.employee.grade || '', unit: r.employee.org_unit || '',
     typeKey: 'review', typeTitle: 'Разбор сессии',
+    stage: r.stage ?? null,
+    moment: r.moment ?? null,
     sideLabel: '',
     byPermission: false,
     reconfirmation: null,
@@ -504,6 +515,8 @@ function selfAcceptRow(r: SelfReviewRow): HubRow {
     // те же поля, что у строк заданий: сервер отдаёт функц-группу и грейд
     spec: r.spec || '', grade: r.grade || '', unit: r.department || '',
     typeKey: 'self-accept', typeTitle: 'Анкета сотрудника',
+    stage: r.stage ?? null,
+    moment: r.moment ?? null,
     sideLabel: '',
     byPermission: false,
     reconfirmation: null,
@@ -574,11 +587,26 @@ const stateModel = computed({
   get: () => [stateFilter.value],
   set: (values: string[]) => { stateFilter.value = (values[0] || 'all') as StateFilter },
 })
+/** порядок внимания (Т12): стадия по убыванию (справа налево по местам машины),
+ *  при одной стадии — самая ранняя работа первой (момент по возрастанию), равные —
+ *  по ключу; строка без стадии — после стадийных, дальше по моменту */
+const byAttention = (a: HubRow, b: HubRow): number => {
+  if (a.stage != null && b.stage != null && a.stage !== b.stage) return b.stage - a.stage
+  // строка без стадии — после строк со стадией; при равных стадиях — дальше по моменту
+  if (a.stage != null && b.stage == null) return -1
+  if (a.stage == null && b.stage != null) return 1
+  if (a.moment && b.moment && a.moment !== b.moment) return a.moment < b.moment ? -1 : 1
+  if (a.moment) return -1
+  if (b.moment) return 1
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0
+}
 const stateRows = computed<HubRow[]>(() => {
   const rows = commonRows.value
-  if (stateFilter.value !== 'all') return rows.filter((r) => r.state === stateFilter.value)
+  if (stateFilter.value !== 'all') {
+    return rows.filter((r) => r.state === stateFilter.value).sort(byAttention)
+  }
   const rank = (r: HubRow) => STATE_ORDER.indexOf(r.state)
-  return [...rows].sort((a, b) => rank(a) - rank(b))
+  return [...rows].sort((a, b) => rank(a) - rank(b) || byAttention(a, b))
 })
 /** колонка «Специализация · грейд · команда»: заполненные части через разделитель */
 const profileParts = (r: HubRow): string[] => [r.spec, r.grade, r.unit].filter(Boolean)

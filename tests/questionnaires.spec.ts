@@ -79,31 +79,37 @@ describe('QuestionnairesView: анкеты ассесментов — отдел
     ;(staffApi.orgUnits as ReturnType<typeof vi.fn>).mockResolvedValue(UNITS)
   })
 
-  it('руководителю — стороны с полнотой и «Подтверждена»; фильтр по состоянию', async () => {
+  it('руководителю — стороны с полнотой; Т12: старт «Требует действий», остальные — выбором', async () => {
     signIn(['ROLE_R_STAFF'], true)
     ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValueOnce(ANKETAS)
     const w = mountPage()
     await wait()
     const table = w.find('[data-testid="questionnaires"]')
     expect(table.exists()).toBe(true)
-    const text = table.text()
+    // Т12: по умолчанию «Требует действий» — сессии в работе; на утверждении скрыты
+    expect((w.vm as unknown as { anketaState: string }).anketaState).toBe('todo')
+    let text = table.text()
     // неподтверждённая сторона — «N из M» (и «возвращена»), подтверждённая — статус
     for (const expected of ['Оценка · hard', 'Оценка · soft', 'Дзюба Владимир', '0 из 13', '2 из 4',
-                            'возвращена', 'на утверждении']) {
+                            'возвращена']) {
       expect(text).toContain(expected)
     }
-    expect(table.text().match(/Подтверждена/g)?.length).toBe(2)  // hard Дзюбы + самооценка Бэкендова
+    expect(text.match(/Подтверждена/g)?.length).toBe(1)  // hard Дзюбы
+    expect(text).not.toContain('Бэкендов Борис')
     // все колонки с данными sortable, включая динамические «Оценка · тип»
     expect(table.findAll('th[data-p-sortable-column="true"]').map((c) => c.text().trim())).toEqual([
       'ФИО', 'Специализация', 'Грейд', 'Подразделение', 'Ассесмент', 'Самооценка',
       'Оценка · hard', 'Оценка · soft',
     ])
-    ;(w.vm as any).anketaState = 'approval'  // состояние: только «на утверждении»
+    ;(w.vm as unknown as { anketaState: string }).anketaState = 'approval'  // «на утверждении»
     await nextTick()
-    expect(table.text()).toContain('Бэкендов Борис')
-    expect(table.text()).not.toContain('Дзюба Владимир')
+    text = table.text()
+    expect(text).toContain('Бэкендов Борис')
+    expect(text).toContain('на утверждении')
+    expect(text).not.toContain('Дзюба Владимир')
+    expect(text.match(/Подтверждена/g)?.length).toBe(1) // самооценка Бэкендова
     // снятие фильтра возвращает все строки
-    ;(w.vm as any).anketaState = 'all'
+    ;(w.vm as unknown as { anketaState: string }).anketaState = 'all'
     await nextTick()
     expect(table.text()).toContain('Дзюба Владимир')
     w.unmount()
@@ -114,6 +120,9 @@ describe('QuestionnairesView: анкеты ассесментов — отдел
     ;(competenciesApi.questionnaires as ReturnType<typeof vi.fn>).mockResolvedValue(ANKETAS)
     const w = mountPage()
     await wait()
+    // «Все состояния» — проверяем именно дерево подразделений, не дефолт состояния
+    ;(w.vm as unknown as { anketaState: string }).anketaState = 'all'
+    await nextTick()
     const table = () => w.find('[data-testid="questionnaires"]').text()
     expect(table()).toContain('Дзюба Владимир')
     expect(table()).toContain('Бэкендов Борис')
@@ -133,7 +142,7 @@ describe('QuestionnairesView: анкеты ассесментов — отдел
     await wait()
     expect(competenciesApi.questionnaires).not.toHaveBeenCalled()
     expect(w.find('[data-testid="questionnaires"]').text())
-      .toContain('Активных анкет нет')
+      .toContain('Анкет, требующих действий, нет')
     w.unmount()
   })
 })

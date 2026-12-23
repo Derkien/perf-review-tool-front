@@ -60,8 +60,8 @@ const { toastAdd, confirmAsk, adminSessionsMock, competenciesMock, staffMock, as
     needs_replacement_types: [],
     created_at: '2026-12-01T10:00:00', closed_at: null, ...over,
   })
-  // числа плашек быстрых фильтров — сервер считает их под остальными фильтрами
-  const COUNTS = { overdue: 0, needs_review: 0, filled: 0, on_approval: 0 }
+  // числа плашек быстрых фильтров и состояний (Т9) — сервер считает их под остальными фильтрами
+  const COUNTS = { overdue: 0, needs_review: 0, filled: 0, on_approval: 0, open: 1, closed: 1 }
   const adminSessionsMock = {
     list: vi.fn(async () => ({ items: [sessionRow({})], total: 1, counts: COUNTS })),
     marks: vi.fn(async () => ({
@@ -154,7 +154,9 @@ vi.mock('../src/api/endpoints', () => ({
     cancel: vi.fn(), remind: vi.fn(), bulk: vi.fn(),
   },
   reassessmentApi: {
-    preview: vi.fn(), launch: vi.fn(), launches: vi.fn(async () => []), cancelLaunch: vi.fn(),
+    preview: vi.fn(), launch: vi.fn(),
+    launches: vi.fn(async () => ({ items: [], counts: { open: 0, closed: 0 } })),
+    cancelLaunch: vi.fn(),
     forceClose: vi.fn(),
   },
   // раздел «Уведомления» и фильтр вида журнала (notifications-admin-registry)
@@ -505,8 +507,33 @@ describe('реестр сессий (2.3)', () => {
       expect.objectContaining({ sort_by: 'deadline', page: 1 }))
   })
 
+  // Т12: первый запрос — состояние «Открытые» (активные + «требует разбора» решает
+  // сервер); закрытый статус держит «Все», очистка возвращает (D5); числа — с сервера
+  it('состояние: первый запрос state=open; закрытый статус держит «Все»; числа — с сервера', async () => {
+    setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mountTab()
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'open' }))
+    expect(w.find('[data-testid="assessment-sessions-open"]').text()).toContain('· 1')
+    expect(w.find('[data-testid="assessment-sessions-closed"]').text()).toContain('· 1')
+
+    const multi = w.findAllComponents(MultiSelect)
+      .find((c) => c.attributes('data-testid') === 'filter-status')!
+    multi.vm.$emit('update:modelValue', ['completed'])
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'completed', state: 'all' }))
+    multi.vm.$emit('update:modelValue', [])
+    await settle()
+    expect(adminSessionsMock.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: 'open' }))
+    w.unmount()
+  })
+
   // ссылка из диалога реестра версии: «Открытых сессий по версии: N» —
-  // фильтры применяются один раз и расходуются из адреса
+  // фильтры применяются один раз и расходуются из адреса; статус из адреса
+  // держит «Все», пока фильтр стоит (D5), даже открытый
   it('deep link ?matrix_id&status: применён один раз, параметры убраны из адреса', async () => {
     setAuth('admin', ['ROLE_U_COMPETENCY_REASSESSMENT'])
     routeMock.query = { matrix_id: '31', status: 'open' }
@@ -514,7 +541,7 @@ describe('реестр сессий (2.3)', () => {
       const w = mountTab()
       await settle()
       expect(adminSessionsMock.list).toHaveBeenLastCalledWith(expect.objectContaining({
-        matrix_id: 31, status: 'open' }))
+        matrix_id: 31, status: 'open', state: 'all' }))
       expect(routerReplace).toHaveBeenCalledWith({ query: expect.not.objectContaining({
         matrix_id: expect.anything(), status: expect.anything() }) })
 
@@ -1188,12 +1215,12 @@ describe('массовые действия реестра (2.3)', () => {
     await w.find('[data-testid="bulk-annul-filtered"]').trigger('click')
     await settle()
     expect(adminSessionsMock.annulPreview).toHaveBeenLastCalledWith(
-      { filter: { status: 'open' } })
+      { filter: { status: 'open', state: 'open' } })
     await pickReason(w, REASONS[1])
     await w.find('[data-testid="annul-dialog"] [data-testid="annul-confirm"]').trigger('click')
     await settle()
     expect(adminSessionsMock.annul).toHaveBeenLastCalledWith(
-      expect.objectContaining({ filter: { status: 'open' }, reason: REASONS[1] }))
+      expect.objectContaining({ filter: { status: 'open', state: 'open' }, reason: REASONS[1] }))
     // после успеха — выбор снят и реестр перезагружен
     expect(adminSessionsMock.list).toHaveBeenCalledTimes(4)
   })
@@ -1235,7 +1262,7 @@ describe('разбор «Разобрано» и выгрузка реестра
     await settle()
     expect(confirmAsk).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('все строки текущего фильтра «требует разбора»') }))
-    expect(adminSessionsMock.reviewed).toHaveBeenLastCalledWith({ filter: { needs_review: true } })
+    expect(adminSessionsMock.reviewed).toHaveBeenLastCalledWith({ filter: { needs_review: true, state: 'open' } })
   })
 
   it('выгрузка реестра: xlsx по текущему фильтру, в имени файла — локальная дата', async () => {
@@ -1257,7 +1284,7 @@ describe('разбор «Разобрано» и выгрузка реестра
       await w.find('[data-testid="sessions-export"]').trigger('click')
       await settle()
       // без фильтров — пустой фильтр реестра; важны уходящий запрос и имя файла
-      expect(adminSessionsMock.export).toHaveBeenCalledWith({})
+      expect(adminSessionsMock.export).toHaveBeenCalledWith({ state: 'open' })
       expect(download).toBe(`assessment-sessions-${instant.toLocaleDateString('sv-SE')}.xlsx`)
     } finally {
       click.mockRestore()

@@ -59,9 +59,12 @@
     <p v-else class="muted small" data-testid="setup-loading">Путь настройки: загружается…</p>
 
     <!-- реестр матриц: роль — строкой, разбор — в карточке. Строка кнопкой не
-         является (tables-unified-format 5.3): действия — колонкой «Действия» -->
+         является (tables-unified-format 5.3): действия — колонкой «Действия».
+         Реестр с признаками внимания (Т12/D6): «требует внимания» первыми —
+         порядок сервера, клиент строк не переставляет и ничего не прячет -->
     <AppTable :value="shownMatrices" row-key="key" size="small" :rows="100"
-              table-testid="schemas-table" scrollable :loading="!overview && !setupFailed"
+              table-testid="schemas-table" attention="flags"
+              scrollable :loading="!overview && !setupFailed"
               :row-class="(m: MatrixRowView) => (m.attention ? 'row-attention' : null)"
               empty-text="Матриц нет — загрузите схему">
       <template #filters>

@@ -124,6 +124,9 @@ test.describe('«Анкеты цикла»: шапка «отметить все
       await login(page, USERS.admin)
       const registry = new SelfReviewsPage(page)
       await registry.open(cycleId)
+      // две неотправленные — открытые строки (Т12); третья, отправленная переходом, —
+      // закрытая: «Все», чтобы проверить, что у неё галочки нет, а не что её нет
+      await registry.showAllStates()
 
       // шапка включена и не отмечена; галочки — только у двух неотправленных (Т7)
       await expect(registry.checkAll).toBeEnabled()
@@ -166,6 +169,8 @@ test.describe('«Анкеты цикла»: шапка «отметить все
     const registry = new SelfReviewsPage(page)
     for (const cycleId of [undefined, later.id]) {
       await registry.open(cycleId)
+      // разосланные анкеты — закрытые строки (Т12): «Все»
+      await registry.showAllStates()
       await expect(registry.table.getByRole('row').nth(1), 'строки анкет на экране').toBeVisible()
       // пустой галочки, вызывающей недоумение, нет: ни шапки, ни галочек строк
       await expect(registry.checkAll).toHaveCount(0)

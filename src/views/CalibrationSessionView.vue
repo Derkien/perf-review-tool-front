@@ -87,6 +87,7 @@
               <AppTable :value="session.items" size="small" row-key="item_id"
                         table-testid="calibration-scheduled-items" striped-rows
                         filters-exempt="состав запланированной сессии: только сотрудник и грейд, фильтровать не о чем"
+                        attention-exempt="состав: список участников запланированной сессии, работы в нём нет"
                         empty-text="В сессии нет сотрудников">
                 <Column field="employee" header="Сотрудник" style="min-width: 220px">
                   <template #body="{ data: it }">
@@ -155,9 +156,11 @@
                               @click="openPack(it)" />
                     </li>
                     <li v-if="!queueRows.length && !queueLoading" class="muted small q-empty">
-                      {{ fEmployee || fMyVote || queueChips.length
+                      {{ fEmployee || fMyVote
                         ? 'Никого не нашлось — смягчите фильтры очереди.'
-                        : 'В сессии нет сотрудников' }}
+                        : queueChips.includes('unfixed')
+                          ? 'Незафиксированных пунктов нет — снятие плашки «Без финала» покажет зафиксированные.'
+                          : 'В сессии нет сотрудников' }}
                     </li>
                   </ul>
                   <div class="queue-foot muted small">
@@ -271,6 +274,7 @@
           <TabPanel value="results">
             <AppTable v-if="results" :value="resultRows" size="small" row-key="item_id"
                       table-testid="calibration-results" striped-rows scrollable
+                      attention-exempt="журнал: голоса и фиксации сессии — история, а не работа с нерешённым"
                       empty-text="Голосов ещё нет">
               <template #filters>
                 <span class="f-search">
@@ -352,7 +356,8 @@
           <!-- аналитика: как работала (П2), за правом, таблицей с фильтрами (Т2) -->
           <TabPanel value="analytics">
             <AppTable v-if="analytics" :value="filteredVoters" size="small"
-                      table-testid="calibration-analytics" scrollable>
+                      table-testid="calibration-analytics" scrollable
+                      attention-exempt="агрегат: сводка по голосующим сессии, действия по строкам не требуются">
               <template #filters>
                 <span class="f-search">
                   <i class="pi pi-search" />
@@ -542,7 +547,9 @@ const queuePage = ref(1)
 const queueLoading = ref(false)
 const fEmployee = ref('')
 const fMyVote = ref<string | null>(null)
-const queueChips = ref<string[]>([])
+// Т12: «Без финала» нажата по умолчанию — зафиксированные пункты работы не требуют,
+// видны по снятию плашки; порядок сессии не трогаем (повестка встречи, D1 — исключение)
+const queueChips = ref<string[]>(['unfixed'])
 const queueSort = ref<string | null>(null)
 const queueSortOptions = [
   { value: null, label: 'По порядку сессии' },

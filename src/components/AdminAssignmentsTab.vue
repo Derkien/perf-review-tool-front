@@ -8,7 +8,7 @@
        запусков и сессий; прежде её давал инлайн overflow контейнера PrimeVue, снятый
        ради плавающей шапки таблиц без прокрутки (AppTable) -->
   <AppTable :value="items" size="small" stripedRows row-key="id" table-testid="assignments"
-             scrollable
+             scrollable attention="queue" :empty-text="emptyText"
              :selected-keys="selectedKeys" :loading="loading"
              @toggle-key="toggleKey" @toggle-all="toggleAll"
              lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
@@ -25,7 +25,7 @@
               @change="reload" />
       <Select v-model="status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
               placeholder="Статус" size="small" show-clear class="f-field" data-testid="filter-status"
-              @change="reload" />
+              @change="onStatusChange" />
       <Select v-model="assigneeId" :options="employeeOptions" option-label="label" option-value="value"
               filter show-clear size="small" class="f-field" data-testid="filter-assignee"
               :placeholder="peer ? 'Кто оценивает' : 'Исполнитель'" @change="reload" />
@@ -65,8 +65,11 @@
       <!-- исполнитель (?assignee_id=N — остаток смены роли, change access-rights-matrix):
            значение попадает в селекты «Тип»/«Исполнитель» выше -->
     </template>
-    <!-- срок — быстрым фильтром: плашка с числом просроченных под остальными фильтрами -->
+    <!-- состояние рабочего списка (Т12) — первым рядом быстрых фильтров, перед «Просрочено»:
+         по умолчанию «Открытые» — закрытое спрятано за плашкой с числом -->
     <template #quick>
+      <AttentionChips :model="state" :counts="counts" testid="assignments"
+                      aria-label="Состояние заданий" @update:model="setAttention" />
       <FilterChips :model-value="overdueOnly ? ['overdue'] : []" testid="filter"
                    aria-label="Быстрые фильтры заданий"
                    :options="[{ value: 'overdue', label: 'Просрочено', count: counts.overdue }]"
@@ -183,6 +186,7 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
+import AttentionChips from './AttentionChips.vue'
 import FilterChips from './FilterChips.vue'
 import ReasonDialog from './ReasonDialog.vue'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -197,7 +201,8 @@ import AssignmentGuide from './AssignmentGuide.vue'
 import MassActionBar from './MassActionBar.vue'
 import AssignmentRowActions from './AssignmentRowActions.vue'
 import { adminAssignmentsApi, reassessmentApi, reviewsApi, staffApi, type AssignmentDto,
-  type AssignmentProgressMatrix } from '../api/endpoints'
+  type AssignmentProgressMatrix, type LaunchRow } from '../api/endpoints'
+import { type AttentionState } from '../domain/attention'
 import { fetchAll } from '../domain/fetchAll'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useEntityTransitions } from '../composables/useEntityTransitions'
@@ -247,8 +252,32 @@ const overdueOnly = ref(false)
 const assignmentId = ref<number | null>(null)
 /** задания сессий — ссылкой из диалога аннулирования (?session_ids=1,2) */
 const sessionIds = ref<number[]>([])
-/** число для плашки «Просрочено»: сервер считает под остальными фильтрами */
-const counts = ref<{ overdue: number }>({ overdue: 0 })
+/** числа плашек: «Просрочено» и состояния (Т9) — сервер считает под остальными фильтрами */
+const counts = ref<{ overdue: number; open: number; closed: number }>({
+  overdue: 0, open: 0, closed: 0,
+})
+
+/** состояние рабочего списка (Т12): по умолчанию «Открытые». Явный выбор открывает
+ *  всё (D5): адрес на строку задания и статус из закрытых держат «Все», пока
+ *  держатся, — снятие возвращает «Открытые» */
+const CLOSED_STATUSES = ['done', 'cancelled']
+const attention = ref<AttentionState>('open')
+const state = computed({
+  get: () => (stateForced.value ? 'all' as const : attention.value),
+  set: (v: AttentionState) => { attention.value = v },
+})
+const stateForced = computed(() =>
+  !!assignmentId.value || CLOSED_STATUSES.includes(status.value || ''))
+function setAttention(v: AttentionState) {
+  if (attention.value === v) return
+  attention.value = v
+  reload()
+}
+/** пустое состояние говорит, где закрытое (К5) */
+const emptyText = computed(() =>
+  state.value === 'open' && !loading.value && !total.value
+    ? 'Открытых нет — закрытые задания под плашкой «Закрытые»'
+    : undefined)
 
 /** справочники фильтров: сотрудники (исполнитель и объект), запуски */
 const employeeOptions = ref<{ label: string; value: number }[]>([])
@@ -307,7 +336,15 @@ function reload() {
   load()
 }
 
-/** сортировка — серверная по колонкам; порядок по умолчанию — новые задания первыми */
+/** выбор статуса: закрытый статус держит состояние «Все» (D5), очистка и выбор
+ *  открытого возвращают «Открытые» */
+function onStatusChange() {
+  if (!CLOSED_STATUSES.includes(status.value || '')) attention.value = 'open'
+  reload()
+}
+
+/** сортировка — серверная по колонкам; порядок по умолчанию — внимания (Т12):
+ *  открытые раньше закрытых, справа налево по машине, самая ранняя работа первой */
 const sort = useServerSort(reload)
 
 function setOverdue(on: boolean) {
@@ -315,9 +352,10 @@ function setOverdue(on: boolean) {
   reload()
 }
 
-/** снять фильтр по заданию — параметр убирается из адреса (адрес остаётся честным);
- *  реестр перечитывает слежение за адресом */
+/** снять фильтр по заданию — параметр убирается из адреса (адрес остаётся честным),
+ *  состояние возвращается к «Открытым» (D5); реестр перечитывает слежение за адресом */
 function clearAssignment() {
+  attention.value = 'open'
   void router.replace({ query: { ...route.query, assignment_id: undefined } })
 }
 
@@ -360,7 +398,8 @@ async function load() {
   }
 }
 
-/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки */
+/** одна страница реестра текущими фильтрами — та же для таблицы и для выгрузки;
+ *  состояние уходит в запрос: выгрузка — по строкам текущего состояния (Т12) */
 function listPage(page: number) {
   return adminAssignmentsApi.list({
     kind: kind.value || undefined, status: status.value || undefined,
@@ -370,7 +409,8 @@ function listPage(page: number) {
     cycle_id: cycleId.value || undefined,
     assignment_id: assignmentId.value || undefined,
     session_ids: sessionIds.value.length ? sessionIds.value.join(',') : undefined,
-    overdue: overdueOnly.value || undefined, page, page_size: pageSize,
+    overdue: overdueOnly.value || undefined, state: state.value,
+    page, page_size: pageSize,
     ...sort.query(),
   })
 }
@@ -546,10 +586,13 @@ onMounted(() => {
   watch(() => route.path, (path) => {
     if (path === '/admin/assignments') load().catch(() => undefined)
   })
-  // справочники фильтров; запуски — только вне карточки запуска (там запуск задан)
+  // справочники фильтров; запуски — только вне карточки запуска (там запуск задан);
+  // справочник фильтра «Запуск» — все запуски, без состояния рабочего списка (Т12)
+  const launchesOf = (): Promise<LaunchRow[]> => props.embedded ? Promise.resolve([])
+    : reassessmentApi.launches({ state: 'all' }).then((r) => r.items)
   void Promise.all([
     staffApi.listEmployees(),
-    props.embedded ? Promise.resolve([]) : reassessmentApi.launches(),
+    launchesOf(),
   ]).then(([employees, launches]) => {
     employeeOptions.value = employees
       .map((e) => ({ label: e.full_name, value: e.id }))

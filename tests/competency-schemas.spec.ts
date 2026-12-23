@@ -247,6 +247,25 @@ describe('CompetencySchemasTab: реестр матриц', () => {
     w.findAll('[data-testid="schemas-table"] tbody tr')
       .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())
 
+  it('Т12/D6: порядок внимания — сервера («требует внимания» первыми), клиент строки не переставляет', async () => {
+    const pair = (typeCode: string, spec: string, attention = false) => ({
+      type_code: typeCode, specialty: spec, has_draft: false, attention,
+      versions: [{ id: 30 + (attention ? 1 : 0), version: 1, status: 'active', items_count: 2,
+        created_at: '2026-10-01T10:00:00',
+        assessors: [{ employee_id: 6, full_name: 'Смирнов Сергей', capable: true }] }],
+    })
+    // сервер отдаёт матрицу с признаком внимания первой — клиент сохраняет порядок
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      groups: [pair('soft', 'frontend', true), pair('hard', 'backend')] })
+    const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
+    await settle()
+    const rows = matrixRows(w)
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('frontend')
+    expect(rows[0]!.text()).toContain('реестр требует внимания')
+    expect(rows[1]!.text()).toContain('backend')
+  })
+
   it('строка матрицы: активная версия (номер, пунктов, создана), тип, действующий, черновик', async () => {
     const w = mount(CompetencySchemasTab, { global: { stubs: { teleport: true, RadarChart: true } } })
     await settle()

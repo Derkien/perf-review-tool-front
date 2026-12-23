@@ -36,6 +36,17 @@ export class CalibrationSessionPage extends AdminPage {
     await this.packCard(it.employee_id).waitFor()
   }
 
+  /** Строка очереди по имени сотрудника. */
+  queueRow(name: string): Locator {
+    return this.queue.locator('li', { hasText: name })
+  }
+
+  /** Все пункты очереди (Т12: плашка «Без финала» нажата по умолчанию —
+   *  зафиксированные скрыты): снятие плашки показывает и их. */
+  async showFixed() {
+    await this.page.getByTestId('calibration-queue-chip-unfixed').click()
+  }
+
   /** Карточка пакета сотрудника — для геометрических проверок верстки. */
   packCard(employeeId: number): Locator {
     return this.page.getByTestId(`calibration-pack-${employeeId}`)

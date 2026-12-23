@@ -14,6 +14,7 @@
       </div>
     </div>
     <AppTable :value="items" size="small" :loading="loading" table-testid="assessors-table"
+              attention="flags"
               lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
               :load-all="loadAllRows"
               :first="(page - 1) * PAGE_SIZE" scrollable empty-text="Назначений нет"

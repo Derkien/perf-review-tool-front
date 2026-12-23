@@ -209,8 +209,9 @@ onMounted(async () => {
   // раньше запроса; без права список запусков отвечает 403 — тост ошибки на
   // каждом открытии дашборда у руководителя без админ-прав)
   if (auth.can('ROLE_C_CYCLE')) {
-    cycleLaunchApi.list()
-      .then((rows) => { launches.value = rows })
+    // все запуски, без состояния рабочего списка (Т12): дашборд показывает и завершённые циклы
+    cycleLaunchApi.list('all')
+      .then(({ items }) => { launches.value = items })
       .catch(() => { launches.value = [] })
   }
   // выбор цикла запускает load() через watcher

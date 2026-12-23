@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   mine: vi.fn(),
   markRead: vi.fn(async () => ({ ok: true })),
   readAll: vi.fn(async () => ({ ok: true })),
-  read: vi.fn(async () => ({ updated: 3 })),
+  // ids — чтобы тест массы мог завести stateful-ответ (после отметки список
+  // перечитывается — «Непрочитанные» по умолчанию)
+  read: vi.fn(async (_ids?: number[]) => ({ updated: _ids?.length ?? 3 })),
   push: vi.fn(),
 }))
 
@@ -109,19 +111,31 @@ describe('NotificationsView: журнал уведомлений', () => {
     expect(rows[1]!.classes()).not.toContain('row-unread')
   })
 
-  it('плашка «Непрочитанные · N» с числом unread_total; нажатие — запрос unread=true', async () => {
+  it('Т12/D9: «Непрочитанные» нажата по умолчанию — первый запрос с unread=true; снятие — без unread', async () => {
     const w = mountView()
     await settle()
-    expect(h.mine).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 30 }))
+    expect(h.mine).toHaveBeenCalledWith(
+      expect.objectContaining({ unread: true, page: 1, page_size: 30 }))
     const chip = w.find('[data-testid="unread-unread"]')
     expect(chip.text()).toBe('Непрочитанные · 3')
-    await chip.trigger('click')
-    await settle()
-    expect(lastMine()).toMatchObject({ unread: true, page: 1 })
     expect(chip.attributes('aria-pressed')).toBe('true')
+    // снятие плашки — запрос без unread
     await chip.trigger('click')
     await settle()
     expect(lastMine()!.unread).toBeUndefined()
+    expect(chip.attributes('aria-pressed')).toBe('false')
+    // нажатие обратно — снова unread=true
+    await chip.trigger('click')
+    await settle()
+    expect(lastMine()).toMatchObject({ unread: true, page: 1 })
+  })
+
+  it('пусто под «Непрочитанными» — сказано, где прочитанные (К5)', async () => {
+    h.mine.mockImplementation(async () => pageOf({ items: [], total: 0, unread_total: 0 }))
+    const w = mountView()
+    await settle()
+    expect(w.find('[data-testid="notifications-table-empty"]').text())
+      .toContain('Непрочитанных нет')
   })
 
   it('«Открыть» — отметка прочитанным с id и переход по адресу уведомления', async () => {
@@ -177,9 +191,16 @@ describe('NotificationsView: журнал уведомлений', () => {
       const item = (id: number, is_read: boolean) => ({
         id, event: 'stage-started', title: `Уведомление ${id}`, body: '', url: null,
         is_read, created_at: '2026-12-19T10:00:00' })
-      h.mine.mockImplementation(async () => pageOf({ unread_total: 4,
-        items: [item(7, false), item(6, true), item(5, false), item(4, false)] }))
-      h.read.mockImplementation(async () => ({ updated: 3 }))
+      // лист отвечает по факту отметок (после массы с «Непрочитанными» список
+      // перечитывается — Т12/D9): отмеченные приходят прочитанными
+      const readIds = new Set<number>()
+      h.mine.mockImplementation(async () => pageOf({ unread_total: 4 - readIds.size,
+        items: [item(7, readIds.has(7)), item(6, true), item(5, readIds.has(5)),
+          item(4, readIds.has(4))] }))
+      h.read.mockImplementation(async (ids?: number[]) => {
+        for (const id of ids ?? []) readIds.add(id)
+        return { updated: ids?.length ?? 0 }
+      })
       const refresh = vi.fn()
       window.addEventListener('prtool:refresh-unread', refresh)
       try {

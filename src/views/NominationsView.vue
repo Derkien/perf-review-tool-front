@@ -8,7 +8,8 @@
       <span class="muted">Список к подаче до 4 сентября</span>
     </div>
     <AppTable :value="filtered" size="small" stripedRows table-testid="nominations"
-              data-testid="nominations-table">
+              data-testid="nominations-table" attention="queue"
+              :empty-text="emptyText">
       <!-- статус — быстрый фильтр плашками; число считает клиент по загруженным строкам -->
       <template #quick>
         <FilterChips v-model="statusFilter" testid="nomination-fchip"
@@ -128,8 +129,10 @@ function sev(s: string) {
   return { approved: 'success', rejected: 'danger', deferred: 'warn', submitted: 'info' }[s] || 'info'
 }
 
-// --- фильтры таблицы: статус — плашками с числом по загруженным строкам ---
-const statusFilter = ref<string[]>([])
+// --- фильтры таблицы: статус — плашками с числом по загруженным строкам.
+// Т12: по умолчанию нажата «Подана» — открытые состояния; решения (одобрена,
+// отклонена, отложена) — по своим плашкам. Порядок строк — сервер (поданные первыми) ---
+const statusFilter = ref<string[]>(['submitted'])
 const statusChips = computed(() =>
   Object.entries(statusLabels).map(([value, label]) => ({
     value, label, count: nominations.value.filter((n) => n.status === value).length,
@@ -138,6 +141,10 @@ const filtered = computed(() =>
   !statusFilter.value.length
     ? nominations.value
     : nominations.value.filter((n) => statusFilter.value.includes(n.status)))
+/** пустое состояние (К5) — про нажатые плашки и где взять новую */
+const emptyText = computed(() => canNominate.value
+  ? 'Поданных номинаций нет — подайте новой кнопкой «+ Номинация»'
+  : 'Поданных номинаций нет')
 
 onMounted(async () => {
   grades.value = (await reviewsApi.publicSettings()).grades || []

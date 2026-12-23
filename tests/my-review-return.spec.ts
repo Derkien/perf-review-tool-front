@@ -28,7 +28,8 @@ const { mine, otherMine, mySelf, saveSelf, launchList, toastAdd, routeMock } = a
     mySelf: vi.fn(async (id: number) => (id === 7 ? otherMine : mine)),
     saveSelf: vi.fn(async (body: { submit: boolean }) =>
       ({ id: 11, status: body.submit ? 'submitted' : 'draft' })),
-    launchList: vi.fn(async () => [] as { id: number; cycle_id: number | null }[]),
+    launchList: vi.fn(async () => ({ items: [] as { id: number; cycle_id: number | null }[],
+      counts: { open: 0, closed: 0 } })),
     toastAdd: vi.fn(),
     /** адрес — реактивный, как у роутера: смена query без перемонтирования страницы */
     routeMock: reactive({ query: {} as Record<string, string> }),
@@ -292,7 +293,8 @@ describe('MyReviewView: заглушка до старта сбора (К5, но
 
     const auth = useAuth()
     auth.me = { ...auth.me!, permissions: ['ROLE_C_CYCLE'] } as never
-    launchList.mockResolvedValue([{ id: 9, cycle_id: 3, status: 'active' } as never])
+    launchList.mockResolvedValue({ items: [{ id: 9, cycle_id: 3, status: 'active' } as never],
+      counts: { open: 1, closed: 0 } })
     w = await mountView()
     const link = w.find('[data-testid="my-review-cycle-link"]')
     expect(link.exists()).toBe(true)

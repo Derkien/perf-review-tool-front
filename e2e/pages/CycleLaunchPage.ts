@@ -221,6 +221,13 @@ export class CycleLaunchPage extends AdminPage {
     await this.launchesTable.waitFor()
   }
 
+  /** «Все» — состояние рабочего списка (Т12): по умолчанию список показывает только
+   *  открытые; спекам с завершённым циклом — сюда. */
+  async showAllStates() {
+    await this.launchesTable.getByTestId('cycle-launch-table-all').click()
+    await this.page.waitForTimeout(600)
+  }
+
   /** Новый мастер: вход создаёт черновик (POST) — адрес сразу называет его. */
   async openWizard(): Promise<number> {
     const created = this.draftCreated()

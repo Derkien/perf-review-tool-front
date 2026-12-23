@@ -24,7 +24,10 @@ const { ask, api, positions, pushMock, replaceMock, backMock, toastAdd } = vi.ho
   pushMock: vi.fn(), replaceMock: vi.fn(), backMock: vi.fn(), toastAdd: vi.fn(),
   positions: { create: vi.fn(async (name: string) => ({ id: 9, name, employees: 0, rates: 0 })) },
   api: {
-    list: vi.fn(async (): Promise<ImportBatchRow[]> => []),
+    // рабочий список (Т12): { items, counts }, состояние и статус — параметры сервера
+    list: vi.fn(async (_type?: string | null, _status?: string | null, _state?: string):
+      Promise<{ items: ImportBatchRow[]; counts: { open: number; closed: number } }> =>
+      ({ items: [], counts: { open: 0, closed: 0 } })),
     directions: vi.fn(async (): Promise<ImportDirection[]> => []),
     get: vi.fn(),
     preview: vi.fn(async (_type: string, _file: File,
@@ -176,11 +179,12 @@ beforeEach(() => {
 
 describe('Импорт данных — единая таблица раздела (Н.1)', () => {
   /** пакеты всех типов импорта: черновик, истёкший и применённый; другой черновик —
-   *  другого типа. Хаб (/imports) — все пакеты */
+   *  другого типа. Хаб (/imports) — все пакеты; состояние и статус фильтрует сервер
+   *  (Т12/D8) — мок отвечает по аргументам, как настоящий */
   async function screen() {
     route.params = {}
     route.path = '/imports'
-    api.list.mockResolvedValue([
+    const all: ImportBatchRow[] = [
       { ...draftOf({ id: 7, type: 'staff', filename: 'staffing.xlsx' }), step: 'review' },
       { id: 8, type: 'traffic', filename: 'light.xlsx', status: 'expired', status_label: 'Истёк',
         ready: false, rows_total: 3, rows_ok: 0, rows_errors: 0, summary: '', conflicts_count: 0,
@@ -188,63 +192,97 @@ describe('Импорт данных — единая таблица раздел
       { id: 6, type: 'staff', filename: 'done.xlsx', status: 'applied', status_label: 'Применён',
         ready: true, rows_total: 6, rows_ok: 6, rows_errors: 0, summary: 'загружено 6',
         conflicts_count: 0, created_at: AT, author_email: 'a@itgri.ru', step: 'result' },
-    ])
+    ] as ImportBatchRow[]
+    api.list.mockImplementation(async (_type?: string | null, status?: string | null,
+                                       state?: string) => ({
+      items: all.filter((b) => (!status || b.status === status)
+        && (!state || state === 'all' || (state === 'closed') === (b.status === 'applied'))),
+      counts: { open: 2, closed: 1 },
+    }))
     const w = mount(ImportsView, MOUNT)
     await settle()
     return w
   }
 
-  it('одна таблица всех типов импорта: черновики в топе, тип и состояние — фильтрами', async () => {
+  it('Т12/D8: первый запрос state=open, открытые в таблице, применённые — под «Закрытыми»; порядок — ответ сервера', async () => {
     const w = await screen()
     const rows = () => w.findAll('[data-testid="imports-table"] tbody tr')
-    expect(rows()).toHaveLength(3)
-    // «в топе черновики»: строка черновика — первая
+    expect(api.list).toHaveBeenCalledWith(null, null, 'open')
+    expect(rows()).toHaveLength(2)
+    // порядок — как отдал сервер (внимания): черновик — первый
     expect(rows()[0].text()).toContain('staffing.xlsx')
     expect(rows()[0].text()).toContain('Кадровая матрица')
     expect(rows()[1].text()).toContain('Светофор')
-    // фильтры — в блоке фильтров таблицы: тип импорта и состояние, поиск по файлу и автору
-    expect(el(w, 'imports-type-filter').exists()).toBe(true)
-    expect(el(w, 'imports-status-filter').exists()).toBe(true)
-    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', 'applied')
+    expect(rows().map((r) => r.text()).join('')).not.toContain('done.xlsx')
+    // плашки состояния — числа сервера (Т9); «Закрытые» — запрос state=closed
+    expect(w.find('[data-testid="imports-table-open"]').text()).toBe('Открытые · 2')
+    expect(w.find('[data-testid="imports-table-closed"]').text()).toBe('Закрытые · 1')
+    await w.find('[data-testid="imports-table-closed"]').trigger('click')
     await settle()
+    expect(api.list).toHaveBeenLastCalledWith(null, null, 'closed')
     expect(rows()).toHaveLength(1)
     expect(rows()[0].text()).toContain('done.xlsx')
-    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    // поиск — клиент, по файлу и автору
+    await w.find('[data-testid="imports-table-open"]').trigger('click')
+    await settle()
     await w.find('[data-testid="imports-q"]').setValue('light')
     expect(rows()).toHaveLength(1)
     expect(rows()[0].text()).toContain('Истёк')
   })
 
-  it('предвыбранный адресом тип импорта фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
+  it('статус-фильтр — серверу (D8), D5: пока держится — открыты все состояния', async () => {
     const w = await screen()
+    const rows = () => w.findAll('[data-testid="imports-table"] tbody tr')
+    expect(el(w, 'imports-type-filter').exists()).toBe(true)
+    expect(el(w, 'imports-status-filter').exists()).toBe(true)
+    // «Применён» — спрятанное состояние: фильтр держит state=all и показывает своё
+    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', 'applied')
+    await settle()
+    expect(api.list).toHaveBeenLastCalledWith(null, 'applied', 'all')
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0].text()).toContain('done.xlsx')
+    // снятие возвращает «Открытые»
+    await el(w, 'imports-status-filter').findComponent(Select).vm.$emit('update:modelValue', null)
+    await settle()
+    expect(api.list).toHaveBeenLastCalledWith(null, null, 'open')
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('предвыбранный адресом тип импорта фильтрует таблицу (G07 «список → сущность»): /imports/staff — только staff', async () => {
+    await screen()
     // адрес страницы типа импорта: предвыбор — применённый фильтр таблицы
     route.params = { type: 'staff' }
     route.path = '/imports/staff'
     const w2 = mount(ImportsView, MOUNT)
     await settle()
     const rows2 = () => w2.findAll('[data-testid="imports-table"] tbody tr')
-    expect(rows2()).toHaveLength(2)
+    expect(rows2()).toHaveLength(1)
     expect(rows2()[0].text()).toContain('staffing.xlsx')
-    // Select типа стоит на предвыборе; фильтр снимается — видны все пакеты
+    // Select типа стоит на предвыборе; фильтр снимается — видны все открытые пакеты
     el(w2, 'imports-type-filter').findComponent(Select).vm.$emit('update:modelValue', null)
     await settle()
-    expect(rows2()).toHaveLength(3)
+    expect(rows2()).toHaveLength(2)
     // действие строки у пакетов своего типа ведёт на страницу пакета
-    await w2.find('[data-testid="import-open-6"]').trigger('click')
-    expect(pushMock).toHaveBeenCalledWith('/imports/staff/6')
-    void w
+    await w2.find('[data-testid="import-open-7"]').trigger('click')
+    expect(pushMock).toHaveBeenCalledWith('/imports/staff/7')
   })
 
-  it('действия — значками: «Продолжить» у черновика ведёт на страницу пакета, у применённого «Открыть», у истёкшего «Пересобрать»', async () => {
+  it('действия — значками: «Продолжить» у черновика ведёт на страницу пакета, у применённого «Открыть» (под «Закрытыми»), у истёкшего «Пересобрать»', async () => {
     const w = await screen()
     const cont = el(w, 'import-open-7')
     expect(cont.attributes('aria-label')).toBe('Продолжить')
     expect(cont.html()).toContain('pi-pencil')
     await cont.trigger('click')
     expect(pushMock).toHaveBeenCalledWith('/imports/staff/7')
+    // применённый — закрытое состояние (Т12): под «Закрытыми» с действием «Открыть»
+    expect(el(w, 'import-open-6').exists()).toBe(false)
+    await w.find('[data-testid="imports-table-closed"]').trigger('click')
+    await settle()
     const open = el(w, 'import-open-6')
     expect(open.attributes('aria-label')).toBe('Открыть')
     expect(el(w, 'import-rebuild-6').exists()).toBe(false)
+    await w.find('[data-testid="imports-table-open"]').trigger('click')
+    await settle()
     await el(w, 'import-rebuild-8').trigger('click')
     const input = w.find('[data-testid="import-rebuild-input"]')
     Object.defineProperty(input.element, 'files', { value: [FILE_2], configurable: true })
@@ -260,7 +298,7 @@ describe('Импорт данных — единая таблица раздел
     expect(w.findComponent(FileControls).exists()).toBe(false)
     expect(el(w, 'import-open-7').exists()).toBe(false)
     expect(el(w, 'import-rebuild-8').exists()).toBe(false)
-    expect(el(w, 'import-open-6').attributes('aria-label')).toBe('Открыть')
+    expect(el(w, 'import-open-8').attributes('aria-label')).toBe('Открыть')
   })
 
   it('прошлый адрес мастера /imports?draft=N — редирект на страницу этого пакета', async () => {
@@ -275,7 +313,8 @@ describe('Импорт данных — единая таблица раздел
 
 describe('Импорт данных — страница типа импорта (предвыбор)', () => {
   beforeEach(() => {
-    api.list.mockResolvedValue([{ ...draftOf({ id: 7 }), step: 'review' }])
+    api.list.mockResolvedValue({ items: [{ ...draftOf({ id: 7 }), step: 'review' }],
+      counts: { open: 1, closed: 0 } })
     api.directions.mockResolvedValue([directionOf(), directionOf('traffic')])
   })
 

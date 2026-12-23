@@ -75,10 +75,13 @@ async function pendingSession(r: APIRequestContext): Promise<number> {
   return sessionId
 }
 
-/** строка реестра — задание оценки hard: исполнитель Гриценко, объект Дзюба */
+/** строка реестра — задание оценки hard: исполнитель Гриценко, объект Дзюба.
+ *  Вид задания в фильтре обязателен: в мире есть и обратная пара (Дзюба — пир
+ *  Гриценко), и порядок внимания (Т12) ставит её выше свежих заданий сессии */
 function hardRow(page: Page) {
   return page.getByTestId('assignments-table').getByRole('row')
-    .filter({ hasText: 'Дзюба' }).filter({ hasText: 'Гриценко' }).first()
+    .filter({ hasText: 'Оценка компетенций подчинённого' })
+    .filter({ hasText: 'Гриценко' }).filter({ hasText: 'Дзюба' }).first()
 }
 
 test('отмена всех заданий сессии из реестра отменяет сессию: карточка без «в работе», запуск доступен', async ({ page, request }) => {

@@ -161,7 +161,14 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
 
       // --- список: одна таблица, черновик виден, «Продолжить» — на подтверждённом этапе ---
       const t0 = Date.now()
+      // Т12: раздел открывается на «Открытых» — первый запрос несёт state=open
+      const firstList = page.waitForResponse((r) => {
+        const url = new URL(r.url())
+        return url.pathname.endsWith('/calibration/sessions')
+          && url.searchParams.get('state') === 'open'
+      })
       await list.open()
+      expect((await firstList).status(), 'первый запрос списка — state=open (Т12)').toBe(200)
       await list.table.waitFor()
       const listRenderMs = Date.now() - t0
       expect(listRenderMs, 'П1: список рендерится заметно быстрее секунды').toBeLessThan(1000)
@@ -279,6 +286,13 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       await sessionPage.fixFinal(last.final_letter || 'B', '', 'право фиксации: админ')
       await sessionPage.expectStatus('Завершена')
 
+      // --- очередь (Т12, D1-исключение): «Без финала» нажата по умолчанию —
+      //     все пункты зафиксированы, очередь пуста с пояснением; снятие плашки
+      //     показывает зафиксированные; порядок сессии не перемешан ---
+      await expect(sessionPage.queue).toContainText('Незафиксированных пунктов нет')
+      await sessionPage.showFixed()
+      await expect(sessionPage.queueRow(chosenName)).toHaveCount(1)
+
       // --- результаты: голоса с именами и сменами, фиксации с именем (4.3) ---
       await sessionPage.openResults()
       await expect(sessionPage.resultRow(chosenName)).toContainText('увидел лучше')
@@ -296,9 +310,11 @@ test.describe('Калибровки: полный путь (tasks 5.1)', () => {
       // --- список: плашка статуса — фильтр (Т9): под «Завершена» — только завершённые,
       //     число плашки = число строк; под «Черновик» — только черновики (баг 21.12:
       //     фильтр лишь прятал черновики, под любой плашкой шли все сессии подряд).
+      //     D5: плашка спрятанного состояния («Завершена») держит state=all.
       //     Ассерты — под toPass: ответ пришёл раньше перерисовки таблицы ---
       await list.open()
       const closedPage = await list.clickStatusChip('closed')
+      expect(closedPage.state, 'плашка «Завершена» открыла все состояния (D5)').toBe('all')
       await expect(async () => {
         const labels = await list.rowStatusLabels()
         expect(labels.length, 'под плашкой «Завершена» есть строки').toBeGreaterThan(0)

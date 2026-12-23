@@ -1,9 +1,9 @@
 <template>
   <!-- Импорт данных — единый раздел (change external-hr-events, четвёртая приёмка Н.1):
-       «Пакет и черновик — это одна и та же история… таблицей, с фильтрами по состояниям.
-       Вывести в топе черновики». Блок загрузки (право импорта) и одна таблица пакетов
-       всех типов импорта: черновики сверху, фильтры типа и состояния в блоке
-       фильтров. /imports/<тип> — та же страница с предвыбранным типом импорта (старые
+       «Пакет и черновик — это одна и та же история… таблицей, с фильтрами по состояниям».
+       Блок загрузки (право импорта) и одна таблица пакетов всех типов импорта:
+       рабочий список (Т12) — открытые по умолчанию, порядок внимания задаёт сервер.
+       /imports/<тип> — та же страница с предвыбранным типом импорта (старые
        ссылки живы); пакеты открываются страницей /imports/<тип>/<id> -->
   <div class="page">
     <div class="head">
@@ -48,16 +48,24 @@
       Пакеты не загрузились —
       <button type="button" class="ulink" @click="load">обновить</button>.
     </Message>
-    <AppTable v-else :value="sorted" :loading="loading" size="small" row-key="id" :rows="50"
-              table-testid="imports-table"
-              empty-text="Пакетов с такими фильтрами нет — загрузите файл выше">
+    <AppTable v-else :value="filtered" :loading="loading" size="small" row-key="id" :rows="50"
+              table-testid="imports-table" attention="queue"
+              :empty-text="emptyText">
+      <template #quick>
+        <!-- Т12: состояние рабочего списка — «Открытые» (черновик, ошибка, истёк)
+             нажато по умолчанию, применённые — под «Закрытые»; числа — сервер (Т9) -->
+        <AttentionChips :model="state" :counts="counts" testid="imports-table"
+                        @update:model="state = $event" />
+      </template>
       <template #filters>
         <Select v-model="fType" :options="filterTypeOptions" option-label="label" option-value="value"
                 placeholder="Тип импорта" size="small" show-clear class="f-field"
                 data-testid="imports-type-filter" />
+        <!-- конкретный статус сужает запрос на сервере (D8: состояние и статус — до limit);
+             пока держится — открыты все состояния (D5), снятие возвращает «Открытые» -->
         <Select v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
                 placeholder="Состояние" size="small" show-clear class="f-field"
-                data-testid="imports-status-filter" />
+                data-testid="imports-status-filter" @update:model-value="reload" />
         <span class="f-search">
           <i class="pi pi-search" />
           <InputText v-model="fQ" placeholder="Поиск: файл, автор" size="small" class="w100"
@@ -127,6 +135,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppTable from '../components/AppTable.vue'
+import AttentionChips from '../components/AttentionChips.vue'
 import FileControls from '../components/FileControls.vue'
 import ImportIdenticalDialog from '../components/ImportIdenticalDialog.vue'
 import ImportRowsCell from '../components/ImportRowsCell.vue'
@@ -139,6 +148,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { importsApi, type SchemaDiffPair } from '../api/endpoints'
 import { usePageLabel } from '../composables/usePageLabel'
+import type { AttentionState, StateCounts } from '../domain/attention'
 import { IMPORT_STATUS_SEVERITY, importWhen, saveBlob, type ImportBatchRow,
   type ImportDirection, type ImportStatus } from '../domain/importBatch'
 import { importTypeLabel } from '../domain/importTypes'
@@ -170,29 +180,38 @@ watch([type, directions], () => pageLabel.set(direction.value?.title ?? 'Имп�
 
 const typeOptions = computed(() => directions.value.map((d) => ({ value: d.type, label: d.title })))
 
-// --- одна таблица всех пакетов: черновики сверху (работа в топе), ниже — по свежести
+// --- одна таблица всех пакетов; состояние и порядок — сервер (Т12/D8: до limit),
+//     клиентскую сортировку «черновики сверху» сняли — порядок задаёт сервер ---
 const batches = ref<ImportBatchRow[]>([])
 const loading = ref(true)
 const failed = ref(false)
+/** Т12: старт «Открытые» — черновики, ошибки применения, истёкшие; применённые
+ *  (закрытые) — под плашкой «Закрытые» */
+const state = ref<AttentionState>('open')
+const counts = ref<StateCounts | null>(null)
 const fStatus = ref<ImportStatus | null>(null)
 const fQ = ref('')
+// D5: фильтр конкретного статуса (в том числе спрятанных — «Применён») обязан
+// показывать свои строки — пока держится, открыты все состояния
+const effState = computed<AttentionState>(() => (fStatus.value ? 'all' : state.value))
 /** типы фильтра — из фактических пакетов (схемы грузятся в «Матрицах», пакет виден
- *  здесь) плюс предвыбранный адресом, даже если пакетов такого типа ещё нет */
+ *  здесь) плюс предвыбранный адресом и справочник типов у кого есть право: под
+ *  «Открытыми» закрытых пакетов в ответе нет, но фильтр готовится заранее */
 const filterTypeOptions = computed(() =>
-  [...new Set([type.value, ...batches.value.map((b) => b.type)].filter(Boolean))]
+  [...new Set([type.value, ...batches.value.map((b) => b.type),
+    ...directions.value.map((d) => d.type)].filter(Boolean))]
     .map((t) => ({ value: t, label: importTypeLabel(t) })))
 const STATUS_OPTIONS: { value: ImportStatus; label: string }[] = [
   { value: 'draft', label: 'Черновик' }, { value: 'applied', label: 'Применён' },
   { value: 'failed', label: 'Ошибка применения' }, { value: 'expired', label: 'Истёк' }]
 const filtered = computed(() => batches.value.filter((b) =>
   (!fType.value || b.type === fType.value)
-  && (!fStatus.value || b.status === fStatus.value)
   && (!fQ.value.trim() || `${b.filename} ${b.author_email ?? ''}`.toLowerCase()
     .includes(fQ.value.trim().toLowerCase()))))
-const sorted = computed(() => [...filtered.value].sort((a, b) => {
-  if ((a.status === 'draft') !== (b.status === 'draft')) return a.status === 'draft' ? -1 : 1
-  return (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || '')
-}))
+/** пустое состояние (К5): под «Открытыми» называет, где закрытые */
+const emptyText = computed(() => effState.value === 'open' && !fType.value && !fQ.value.trim()
+  ? 'Открытых пакетов нет — черновиков, ошибок и истёкших нет; применённые — под плашкой «Закрытые»'
+  : 'Пакетов с такими фильтрами нет — загрузите файл выше')
 
 /** возврат из карточки пакета — черновики и последний пакет свежие; вкладки не перемонтируются */
 watch(() => route.fullPath, (p, prev) => {
@@ -211,11 +230,17 @@ watch(() => route.query.draft, async (raw) => {
   }
 }, { immediate: true })
 
+function reload() { void load() }
+// смена плашек состояния («Открытые»/«Закрытые»/«Все») — перечитывание
+watch(state, () => { if (!fStatus.value) reload() })
+
 async function load() {
   loading.value = true
   failed.value = false
   try {
-    batches.value = await importsApi.list()
+    const res = await importsApi.list(null, fStatus.value, effState.value)
+    batches.value = res.items
+    counts.value = res.counts
     if (canImport.value) directions.value = await importsApi.directions()
   } catch { failed.value = true } /* raise показал причину */
   finally { loading.value = false }

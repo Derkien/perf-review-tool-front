@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { adminAuth, createDraft, importStaffBook, login, USERS } from './helpers'
+import { IncomingPage } from './pages/IncomingPage'
 import { LayoutPage } from './pages/LayoutPage'
 
 /**
@@ -31,6 +32,8 @@ test.describe('возврат по цепочке входа', () => {
   test('из реестра в карточку и обратно: возврат — крошкой раздела «Импорт данных», браузерный «назад» из реестра не возвращает в карточку', async ({ page }) => {
     const layout = new LayoutPage(page)
     await page.goto(REGISTRY)
+    // Т12: список открыт на «Открытых» — для перехода годится любой пакет
+    await new IncomingPage(page).showAllStates()
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     await link.click()
@@ -51,6 +54,7 @@ test.describe('возврат по цепочке входа', () => {
   test('по прямой ссылке (истории под карточкой нет): родительская крошка открывает реестр', async ({ page }) => {
     const layout = new LayoutPage(page)
     await page.goto(REGISTRY)
+    await new IncomingPage(page).showAllStates()
     const link = page.locator(OPEN_PACKAGE).first()
     await link.waitFor()
     // адрес карточки пакета — из testid действия строки (тип пакета — реальный)

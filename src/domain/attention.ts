@@ -9,3 +9,6 @@ export type AttentionState = 'open' | 'closed' | 'all'
 export const ATTENTION_LABELS: Record<AttentionState, string> = {
   open: 'Открытые', closed: 'Закрытые', all: 'Все',
 }
+
+/** числа строк по состояниям — сервер под прочими фильтрами, без учёта самого state (Т9) */
+export type StateCounts = { open: number; closed: number }

@@ -39,6 +39,12 @@ export class IncomingPage {
     await this.batches.waitFor()
   }
 
+  /** все состояния таблицы пакетов (Т12: по умолчанию открыты только открытые,
+   *  применённые спрятаны за «Закрытыми») — клик по плашке «Все» */
+  async showAllStates() {
+    await this.page.getByTestId('imports-table-all').click()
+  }
+
   /** очередь ждущих решений — отдельный раздел */
   async openDecisions() {
     await this.page.goto('/#/admin/hr-decisions')

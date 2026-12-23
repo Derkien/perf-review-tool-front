@@ -47,7 +47,7 @@ test.describe('инвариант: страница без горизонтал�
     const matrixId = await activeSoftMatrix(request, auth)
     const launches = await request.get('/api/v1/admin/competency-reassessment/launches',
       { headers: auth })
-    const launchId = ((await launches.json()) as { id: number }[])[0]?.id
+    const launchId = ((await launches.json()) as { items: { id: number }[] }).items[0]?.id
     const empSessions = await sessions(request, auth, empId)
     const sessionId = empSessions[0]?.id
 
@@ -105,7 +105,7 @@ test.describe('инвариант: страница без горизонтал�
     const matrixId = await activeSoftMatrix(request, auth)
     const launches = await request.get('/api/v1/admin/competency-reassessment/launches',
       { headers: auth })
-    const launchId = ((await launches.json()) as { id: number }[])[0]?.id
+    const launchId = ((await launches.json()) as { items: { id: number }[] }).items[0]?.id
     const empSessions = await sessions(request, auth, empId)
     const sessionId = empSessions[0]?.id
 

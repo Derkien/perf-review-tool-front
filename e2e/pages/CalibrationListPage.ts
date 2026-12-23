@@ -33,8 +33,10 @@ export class CalibrationListPage extends AdminPage {
   }
 
   /** Плашка статуса — быстрый фильтр (Т9): клик оставляет в таблице строки только
-   *  этого статуса. Подпись на ответ ставится до клика; ответ — страница сессий. */
-  async clickStatusChip(value: 'draft' | 'closed'): Promise<{ total: number }> {
+   *  этого статуса. Подпись на ответ ставится до клика; ответ — страница сессий.
+   *  Возвращает total ответа и параметр state запроса (D5: плашка спрятанного
+   *  состояния держит state=all). */
+  async clickStatusChip(value: 'draft' | 'closed'): Promise<{ total: number; state: string | null }> {
     const listed = this.page.waitForResponse((r) => {
       const url = new URL(r.url())
       return r.request().method() === 'GET' && url.pathname.endsWith('/calibration/sessions')
@@ -43,7 +45,8 @@ export class CalibrationListPage extends AdminPage {
     await this.table.getByTestId(`calibration-status-chip-${value}`).click()
     const res = await listed
     expect(res.ok(), `список под плашкой «${value}»`).toBe(true)
-    return await res.json() as Promise<{ total: number }>
+    const body = await res.json() as { total: number }
+    return { total: body.total, state: new URL(res.url()).searchParams.get('state') }
   }
 
   /** Подписи плашек статуса в строках, которые показывает таблица. */

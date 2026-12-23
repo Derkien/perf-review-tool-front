@@ -159,7 +159,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import AchievementEditor from '../components/AchievementEditor.vue'
 import PeerEditDialog from '../components/PeerEditDialog.vue'
-import { cycleLaunchApi, reviewsApi, type CycleLaunchRow } from '../api/endpoints'
+import { cycleLaunchApi, reviewsApi } from '../api/endpoints'
 import { useRoute } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useAuth } from '../stores/auth'
@@ -245,10 +245,12 @@ async function loadCycle() {
   applyMine(mine)
   // ссылка на карточку цикла — тем, кто управляет циклами (Ф2: право раньше запроса)
   if (auth.can('ROLE_C_CYCLE')) {
-    cycleLaunchApi.list()
-      .then((rows: CycleLaunchRow[]) => {
+    // все запуски, без состояния рабочего списка (Т12): ссылку на карточку нужно найти
+    // и для завершённого цикла
+    cycleLaunchApi.list('all')
+      .then(({ items }) => {
         if (seq !== loadSeq) return
-        const launch = rows.find((l) => l.cycle_id === cycle.value?.id)
+        const launch = items.find((l) => l.cycle_id === cycle.value?.id)
         cycleCardLink.value = launch ? `/admin/cycle-launch/${launch.id}` : '/admin/cycle-launch'
       })
       .catch(() => { cycleCardLink.value = null })

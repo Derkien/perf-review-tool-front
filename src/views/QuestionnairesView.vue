@@ -13,8 +13,8 @@
 
     <AppTable :value="anketaRows" size="small" row-key="session_id" stripedRows scrollable
               table-testid="questionnaires" data-testid="questionnaires-table"
-              :loading="loading"
-              empty-text="Активных анкет нет — анкета появляется у сотрудника с запущенным ассесментом">
+              attention="queue" :loading="loading"
+              :empty-text="emptyText">
       <template #filters>
         <span class="f-search">
           <i class="pi pi-search" />
@@ -112,12 +112,20 @@ const groupLabels: Record<string, string> = {
 function groupLabel(g: string): string { return groupLabels[g] || g }
 
 const anketas = ref<QuestionnaireRow[]>([])
-const anketaState = ref<'todo' | 'approval' | 'all'>('all')
+// Т12: старт «Требует действий» — сессии в работе (канон «Требует действий»);
+// «На утверждении» и «Все состояния» — выбором
+const anketaState = ref<'todo' | 'approval' | 'all'>('todo')
 const anketaStateOptions = [
   { label: 'Требует действий', value: 'todo' },
   { label: 'На утверждении', value: 'approval' },
   { label: 'Все состояния', value: 'all' },
 ]
+/** пустое состояние (К5) называет, откуда анкеты берутся и где остальные */
+const emptyText = computed(() => anketaState.value === 'approval'
+  ? 'Анкет на утверждении нет — анкета появляется у сотрудника с запущенным ассесментом'
+  : anketaState.value === 'todo'
+    ? 'Анкет, требующих действий, нет — заполненные ждут на «На утверждении»'
+    : 'Активных анкет нет — анкета появляется у сотрудника с запущенным ассесментом')
 /** названия целей — из API: интерфейс своего словаря не хранит (change
  *  competency-wave-followups) */
 const { goalLabel, ensure: loadGoals } = useSessionGoals()

@@ -15,6 +15,7 @@
     </span>
   </div>
     <AppTable :value="items" size="small" row-key="id" table-testid="assessment-sessions"
+              attention="queue" :empty-text="emptyText"
               :selected-keys="selectedKeys" :loading="loading" stripedRows scrollable
               @toggle-key="toggleKey" @toggle-all="toggleAll"
               lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total" :total="total"
@@ -26,7 +27,7 @@
       <template #filters>
         <MultiSelect v-model="fStatus" :options="STATUS_OPTIONS" option-label="label" option-value="value"
                      placeholder="Статус" size="small" show-clear class="f-field"
-                     data-testid="filter-status" @update:model-value="reload" />
+                     data-testid="filter-status" @update:model-value="onStatusChange" />
         <OrgUnitTreeSelect v-model="fOrgUnit" size="small" class="f-field" testid="filter-org-unit"
                            @update:model-value="reload" />
         <Select v-model="fMatrix" :options="matrixOptions" option-label="label" option-value="value"
@@ -59,8 +60,11 @@
         </span>
       </template>
       <!-- быстрые фильтры — плашки с числами (числа — под остальными фильтрами, без
-           статуса): три признака сочетаются, «на утверждении» — выбор статуса одной плашкой -->
+           статуса): состояние (Т12) — первым рядом, три признака сочетаются,
+           «на утверждении» — выбор статуса одной плашкой -->
       <template #quick>
+        <AttentionChips :model="state" :counts="counts" testid="assessment-sessions"
+                        aria-label="Состояние сессий" @update:model="setAttention" />
         <FilterChips v-model="quickFlags" testid="filter" aria-label="Быстрые фильтры сессий"
                      :options="[
                        { value: 'overdue', label: 'Просрочено', count: counts.overdue },
@@ -256,6 +260,7 @@ import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
 import AnnulSessionDialog from './AnnulSessionDialog.vue'
 import ExtendDeadlineDialog from './ExtendDeadlineDialog.vue'
+import AttentionChips from './AttentionChips.vue'
 import FilterChips from './FilterChips.vue'
 import SessionMarksDialog from './SessionMarksDialog.vue'
 import SessionReviewDialog from './SessionReviewDialog.vue'
@@ -272,6 +277,7 @@ import Select from 'primevue/select'
 import Tag from 'primevue/tag'
 import { adminSessionsApi, competenciesApi, dictionariesApi, type AdminSessionRow,
   type AnnulSelection, type SessionRegistryFilter } from '../api/endpoints'
+import { type AttentionState } from '../domain/attention'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { useServerSort } from '../composables/useServerSort'
@@ -315,10 +321,11 @@ const props = defineProps<{ embedded?: boolean; launchId?: number }>()
 // --- реестр: серверная пагинация и сортировка, выбор по ключам ---
 const items = ref<AdminSessionRow[]>([])
 const total = ref(0)
-/** числа быстрых фильтров — плашки с числами; сервер считает их под остальными
- *  фильтрами, без статуса и без самих быстрых фильтров */
-const counts = ref<{ overdue: number; needs_review: number; filled: number; on_approval: number }>({
-  overdue: 0, needs_review: 0, filled: 0, on_approval: 0,
+/** числа быстрых фильтров и состояния (Т9) — сервер считает их под остальными
+ *  фильтрами, без статуса и без самих плашек */
+const counts = ref<{ overdue: number; needs_review: number; filled: number; on_approval: number;
+                     open: number; closed: number }>({
+  overdue: 0, needs_review: 0, filled: 0, on_approval: 0, open: 0, closed: 0,
 })
 const page = ref(1)
 const pageSize = 50
@@ -367,6 +374,36 @@ function clearApprover() {
   void router.replace({ query: { ...route.query, approver_id: undefined } })
 }
 
+/** состояние рабочего списка (Т12): по умолчанию «Открытые» — активные + «требует
+ *  разбора», состав решает сервер. Статус из закрытых держит «Все», пока фильтр
+ *  стоит; статус из адреса (ссылка «Открытых сессий N») — тоже; снятие и ручной
+ *  выбор статуса возвращают «Открытые» (D5) */
+const attention = ref<AttentionState>('open')
+const stateForcedByLink = ref(false)
+const state = computed({
+  get: () => (stateForced.value ? 'all' as const : attention.value),
+  set: (v: AttentionState) => { attention.value = v },
+})
+const stateForced = computed(() =>
+  stateForcedByLink.value || fStatus.value.some((s) => !ACTIVE_STATUSES.includes(s)))
+function setAttention(v: AttentionState) {
+  if (attention.value === v) return
+  attention.value = v
+  reload()
+}
+/** выбор статуса полем — ручной: действие адресной ссылки снято; закрытый статус
+ *  держит «Все», очистка и открытый возвращают «Открытые» (D5) */
+function onStatusChange() {
+  stateForcedByLink.value = false
+  if (!stateForced.value) attention.value = 'open'
+  reload()
+}
+/** пустое состояние говорит, где закрытое (К5) */
+const emptyText = computed(() =>
+  state.value === 'open' && !loading.value && !total.value
+    ? 'Открытых нет — закрытые сессии под плашкой «Закрытые»'
+    : undefined)
+
 /** быстрые фильтры: три признака — любым сочетанием */
 const quickFlags = computed({
   get: () => [
@@ -381,15 +418,19 @@ const quickFlags = computed({
     reload()
   },
 })
-/** «на утверждении» — тот же фильтр статуса, нажатый одной плашкой */
+/** «на утверждении» — тот же фильтр статуса, нажатый одной плашкой; ручной выбор —
+ *  действие адресной ссылки снято, очистка возвращает «Открытые» (D5) */
 const onApproval = computed(() =>
   fStatus.value.length === 1 && fStatus.value[0] === 'pending_approval')
 function setOnApproval(on: boolean) {
   fStatus.value = on ? ['pending_approval'] : []
+  stateForcedByLink.value = false
+  if (!on) attention.value = 'open'
   reload()
 }
 
-/** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра */
+/** тело {filter} массового «по фильтру» — те же поля, что в запросе реестра;
+ *  состояние уходит параметром: выгрузка и масса — по строкам текущего состояния (Т12) */
 function currentFilter(): SessionRegistryFilter {
   const reason = fEndReason.value
   return {
@@ -405,6 +446,7 @@ function currentFilter(): SessionRegistryFilter {
     annul_reason: reason?.startsWith(ANNUL_PREFIX) ? reason.slice(ANNUL_PREFIX.length) : undefined,
     launch_id: fLaunch.value || undefined,
     approver_id: fApprover.value || undefined,
+    state: state.value,
   }
 }
 
@@ -512,7 +554,12 @@ onMounted(async () => {
       if (key === consumedLink) return
       consumedLink = key
       if (matrix > 0) fMatrix.value = matrix
-      if (status) fStatus.value = status.split(',')
+      // статус из адреса — указание на конкретное состояние: держит «Все» (D5),
+      // пока фильтр не снят или не заменён ручным выбором
+      if (status) {
+        fStatus.value = status.split(',')
+        stateForcedByLink.value = true
+      }
       page.value = 1
       void router.replace({ query: { ...route.query, matrix_id: undefined, status: undefined } })
       load().catch(() => undefined)

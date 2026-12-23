@@ -44,6 +44,14 @@ export class NotificationsPage {
     await this.panel.waitFor()
   }
 
+  /** все уведомления (Т12/D9: «Непрочитанные» нажата по умолчанию) — снятие
+   *  плашки, если нажата; после него видны и прочитанные */
+  async showAll() {
+    if (await this.chipUnread.getAttribute('aria-pressed') === 'true') {
+      await this.chipUnread.click()
+    }
+  }
+
   /** открытие кликом по колокольчику, как делает пользователь (сперва приложение
    *  открыто — после login() страница ещё пустая) */
   async openFromBell() {

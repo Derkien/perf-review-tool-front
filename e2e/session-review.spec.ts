@@ -186,8 +186,10 @@ test('администратор: фильтр «требует разбора»
   await expect(sessionsPage.row(`#${sessionId}`)).toHaveCount(0)
   await expect(sessionsPage.table.getByText('строк: 0')).toBeVisible()
 
-  // без фильтра — та же сессия с пометкой «скорректировано · кто», без красной метки
+  // без фильтра — та же сессия с пометкой «скорректировано · кто», без красной метки;
+  // разбор закрыт — сессия закрыта, по умолчанию спрятана (Т12): смотрим в «Все»
   await sessionsPage.setNeedsReview(false)
+  await sessionsPage.showAllStates()
   await expect(sessionsPage.needsReviewTag(sessionId)).toHaveCount(0)
   await expect(sessionsPage.reviewedNote(sessionId)).toContainText('скорректировано')
   await page.screenshot({ animations: 'disabled', path: `${SHOTS}/07-registry-corrected.png` })

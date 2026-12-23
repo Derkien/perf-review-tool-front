@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { adminAuth, createDraft, login, USERS, type Auth } from './helpers'
 import { ImportsPage } from './pages/ImportsPage'
+import { IncomingPage } from './pages/IncomingPage'
 import { LayoutPage } from './pages/LayoutPage'
 
 /**
@@ -240,7 +241,9 @@ test.describe('Импорт данных — мастер и quality gate', () =
       await toImports.click()
       await expect(page).toHaveURL(/\/imports\/?$/)
       await expect(imports.panel).toHaveCount(0)
-      // пакеты — в единой таблице раздела (вкладок нет)
+      // пакеты — в единой таблице раздела (вкладок нет); применённый пакет —
+      // закрытое состояние (Т12): по умолчанию спрятан, «Все» показывает
+      await new IncomingPage(page).showAllStates()
       const line = page.locator('[data-testid="imports-table"] tr', { has: page.getByTestId(`import-open-${fixedId}`) })
       await expect(line).toContainText('Применён')
       await expect(line).toContainText('1/1')

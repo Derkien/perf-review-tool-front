@@ -61,16 +61,35 @@ export class SelfReviewsPage extends AdminPage {
     await expect(this.statusTag(employeeName)).toHaveText(label)
   }
 
-  /** Плашка статуса — быстрый фильтр (Т9): клик ждёт уходящий запрос с status. */
+  /** Плашка статуса — быстрый фильтр (Т9): клик ждёт уходящий запрос с status.
+   *  Плашки — в блоке фильтров каркаса, вне самой таблицы: ищем по странице. */
   async clickStatusChip(value: string): Promise<void> {
     const listed = this.page.waitForResponse((r) => {
       const url = new URL(r.url())
       return r.request().method() === 'GET' && url.pathname.endsWith('/reviews/self-reviews')
         && url.searchParams.get('status') === value
     })
-    await this.table.getByTestId(`self-reviews-status-${value}`).click()
+    await this.page.getByTestId(`self-reviews-status-${value}`).click()
     const res = await listed
     expect(res.ok(), `список под плашкой «${value}»`).toBe(true)
+  }
+
+  /** Все состояния (Т12): реестр открывается на «Открытых» — сцены с принятыми и
+   *  разосланными анкетами включают «Все»; клик ждёт уходящий запрос с state=all. */
+  async showAllStates(): Promise<void> {
+    const chip = this.page.getByTestId('self-reviews-all')
+    // раздел остался смонтированным (смена цикла — тот же адрес): «Все» уже нажата
+    if (await chip.getAttribute('aria-pressed') === 'true') return
+    const listed = this.page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return r.request().method() === 'GET' && url.pathname.endsWith('/reviews/self-reviews')
+        && url.searchParams.get('state') === 'all'
+    })
+    await chip.click()
+    const res = await listed
+    expect(res.ok(), 'реестр во всех состояниях').toBe(true)
+    await this.page.locator('.p-datatable-mask').waitFor({ state: 'detached', timeout: 8000 })
+      .catch(() => {})
   }
 
   /** Выбрать цикл селектором фильтров (строки реестра — выбранного цикла). */

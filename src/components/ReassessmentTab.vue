@@ -8,17 +8,22 @@
             @click="router.push('/admin/reassessment/new')" />
   </div>
   <AppTable :value="launches" row-key="id" size="small" table-testid="launches-table"
-            :loading="loading" :empty-text="emptyText" scrollable compact
+            :loading="loading" :empty-text="emptyText" scrollable compact attention="queue"
             :selected-keys="selectedKeys" :selectable="(row: object) => isActive(row as LaunchRow)"
             @toggle-key="toggleKey" @toggle-all="toggleAll"
             removable-sort>
+    <!-- состояние рабочего списка (Т12) — первым рядом быстрых фильтров -->
+    <template #quick>
+      <AttentionChips :model="state" :counts="counts" testid="launches-table"
+                      aria-label="Состояние запусков" @update:model="setAttention" />
+    </template>
     <template #filters>
       <Select v-model="f.kind" :options="KIND_OPTIONS" option-label="label" option-value="value"
               size="small" class="f-field" data-testid="launch-kind-filter"
               @update:model-value="reload" />
       <Select v-model="f.status" :options="STATUS_OPTIONS" option-label="label" option-value="value"
               placeholder="Статус" size="small" show-clear class="f-field"
-              data-testid="launch-status-filter" @update:model-value="reload" />
+              data-testid="launch-status-filter" @update:model-value="onStatusChange" />
       <OrgUnitTreeSelect v-model="f.orgUnitId" size="small" class="f-field" testid="launch-unit-filter"
                          @update:model-value="reload" />
       <!-- «Запустил» — списком пользователей; он читается по праву ROLE_R_USERS -->
@@ -141,6 +146,7 @@
 <script setup lang="ts">
 import AppTable from './AppTable.vue'
 import OrgUnitTreeSelect from './OrgUnitTreeSelect.vue'
+import AttentionChips from './AttentionChips.vue'
 import MassActionBar from './MassActionBar.vue'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
@@ -152,6 +158,7 @@ import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, reassessmentApi, type LaunchRow } from '../api/endpoints'
+import { type AttentionState } from '../domain/attention'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 import { plural } from '../domain/plural'
@@ -181,7 +188,30 @@ const f = ref<{ kind: string; status: string | null; orgUnitId: number | null; c
 })
 const authors = ref<{ label: string; value: number }[]>([])
 
-const emptyText = computed(() => `Запусков «${LAUNCH_KIND_LABELS[f.value.kind]}» с такими фильтрами нет`)
+/** состояние рабочего списка (Т12): по умолчанию «Открытые» (черновики и в работе).
+ *  Статус из закрытых держит «Все», пока фильтр стоит, — снятие возвращает «Открытые» (D5) */
+const CLOSED_STATUSES = ['completed', 'cancelled']
+const attention = ref<AttentionState>('open')
+const counts = ref<{ open: number; closed: number }>({ open: 0, closed: 0 })
+const state = computed({
+  get: () => (CLOSED_STATUSES.includes(f.value.status || '') ? 'all' as const : attention.value),
+  set: (v: AttentionState) => { attention.value = v },
+})
+function setAttention(v: AttentionState) {
+  if (attention.value === v) return
+  attention.value = v
+  reload()
+}
+/** выбор статуса: закрытый держит «Все» (D5), очистка и открытый возвращают «Открытые» */
+function onStatusChange() {
+  if (!CLOSED_STATUSES.includes(f.value.status || '')) attention.value = 'open'
+  reload()
+}
+
+const emptyText = computed(() =>
+  state.value === 'open' && !loading.value && !launches.value.length
+    ? 'Открытых нет — закрытые запуски под плашкой «Закрытые»'
+    : `Запусков «${LAUNCH_KIND_LABELS[f.value.kind]}» с такими фильтрами нет`)
 
 // --- выбор и массовая отмена: отметить можно только активный запуск ---
 const selectedKeys = ref<Set<string>>(new Set())
@@ -228,11 +258,13 @@ async function load() {
     const res = await reassessmentApi.launches({
       kind: f.value.kind || undefined, status: f.value.status || undefined,
       org_unit_id: f.value.orgUnitId || undefined, created_by: f.value.createdBy || undefined,
-      q: f.value.q.trim() || undefined,
+      q: f.value.q.trim() || undefined, state: state.value,
     })
     if (seq !== loadSeq) return
-    launches.value = res
-    selectedKeys.value = new Set([...selectedKeys.value].filter((k) => res.some((l) => String(l.id) === k)))
+    launches.value = res.items
+    counts.value = res.counts
+    selectedKeys.value = new Set(
+      [...selectedKeys.value].filter((k) => res.items.some((l) => String(l.id) === k)))
   } finally {
     if (seq === loadSeq) loading.value = false
   }

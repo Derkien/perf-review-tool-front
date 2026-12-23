@@ -357,6 +357,33 @@ describe('AssessmentsView: хаб «Оценки» (v5: одна таблица,
     expect(text).not.toContain('заблокировано')
   })
 
+  // Т12 «Хаб — по порядку внимания» (lists-attention-first): при одной стадии —
+  // самая ранняя работа первой (момент по возрастанию); правее по машине — выше
+  it('порядок внимания: при одной стадии — по моменту; правее по машине — выше', async () => {
+    setAuth()
+    const stageRow = (id: number, over: Record<string, unknown>) => ({
+      id, kind: 'competency-manager', kind_title: 'Оценка компетенций подчинённого',
+      status: 'notified', due_date: null, overdue: false, blocked_reason: null,
+      assignee: { id: 5, name: 'Иванов И.И.' },
+      subject: empShort(id, `Сотрудник №${id}`), context: { matrix_kind: 'soft' },
+      created_at: '2026-11-01T10:00:00', done_at: null, launch_id: 7,
+      progress: { matrices: [] }, ...over,
+    })
+    ;(assignmentsApi.mine as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      // три задания одной стадии (сессия «в работе»): порядок — по моменту требования
+      stageRow(31, { due_date: '2026-12-25', stage: 0, moment: '2026-12-25' }),
+      stageRow(32, { stage: 0, moment: '2026-12-18' }), // без срока — по возникновению
+      stageRow(33, { due_date: '2026-12-20', stage: 0, moment: '2026-12-20' }),
+      // сессия «на утверждении» — стадия праве: выше, хотя момент позже всех
+      stageRow(34, { stage: 1, moment: '2027-01-20' }),
+    ])
+    const w = await mountHub()
+    const order = w.find('[data-testid="assignments-table"]').findAll('tbody tr')
+      .map((r) => r.text().match(/Сотрудник №\d+/)?.[0]).filter(Boolean)
+    expect(order).toEqual(['Сотрудник №34', 'Сотрудник №32', 'Сотрудник №33', 'Сотрудник №31'])
+    w.unmount()
+  })
+
   it('«Ожидают»: причина по строке, ссылка к сессии, действий нет; «Завершено» — готово', async () => {
     setAuth()
     const w = await mountHub()

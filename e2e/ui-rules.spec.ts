@@ -1,7 +1,9 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { adminAuth, createDraft, employeeId, login, userAuth, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
+import { SelfReviewsPage } from './pages/SelfReviewsPage'
 import { SECTION_ROUTES } from './routes'
 
 /**
@@ -272,10 +274,11 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
   routes.push(new URL(page.url()).hash.slice(1))
   // применённый пакет: /imports/<тип>/<id> — статус не «draft». Из нескольких — с кадровыми
   // событиями: карточки событий (HrEventsBlock) открываются только у такого пакета; первый
-  // попавшийся применённый (список — по убыванию номера) мог оказаться без них — К2 не проверял
-  const rows = await (await request.get('/api/v1/imports', { headers: auth })).json() as
-    { id: number; type: string; status: string; events: number }[]
-  const done = rows.filter((b) => b.status !== 'draft')
+  // попавшийся применённый (список — по убыванию номера) мог оказаться без них — К2 не проверял.
+  // список — рабочая обвязка (Т12): {items, counts}; без state — все пакеты, как прежде
+  const body = await (await request.get('/api/v1/imports', { headers: auth })).json() as {
+    items: { id: number; type: string; status: string; events: number }[] }
+  const done = body.items.filter((b) => b.status !== 'draft')
   const applied = done.find((b) => b.events > 0) ?? done[0]
   if (applied) routes.push(`/imports/${applied.type}/${applied.id}`)
   // черновик пакета и мастер запуска цикла — свои, за собой удаляем
@@ -296,6 +299,23 @@ Promise<{ routes: string[]; cycleDrafts: number[]; calibrationDrafts: number[]; 
 
 /** видимые таблицы содержимого: в main (окна телепортируются в body) */
 const tables = (page: Page) => page.locator('main .p-datatable:visible')
+
+/** проба внимания таблиц маршрута ([G19]): у каждой видимой таблицы main — объявление
+ *  каркаса (data-attention на .app-table) и нажата ли плашка «Открытые», если она есть */
+function attentionProbe(page: Page): Promise<{ table: string; attention: string | null;
+  open: string | null; exempt: string | null }[]> {
+  return page.evaluate(() => Array.from(document.querySelectorAll('main .p-datatable'))
+    .filter((el) => (el as HTMLElement).checkVisibility?.() ?? (el as HTMLElement).offsetParent !== null)
+    .map((el) => {
+      const frame = el.closest('.app-table')
+      return {
+        table: frame?.getAttribute('data-testid') ?? el.getAttribute('data-testid') ?? '',
+        attention: frame?.getAttribute('data-attention') ?? null,
+        open: frame?.querySelector('[data-testid$="-open"]')?.getAttribute('aria-pressed') ?? null,
+        exempt: frame?.getAttribute('data-attention-exempt') ?? null,
+      }
+    }))
+}
 
 /** подпись у кнопки или ссылки в колонке «Действия» видимых таблиц — нарушение:
  *  действие строки — значок с подсказкой. Прочерк и пометки строки (например, «это вы»)
@@ -525,6 +545,10 @@ const tour = {
   menu: [] as MenuProbe[],
   padding: [] as PaddingOffence[],
   charts: { seen: 0, routes: [] as string[], offences: [] as string[] },
+  // [G19]: объявление внимания у каждой таблицы маршрута; очередь с плашками состояния,
+  // открывшаяся не на «Открытых»
+  attention: { seen: 0, undeclared: [] as string[], notOpen: [] as string[],
+    exempt: new Map<string, Set<string>>() },
 }
 
 /** Проба маршрута для [G06] и [G14]: те же чтения крошек и меню, что в циклах гонов,
@@ -571,6 +595,186 @@ Promise<{ crumbs: CrumbsProbe; menu: MenuProbe | null }> {
   }
 }
 
+// --- [G19]: рабочие списки — сначала внимание (openspec: lists-attention-first, Т12) ---
+// Заказчик 23.12: «то, что закрыто, то, что не требует от меня внимания, оно должно быть
+// спрятано»; «дефолтное состояние на клиенте определяет тот запрос, который пошлётся».
+
+/** строки рабочего списка: тело видимой таблицы (строка «пусто» — не строка) */
+const LIST_ROWS = 'main .p-datatable:visible tbody tr:not(.p-datatable-empty-message)'
+
+/** ключи строк — плоский текст: строки одного списка различаются текстом */
+const rowKeys = (rows: Locator) => rows.evaluateAll((els) =>
+  els.map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()))
+
+/** число на плашке («Открытые · 12») или null — плашки без числа */
+async function chipNumber(chip: Locator): Promise<number | null> {
+  const m = (await chip.innerText()).match(/·\s*(\d+)\s*$/)
+  return m ? Number(m[1]) : null
+}
+
+type ListBody = { total?: number; counts?: { open: number; closed: number }; items?: unknown[] }
+
+/** контроль «закрытые строки» — выбором: у списка нет плашек закрытых */
+type PickControl = { testid: string; openLabel: string; closedLabel: string }
+
+/** Рабочий список правила — строка таблицы гона: адрес, пользователь, нажатый при
+ *  открытии контроль открытого состояния и контроль, показывающий закрытые строки
+ *  (у списков из одной плашки — та же плашка: снятие). api — хвост пути GET списка:
+ *  число плашки сверяется с ответом, строки на экране — со страницей ответа. */
+type WorkList = {
+  name: string
+  route: string | ((world: G19World) => string)
+  user?: (typeof USERS)[keyof typeof USERS]
+  open?: string
+  closed?: string
+  pick?: PickControl
+  api?: string
+  rows?: string
+  /** закрытые строки раздел не отдаёт (проверка с закрытой строкой — в спеке потока:
+   *  гон сверяет, что она на месте, по строкам-маркерам) */
+  elsewhere?: [file: string, markers: string[]]
+  /** должно быть в каждой строке — иначе в списке закрытая */
+  everyRowHas?: string
+}
+
+type G19World = { selfReviewsCycleId: number; queueSessionId: number; cycleIds: number[] }
+
+/** мир гона: цикл, где анкеты приняты и разосланы (закрытые строки реестра), идущая
+ *  сессия калибровки сида (очередь пунктов); закрытых строк нет в мире сида у трёх
+ *  списков — заводит гон: запуск цикла → отменён (запуск завершён), сессия калибровки →
+ *  отменена, одно уведомление администратора прочитано (обратного хода нет —
+ *  shortcut: след гона в эфемерном стеке). Циклы убираются за собой */
+async function g19World(request: APIRequestContext): Promise<G19World> {
+  const auth = await adminAuth(request)
+  const cycles = await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json() as
+    { id: number; stage: string }[]
+  const closed = cycles.find((c) => c.stage === 'closed')!
+  expect(closed, 'цикл стадии closed в мире сида').toBeTruthy()
+  const calibration = cycles.find((c) => c.stage === 'calibration')!
+  expect(calibration, 'цикл стадии calibration в мире сида').toBeTruthy()
+  const sessions = await (await request.get('/api/v1/calibration/sessions',
+    { headers: auth, params: { page_size: 200 } })).json() as
+    { items: { kind: string; id: number; cycle_id: number; status: string }[] }
+  const queueSession = sessions.items.find((s) => s.kind === 'session'
+    && s.cycle_id === calibration.id && s.status === 'in_progress')!
+  expect(queueSession, 'идущая сессия калибровки в цикле сида').toBeTruthy()
+  const cancelled = await launchCycleLaunch(request, auth)
+  await cancelCycles(request, [cancelled.cycleId])
+  const launch = await launchCycleLaunch(request, auth)
+  const session = await createCalibrationSession(request, auth, launch.cycleId)
+  const cancelledSession = await request.post(`/api/v1/calibration/sessions/${session}/cancel`,
+    { headers: auth, data: { reason: 'Сессия не нужна', comment: 'e2e [G19]: закрытая строка калибровок' } })
+  expect(cancelledSession.status(), `отмена своей сессии #${session}: ${await cancelledSession.text()}`)
+    .toBeLessThan(300)
+  const inbox = await (await request.get('/api/v1/notifications/mine', { headers: auth })).json() as
+    { items: { id: number }[] }
+  if (inbox.items[0]) {
+    const read = await request.post(`/api/v1/notifications/${inbox.items[0].id}/read`, { headers: auth })
+    expect(read.status(), 'прочтение уведомления').toBeLessThan(300)
+  }
+  return { selfReviewsCycleId: closed.id, queueSessionId: queueSession.id, cycleIds: [launch.cycleId] }
+}
+
+const WORK_LISTS: WorkList[] = [
+  { name: 'Реестр заданий', route: '/admin/assignments', open: 'assignments-open',
+    closed: 'assignments-closed', api: '/admin/assignments' },
+  { name: 'Хаб «Оценки»', route: '/assessments', user: USERS.employee, open: 'hub-state-action',
+    closed: 'hub-state-done' },
+  { name: 'Запуски', route: '/admin/reassessment', open: 'launches-table-open',
+    closed: 'launches-table-closed', api: '/admin/competency-reassessment/launches' },
+  { name: 'Запуски циклов', route: '/admin/cycle-launch', open: 'cycle-launch-table-open',
+    closed: 'cycle-launch-table-closed', api: '/admin/cycle-launch/drafts' },
+  { name: 'Ассесмент-сессии', route: '/admin/assessment-sessions', open: 'assessment-sessions-open',
+    closed: 'assessment-sessions-closed', api: '/admin/competency-sessions' },
+  { name: 'Калибровки', route: '/calibration', open: 'calibration-open', closed: 'calibration-closed',
+    api: '/calibration/sessions' },
+  // очередь — пункт за пунктом до финала (calibration-flow): зафиксированный скрыт
+  // по умолчанию, снятие плашки показывает его
+  { name: 'Очередь калибровки', route: (w) => `/calibration/${w.queueSessionId}`,
+    open: 'calibration-queue-chip-unfixed', rows: 'ul[data-testid="calibration-queue"] > li',
+    elsewhere: ['calibration-flow.spec.ts', ['sessionPage.showFixed()',
+      'await expect(sessionPage.queueRow(chosenName)).toHaveCount(1)']] },
+  { name: 'Анкеты цикла', route: (w) => `/self-reviews?cycle_id=${w.selfReviewsCycleId}`,
+    open: 'self-reviews-open', closed: 'self-reviews-closed', api: '/reviews/self-reviews' },
+  // под руководителем в мире сида все анкеты его подчинённых в работе — закрытые
+  // (завершённые сессии) видит администратор
+  { name: 'Анкеты ассесментов', route: '/questionnaires',
+    pick: { testid: 'anketa-state', openLabel: 'Требует действий', closedLabel: 'Все состояния' } },
+  { name: 'Номинации', route: '/nominations', open: 'nomination-fchip-submitted',
+    closed: 'nomination-fchip-approved' },
+  { name: 'Пакеты импорта', route: '/imports', open: 'imports-table-open', closed: 'imports-table-closed',
+    api: '/imports' },
+  // одна плашка: снятие показывает и прочитанные
+  { name: 'Уведомления', route: '/notifications', open: 'unread-unread', closed: 'unread-unread',
+    api: '/notifications/mine' },
+  // раздел отдаёт только ждущие решения: закрытых строк в таблице не бывает — действие
+  // есть у каждой строки; применённое уходит из очереди (external-hr-events)
+  { name: 'Решения по событиям', route: '/admin/hr-decisions', everyRowHas: '[data-testid^="hr-decision-apply-"]',
+    elsewhere: ['external-hr-events.spec.ts', ['incoming.applyDecision(decision.id)', 'incoming.expectPending(0)']] },
+]
+
+/** один список: при открытии нажат контроль открытого состояния и его число — число
+ *  строк; закрытая строка спрятана и показывается своим контролем. Возвращает нарушения. */
+async function checkWorkList(page: Page, list: WorkList, world: G19World): Promise<string[]> {
+  const route = typeof list.route === 'string' ? list.route : list.route(world)
+  const at = (what: string) => `${list.name} (${route}): ${what}`
+  const out: string[] = []
+  const listResponse = () => page.waitForResponse((r) => r.request().method() === 'GET'
+    && new URL(r.url()).pathname.endsWith(list.api!), { timeout: 15_000 })
+  const first = list.api ? listResponse() : null
+  await open(page, route)
+  const rows = page.locator(list.rows ?? LIST_ROWS)
+  const before = await rowKeys(rows)
+
+  if (list.pick) {
+    const label = (await page.getByTestId(list.pick.testid).innerText()).replace(/\s+/g, ' ').trim()
+    if (!label.startsWith(list.pick.openLabel)) out.push(at(`открыт на «${label}», а не на «${list.pick.openLabel}»`))
+  } else if (list.open) {
+    const chip = page.getByTestId(list.open)
+    if (await chip.count() === 0) out.push(at(`нет контроля открытого состояния «${list.open}»`))
+    else {
+      if (await chip.getAttribute('aria-pressed') !== 'true')
+        out.push(at(`контроль «${list.open}» не нажат — закрытые строки не спрятаны`))
+      const n = await chipNumber(chip)
+      if (n !== null && !first && n !== before.length)
+        out.push(at(`число на плашке ${n} ≠ строк на экране ${before.length}`))
+    }
+  }
+  if (first) {
+    const body = await (await first).json() as ListBody
+    if ((body.items ?? []).length !== before.length)
+      out.push(at(`строк на экране ${before.length} ≠ строк в ответе ${(body.items ?? []).length}`))
+    const n = list.open ? await chipNumber(page.getByTestId(list.open)) : null
+    if (n !== null && body.total !== undefined && n !== body.total)
+      out.push(at(`число на плашке ${n} ≠ числу строк ответа ${body.total}`))
+  }
+  if (list.everyRowHas) {
+    const withAction = await rows.filter({ has: page.locator(list.everyRowHas) }).count()
+    if (withAction !== before.length)
+      out.push(at(`строк без действия (закрытых) в очереди: ${before.length - withAction}`))
+  }
+  if (list.elsewhere) {
+    const source = readFileSync(fileURLToPath(new URL(list.elsewhere[0], import.meta.url)), 'utf8')
+    out.push(...list.elsewhere[1].filter((m) => !source.includes(m))
+      .map((m) => at(`нет проверки с закрытой строкой — в ${list.elsewhere![0]} нет «${m}»`)))
+    return out
+  }
+
+  // закрытая строка: спрятана при открытии, показывается своим контролем
+  const again = list.api ? listResponse() : null
+  if (list.pick) {
+    await page.getByTestId(list.pick.testid).click()
+    await page.getByRole('option', { name: list.pick.closedLabel, exact: true }).click()
+  } else {
+    await page.getByTestId(list.closed!).click()
+  }
+  if (again) await again
+  else await page.waitForTimeout(600)
+  const after = await rowKeys(rows)
+  if (!after.some((k) => !before.includes(k))) out.push(at('не проверен: в мире нет закрытой строки'))
+  return out
+}
+
 test.describe('гон правил интерфейса (ui-rules-guard)', () => {
   // сцена-обход кормит по-маршрутные гоны — один воркер и строгий порядок: serial
   test.describe.configure({ mode: 'serial' })
@@ -606,6 +810,17 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         for (const miss of await missingExport(page)) tour.export.missing.push({ route, ...miss })
         // [G09]: отступы текста в рамках/подложке
         tour.padding.push(...await paddingOffences(page, route))
+        // [G19]: объявление внимания у каждой таблицы (атрибуты — на каркасе AppTable);
+        // рабочий список с плашками состояния должен открываться на «Открытых»
+        for (const found of await attentionProbe(page)) {
+          tour.attention.seen += 1
+          if (found.attention === null || found.attention === 'none')
+            tour.attention.undeclared.push(`${route}: ${found.table || 'таблица без testid'}`)
+          if (found.attention === 'queue' && found.open !== null && found.open !== 'true')
+            tour.attention.notOpen.push(`${route}: ${found.table} — «Открытые» не нажата`)
+          if (found.attention === 'exempt' && found.exempt)
+            tour.attention.exempt.set(found.exempt, (tour.attention.exempt.get(found.exempt) ?? new Set()).add(route))
+        }
         // [G18]: графики в границах блока; радары (ECharts, canvas) и схема переходов
         // (шаблон по данным) рисуются после данных — под нагрузкой не успевали к чтению, и
         // маршрут считался без графика (22.12, четыре стека): дождаться самого графика.
@@ -689,6 +904,10 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     // маршруты с вкладками: открытая вкладка — одна таблица, остальные не собраны (lazy)
     await login(page, USERS.admin)
     await open(page, '/imports')
+    // пакеты сида — применённые, закрытые строки списка (Т12): «Все» показывает их
+    const listed = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/v1/imports'))
+    await page.getByTestId('imports-table-all').click()
+    await listed
     // список пакетов всегда непустой (пакеты собирает демо-сид); вкладки журналов —
     // у применённого пакета, на ступени «Результат»
     const link = page.locator('[data-testid="imports-table"] tbody tr')
@@ -1070,19 +1289,28 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
         for (const win of submittedWindows) await measureWindow(page, win, w, h)
       }
       const srAccepted = await selfReviewAt(request, auth, 'accepted')
+      // принятая анкета — закрытая строка реестра (Т12): «Все» показывает её
+      // (первый клик включает, дальше — уже нажата)
+      const showEveryState = async (p: Page) => { await new SelfReviewsPage(p).showAllStates() }
       const acceptedWindows: WinSpec[] = [
         {
           name: 'окно отмены принятия анкеты',
           route: `/self-reviews?cycle_id=${srAccepted.cycleId}`,
-          open: (p) => p.getByRole('button', { name: 'Отменить принятие', exact: true })
-            .first().click({ timeout: 8000 }),
+          open: async (p) => {
+            await showEveryState(p)
+            await p.getByRole('button', { name: 'Отменить принятие', exact: true })
+              .first().click({ timeout: 8000 })
+          },
           dialog: (p) => p.getByTestId('self-rev-reason-dialog'),
         },
         {
           name: 'окно исправления текста анкеты',
           route: `/self-reviews?cycle_id=${srAccepted.cycleId}`,
-          open: (p) => p.getByRole('button', { name: 'Исправить текст', exact: true })
-            .first().click({ timeout: 8000 }),
+          open: async (p) => {
+            await showEveryState(p)
+            await p.getByRole('button', { name: 'Исправить текст', exact: true })
+              .first().click({ timeout: 8000 })
+          },
           dialog: (p) => p.locator('[data-testid="self-rev-correct-dialog"][role="dialog"]'),
         },
       ]
@@ -1426,5 +1654,49 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     expect(tour.charts.routes.length, `графики больше чем на одном маршруте: ${tour.charts.routes.join(', ')}`)
       .toBeGreaterThanOrEqual(2)
     expect(tour.charts.offences, 'К16: график в границах своего блока').toEqual([])
+  })
+
+  /** Т12 (заказчик 23.12: «то, что закрыто, то, что не требует от меня внимания, оно должно
+   *  быть спрятано»; «Примени это правило касательно всего, поставив выставку гварды»):
+   *  тур — у каждой таблицы маршрута объявлено внимание (очередь, реестр с признаками
+   *  или причина «вне правила»), очередь с плашками состояния открыта на «Открытых»;
+   *  затем — каждый рабочий список правила: при открытии нажат контроль открытого
+   *  состояния, закрытая строка спрятана и показывается своим контролем. Список без
+   *  закрытой строки в мире — «не проверен», падение; две очереди (фиксация пункта
+   *  калибровки, применение решения) закрытую строку проверяют спеками своих потоков. */
+  test('[G19] рабочие списки открываются на открытом (Т12): закрытое спрятано, у каждой таблицы объявлено внимание', async ({ page, request }) => {
+    test.setTimeout(300_000)
+    test.info().annotations.push({ type: 'таблиц на маршрутах тура', description: String(tour.attention.seen) })
+    // отчёт заказчику «какие таблицы вне правила и почему» — причины по категориям
+    const byCategory = new Map<string, string[]>()
+    for (const reason of tour.attention.exempt.keys()) {
+      const category = reason.split(':')[0]!.trim()
+      byCategory.set(category, [...(byCategory.get(category) ?? []), reason])
+    }
+    test.info().annotations.push({ type: 'вне правила (Т12)',
+      description: [...byCategory].map(([category, reasons]) =>
+        `${category} — ${reasons.length} таблиц(ы): ${reasons.join('; ')}`).join(' | ') || 'ни одной' })
+    expect(tour.attention.seen, 'тур видел таблицы').toBeGreaterThan(20)
+    expect(tour.attention.undeclared, 'Т12: у каждой таблицы объявлено внимание (queue | flags) или причина «вне правила»').toEqual([])
+    expect(tour.attention.notOpen, 'Т12: рабочий список с плашками состояния открыт на «Открытых»').toEqual([])
+    await login(page, USERS.admin)
+    const world = await g19World(request)
+    const offences: string[] = []
+    try {
+      let signed = USERS.admin
+      for (const list of WORK_LISTS) {
+        // смена пользователя — с перезагрузкой документа (как в [G15])
+        const who = list.user ?? USERS.admin
+        if (who !== signed) {
+          await page.goto('about:blank')
+          await login(page, who)
+          signed = who
+        }
+        offences.push(...await checkWorkList(page, list, world))
+      }
+    } finally {
+      await cancelCycles(request, world.cycleIds)
+    }
+    expect(offences, 'Т12: рабочие списки — сначала внимание').toEqual([])
   })
 })
