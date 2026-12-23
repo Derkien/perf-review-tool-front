@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { adminAuth, createDraft, employeeId, login, userAuth, USERS } from './helpers'
+import { adminAuth, allAssignments, createDraft, employeeId, login, resetFreshSessions, userAuth, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
 import { SelfReviewsPage } from './pages/SelfReviewsPage'
 import { SECTION_ROUTES } from './routes'
@@ -637,13 +637,38 @@ type WorkList = {
   everyRowHas?: string
 }
 
-type G19World = { selfReviewsCycleId: number; queueSessionId: number; cycleIds: number[] }
+type G19World = { selfReviewsCycleId: number; queueSessionId: number; cycleIds: number[];
+  cleanupEmployees: number[] }
+
+/** сессия «На утверждении» — закрытая строка «Анкет ассесментов» (список отдаёт только
+ *  активные анкеты: в работе и на утверждении). В мире сида таких нет: свой запуск
+ *  сотруднику без открытой сессии, стороны закрыты принудительно (рецепт session-review) */
+async function approvalSession(request: APIRequestContext, auth: { Authorization: string },
+                               employee: number): Promise<void> {
+  const launched = await request.post('/api/v1/competencies/assessment-sessions', {
+    headers: auth, data: { employee_id: employee, goal: 'regular' } })
+  expect(launched.status(), `запуск сессии «на утверждении»: ${await launched.text()}`).toBe(201)
+  const sessionId = ((await launched.json()) as { id: number }).id
+  const kinds = new Map<string, Set<number>>()
+  for (const a of (await allAssignments(request, auth)).filter((x) => x.session_id === sessionId)) {
+    const kind = a.kind === 'competency-self' ? 'self' : 'manager'
+    for (const m of a.progress?.matrices ?? [])
+      kinds.set(kind, (kinds.get(kind) ?? new Set()).add(m.matrix_id))
+  }
+  for (const [kind, matrixIds] of kinds) for (const matrix_id of matrixIds) {
+    const closed = await request.post('/api/v1/admin/competency-reassessment/force-close', {
+      headers: auth, data: { employee_id: employee, matrix_id, assessor_kind: kind,
+        reason: 'Истёк срок разметки' } })
+    expect(closed.status(), `force-close ${kind} ${matrix_id}: ${await closed.text()}`).toBe(200)
+  }
+}
 
 /** мир гона: цикл, где анкеты приняты и разосланы (закрытые строки реестра), идущая
- *  сессия калибровки сида (очередь пунктов); закрытых строк нет в мире сида у трёх
+ *  сессия калибровки сида (очередь пунктов); закрытых строк нет в мире сида у четырёх
  *  списков — заводит гон: запуск цикла → отменён (запуск завершён), сессия калибровки →
- *  отменена, одно уведомление администратора прочитано (обратного хода нет —
- *  shortcut: след гона в эфемерном стеке). Циклы убираются за собой */
+ *  отменена, сессия «на утверждении», одно уведомление администратора прочитано
+ *  (обратного хода нет — shortcut: след гона в эфемерном стеке). Остальное убирается
+ *  за собой: циклы отменяются, своя сессия сотрудника удаляется с заданиями */
 async function g19World(request: APIRequestContext): Promise<G19World> {
   const auth = await adminAuth(request)
   const cycles = await (await request.get('/api/v1/reviews/cycles', { headers: auth })).json() as
@@ -658,6 +683,9 @@ async function g19World(request: APIRequestContext): Promise<G19World> {
   const queueSession = sessions.items.find((s) => s.kind === 'session'
     && s.cycle_id === calibration.id && s.status === 'in_progress')!
   expect(queueSession, 'идущая сессия калибровки в цикле сида').toBeTruthy()
+  // сотрудник без сессий в мире сида — своя сессия «на утверждении» ничего не вытесняет
+  const employee = await employeeId(request, USERS.lineManager.email)
+  await approvalSession(request, auth, employee)
   const cancelled = await launchCycleLaunch(request, auth)
   await cancelCycles(request, [cancelled.cycleId])
   const launch = await launchCycleLaunch(request, auth)
@@ -672,7 +700,8 @@ async function g19World(request: APIRequestContext): Promise<G19World> {
     const read = await request.post(`/api/v1/notifications/${inbox.items[0].id}/read`, { headers: auth })
     expect(read.status(), 'прочтение уведомления').toBeLessThan(300)
   }
-  return { selfReviewsCycleId: closed.id, queueSessionId: queueSession.id, cycleIds: [launch.cycleId] }
+  return { selfReviewsCycleId: closed.id, queueSessionId: queueSession.id, cycleIds: [launch.cycleId],
+    cleanupEmployees: [employee] }
 }
 
 const WORK_LISTS: WorkList[] = [
@@ -696,10 +725,10 @@ const WORK_LISTS: WorkList[] = [
       'await expect(sessionPage.queueRow(chosenName)).toHaveCount(1)']] },
   { name: 'Анкеты цикла', route: (w) => `/self-reviews?cycle_id=${w.selfReviewsCycleId}`,
     open: 'self-reviews-open', closed: 'self-reviews-closed', api: '/reviews/self-reviews' },
-  // под руководителем в мире сида все анкеты его подчинённых в работе — закрытые
-  // (завершённые сессии) видит администратор
+  // список отдаёт только активные анкеты: кроме «в работе» есть лишь «На утверждении» —
+  // её и показывает выбор (в мире сида такая сессия заведена гоном)
   { name: 'Анкеты ассесментов', route: '/questionnaires',
-    pick: { testid: 'anketa-state', openLabel: 'Требует действий', closedLabel: 'Все состояния' } },
+    pick: { testid: 'anketa-state', openLabel: 'Требует действий', closedLabel: 'На утверждении' } },
   { name: 'Номинации', route: '/nominations', open: 'nomination-fchip-submitted',
     closed: 'nomination-fchip-approved' },
   { name: 'Пакеты импорта', route: '/imports', open: 'imports-table-open', closed: 'imports-table-closed',
@@ -768,10 +797,14 @@ async function checkWorkList(page: Page, list: WorkList, world: G19World): Promi
   } else {
     await page.getByTestId(list.closed!).click()
   }
-  if (again) await again
-  else await page.waitForTimeout(600)
+  if (again) {
+    await again
+    // ответ получен — таблица перерисовывается следующим тиком; дать ему время
+    await page.waitForTimeout(300)
+  } else await page.waitForTimeout(600)
   const after = await rowKeys(rows)
-  if (!after.some((k) => !before.includes(k))) out.push(at('не проверен: в мире нет закрытой строки'))
+  if (!after.some((k) => !before.includes(k)))
+    out.push(at(`не проверен: в мире нет закрытой строки (строк было ${before.length}, стало ${after.length})`))
   return out
 }
 
@@ -1664,8 +1697,7 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
    *  состояния, закрытая строка спрятана и показывается своим контролем. Список без
    *  закрытой строки в мире — «не проверен», падение; две очереди (фиксация пункта
    *  калибровки, применение решения) закрытую строку проверяют спеками своих потоков. */
-  test('[G19] рабочие списки открываются на открытом (Т12): закрытое спрятано, у каждой таблицы объявлено внимание', async ({ page, request }) => {
-    test.setTimeout(300_000)
+  test('[G19] у каждой таблицы объявлено внимание, рабочий список с плашками состояния открыт на «Открытых» (тур)', async () => {
     test.info().annotations.push({ type: 'таблиц на маршрутах тура', description: String(tour.attention.seen) })
     // отчёт заказчику «какие таблицы вне правила и почему» — причины по категориям
     const byCategory = new Map<string, string[]>()
@@ -1679,6 +1711,11 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     expect(tour.attention.seen, 'тур видел таблицы').toBeGreaterThan(20)
     expect(tour.attention.undeclared, 'Т12: у каждой таблицы объявлено внимание (queue | flags) или причина «вне правила»').toEqual([])
     expect(tour.attention.notOpen, 'Т12: рабочий список с плашками состояния открыт на «Открытых»').toEqual([])
+  })
+
+  /** по каждому списку правила — отдельно от тура: гоняется и один, без обхода маршрутов */
+  test('[G19] по каждому рабочему списку: закрытая строка спрятана при открытии и показывается своим контролом', async ({ page, request }) => {
+    test.setTimeout(300_000)
     await login(page, USERS.admin)
     const world = await g19World(request)
     const offences: string[] = []
@@ -1696,6 +1733,8 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
       }
     } finally {
       await cancelCycles(request, world.cycleIds)
+      const auth = await adminAuth(request)
+      for (const employee of world.cleanupEmployees) await resetFreshSessions(request, auth, employee)
     }
     expect(offences, 'Т12: рабочие списки — сначала внимание').toEqual([])
   })
