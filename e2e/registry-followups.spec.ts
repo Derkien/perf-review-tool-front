@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Request } from '@playwright/test'
-import { activeSoftMatrix, adminAuth, employeeId, importSchemaDraft, login, setSoftRegistry, syncRole,
-         userAuth, USERS, type Auth } from './helpers'
+import { activeSoftMatrix, adminAuth, employeeId, importSchemaDraft, login, registryIds, restoreSoftRegistry,
+         setSoftRegistry, syncRole, userAuth, USERS, type Auth } from './helpers'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { SchemasPage } from './pages/SchemasPage'
 
@@ -42,11 +42,12 @@ test('реестр: фильтры сужают кандидатов на мес
   const loginov = await employeeId(request, 'loginov_p_a@itgri.ru')
   const vankov = await employeeId(request, VANKOV_SEED.email)
   // мир: в реестре двое; вне реестра — ещё двое способных по soft с разной атрибутикой
-  // (Ванков — CTO команды Management, Дзюба — Android-разработчик команды Android)
-  await syncRole(request, { email: VANKOV_SEED.email, role: 'line-manager' })
-  await syncRole(request, { email: DZIUBA_SEED.email, role: 'line-manager' })
-  await setSoftRegistry(request, auth, matrixId, [kovalev, loginov])
+  // (Ванков — CTO команды Management, Дзюба — Android-разработчик команды Android).
+  // Подготовка мира — внутри try: спека, меняющая реестр, возвращает мир сида (DEVELOPMENT.md)
   try {
+    await syncRole(request, { email: VANKOV_SEED.email, role: 'line-manager' })
+    await syncRole(request, { email: DZIUBA_SEED.email, role: 'line-manager' })
+    await setSoftRegistry(request, auth, matrixId, [kovalev, loginov])
     const { list } = await candidates(request, auth, matrixId)
     const names = (c: Candidate[]) => c.map((x) => x.full_name).sort()
     const withTeam = (team: string) => list.filter((c) => c.team === team)
@@ -112,10 +113,15 @@ test('реестр: фильтры сужают кандидатов на мес
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/03-replaced.png` })
     expect((await candidates(request, auth, matrixId)).registry).toEqual([loginov, vankov])
   } finally {
-    await setSoftRegistry(request, auth, matrixId, [kovalev, loginov])
+    // мир сида — состав и порядок: первым — действующий сида
+    await restoreSoftRegistry(request, auth, matrixId, [kovalev, loginov])
     await syncRole(request, VANKOV_SEED)
     await syncRole(request, DZIUBA_SEED)
   }
+  // мир сида: реестр — в порядке сида, первым действующий. Возврат одним составом порядка
+  // не возвращал («Заменить список» меняет только состав) — поздние спеки получали
+  // действующим Логинова (22.12)
+  expect(await registryIds(request, auth, matrixId)).toEqual([kovalev, loginov])
 })
 
 /** Новая версия hard-пары «backend» до статуса «готова»: импорт файла с заменой

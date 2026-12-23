@@ -341,24 +341,53 @@ export async function activeCycle(r: APIRequestContext, auth: Auth): Promise<num
   return cycle.id
 }
 
-/** Реестр soft-версии — точно заданный состав и порядок (приоритет).
+/** Реестр типа версии — id в порядке приоритета (первый — действующий). */
+export async function registryIds(r: APIRequestContext, auth: Auth, matrixId: number,
+                                  type = 'soft'): Promise<number[]> {
+  const reg = (await (await r.get(`/api/v1/competencies/schemas/${matrixId}/readiness`,
+    { headers: auth })).json()) as { assessors?: Record<string, { employee_id: number }[]> }
+  return (reg.assessors?.[type] ?? []).map((a) => a.employee_id)
+}
+
+async function addSoftAssessors(r: APIRequestContext, auth: Auth, matrixId: number, ids: number[]) {
+  const add = await r.post(`/api/v1/competencies/schemas/${matrixId}/assessors`,
+    { headers: auth, data: { type_code: 'soft', employee_ids: ids } })
+  expect(add.status(), `реестр soft ← ${ids}: ${await add.text()}`).toBeLessThan(300)
+}
+
+async function removeSoftAssessor(r: APIRequestContext, auth: Auth, matrixId: number, id: number) {
+  const del = await r.delete(`/api/v1/competencies/schemas/${matrixId}/assessors/soft/${id}`, { headers: auth })
+  expect(del.status(), `убрать ${id} из реестра soft: ${await del.text()}`).toBeLessThan(300)
+}
+
+/** Реестр soft-версии — точно заданный состав (порядок — как сложился, см. restoreSoftRegistry).
  *  Сначала назначаем недостающих, потом убираем лишних: гейт бэка «последнего
  *  способного не убрать, пока сессии ждут оценку» не должен ловить промежуточное
  *  пустое состояние. */
 export async function setSoftRegistry(r: APIRequestContext, auth: Auth,
                                       matrixId: number, ids: number[]) {
-  const path = `/api/v1/competencies/schemas/${matrixId}/assessors`
-  const reg = (await (await r.get(`/api/v1/competencies/schemas/${matrixId}/readiness`,
-    { headers: auth })).json()) as { assessors?: Record<string, { employee_id: number }[]> }
-  const current = (reg.assessors?.soft ?? []).map((a) => a.employee_id)
+  const current = await registryIds(r, auth, matrixId)
   const missing = ids.filter((id) => !current.includes(id))
-  if (missing.length) {
-    const add = await r.post(path, { headers: auth, data: { type_code: 'soft', employee_ids: missing } })
-    expect(add.status(), `реестр soft ← ${missing}: ${await add.text()}`).toBeLessThan(300)
-  }
+  if (missing.length) await addSoftAssessors(r, auth, matrixId, missing)
   for (const id of current.filter((id) => !ids.includes(id))) {
-    const del = await r.delete(`${path}/soft/${id}`, { headers: auth })
-    expect(del.status(), `убрать ${id} из реестра soft: ${await del.text()}`).toBeLessThan(300)
+    await removeSoftAssessor(r, auth, matrixId, id)
+  }
+}
+
+/** Реестр soft-версии — как в сиде: состав и порядок (первый — действующий). Порядок —
+ *  порядок назначения (id строк): перестановки в API нет, «Заменить список» применяет только
+ *  разницу состава. Кто стоит раньше своего места, убирается и назначается заново в конец —
+ *  реестр не пустеет: первый по сиду остаётся на месте. Возврат одним составом порядка
+ *  не возвращал — поздние спеки получали действующим запасного (22.12). */
+export async function restoreSoftRegistry(r: APIRequestContext, auth: Auth,
+                                          matrixId: number, seed: number[]) {
+  await setSoftRegistry(r, auth, matrixId, seed)
+  for (let i = 0; i < seed.length; i++) {
+    const current = await registryIds(r, auth, matrixId)
+    for (const id of current.slice(i, current.indexOf(seed[i]!))) {
+      await removeSoftAssessor(r, auth, matrixId, id)
+      await addSoftAssessors(r, auth, matrixId, [id])
+    }
   }
 }
 
