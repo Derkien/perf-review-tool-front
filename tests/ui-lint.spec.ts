@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appTablesIn, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
+import { appTablesIn, bareLinkLines, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
   interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX } from './helpers/ui-lint-rules'
 
 // Статические гварды правил интерфейса: // правил интерфейса: идентификаторы L1, L2, L4…L8 — из реестра
@@ -42,9 +42,22 @@ describe('линт правил интерфейса', () => {
     // ссылка без роли входа — обычная, гайд считать диплинками не может
     const guide = '→ [шаг](http://localhost:8080/#/login?as=a@itgri.ru&role=admin&redirect=%2Fadmin) и [вид](http://localhost:8080/#/staff)'
     expect(deepLinksIn(guide)).toEqual(['http://localhost:8080/#/login?as=a@itgri.ru&role=admin&redirect=%2Fadmin'])
-    // автоссылка <…> (как в таблицах гида) — закрывающая скобка не часть адреса
+    // автоссылка <…> — закрывающая скобка не часть адреса
     expect(deepLinksIn('| 1 | шаг | <http://localhost:8080/#/login?as=a@itgri.ru&role=admin&redirect=%2Fadmin> |'))
       .toEqual(['http://localhost:8080/#/login?as=a@itgri.ru&role=admin&redirect=%2Fadmin'])
+  })
+
+  it('[L8] ссылка в таблице гида — короткая [ссылка](адрес), адрес под капотом (П10)', () => {
+    // заказчик 23.12: «делай ссылки в ответе твоем короткие… пиши просто "ссылка" и там пусть
+    // будет под капотом уже ссылка» — длинный адрес в таблице уводил колонку «ожидание» за экран
+    const url = 'http://localhost:8080/#/login?as=a@itgri.ru&role=admin&redirect=%2Fadmin'
+    const row = (cell: string) => `| 7 | шаг | ${cell} | ожидаю |`
+    expect(bareLinkLines(row(`<${url}>`))).toEqual([1])
+    expect(bareLinkLines(row(url))).toEqual([1])
+    // колонка «Ожидаю» с голым адресом — тоже распирает таблицу
+    expect(bareLinkLines(row(`(шаг 1) | открылся ${url}`))).toEqual([1])
+    // правильная форма; вне таблиц форма свободная
+    expect(bareLinkLines([row(`[ссылка](${url})`), `вступление: ${url}`, `| — | шаг без ссылки | (шаг 7) |`].join('\n'))).toEqual([])
   })
 
   it('[L7] термин импорта: «направление» ловится в видимом тексте, не в комментариях', () => {

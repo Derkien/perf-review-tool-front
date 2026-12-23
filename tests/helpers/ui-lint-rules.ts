@@ -172,7 +172,7 @@ export const LINT_RULES: LintRule[] = [
   },
   {
     id: 'L8',
-    title: 'приёмка — диплинками с ролью: хендофф ведёт на гайд, в гайде ссылки «зайди под ⟨роль⟩ → раздел», разделы существуют',
+    title: 'приёмка — диплинками с ролью: хендофф ведёт на гайд, в гайде ссылки «зайди под ⟨роль⟩ → раздел», разделы существуют, в таблицах ссылки короткие',
     run: async () => {
       const handoff = read(HANDOFF)
       const guide = acceptanceGuide(handoff)
@@ -181,9 +181,14 @@ export const LINT_RULES: LintRule[] = [
       }
       const name = relative(DOCS_ROOT, guide)
       if (!existsSync(guide)) return [{ file: HANDOFF, detail: `SESSION-HANDOFF.md: гайд ${name} не существует` }]
-      const deep = deepLinksIn(read(guide))
+      const text = read(guide)
+      const deep = deepLinksIn(text)
       if (deep.length < 3) {
         return [{ file: guide, detail: `${name}: диплинков с ролью — ${deep.length}, нужно не меньше 3: гайд пишется ссылками «зайди под ⟨роль⟩ → раздел» (формат — docs/ACCEPTANCE-DEEP-LINKS.md)` }]
+      }
+      const bare = bareLinkLines(text)
+      if (bare.length) {
+        return [{ file: guide, detail: `${name}: строка(и) ${bare.join(', ')} — ссылка в таблице только [ссылка](адрес): голый адрес и автоссылка <…> распирают колонку «Ссылка», «Ожидаю» уезжает за экран (П10)` }]
       }
       const { default: router } = await import('../../src/router')
       return deep.flatMap((link) => {
@@ -457,9 +462,17 @@ export function acceptanceGuide(handoffText: string): string | null {
 }
 
 /** диплинки приёмки из текста гайда: ссылки на стенд с параметром as= (вход под ролью);
- *  форму не навязывает — голая ссылка, [текст](ссылка) и автоссылка <ссылка> читаются одинаково */
+ *  голая ссылка, [текст](ссылка) и автоссылка <ссылка> читаются одинаково — в таблицах гайда
+ *  допустима только вторая (bareLinkLines) */
 export function deepLinksIn(text: string): string[] {
   return [...text.matchAll(/https?:\/\/[^)\s<>]+\/#\/[^)\s<>]+/g)].map((m) => m[0]).filter((l) => /[?&]as=/.test(l))
+}
+
+/** номера строк таблиц гайда со ссылкой на стенд не в форме [текст](адрес) — голой или автоссылкой
+ *  <адрес> (П10): длинный адрес распирает колонку «Ссылка», и «Ожидаю» уезжает за экран */
+export function bareLinkLines(text: string): number[] {
+  return text.split('\n').flatMap((line, i) =>
+    !line.startsWith('|') ? [] : /https?:\/\//.test(line.replace(/\[[^\]]*\]\(https?:\/\/[^)\s]+\)/g, '')) ? [i + 1] : [])
 }
 
 /** разбор диплинка `http://…/#/<путь>?as=<email>&role=<роль>[&redirect=<раздел>]`:
