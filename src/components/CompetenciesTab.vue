@@ -441,7 +441,8 @@
       <Button label="Сравнение пар (xlsx)" icon="pi pi-download" size="small" outlined
               data-testid="compare-xlsx-btn" @click="downloadCompare" />
     </div>
-    <AppTable :value="sessions" size="small" class="history-table"
+    <AppTable attention-exempt="журнал: история сессий по компетенциям — записи читают, по ним не работают"
+              :value="sessions" size="small" class="history-table"
               table-testid="sessions-history" :row-class="sessionRowClass">
       <!-- «показать скрытые» — режим администратора с правом удаления сессий (change
            competency-wave-followups): скрытые возвращаются в историю с действием

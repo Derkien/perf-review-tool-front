@@ -31,7 +31,8 @@
       </p>
     </div>
 
-    <AppTable :value="filtered" size="small" striped-rows scrollable :loading="loading"
+    <AppTable attention-exempt="журнал: история событий одной сессии — записи читают, по ним не работают"
+              :value="filtered" size="small" striped-rows scrollable :loading="loading"
               data-testid="session-history-table" table-testid="session-history"
               empty-text="Событий нет — сессия ещё не начинала жить"
               removable-sort :sort-field="sortField" :sort-order="sortOrder" @sort="onSort">

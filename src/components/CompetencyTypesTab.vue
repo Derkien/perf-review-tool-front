@@ -16,7 +16,8 @@
 
     <!-- фильтры в блоке таблицы (Т2): Код/Название — поиск, Статус — выбором;
          Порядок — число, только сортировка -->
-    <AppTable :value="filteredTypes" size="small" data-testid="types-table" style="max-width: 720px">
+    <AppTable attention-exempt="справочник: типы компетенций — настройки, у строки нет «закрыто»"
+              :value="filteredTypes" size="small" data-testid="types-table" style="max-width: 720px">
       <template #filters>
         <span class="f-search">
           <i class="pi pi-search" />

@@ -2,7 +2,8 @@
   <div class="page" :class="{ 'has-mass-bar': selectedKeys.size > 0 }">
     <h1 style="margin:0">Сотрудники</h1>
 
-    <AppTable :value="rows" size="small" row-key="id" table-testid="staff"
+    <AppTable attention-exempt="справочник: сотрудники — кадровый реестр, у строки нет «закрыто»"
+              :value="rows" size="small" row-key="id" table-testid="staff"
               :selected-keys="selectedKeys" scrollable stripedRows
               @toggle-key="toggleKey" @toggle-all="toggleAll">
       <!-- фильтры — в блоке фильтров своей таблицы, и только там (docs/standards/02-TABLES):

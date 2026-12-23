@@ -59,7 +59,8 @@
       </TabList>
     </Tabs>
 
-    <AppTable :value="rows" size="small" row-key="key" :rows="100" table-testid="rights-matrix-table"
+    <AppTable attention-exempt="агрегат: матрица прав ролей — справочная сводка, действий по строке нет"
+              :value="rows" size="small" row-key="key" :rows="100" table-testid="rights-matrix-table"
               :loading="loading" scrollable>
       <template #filters>
         <span class="f-search">

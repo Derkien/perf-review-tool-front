@@ -16,7 +16,8 @@
                    @click="visible = false">Все задания сессии →</router-link>
     </p>
     <!-- фильтры в блоке таблицы (Т2/Т3): Этап и Состояние — выбором, Кому — поиск по ФИО -->
-    <AppTable :value="filteredTasks" size="small" :rows="50" table-testid="session-tasks"
+    <AppTable attention-exempt="состав: задания одной сессии в окне — состав сессии, полный разбор ведёт в раздел заданий"
+              :value="filteredTasks" size="small" :rows="50" table-testid="session-tasks"
               empty-text="Заданий нет">
       <template #filters>
         <Select v-if="stageOptions.length" v-model="fStage" :options="stageOptions" show-clear

@@ -52,7 +52,8 @@
                   size="small" aria-label="Добавить ставку" v-tooltip.top="'Добавить ставку'"
                   data-testid="band-add" @click="openCreate" />
         </div>
-        <AppTable v-if="canSalary" :value="bandRows" size="small" row-key="id" :loading="bandsLoading" :rows="50"
+        <AppTable v-if="canSalary" attention-exempt="справочник: вилки АМТ должности — правят и добавляют, у строки нет «закрыто»"
+                  :value="bandRows" size="small" row-key="id" :loading="bandsLoading" :rows="50"
                   table-testid="position-bands" empty-text="Ставок у должности нет — добавьте первую">
           <!-- фильтры — в блоке фильтров своей таблицы (Т2, Т3): перечислимое — выбор
                значений, show-clear = все; текст — поиск; дата — плашка по смыслу -->

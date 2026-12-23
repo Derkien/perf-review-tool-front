@@ -15,7 +15,8 @@
             ({{ effTrend.from }} → {{ effTrend.to }}, {{ effTrend.delta > 0 ? '+' : '' }}{{ effTrend.delta }})
           </div>
           <!-- фильтры в блоке таблицы (Т2): Месяц — выбором, Результат — число (только сортировка) -->
-          <AppTable :value="filteredEffRows" size="small" style="max-width: 360px">
+          <AppTable attention-exempt="агрегат: результаты сотрудника по месяцам — числа для чтения, действий по строке нет"
+                    :value="filteredEffRows" size="small" style="max-width: 360px">
             <template #filters>
               <Select v-if="monthOptions.length" v-model="fMonth" :options="monthOptions" show-clear
                       placeholder="Месяц" size="small" class="f-field" data-testid="eff-month-filter" />
@@ -30,7 +31,8 @@
         <template #title>Аналитика параметров</template>
         <template #content>
           <!-- фильтры (Т2): Параметр — выбором; Динамика и Тренд — составные, без фильтра -->
-          <AppTable :value="filteredParams" size="small">
+          <AppTable attention-exempt="агрегат: аналитика параметров сотрудника — числа и тренды, действий по строке нет"
+                    :value="filteredParams" size="small">
             <template #filters>
               <Select v-if="paramOptions.length" v-model="fParam" :options="paramOptions" show-clear
                       placeholder="Параметр" size="small" class="f-field" data-testid="eff-param-filter" />
@@ -69,7 +71,8 @@
         <template #title>Светофор</template>
         <template #content>
           <!-- фильтры (Т2): Дата (месяц) и Значение (светофор) — выбором -->
-          <AppTable :value="filteredTrafficRows" size="small" style="max-width: 320px">
+          <AppTable attention-exempt="агрегат: история светофора по месяцам — числа для чтения, действий по строке нет"
+                    :value="filteredTrafficRows" size="small" style="max-width: 320px">
             <template #filters>
               <Select v-if="trafficMonthOptions.length" v-model="fTrafficMonth" :options="trafficMonthOptions" show-clear
                       placeholder="Дата" size="small" class="f-field" data-testid="traffic-month-filter" />

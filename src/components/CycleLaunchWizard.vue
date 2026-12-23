@@ -45,7 +45,8 @@
               </TabList>
               <TabPanels>
                 <TabPanel value="composition">
-                  <AppTable :value="preview?.rows || []" row-key="employee_id" size="small"
+                  <AppTable attention-exempt="состав: состав черновика цикла — правят до запуска, у строки нет состояния «закрыто»"
+                            :value="preview?.rows || []" row-key="employee_id" size="small"
                             table-testid="cl-rows" :loading="busy" lazy :rows="PAGE"
                             :paginator="(preview?.total ?? 0) > PAGE"
                             :total-records="preview?.total ?? 0" :total="preview?.total ?? 0"
@@ -143,7 +144,8 @@
                     в состав — фильтры при этом не меняются.
                   </p>
                   <!-- фильтры в блоке таблицы (Т2): Сотрудник — поиск, Причина — выбором -->
-                  <AppTable :value="filteredExcluded" row-key="employee_id" size="small"
+                  <AppTable attention-exempt="состав: исключённые из черновика — список причин, строка в состав не входит и не завершается"
+                            :value="filteredExcluded" row-key="employee_id" size="small"
                             table-testid="cl-excluded-rows"
                             empty-text="Исключённых нет — вся выборка в составе">
                     <template #filters>
@@ -229,7 +231,8 @@
                   карточка цикла, вкладка «Проверка». До отправки заданий.
                   На запуск не влияет.
                 </p>
-                <AppTable :value="warningRows(issue)" row-key="id" size="small"
+                <AppTable attention-exempt="выбор: находки предзапуска в мастере — поимённый список исправлений, читают и идут дальше"
+                          :value="warningRows(issue)" row-key="id" size="small"
                           table-testid="cl-warning-rows"
                           filters-exempt="находка — короткий поимённый список исправлений, не реестр"
                           empty-text="Сотрудников в находке нет">

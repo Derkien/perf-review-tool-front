@@ -15,7 +15,8 @@
             <Button label="Назначить роль" size="small" @click="assignByEmail" />
             <span class="muted">Пользователь создаётся заранее — при первом входе по SSO/email роль уже ждёт его.</span>
           </div>
-          <AppTable :value="filteredUsers" size="small" edit-mode="cell"
+          <AppTable attention-exempt="справочник: пользователи и их роли — реестр, у строки нет «закрыто»"
+                    :value="filteredUsers" size="small" edit-mode="cell"
                      scrollable scroll-height="560px" table-testid="users">
             <!-- список пользователей приходит целиком — фильтры применяются на клиенте -->
             <template #filters>
@@ -287,7 +288,8 @@
                 </p>
               </div>
             </div>
-            <AppTable :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
+            <AppTable attention-exempt="журнал: действия пользователей по разделам — записи читают, по ним не работают"
+                      :value="activity" size="small" table-testid="activity" :loading="actLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="actTotal > JOURNAL_PAGE_SIZE"
                      :total-records="actTotal" :total="actTotal" :load-all="loadAllActivity"
                      :first="(actPage - 1) * JOURNAL_PAGE_SIZE"
@@ -342,7 +344,8 @@
                 </p>
               </div>
             </div>
-            <AppTable :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
+            <AppTable attention-exempt="журнал: аудит правок сущностей администрирования с diff — записи читают, по ним не работают"
+                      :value="audit" size="small" table-testid="audit" :loading="audLoading" row-key="id"
                      lazy :rows="JOURNAL_PAGE_SIZE" :paginator="audTotal > JOURNAL_PAGE_SIZE"
                      :total-records="audTotal" :total="audTotal" :load-all="loadAllAudit"
                      :first="(audPage - 1) * JOURNAL_PAGE_SIZE"

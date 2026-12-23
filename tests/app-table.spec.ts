@@ -33,6 +33,18 @@ describe('AppTable: системный компонент таблиц', () => {
     expect(big.text()).toContain('1–20 из 21')
   })
 
+  it('объявление внимания (Т12): queue / flags / exempt с причиной / none — без объявления', () => {
+    const root = (props: Record<string, unknown>) => mount(AppTable,
+      { props: { value: rows(1), tableTestid: 'ta', ...props },
+        slots: { default: () => h(Column, { field: 'name', header: 'N' }) } }).find('.app-table')
+    expect(root({}).attributes('data-attention')).toBe('none')
+    expect(root({ attention: 'queue' }).attributes('data-attention')).toBe('queue')
+    expect(root({ attention: 'flags' }).attributes('data-attention')).toBe('flags')
+    const exempt = root({ attentionExempt: 'журнал: записи читают, по ним не работают' })
+    expect(exempt.attributes('data-attention')).toBe('exempt')
+    expect(exempt.attributes('data-attention-exempt')).toBe('журнал: записи читают, по ним не работают')
+  })
+
   it('пустое значение — заглушка «Нет данных» (пагинатора нет)', () => {
     const w = mount(AppTable, { props: { value: [], tableTestid: 't3' },
       slots: { default: () => h(Column, { field: 'name', header: 'N' }) } })

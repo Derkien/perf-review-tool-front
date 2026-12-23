@@ -68,6 +68,43 @@ export function exemptReason(attrs: string): string | null {
   return m ? m[1].replace(/^['"]|['"]$/g, '').trim() : null
 }
 
+/** категории причины «вне правила Т12» — закрытый набор: отчёт гона [G19] группирует по ним,
+ *  заказчик согласует список причин, как у [G13] */
+export const ATTENTION_EXEMPT_CATEGORIES = ['журнал', 'справочник', 'выбор', 'состав', 'агрегат']
+
+/** объявление внимания (Т12): attention="queue|flags" / :attention="'queue'" — или null */
+export function attentionKind(attrs: string): 'queue' | 'flags' | null {
+  const m = /(?<![\w-])(?::)?attention\s*=\s*"([^"]*)"/.exec(attrs)
+  const v = m ? m[1].replace(/^['"]|['"]$/g, '').trim() : ''
+  return v === 'queue' || v === 'flags' ? v : null
+}
+
+/** причина из attention-exempt="…" / :attention-exempt="'…'" — или null */
+export function attentionExempt(attrs: string): string | null {
+  const m = /(?<![\w-])(?::)?attention-exempt\s*=\s*"([^"]*)"/.exec(attrs)
+  return m ? m[1].replace(/^['"]|['"]$/g, '').trim() : null
+}
+
+/** Т12 (заказчик 23.12: «то, что закрыто, то, что не требует от меня внимания, оно должно
+ *  быть спрятано»): таблица обязана объявить, рабочий она список или вне правила — текст
+ *  нарушения или null */
+export function attentionOffence(attrs: string): string | null {
+  const kind = attentionKind(attrs)
+  const reason = attentionExempt(attrs)
+  if (kind) return reason === null ? null : 'объявление и причина вместе — оставьте одно'
+  if (reason === null) {
+    return 'нет ни attention="queue|flags" (рабочий список), ни attention-exempt="<категория>: <пояснение>"'
+  }
+  const [category, ...rest] = reason.split(':')
+  if (!ATTENTION_EXEMPT_CATEGORIES.includes((category ?? '').trim().toLowerCase())) {
+    return `категория вне набора («${category}») — ${ATTENTION_EXEMPT_CATEGORIES.join(', ')}`
+  }
+  if (rest.join(':').trim().length < 8) {
+    return `attention-exempt без содержательного пояснения («${reason}»)`
+  }
+  return null
+}
+
 const APP_TABLE = 'src/components/AppTable.vue'
 
 /** имена функций endpoints.ts, зовущих прерывающее действие (Ф6): путь содержит
@@ -234,6 +271,14 @@ export const LINT_RULES: LintRule[] = [
       const test = resolve(dirname(file), target)
       return TEST_FILE.test(test) && existsSync(test)
     }).map((o) => ({ file, detail: `${relative(DOCS_ROOT, file)}: строка ${o.line}: ${o.detail}` }))),
+  },
+  {
+    id: 'L12',
+    title: 'рабочий список объявлен (Т12): attention="queue|flags" либо attention-exempt="<категория>: <пояснение>" у каждой таблицы',
+    run: () => vueFiles().flatMap((file) => appTables(file).flatMap((t, i) => {
+      const problem = attentionOffence(t.attrs)
+      return problem ? [{ file, detail: `${rel(file)} · таблица ${i + 1}: ${problem}` }] : []
+    })),
   },
 ]
 

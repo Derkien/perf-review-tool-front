@@ -14,7 +14,8 @@
       </div>
     </div>
     <!-- реестр — lazy: страницы и сортировка на сервере; фильтры — по колонкам -->
-    <AppTable :value="rows" :loading="loading" size="small" stripedRows scrollable
+    <AppTable attention-exempt="журнал: журнал уведомлений — доставки читают, по записям не работают"
+              :value="rows" :loading="loading" size="small" stripedRows scrollable
               table-testid="notifications" empty-text="Уведомлений по фильтру нет"
               lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
               :load-all="loadAllRows"

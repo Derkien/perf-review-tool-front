@@ -15,7 +15,8 @@
         </p>
       </div>
     </div>
-    <AppTable :value="items" size="small" :loading="loading" table-testid="user-sessions"
+    <AppTable attention-exempt="журнал: история входов пользователя по устройствам — записи читают, по ним не работают"
+              :value="items" size="small" :loading="loading" table-testid="user-sessions"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE" :total-records="total" :total="total"
              :load-all="loadAllRows"
              :first="(page - 1) * PAGE_SIZE" @page="onPage($event.page + 1)"

@@ -31,7 +31,8 @@
            по возрастанию номера (заказчик 16.12). Пункты и ответственные — действиями.
            Фильтры (Т2): Статус — выбором; Версия/Пунктов — числа, «Видна сотрудникам»
            и «Ответственные» — составные, «Создана» — запись без осмысленной плашки -->
-      <AppTable :value="filteredVersions" row-key="id" size="small" :rows="100" table-testid="matrix-versions"
+      <AppTable attention-exempt="справочник: версии матрицы в карточке — активная и черновики, у строки нет «закрыто»"
+                :value="filteredVersions" row-key="id" size="small" :rows="100" table-testid="matrix-versions"
                 :row-class="versionRowClass">
         <template #filters>
           <Select v-model="fStatus" :options="versionStatusOptions" option-label="label" option-value="value"
@@ -321,7 +322,8 @@
              первый способный станет действующим в новых сессиях, остальные — запасные.
              Фильтры (Т2): поиск по ФИО/email, Статус — выбором; № и «Оценщик»
              (составная с памяткой и ждущими сессиями) — без фильтра -->
-        <AppTable :value="filteredAssessorRows" size="small" :row-class="assessorRowClass">
+        <AppTable attention-exempt="справочник: реестр ответственных матрицы — назначают и снимают, у строки нет «закрыто»"
+                  :value="filteredAssessorRows" size="small" :row-class="assessorRowClass">
           <template #filters>
             <span class="f-search">
               <i class="pi pi-search" />

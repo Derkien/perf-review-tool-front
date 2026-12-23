@@ -62,7 +62,8 @@
       <p v-if="!rows.length && !skipped.length" class="muted" data-testid="wizard-empty">
         По заданным фильтрам сотрудников нет. Вернитесь и измените выборку.
       </p>
-      <AppTable v-else :value="rows" row-key="employee_id" size="small" table-testid="wizard-rows"
+      <AppTable v-else attention-exempt="состав: состав черновика запуска — сотрудников добавляют и убирают до запуска, у строки нет «закрыто»"
+                :value="rows" row-key="employee_id" size="small" table-testid="wizard-rows"
                 empty-text="Черновик пуст — вернитесь и измените выборку либо добавьте сотрудника">
         <template #filters>
           <!-- добавление сотрудников — модалкой с фильтрами по оргструктуре; действие

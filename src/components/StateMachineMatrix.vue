@@ -13,7 +13,8 @@
     </div>
     <!-- фильтр в блоке таблицы (Т2/Т3): Действие — текст, поиск; колонки-состояния —
          матрица переходов (составные ячейки), фильтра по матрице не имеют -->
-    <AppTable :value="filteredTransitions" size="small" row-key="name"
+    <AppTable attention-exempt="агрегат: матрица переходов процедуры — справочная, действий по строке нет"
+              :value="filteredTransitions" size="small" row-key="name"
               table-testid="sm-matrix-table" v-model:expanded-rows="expandedRows" scrollable
               scroll-height="600px" empty-text="Каталог пуст">
       <template #filters>

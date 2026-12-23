@@ -29,7 +29,8 @@
       </p>
       <!-- фильтры в блоке таблицы (Т2/Т3): Сотрудник — текст, поиск по ФИО;
            Причина — составная (LaunchBlockInfo), фильтра по матрице не имеет -->
-      <AppTable :value="filteredRows" row-key="employee_id" size="small" :rows="8" :page-sizes="null"
+      <AppTable attention-exempt="состав: не попавшие в подбор сотрудники — список причин, работают с тем, кто в составе"
+                :value="filteredRows" row-key="employee_id" size="small" :rows="8" :page-sizes="null"
                 table-testid="draft-skipped-rows">
         <template #filters>
           <span class="f-search">

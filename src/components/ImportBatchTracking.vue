@@ -27,7 +27,8 @@
           </Message>
           <!-- фильтры в блоке таблицы (Т2): Действие — выбором, Кто/Сущность — поиск;
                Время — запись журнала (без осмысленной плашки), Изменение — составная -->
-          <AppTable v-else :value="filteredAudit" size="small" row-key="id" :loading="auditLoading"
+          <AppTable v-else attention-exempt="журнал: аудит действий по пакету импорта — записи читают, по ним не работают"
+                    :value="filteredAudit" size="small" row-key="id" :loading="auditLoading"
                     table-testid="batch-audit" empty-text="Записей аудита по пакету нет">
             <template #filters>
               <Select v-if="actionOptions.length" v-model="fAction" :options="actionOptions" show-clear

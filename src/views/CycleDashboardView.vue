@@ -100,7 +100,8 @@
         <template #title>Прогресс по отделам</template>
         <template #content>
           <!-- фильтры в блоке таблицы (Т2): Отдел — выбором; остальные — числа -->
-          <AppTable :value="filteredDeptRows" size="small" scrollable scroll-height="260px"
+          <AppTable attention-exempt="агрегат: прогресс по отделам — числа сводки цикла, действий по строке нет"
+                    :value="filteredDeptRows" size="small" scrollable scroll-height="260px"
                     table-testid="cycle-depts">
             <template #filters>
               <Select v-if="deptOptions.length" v-model="fDept" :options="deptOptions" show-clear

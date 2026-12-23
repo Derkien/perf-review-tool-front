@@ -27,7 +27,8 @@
     </div>
     <!-- фильтры в блоке таблицы (Т2): Участник — поиск по ФИО; «Находки» — составная,
          «Решение» — управление строкой, без фильтра -->
-    <AppTable v-else :value="filteredRows" size="small" data-testid="preflight-table"
+    <AppTable v-else attention-exempt="выбор: выбор решения по участнику в диалоге перед запуском ассесментов — выбирают и идут дальше"
+              :value="filteredRows" size="small" data-testid="preflight-table"
               table-testid="preflight" :loading="reportBusy"
               empty-text="Участников в отчёте нет">
       <template #filters>

@@ -17,7 +17,8 @@
       <template #content>
         <!-- фильтры в блоке таблицы (Т2): Грейд и Источник — выбором, Основание —
              поиск; Дата — запись истории (без осмысленной плашки), Оклад/Премия — числа -->
-        <AppTable v-if="salaryHistory.length" :value="filteredHistory" size="small">
+        <AppTable v-if="salaryHistory.length" attention-exempt="журнал: история изменений грейда и оклада сотрудника — записи читают, по ним не работают"
+                  :value="filteredHistory" size="small">
           <template #filters>
             <Select v-if="gradeOptions.length" v-model="fGrade" :options="gradeOptions" show-clear
                     placeholder="Грейд" size="small" class="f-field" data-testid="pay-grade-filter" />

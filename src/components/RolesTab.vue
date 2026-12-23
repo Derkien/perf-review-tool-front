@@ -18,7 +18,8 @@
     <Message v-if="failed" severity="error" :closable="false" data-testid="roles-error">
       Роли не загрузились — <button type="button" class="ulink" @click="load">обновить</button>.
     </Message>
-    <AppTable v-else :value="rows" size="small" row-key="code" :loading="loading" :rows="50"
+    <AppTable v-else attention-exempt="справочник: роли и их права — настройки, у строки нет «закрыто»"
+              :value="rows" size="small" row-key="code" :loading="loading" :rows="50"
               table-testid="roles-table" empty-text="Ролей нет">
       <template #filters>
         <span class="f-search">

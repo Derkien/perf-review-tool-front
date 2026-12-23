@@ -21,7 +21,8 @@
     <Message v-if="failed" severity="error" :closable="false" data-testid="amt-error">
       Справочник не загрузился — <button type="button" class="ulink" @click="load">обновить</button>.
     </Message>
-    <AppTable v-else :value="rows" size="small" row-key="id" :loading="loading" :rows="50"
+    <AppTable v-else attention-exempt="справочник: должности АМТ — кадровый справочник, у строки нет «закрыто»"
+              :value="rows" size="small" row-key="id" :loading="loading" :rows="50"
               table-testid="amt-table" empty-text="Должностей АМТ с такими фильтрами нет">
       <template #filters>
         <span class="f-search">

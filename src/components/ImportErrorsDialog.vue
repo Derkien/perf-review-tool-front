@@ -3,7 +3,8 @@
           data-testid="import-errors-dialog" @update:visible="$emit('update:visible', $event)">
     <p style="margin:0 0 8px">{{ message }}</p>
     <!-- фильтры в блоке таблицы (Т2): Лист — выбором, Причина — поиск; Строка — число -->
-    <AppTable v-if="errors.length" :value="filteredErrors" size="small" scrollable
+    <AppTable v-if="errors.length" attention-exempt="выбор: ошибки разбора файла в диалоге импорта — читают и правят файл, строки не завершают"
+              :value="filteredErrors" size="small" scrollable
                scroll-height="320px" data-testid="import-errors-table">
       <template #filters>
         <Select v-if="sheetOptions.length" v-model="fSheet" :options="sheetOptions" show-clear

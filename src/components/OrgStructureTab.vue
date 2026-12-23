@@ -21,7 +21,8 @@
         </p>
       </div>
     </div>
-    <AppTable :value="unitRows" size="small" table-testid="org-units" :loading="loading"
+    <AppTable attention-exempt="справочник: подразделения оргструктуры — реестр, у строки нет «закрыто»"
+              :value="unitRows" size="small" table-testid="org-units" :loading="loading"
               empty-text="Подразделений нет — загрузите кадровую книгу">
       <template #filters>
         <span class="f-search">

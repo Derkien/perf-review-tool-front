@@ -159,7 +159,8 @@
                 <RouterLink :to="filterLink('grade', f.grade)" class="ulink">{{ f.grade }}</RouterLink>
                 — {{ f.count }}</span>
             </div>
-            <AppTable class="people-table" :value="people.rows" row-key="employee_id" size="small"
+            <AppTable attention-exempt="состав: состав запуска — правят до старта (исключают и добавляют), у строки нет «закрыто»"
+                      class="people-table" :value="people.rows" row-key="employee_id" size="small"
                       table-testid="cl-composition-rows" :loading="loading" lazy
                       :rows="PAGE" :paginator="people.total > PAGE"
                       :total-records="people.total" :total="people.total"
@@ -219,7 +220,8 @@
             <p class="muted small" style="margin:0 0 10px">
               Исключены из состава с причиной: не получат заданий цикла.
             </p>
-            <AppTable :value="people.rows" row-key="employee_id" size="small"
+            <AppTable attention-exempt="состав: исключённые из запуска с причинами — поимённый список, возвращают отдельным действием"
+                      :value="people.rows" row-key="employee_id" size="small"
                       table-testid="cl-excluded-rows" :loading="loading" lazy
                       :rows="PAGE" :paginator="people.total > PAGE"
                       :total-records="people.total" :total="people.total"
@@ -272,7 +274,8 @@
               Активные сотрудники вне состава запуска — в цикле с пометкой
               «вне состава запуска».
             </p>
-            <AppTable :value="people.rows" row-key="employee_id" size="small"
+            <AppTable attention-exempt="состав: вне состава запуска — сотрудники цикла с пометкой, списка работы не образует"
+                      :value="people.rows" row-key="employee_id" size="small"
                       table-testid="cl-out-rows" :loading="loading" lazy
                       :rows="PAGE" :paginator="people.total > PAGE"
                       :total-records="people.total" :total="people.total"
@@ -351,7 +354,8 @@
                 <div v-for="issue in liveCheck.blocking" :key="`lb${issue.code}`"
                      class="issue issue-blocking" data-testid="cycle-live-check-blocking">
                   <div class="issue-text">{{ issue.text }}</div>
-                  <AppTable :value="issue.employees" row-key="id" size="small"
+                  <AppTable attention-exempt="выбор: находка живой проверки — поимённый список исправлений, читают и идут дальше"
+                            :value="issue.employees" row-key="id" size="small"
                             table-testid="cl-live-blocking-rows"
                             filters-exempt="находка — короткий поимённый список исправлений, не реестр"
                             empty-text="Сотрудников в находке нет">
@@ -367,7 +371,8 @@
                 <div v-for="issue in liveCheck.warnings" :key="`lw${issue.code}`"
                      class="issue issue-warning" data-testid="cycle-live-check-warning">
                   <div class="issue-text">{{ issue.text }}</div>
-                  <AppTable :value="issue.employees" row-key="id" size="small"
+                  <AppTable attention-exempt="выбор: предупреждение живой проверки — поимённый список, читают и идут дальше"
+                            :value="issue.employees" row-key="id" size="small"
                             table-testid="cl-live-warning-rows"
                             filters-exempt="находка — короткий поимённый список исправлений, не реестр"
                             empty-text="Сотрудников в находке нет">
@@ -474,7 +479,8 @@
         <p v-if="addBusy && !addRows.length" class="muted small" data-testid="cl-add-loading">
           Загружаем список…
         </p>
-        <AppTable v-else :value="addRows" row-key="employee_id" size="small"
+        <AppTable v-else attention-exempt="выбор: выбор сотрудников для возврата в состав в модалке — отмечают и включают одним действием"
+                  :value="addRows" row-key="employee_id" size="small"
                   table-testid="cl-add-rows" :exportable="false"
                   :selected-keys="addSelectedSet" @toggle-key="toggleAdd"
                   filters-exempt="выбор в модалке — короткий список вне состава, не реестр"

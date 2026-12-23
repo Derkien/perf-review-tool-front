@@ -20,7 +20,8 @@
         </div>
       </template>
     </Card>
-    <AppTable :value="decisions" size="small" scrollable edit-mode="cell" stripedRows
+    <AppTable attention-exempt="справочник: реестр решений по сотрудникам цикла — правят рейз и создают решения, у строки нет «закрыто»"
+              :value="decisions" size="small" scrollable edit-mode="cell" stripedRows
               table-testid="decisions" data-testid="decisions-table">
       <!-- селектор цикла — фильтр этой таблицы; перечитка — watcher по cycleId -->
       <template #filters>

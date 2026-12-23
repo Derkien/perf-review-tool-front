@@ -16,7 +16,8 @@
       </div>
     </div>
     <!-- каталог целиком в памяти: фильтры и сортировка — на клиенте -->
-    <AppTable :value="shownKinds" :loading="kindsLoading" :rows="200" size="small" scrollable
+    <AppTable attention-exempt="справочник: виды уведомлений — настройки каталога рассылки, у строки нет «закрыто»"
+              :value="shownKinds" :loading="kindsLoading" :rows="200" size="small" scrollable
               table-testid="notification-kinds" empty-text="Виды не найдены">
       <template #filters>
         <span class="f-search">

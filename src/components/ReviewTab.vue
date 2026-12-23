@@ -64,7 +64,8 @@
           <!-- фильтры в блоке таблицы (Т2): Достижение — текст, поиск;
                Своя/Пиры/Рукль — числа, только сортировка -->
           <AppTable v-if="result.achievements_table?.length"
-                     :value="filteredAchievements" size="small">
+                    attention-exempt="журнал: достижения из анкеты селф-ревью с оценками — просмотр результата, по строкам не работают"
+                    :value="filteredAchievements" size="small">
             <template #filters>
               <span class="f-search">
                 <i class="pi pi-search" />

@@ -29,7 +29,8 @@
 
     <!-- системный компонент таблиц: авто-пагинация (>20), выбор по ключам
          (переживает фильтр/страницу — AppTable), счётчик строк -->
-    <AppTable :value="filtered" row-key="key" :selected-keys="selectedKeys"
+    <AppTable attention-exempt="агрегат: покрытие схем по ролям — сводка состояний пар, разбор идёт выгрузкой файла разметки"
+              :value="filtered" row-key="key" :selected-keys="selectedKeys"
               data-testid="coverage-table" style="max-width: 1080px"
               table-testid="coverage" size="small"
               @toggle-key="toggleKey" @toggle-all="toggleAllVisible">

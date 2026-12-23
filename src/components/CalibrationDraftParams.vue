@@ -2,7 +2,8 @@
   <!-- Шаг «Параметры» мастера калибровки: таблица бакетов — дата/время, ведущий,
        типы анкет; дефолты выставлены (К.4), пустая дата подсвечена и не пускает
        вперёд (валидация на клиенте, сервер проверяет своего — Ф1). -->
-  <AppTable :value="shown" size="small" row-key="key" table-testid="draft-params"
+  <AppTable attention-exempt="состав: бакеты черновика калибровки — параметры одной сессии, правят до старта"
+            :value="shown" size="small" row-key="key" table-testid="draft-params"
             striped-rows
             empty-text="Бакетов нет — вернитесь на шаг «Состав» и добавьте">
     <template #filters>

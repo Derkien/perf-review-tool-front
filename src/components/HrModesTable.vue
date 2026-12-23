@@ -20,7 +20,8 @@
     </p>
     <!-- фильтры в блоке таблицы (Т2): Место — поиск, Режим — выбором;
          «Что делает процедура» — описание процедуры, фильтра по матрице не имеет -->
-    <AppTable v-else :value="filteredPlaces" size="small" row-key="code" :loading="loading"
+    <AppTable v-else attention-exempt="справочник: режимы процедуры по местам — настройки, у строки нет «закрыто»"
+              :value="filteredPlaces" size="small" row-key="code" :loading="loading"
               table-testid="hr-modes-table" empty-text="Мест нет">
       <template #filters>
         <span class="f-search">

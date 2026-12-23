@@ -7,7 +7,8 @@
        блоке таблицы (Т2, Т3); запись — ссылка в карточку должности АМТ (Н5) -->
   <div class="dict-changes">
     <p class="lead" data-testid="dict-changes-summary">{{ summary }}</p>
-    <AppTable :value="visibleRows" :rows="20" row-key="key" table-testid="dict-changes-table"
+    <AppTable attention-exempt="выбор: предпросмотр «что изменится» в справочниках при импорте — дифф читают, строки не завершают"
+              :value="visibleRows" :rows="20" row-key="key" table-testid="dict-changes-table"
               empty-text="Записей с таким фильтром нет">
       <template #filters>
         <span class="f-search">

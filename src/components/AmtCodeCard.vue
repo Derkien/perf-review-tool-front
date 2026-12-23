@@ -66,7 +66,8 @@
               — или правятся здесь: следующий импорт покажет в обзоре, какие ручные
               правки он заменит значениями файла.
             </div>
-            <AppTable :value="levelRows" size="small" row-key="id" :rows="50"
+            <AppTable attention-exempt="справочник: уровни должности АМТ — правят и добавляют, у строки нет «закрыто»"
+                      :value="levelRows" size="small" row-key="id" :rows="50"
                       table-testid="amt-levels" empty-text="Уровней у должности нет — добавьте первый">
               <template #filters>
                 <span class="f-search">
@@ -109,7 +110,8 @@
             <p v-if="!canSalary" class="muted small" data-testid="amt-bands-no-rights">
               Рыночные вилки — зарплатные данные: видны только с правом на зарплатные данные.
             </p>
-            <AppTable v-else :value="marketRows" size="small" row-key="id" :loading="marketLoading" :rows="50"
+            <AppTable v-else attention-exempt="справочник: рыночные вилки АМТ — зарплатные данные справочника, «закрыто» нет"
+                      :value="marketRows" size="small" row-key="id" :loading="marketLoading" :rows="50"
                       table-testid="amt-market-bands"
                       empty-text="Рыночных вилок у кода нет — добавьте первую или загрузите импортом «Вилки АМТ»">
               <template #filters>

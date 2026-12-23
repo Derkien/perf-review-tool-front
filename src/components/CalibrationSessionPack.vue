@@ -79,7 +79,8 @@
                         height="240px" />
             <p v-else class="muted">нет разметок</p>
             <!-- детализация радара: те же серии по пунктам (один запрос пакета) -->
-            <AppTable v-if="compRows.length" :value="compRows" size="small"
+            <AppTable v-if="compRows.length" attention-exempt="состав: компетенции пакета калибровки — детализация радара одной оценки, читают"
+                      :value="compRows" size="small"
                       table-testid="calibration-pack-competencies" striped-rows
                       :rows="10">
               <template #filters>

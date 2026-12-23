@@ -50,7 +50,8 @@
          показывает совпадения и по справочникам, и по значениям всех справочников
          (колонка «Тип») — один раздел, одна таблица (заказчик 20.12) -->
     <template v-if="!selected">
-      <AppTable :value="listRows" size="small" row-key="key" data-testid="dict-list-table"
+      <AppTable attention-exempt="справочник: реестр словарей — настройки без завершаемого состояния строки"
+                :value="listRows" size="small" row-key="key" data-testid="dict-list-table"
                 style="max-width: 860px" :empty-text="searching ? 'Ничего не найдено' : 'Нет данных'">
         <template #filters>
           <span class="f-search">
@@ -108,7 +109,8 @@
 
     <!-- значения выбранного справочника -->
     <template v-else>
-      <AppTable :value="filteredItems" size="small" data-testid="dict-items-table" style="max-width: 960px">
+      <AppTable attention-exempt="справочник: значения выбранного словаря — правят напрямую, у строки нет «закрыто»"
+                :value="filteredItems" size="small" data-testid="dict-items-table" style="max-width: 960px">
         <template #filters>
           <span class="f-search">
             <i class="pi pi-search" />

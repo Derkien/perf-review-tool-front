@@ -21,7 +21,8 @@
     </p>
     <!-- фильтры в блоке таблицы (Т2): Тип и Статус — выбором, Роль — поиск;
          Пунктов — число, «Итог» — составная -->
-    <AppTable v-if="uploadPreview" :value="filteredPairs" size="small"
+    <AppTable v-if="uploadPreview" attention-exempt="выбор: предпросмотр распознанных пар загруженной схемы — «что применится», строки не завершают"
+              :value="filteredPairs" size="small"
               data-testid="upload-pairs">
       <template #filters>
         <Select v-if="typeOptions.length" v-model="fType" :options="typeOptions" show-clear

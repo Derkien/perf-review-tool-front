@@ -12,7 +12,8 @@
         <p class="muted small journal-note">{{ EXPLAIN }}</p>
       </div>
       <!-- журнал целиком в памяти: фильтры и сортировка на клиенте -->
-      <AppTable :value="shown" size="small" scrollable table-testid="error-log-table"
+      <AppTable attention-exempt="журнал: журнал ошибок интерфейса — записи читают, по ним не работают"
+                :value="shown" size="small" scrollable table-testid="error-log-table"
                 :empty-text="EXPLAIN">
         <template #filters>
           <span class="f-search">

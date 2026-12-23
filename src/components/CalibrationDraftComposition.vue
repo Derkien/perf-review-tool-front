@@ -23,7 +23,8 @@
           </span>
         </div>
 
-        <AppTable :value="rows" size="small" row-key="rowKey"
+        <AppTable attention-exempt="состав: состав черновика калибровки по бакетам — собирают до старта, у строки нет «закрыто»"
+                  :value="rows" size="small" row-key="rowKey"
                   table-testid="draft-employees" striped-rows :loading="loadingRows"
                   empty-text="В бакетах нет сотрудников — пересоберите предложение или добавьте бакет"
                   lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
@@ -115,7 +116,8 @@
 
       <TabPanel value="participants">
         <!-- фильтры — в блоке таблицы (Т3), строки приходят уже отфильтрованными -->
-        <AppTable :value="shownParticipants" size="small" row-key="rowKey"
+        <AppTable attention-exempt="состав: оценивающие черновика калибровки — участники одной калибровки"
+                  :value="shownParticipants" size="small" row-key="rowKey"
                   table-testid="draft-participants" striped-rows
                   empty-text="Участников нет — добавьте оценивающих (только с учётной записью)">
           <template #filters>

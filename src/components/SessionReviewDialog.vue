@@ -56,7 +56,8 @@
       <!-- правка отметок: смена значения в селекте открывает окно причины,
            сохранение — только после «Исправить»; системная помечена «по норме грейда».
            Фильтры (Т2): Пункт — поиск, Тип — выбором; оценки — составные ячейки селектов -->
-      <AppTable :value="filteredMarks" size="small" table-testid="session-review-marks"
+      <AppTable attention-exempt="состав: отметки пунктов одной сессии в окне разбора — правят значения, у строки нет «закрыто»"
+                :value="filteredMarks" size="small" table-testid="session-review-marks"
                 paginator :rows="pageSize" :page-sizes="null" empty-text="Отметок нет">
         <template #filters>
           <span class="f-search">

@@ -11,7 +11,8 @@
       <p class="muted small" style="margin: 0 0 6px">Только просмотр</p>
       <!-- фильтры в блоке таблицы (Т2): Пункт — текст, поиск; Тип — выбором;
            Самооценка/Руководитель — составные, без фильтра -->
-      <AppTable :value="filteredMarks" size="small" table-testid="session-marks"
+      <AppTable attention-exempt="состав: отметки пунктов одной сессии в окне — просмотр состава сессии, только чтение"
+                :value="filteredMarks" size="small" table-testid="session-marks"
                 empty-text="Отметок нет">
         <template #filters>
           <span class="f-search">

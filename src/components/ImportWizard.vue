@@ -49,7 +49,8 @@
             </TabList>
             <TabPanels>
               <TabPanel value="errors">
-                <AppTable v-if="draft.conflicts.length" :value="filteredConflicts" :rows="20"
+                <AppTable v-if="draft.conflicts.length" attention-exempt="выбор: конфликты разбора файла в мастере импорта — читают причину и правят файл"
+                          :value="filteredConflicts" :rows="20"
                           table-testid="import-conflicts" empty-text="Ошибок с таким поиском нет">
                   <template #filters>
                     <span class="f-search">
@@ -93,7 +94,8 @@
               <TabPanel value="data">
                 <!-- фильтр в блоке таблицы (Т2): колонки произвольного файла — текст,
                      один поиск по всем колонкам строки -->
-                <AppTable :value="filteredPreview" :rows="20" table-testid="import-rows"
+                <AppTable attention-exempt="выбор: распознанные строки файла — предпросмотр перед применением импорта"
+                          :value="filteredPreview" :rows="20" table-testid="import-rows"
                           empty-text="Строк не распознано">
                   <template #filters>
                     <span class="f-search">
@@ -178,7 +180,8 @@
                дубль активной версии не заводится, «Создать версии и для пар, которые
                не изменились» с флагом удалён вместе с механизмом force) -->
           <template v-if="schemaChanges">
-            <AppTable :value="filteredSchemaRows" :rows="20" row-key="key" table-testid="schema-changes-table"
+            <AppTable attention-exempt="выбор: «что изменится» в схемах компетенций при применении импорта — предпросмотр диффа"
+                      :value="filteredSchemaRows" :rows="20" row-key="key" table-testid="schema-changes-table"
                       empty-text="Пар с таким фильтром нет">
               <template #filters>
                 <Select v-if="schemaKindOptions.length > 1" v-model="schemaKind" :options="schemaKindOptions"
@@ -231,7 +234,8 @@
 
           <!-- светофор и эффективность: записи месяца — создаётся или обновится -->
           <template v-else-if="snapshotChanges">
-            <AppTable :value="filteredSnapshotRows" :rows="20" row-key="employee_id"
+            <AppTable attention-exempt="выбор: «что изменится» в светофоре и эффективности при применении импорта — предпросмотр записей"
+                      :value="filteredSnapshotRows" :rows="20" row-key="employee_id"
                       table-testid="snapshot-changes-table" empty-text="Сотрудников с таким поиском нет">
               <template #filters>
                 <span class="f-search">
@@ -260,7 +264,8 @@
 
           <!-- история: по сотруднику — селф-ревью цикла и перенос грейда и оклада -->
           <template v-else-if="historyChanges">
-            <AppTable :value="filteredHistoryRows" :rows="20" row-key="employee_id"
+            <AppTable attention-exempt="выбор: «что изменится» в истории сотрудника при применении импорта — предпросмотр"
+                      :value="filteredHistoryRows" :rows="20" row-key="employee_id"
                       table-testid="history-changes-table" empty-text="Сотрудников с таким поиском нет">
               <template #filters>
                 <span class="f-search">
@@ -293,7 +298,8 @@
                 <p v-if="changesType === 'deactivate'" class="muted small">
                   Доступ приостанавливается, открытые задания отменяются.
                 </p>
-                <AppTable :value="peopleRows" :rows="20" row-key="key" table-testid="import-changes-table"
+                <AppTable attention-exempt="выбор: «что изменится» по людям при применении импорта — предпросмотр"
+                          :value="peopleRows" :rows="20" row-key="key" table-testid="import-changes-table"
                           empty-text="Строк с таким поиском нет">
                   <template #filters>
                     <span v-if="changesType !== 'new_units'" class="f-search">
@@ -388,7 +394,8 @@
                     <p data-testid="unit-heads-set">Станут руководителями ({{ unitHeads.set.length }}):</p>
                     <!-- фильтры в блоке таблицы (Т2): поиск по подразделению/руководителю,
                          Источник — выбором -->
-                    <AppTable :value="filteredHeadRows" :rows="20" row-key="path" table-testid="unit-heads-set-table"
+                    <AppTable attention-exempt="выбор: предпросмотр «станут руководителями» при импорте оргструктуры"
+                              :value="filteredHeadRows" :rows="20" row-key="path" table-testid="unit-heads-set-table"
                               empty-text="Руководителей нет">
                       <template #filters>
                         <span class="f-search">
@@ -450,7 +457,8 @@
                   </p>
                   <!-- фильтры в блоке таблицы (Т2): Сотрудник — поиск, Событие — выбором;
                        «Что произойдёт» — составная, без фильтра -->
-                  <AppTable :value="filteredEvents" :rows="20" row-key="key" table-testid="hr-events-table"
+                  <AppTable attention-exempt="выбор: предпросмотр кадровых событий импорта — «что произойдёт», решения принимают в разделе «Решения по событиям»"
+                            :value="filteredEvents" :rows="20" row-key="key" table-testid="hr-events-table"
                             empty-text="Кадровых событий нет">
                     <template #filters>
                       <span class="f-search">

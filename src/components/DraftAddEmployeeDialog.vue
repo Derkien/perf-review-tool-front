@@ -7,7 +7,8 @@
   <Dialog header="Добавить сотрудников в черновик" modal :visible="visible"
           :style="{ width: 'min(960px, 94vw)' }" data-testid="add-dialog" @update:visible="close">
     <DraftSkippedList v-if="skipped.length" :rows="skipped" label="Не показаны" inline />
-    <AppTable :value="candidates" row-key="id" size="small" table-testid="add-dialog-rows"
+    <AppTable attention-exempt="выбор: кандидаты для добавления в черновик — диалог выбора, отмечают и добавляют"
+              :value="candidates" row-key="id" size="small" table-testid="add-dialog-rows"
               :empty-text="emptyText" :loading="loading" scrollable>
       <template #filters>
         <OrgUnitTreeSelect v-model="unitId" size="small" class="f-field" testid="add-filter-unit" />

@@ -5,8 +5,11 @@
        результат — тем же запросом с id решения, состав перечитывает вызвавший -->
   <!-- фильтры в блоке таблицы (Т2): Место и Статус — выбором, Сотрудник — поиск;
        «Что сделать» и «Пакет» — составные, без фильтра -->
+  <!-- рабочий список (Т12): раздел «Решения по событиям» передаёт только ждущие решения
+       (открытое состояние закреплено самим разделом, плашки не нужны), сервер отдаёт их
+       по возрастанию номера — самое раннее сверху -->
   <AppTable :value="filteredDecisions" size="small" row-key="id" :table-testid="testid"
-            :empty-text="emptyText">
+            attention="queue" :empty-text="emptyText">
     <template #filters>
       <Select v-if="placeOptions.length" v-model="fPlace" :options="placeOptions" show-clear
               placeholder="Место" size="small" class="f-field" data-testid="hr-decisions-place-filter" />

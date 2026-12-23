@@ -18,7 +18,8 @@
     <p v-if="embedded && !importBatchId && items[0]" class="muted small journal-note" data-testid="sm-entity-caption">
       {{ items[0].entity_title }} · #{{ items[0].entity_id }}
     </p>
-    <AppTable :value="items" size="small" row-key="id" :table-testid="`${testid}-table`" :loading="loading"
+    <AppTable attention-exempt="журнал: журнал переходов сущностей по процедурам — записи читают, по ним не работают"
+              :value="items" size="small" row-key="id" :table-testid="`${testid}-table`" :loading="loading"
              lazy :rows="PAGE_SIZE" :paginator="total > PAGE_SIZE"
              :total-records="total" :total="total" :load-all="loadAllRows"
              :first="(page - 1) * PAGE_SIZE"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appTablesIn, bareLinkLines, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
+import { appTablesIn, attentionOffence, bareLinkLines, coverageOffences, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
   interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX } from './helpers/ui-lint-rules'
 
 // Статические гварды правил интерфейса: // правил интерфейса: идентификаторы L1, L2, L4…L8 — из реестра
@@ -202,5 +202,22 @@ describe('линт правил интерфейса', () => {
     const bare = '\n\n| № | Делаю | Ссылка | Ожидаю |\n|---|---|---|---|\n'
     expect(problems(head + row('1', ok) + bare + row('2', ok) + '\n' + row('3', 'руками')))
       .toEqual(['строка 7: шаг 2: в таблице шагов нет колонки «Автотесты»', 'строка 8: шаг 3: в таблице шагов нет колонки «Автотесты»'])
+  })
+
+  it('[L12] разбор объявления внимания: очередь, реестр с признаками, причина с категорией — зелёные; без объявления и с обеими — красные', () => {
+    // заказчик 23.12: «то, что закрыто, то, что не требует от меня внимания, оно должно быть
+    // спрятано» — каждая таблица объявляет, рабочего ли она списка это касается
+    expect(attentionOffence(':value="rows" attention="queue"')).toBeNull()
+    expect(attentionOffence(`attention="flags" :filters-exempt="'x'"`)).toBeNull()
+    expect(attentionOffence('attention-exempt="журнал: записи читают, по ним не работают"')).toBeNull()
+    expect(attentionOffence(`:attention-exempt="'справочник: нет состояния у строки'"`)).toBeNull()
+    expect(attentionOffence(':value="rows" table-testid="t"')).toContain('нет ни attention=')
+    expect(attentionOffence('attention="queue" attention-exempt="журнал: запись"')).toContain('вместе')
+    expect(attentionOffence('attention="maybe" attention-exempt="журнал: записи только читают"')).toBeNull() // неизвестное значение типы не пропустят — считается отсутствием объявления
+    expect(attentionOffence('attention-exempt="мало строк: три штуки"')).toContain('категория вне набора')
+    expect(attentionOffence('attention-exempt="журнал: мало"')).toContain('без содержательного пояснения')
+    // атрибут attention не путается с attention-exempt
+    const src = '<AppTable :value="x" attention-exempt="журнал: записи только читают" />'
+    expect(appTablesIn(src).map((t) => attentionOffence(t.attrs))).toEqual([null])
   })
 })
