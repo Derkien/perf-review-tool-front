@@ -11,7 +11,7 @@ import type { FaqArticle } from './types'
 /** схема-гайд статьи «Что происходит при отмене цикла» — факты из
  *  app/reviews/workflow.py act_cancelled (483–508), app/assignments/service.py
  *  cancel_launch (161–186), app/competencies/service.py cancel_assignments (398–443),
- *  openspec/changes/cycle-launch/specs/cycle-launch/spec.md «Отмена цикла»
+ *  openspec/specs/cycle-launch/spec.md «Отмена цикла»
  *  (пресет обязателен, комментарий — по желанию); формулировки последствий —
  *  окно отмены CycleLaunchCard.vue (cycle-cancel-effects), ссылка «Переходы цикла →» —
  *  CycleLaunchCard.vue:108–113 (журнал ЦИКЛА, причина отмены живёт в нём) */
@@ -59,7 +59,8 @@ const cancelCycleMachine: StateMachine = {
   ],
 }
 
-/** факты: openspec/changes/cycle-launch/design.md §10 (матрица решений),
+/** факты: openspec/specs/review-cycle-workflow/spec.md (до-джойн, возможные решения);
+ *  матрица решений — openspec/changes/archive/2026-12-23-cycle-launch/design.md §10,
  *  app/competencies/preflight.py _decision_matrix (25), app/admin/router.py
  *  DOJOIN_BLOCKED_STAGES (530), отчёт CYCLE (ночь-4, п.5–6, order:35/36/82) */
 const doJoinDecisions = [
@@ -78,7 +79,7 @@ export const FAQ_ARTICLES: FaqArticle[] = [
     summary: 'Отмена закрывает работу цикла: запуски и открытые задания отменяются, выполненное остаётся в истории. Решение по гайд-схеме — на проверку.',
     updated: '2026-12-22',
     audience: ['admin', 'cto'],
-    spec: 'openspec/changes/cycle-launch/specs/cycle-launch/spec.md',
+    spec: 'openspec/specs/cycle-launch/spec.md',
     links: [
       { label: 'Карточки циклов (отмена — здесь)', to: '/admin/cycle-launch' },
       { label: 'Запуски — реестр запусков ассесментов', to: '/admin/reassessment' },
@@ -112,7 +113,7 @@ export const FAQ_ARTICLES: FaqArticle[] = [
     summary: 'Разбор хвостов ассесментов участников на вкладке «Проверка» карточки цикла: сервер предлагает только возможные решения и говорит, что произойдёт.',
     updated: '2026-12-22',
     audience: ['admin', 'cto'],
-    spec: 'openspec/changes/cycle-launch/design.md',
+    spec: 'openspec/specs/review-cycle-workflow/spec.md',
     links: [
       { label: 'Карточки циклов (вкладка «Проверка»)', to: '/admin/cycle-launch' },
       { label: 'Ассесмент-сессии', to: '/admin/assessment-sessions' },
