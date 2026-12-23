@@ -29,9 +29,13 @@ NL='
 
 # машинный замок: второй e2e.sh или e2e_check.sh (соседний чат) ждёт этот прогон, а не убивает
 sh $STACK lock "$$" "e2e${*:+: $*}"
+# станция — машинный семафор всех деревьев (../perf-review-tool-api/scripts/station.sh): полный прогон
+# занимает оба слота, точечный — один; соседи ждут здесь, а не по load и не по договорённости
+STATION=$(cd "$API_DIR/scripts" && pwd)/station.sh
+sh "$STATION" "$([ $# -gt 0 ] && echo light || echo heavy)" "$$" "e2e${*:+: $*}"
 # ensure-images резолвит пути от каталога api (e2e_stack делает cd к себе):
 # api-репо — «.», front — сосед (тот же контракт, что у api/scripts/e2e_check.sh)
-trap 'sh $STACK unlock "$$"; sh $STACK down all; rm -f $TMP/*; rmdir $TMP' EXIT INT TERM
+trap 'sh $STACK unlock "$$"; sh "$STATION" release "$$"; sh $STACK down all; rm -f $TMP/*; rmdir $TMP' EXIT INT TERM
 sh $STACK ensure-images . ../perf-review-tool-front
 sh $STACK down all   # сироты убитого прогона: мутированная БД и занятые порты
 
