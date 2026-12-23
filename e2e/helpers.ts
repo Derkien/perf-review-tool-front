@@ -374,11 +374,14 @@ export async function setSoftRegistry(r: APIRequestContext, auth: Auth,
   }
 }
 
-/** Реестр soft-версии — как в сиде: состав и порядок (первый — действующий). Порядок —
- *  порядок назначения (id строк): перестановки в API нет, «Заменить список» применяет только
- *  разницу состава. Кто стоит раньше своего места, убирается и назначается заново в конец —
- *  реестр не пустеет: первый по сиду остаётся на месте. Возврат одним составом порядка
- *  не возвращал — поздние спеки получали действующим запасного (22.12). */
+/** Реестр soft-версии — как в сиде: состав, порядок (первый — действующий) и подтверждения
+ *  вернувшихся. Порядок — порядок назначения (id строк): перестановки в API нет, «Заменить
+ *  список» применяет только разницу состава. Кто стоит раньше своего места, убирается и
+ *  назначается заново в конец — реестр не пустеет: первый по сиду остаётся на месте. Возврат
+ *  одним составом порядка не возвращал — поздние спеки получали действующим запасного (22.12).
+ *  Исключение — спекой или перестановкой — переводит подтверждённые исполнителем стороны на
+ *  повторное подтверждение: возвращаются нетронутые (прежний исполнитель и дата), изменённые
+ *  и подтверждённые преемником остаются; в сиде сторон на повторном подтверждении нет. */
 export async function restoreSoftRegistry(r: APIRequestContext, auth: Auth,
                                           matrixId: number, seed: number[]) {
   await setSoftRegistry(r, auth, matrixId, seed)
@@ -388,6 +391,12 @@ export async function restoreSoftRegistry(r: APIRequestContext, auth: Auth,
       await removeSoftAssessor(r, auth, matrixId, id)
       await addSoftAssessors(r, auth, matrixId, [id])
     }
+  }
+  for (const id of seed) {
+    const restored = await r.post(
+      `/api/v1/competencies/schemas/${matrixId}/assessors/soft/${id}/restore-confirmations`,
+      { headers: auth })
+    expect(restored.status(), `подтверждения ← ${id}: ${await restored.text()}`).toBeLessThan(300)
   }
 }
 

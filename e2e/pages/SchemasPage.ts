@@ -209,7 +209,10 @@ export class SchemasPage extends AdminPage {
   }
 
   /** Назначить сотрудника ответственным версии. Диалог после назначения остаётся
-   *  открытым (результат виден сразу) — закрывает сценарий. */
+   *  открытым (результат виден сразу) — закрывает сценарий.
+   *  Исключённого ранее, у которого остались нетронутые подтверждения, продукт о том
+   *  спрашивает до запроса (превью воздействия): отвечаем «Оставить преемнику» — уходит только
+   *  назначение. Возвращаемых сторон нет — вопрос не показывается, запрос уходит один. */
   async assignAssessor(name: string) {
     await this.assessorsDialog.getByTestId('assessors-pick').click()
     await this.page.getByRole('option', { name }).click()
@@ -217,6 +220,12 @@ export class SchemasPage extends AdminPage {
     const assigning = this.page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().includes('/assessors'))
     await this.assessorsDialog.getByTestId('assessors-assign').click()
+    const question = this.page.getByRole('dialog').filter({ hasText: 'Вернуть прежние подтверждения?' })
+    await Promise.race([assigning, question.waitFor()])
+    if (await question.isVisible()) {
+      await question.getByRole('button', { name: 'Оставить преемнику' }).click()
+      await question.getByRole('button', { name: 'Назначить' }).click()
+    }
     await assigning
     await this.page.keyboard.press('Escape')
     await this.assessorsDialog.waitFor({ state: 'hidden' })

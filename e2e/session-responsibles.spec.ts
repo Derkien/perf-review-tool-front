@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { activeSoftMatrix, adminAuth, allAssignments, employeeId, login, markAll,
-  notifications, registryIds, resetFreshSessions, sessions, setSoftRegistry, syncRole,
-  userAuth } from './helpers'
+  notifications, registryIds, resetFreshSessions, sessions, restoreSoftRegistry,
+  setSoftRegistry, syncRole, userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { ImportsPage } from './pages/ImportsPage'
@@ -20,13 +20,16 @@ import { SessionResponsiblesDialog } from './pages/SessionResponsiblesDialog'
  * матрицей — запасный становится действующим.
  *
  * Мир спек готовит себе сам через API: реестр soft-версии переключается на пару
- * [Логинов, Ванков], свежие сессии Дзюбы сносятся; в конце сид-состав [Ковалёв,
- * Логинов] возвращается (штатный импорт кадровой матрицы восстанавливает кадры).
+ * [Логинов, Ванков] (Ковалёв исключается; Ванков получает роль оценивающего), свежие
+ * сессии Дзюбы сносятся; в конце мир сида возвращается — реестр [Ковалёв, Логинов] в
+ * порядке сида с подтверждениями и роль Ванкова сида (штатный импорт кадровой матрицы
+ * восстанавливает кадры).
  */
 const ADMIN = { email: 'admin@itgri.ru', role: 'admin' }
 const LOGINOV = { email: 'loginov_p_a@itgri.ru', role: 'line-manager' }  // действующий пары
 const KOVALEV = { email: 'kovalev_t_p@itgri.ru', role: 'line-manager' }  // запасный / сид
 const VANKOV = { email: 'cto_v@itgri.ru', role: 'line-manager' }         // запасный пары
+const VANKOV_SEED = { email: VANKOV.email, role: 'cto' }                 // роль сида
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const SHOT_DIR = 'e2e/screenshots/session-responsibles'
 const REASON = 'E2E: действующий уходит на другой проект'
@@ -113,14 +116,17 @@ async function world(r: APIRequestContext, auth: { Authorization: string }, dzub
 }
 
 test.describe('Ответственные стороны сессии (change assessment-session-responsibles)', () => {
-  // спек переключает реестр soft-версии на свою пару — сид-состав возвращается
-  // после всех тестов (последующие спеки запускают сессии по сид-реестру)
+  // спек переключает реестр soft-версии на свою пару — мир сида возвращается
+  // после всех тестов (последующие спеки запускают сессии по сид-реестру):
+  // состав, порядок (первым — действующий сида), подтверждения исключённого, роль Ванкова
   test.afterAll(async ({ request }) => {
     const auth = await adminAuth(request)
+    const matrixId = await activeSoftMatrix(request, auth)
     const kovalev = await employeeId(request, KOVALEV.email)
     const loginov = await employeeId(request, LOGINOV.email)
-    await setSoftRegistry(request, auth, await activeSoftMatrix(request, auth),
-      [kovalev, loginov])
+    await restoreSoftRegistry(request, auth, matrixId, [kovalev, loginov])
+    expect(await registryIds(request, auth, matrixId)).toEqual([kovalev, loginov])
+    await syncRole(request, VANKOV_SEED)
   })
 
   test('пара ответственных: задание первому, запасный без кнопок; замена в карточке — задание и уведомление новому, отметки на месте', async ({ page, request }) => {
@@ -283,7 +289,10 @@ async function runRegistryFlow(
     await expect(vankovRow).toContainText('запасной')
     await page.screenshot({ animations: 'disabled', path: `${SHOT_DIR}/07-registry-order.png` })
 
-    // добавить запасным (новый ответственный версии): в конец списка стороны, без задания
+    // добавить запасным (новый ответственный версии): в конец списка стороны, без задания.
+    // Ковалёва исключил мир спеки: остались бы у него нетронутые подтверждения в чужих
+    // сессиях — продукт до запроса спросил бы о них (POM отвечает «Оставить преемнику»);
+    // мир спеки такие сессии сносит (clearSidesOfLeaving), подтверждения вернёт afterAll
     await schemas.assignAssessor('Ковалёв Тимур')
     await schemas.openAssessorsRegistry(versionRow)
     const kovalevRow = schemas.assessorRow('Ковалёв Тимур')
