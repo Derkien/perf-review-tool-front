@@ -977,12 +977,19 @@ describe('LaunchWizardView: черновик запуска (заказчик 16
     expect(w.find('[data-testid="wizard-rows"]').text()).not.toContain('Тестов Тест Тестович')
     expect(w.find('[data-testid="wizard-launch-count"]').text()).toBe('2')
     // состав автосохранением уходит на сервер двумя списками: строки таблицы (их
-    // сервер проверяет) и не включённые системой
-    await settle(700)
+    // сервер проверяет) и не включённые системой. Под нагрузкой полного гейта таймер
+    // автосохранения (600 мс) успевал уйти до «Убрать»: черновик создаётся с прежним
+    // составом, а правка доезжает сохранением — сверяем последнее отправленное тело
+    await vi.waitFor(() => {
+      // стабы объявлены без параметров — тело запроса достаём из фактического вызова
+      type Sent = [{ selection: { employee_ids: number[] }; skipped_ids: number[] }]
+      const created = (reassessmentMock.createDraft.mock.calls.at(-1) as unknown as Sent | undefined)?.[0]
+      const saved = (reassessmentMock.saveDraft.mock.calls.at(-1) as unknown as [number, Sent[0]] | undefined)?.[1]
+      expect(saved ?? created).toMatchObject({
+        selection: expect.objectContaining({ employee_ids: [102, 105] }),
+        skipped_ids: [103, 104] })
+    }, { timeout: 3000 })
     expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
-    expect(reassessmentApi.createDraft).toHaveBeenCalledWith(expect.objectContaining({
-      selection: expect.objectContaining({ employee_ids: [102, 105] }),
-      skipped_ids: [103, 104] }))
     w.unmount()
   })
 
