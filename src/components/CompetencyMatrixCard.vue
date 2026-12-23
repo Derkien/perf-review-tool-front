@@ -144,10 +144,12 @@
                       size="small" severity="danger" aria-label="Удалить черновик"
                       v-tooltip.top="'Удалить черновик'"
                       data-testid="version-delete" @click="confirmDelete(v)" />
-              <!-- «Скачать текущую схему»: активная версия в формате импорта -->
+              <!-- «Скачать текущую схему»: активная версия в формате импорта; подсказка называет
+                   действие теми же словами, что гайд и строка реестра (заказчик 23.12: «не увидел,
+                   где есть кнопка») -->
               <Button v-if="v.status === 'active'" icon="pi pi-file-export" text rounded size="small"
                       aria-label="Скачать текущую схему"
-                      v-tooltip.top="'Выгрузить активную версию в формате импорта — правь и загружай обратно'"
+                      v-tooltip.top="'Скачать текущую схему — активную версию в формате импорта: правь и загружай обратно'"
                       data-testid="version-export" @click="downloadActiveSchema(v)" />
             </span>
           </template>

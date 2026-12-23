@@ -14,6 +14,8 @@ export class SessionHistoryPage {
   readonly search: Locator
   readonly refresh: Locator
   readonly registryLink: Locator
+  /** «← Карточка сессии» — возврат на карточку сотрудника на месте этой сессии */
+  readonly cardLink: Locator
 
   constructor(page: Page) {
     this.page = page
@@ -24,6 +26,7 @@ export class SessionHistoryPage {
     this.search = page.getByTestId('session-history-q')
     this.refresh = page.getByTestId('session-history-refresh')
     this.registryLink = page.getByTestId('session-history-registry')
+    this.cardLink = page.getByTestId('session-history-card')
   }
 
   /** открыть страницу напрямую (диплинк приёмки); ждём ленту */

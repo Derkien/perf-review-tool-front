@@ -8,20 +8,26 @@
   <div class="page">
     <div class="head">
       <h1 style="margin:0">История сессии #{{ sessionId }}</h1>
+      <!-- возврат одним кликом (Н2/Н4): «← Карточка сессии» — та сессия, историю которой
+           смотрим. Имя сотрудника ссылкой среди «запуск #N» и «все сессии →» выходом не
+           читалось (заказчик 23.12: «из верхней карточки я же не смог вернуться в ту
+           сессию, историю которой я смотрю… к карточке самой тоже нужно дать возможность
+           перейти»). Родительская крошка — реестр сессий (тем, кто его открывает) -->
+      <p v-if="header" class="exits">
+        <router-link :to="cardLink" class="ulink exit" data-testid="session-history-card">← Карточка сессии</router-link>
+        <router-link v-if="canOpenRegistry" to="/admin/assessment-sessions" class="ulink"
+                     data-testid="session-history-registry">· все сессии →</router-link>
+      </p>
       <p class="muted lead">
         Все действия сессии в одном месте: переходы статусов и сторон, кто какую оценку
         проставил и менял, комментарии этапов, замены ответственных, продления дедлайна.
       </p>
       <p v-if="header" class="muted lead" data-testid="session-history-subject">
-        Сотрудник:
-        <router-link :to="cardLink" class="ulink">{{ header.employee_name }}</router-link>
+        Сотрудник: {{ header.employee_name }}
         · цель «{{ goalLabel(header.goal) }}» · дедлайн {{ header.deadline }}
         <router-link v-if="header.launch_id" :to="`/admin/reassessment/${header.launch_id}`"
                      class="ulink" data-testid="session-history-launch">
           · запуск #{{ header.launch_id }}</router-link>
-        <!-- родительская крошка-раздел: реестр сессий (тем, кто его открывает) -->
-        <router-link v-if="canOpenRegistry" to="/admin/assessment-sessions" class="ulink"
-                     data-testid="session-history-registry">· все сессии →</router-link>
       </p>
     </div>
 
@@ -169,6 +175,8 @@ function onSort(e: { sortField: string; sortOrder: 1 | -1 }) {
 
 <style scoped>
 .head { margin-bottom: 12px; }
+.exits { margin: 4px 0 8px; }
+.exit { font-weight: 600; }
 .ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
 .summary { overflow-wrap: anywhere; }

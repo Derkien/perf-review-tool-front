@@ -318,12 +318,18 @@ describe('CompetenciesTab: блок решения по стороне под у
     expect(label.exists()).toBe(true)
     expect(label.text()).toBe('требует повторного подтверждения')
     // перехват v-tooltip хранит значение напрямую (helpers сверху файла)
-    const tip = tips.get(label.element) as string | undefined
-    expect(tip).toContain('Гриценко Ольга')
-    expect(tip).toContain('снято 18.12.2026')
-    expect(tip).toContain('Админов А.А.')
-    expect(tip).toContain('снят с реестра версии схемы')
-    expect(tip).toContain('Оценки сохранены')
+    const tip = String((tips.get(label.element) as { value: string }).value)
+    // строками «метка: значение», блоки — через пустую строку (заказчик 23.12: «все
+    // это слитно и непонятно от кого чего… желательно даже через одну строку»)
+    expect(tip.split('\n')).toEqual([
+      'Требует повторного подтверждения',
+      '',
+      'Кто: Гриценко Ольга — подтверждение этой стороны снято',
+      expect.stringMatching(/^Когда и кем: .*18\.12\.2026.* · Админов А\.А\.$/),
+      'Причина: ответственный снят с реестра версии схемы',
+      '',
+      'Оценки сохранены — сторону нужно подтвердить заново',
+    ])
     expect(w.find('[data-testid="manager-returned-soft"]').exists()).toBe(false)
     expect(w.find('[data-testid="manager-confirmed-soft"]').exists()).toBe(false)
     expect(w.find('[data-testid="manager-reconfirmation-hard"]').exists()).toBe(false)

@@ -332,8 +332,15 @@ describe('RightsMatrix: пересечения ролей и выгрузка (c
       .mockResolvedValue(catalogWith({ employee: false, 'line-manager': true }))
     const w = mountMatrix()
     await settle()
-    expect(w.find('[data-testid="rights-intersection-hint"]').exists()).toBe(true)
+    const hint = w.find('[data-testid="rights-intersection-hint"]')
+    expect(hint.exists()).toBe(true)
     expect(w.find('[data-testid="rights-no-scope-hint"]').exists()).toBe(false)
+    // словами матрицы: какие роли-колонки касаются, текст правила из каталога, пример,
+    // «Касается» (заказчик 23.12: «Матрица прав — подсказка пересечения. Если честно, не понял»)
+    expect(hint.text()).toContain('Роли «линейный руководитель»: выгрузка — только по своим подчинённым')
+    expect(hint.text()).toContain('Выгрузка ограничена подчинёнными руководителя.')
+    expect(hint.text()).toContain('Пример: у пользователя роли «линейный руководитель» и «сотрудник»')
+    expect(hint.text()).toContain('Где действует: GET /exports/*')
     await w.unmount()
   })
 
@@ -342,8 +349,10 @@ describe('RightsMatrix: пересечения ролей и выгрузка (c
       .mockResolvedValue(catalogWith({ employee: true, 'line-manager': false }))
     const w = mountMatrix()
     await settle()
-    expect(w.find('[data-testid="rights-no-scope-hint"]').exists()).toBe(true)
+    const hint = w.find('[data-testid="rights-no-scope-hint"]')
+    expect(hint.exists()).toBe(true)
     expect(w.find('[data-testid="rights-intersection-hint"]').exists()).toBe(false)
+    expect(hint.text()).toContain('Роли «сотрудник» без подчинённых: выгрузка — по всей компании')
     await w.unmount()
   })
 

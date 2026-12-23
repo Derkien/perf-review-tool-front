@@ -62,7 +62,7 @@ test('Н12: «История →» с карточки сессии открыв
   await expect(history.actorFilter).toBeVisible()
 })
 
-test('Н12: в реестре сессий у строки есть значок истории — ведёт на страницу этой сессии', async ({ page, request }) => {
+test('Н12: в реестре сессий у строки есть значок истории — ведёт на страницу этой сессии; со страницы — возврат на карточку сессии', async ({ page, request }) => {
   const eid = await employeeId(request, SUBJECT.email)
   const sessionId = await livedSession(request, eid)
 
@@ -73,6 +73,18 @@ test('Н12: в реестре сессий у строки есть значок
   const history = new SessionHistoryPage(page)
   await history.expectUrl(sessionId)
   await expect(history.table).toContainText('Сессия запущена')
+
+  // возврат одним кликом — на карточку той сессии, историю которой смотрели (заказчик
+  // 23.12: «из верхней карточки я же не смог вернуться в ту сессию, историю которой
+  // я смотрю… к карточке самой тоже нужно дать возможность перейти»)
+  // (клик → запрос с id: карточка читает сессии того же сотрудника; карточка без вкладки
+  //  открывается на компетенциях — на месте сессии)
+  const cardResp = page.waitForResponse((r) =>
+    r.url().includes(`/employees/${eid}/assessment-sessions`) && r.request().method() === 'GET')
+  await history.cardLink.click()
+  await expect(page).toHaveURL(new RegExp(`#/staff/${eid}/comp\\?session=${sessionId}$`))
+  expect((await cardResp).status()).toBe(200)
+  await new EmployeeCardPage(page).sessionCard.waitFor()
 })
 
 test('Ф2: без права управления матрицами страницы нет и запроса нет (guard уводит на свою домашнюю)', async ({ page, request }) => {

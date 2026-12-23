@@ -1061,4 +1061,39 @@ describe('CompetencySchemasTab: путь настройки (competency-setup-pa
     await qa.find('button[aria-label="Открыть"]').trigger('click')
     expect(routerPush).toHaveBeenCalledWith('/admin/schemas/35')
   })
+
+  // заказчик 23.12: «Не увидел, где есть кнопка скачать текущую схему, не смог воспроизвести
+  // это действие» — значок был только в карточке матрицы, в строке версии
+  it('«Скачать текущую схему» — значком строки реестра: клик — запрос с id активной версии и файл её имени; без активной — значка нет', async () => {
+    const noActive = versions.filter((v) => v.status !== 'active')
+    ;(competenciesApi.schemas as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ groups: [
+      { key: 'soft|qa', type_code: 'soft', specialty: 'QA-инженер', has_draft: false, versions: noActive },
+      { key: 'soft|backend', type_code: 'soft', specialty: 'Backend-разработчик', has_draft: false, versions },
+    ] })
+    ;(competenciesApi.schemaExport as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Blob(['schema-xlsx']))
+    // jsdom не умеет object URL: ссылка и «клик» по якорю — заглушками, имя файла — из якоря
+    URL.createObjectURL = vi.fn(() => 'blob:schema')
+    URL.revokeObjectURL = vi.fn()
+    let saved = ''
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved = this.download
+    })
+    const w = await mountTab()
+    const rows = w.findAll('[data-testid="schemas-table"] tbody tr')
+      .filter((r) => r.find('[data-testid="matrix-responsible"]').exists())
+    const backend = rows.find((r) => r.text().includes('Backend-разработчик'))!
+    const download = backend.find('[data-testid="matrix-export-soft-Backend-разработчик"]')
+    expect(download.exists(), 'значок выгрузки — в строке с активной версией').toBe(true)
+    expect(download.attributes('aria-label')).toBe('Скачать текущую схему')
+    const qa = rows.find((r) => r.text().includes('QA-инженер'))!
+    expect(qa.find('[data-testid^="matrix-export-"]').exists(), 'без активной версии выгружать нечего').toBe(false)
+    await download.trigger('click')
+    await settle()
+    expect(competenciesApi.schemaExport).toHaveBeenCalledTimes(1)
+    expect(competenciesApi.schemaExport).toHaveBeenCalledWith(33)
+    expect(saved, 'имя файла — то же, что у значка в карточке матрицы')
+      .toBe('schema-soft-Backend-разработчик-v3.xlsx')
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:schema')
+  })
 })

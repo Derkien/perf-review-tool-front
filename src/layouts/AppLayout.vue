@@ -49,26 +49,16 @@
             <span v-if="errCount > 0" class="topbar-count danger" data-testid="error-count">{{ errCount }}</span>
           </button>
           <ThemeToggle />
-          <button type="button" class="topbar-btn avatar-btn" aria-label="Мой профиль"
-                  v-tooltip.bottom="'Мой профиль'" @click="goProfile">
+          <!-- профиль — меню по клику на аватар (заказчик 23.12: «сделаем выпадающее меню
+               по клику на профиль… Ты ебанул ссылку в верхнем меню»): пункты — то, что есть
+               у вошедшего — «Мой профиль» (есть карточка сотрудника), «Мои права» (Н11),
+               «Выйти». Одно меню на любом экране; отдельные кнопки шапки сняты -->
+          <button type="button" class="topbar-btn avatar-btn" aria-label="Профиль"
+                  aria-haspopup="true" data-testid="profile-button"
+                  @click="profileMenu?.toggle($event)">
             {{ initials }}
           </button>
-          <!-- «Мои права» (change access-role-cards): страница профиля — сводка своих
-               прав; вход из шапки рядом с «Выйти» (Н11), пункта в меню нет. На телефоне
-               иконкой: подпись не переносится в шапке -->
-          <Button v-if="!isNarrow" label="Мои права" text size="small"
-                  data-testid="my-rights-button" @click="$router.push('/my-rights')" />
-          <button v-else type="button" class="topbar-btn muted" aria-label="Мои права"
-                  v-tooltip.bottom="'Мои права'" data-testid="my-rights-button"
-                  @click="$router.push('/my-rights')">
-            <i class="pi pi-id-card" />
-          </button>
-          <!-- на телефоне «Выйти» — иконкой: подпись не переносится в шапке -->
-          <Button v-if="!isNarrow" label="Выйти" text size="small" @click="logout" />
-          <button v-else type="button" class="topbar-btn muted" aria-label="Выйти"
-                  v-tooltip.bottom="'Выйти'" @click="logout">
-            <i class="pi pi-sign-out" />
-          </button>
+          <Menu ref="profileMenu" :model="profileItems" :popup="true" />
         </div>
       </header>
       <!-- тропа страницы — одна на приложение, над содержимым (openspec ui-rules-guard);
@@ -108,6 +98,8 @@ import AppConfirmDialog from '../components/AppConfirmDialog.vue'
 import EntityTransitionsDialog from '../components/EntityTransitionsDialog.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import { useNarrowScreen } from '../composables/useNarrowScreen'
+import Menu from 'primevue/menu'
+import type { MenuItem } from 'primevue/menuitem'
 
 const auth = useAuth()
 const router = useRouter()
@@ -270,20 +262,18 @@ const initials = computed(() => {
     .map((p: string) => p[0]?.toUpperCase()).join('')
 })
 
-async function goProfile() {
-  const me = auth.me as any
-  if (me?.employee_id) {
-    router.push(`/staff/${me.employee_id}`)
-    return
-  }
-  // без профиля сотрудника — обновляем me (employee_id мог появиться после импорта кадровой)
-  try {
-    await auth.fetchMe()
-    const fresh = auth.me as any
-    if (fresh?.employee_id) router.push(`/staff/${fresh.employee_id}`)
-    else router.push('/notifications')
-  } catch { /* тихо */ }
-}
+// меню профиля (по клику на аватар): пункты — то, что есть у вошедшего; «Мой профиль» —
+// только с карточкой сотрудника (свежий me приносит refreshMe по возвращении во вкладку)
+const profileMenu = ref<{ toggle: (event: Event) => void } | null>(null)
+const profileItems = computed<MenuItem[]>(() => [
+  ...(auth.me?.employee_id
+    ? [{ label: 'Мой профиль', icon: 'pi pi-user',
+        command: () => void router.push(`/staff/${auth.me?.employee_id}`) }]
+    : []),
+  { label: 'Мои права', icon: 'pi pi-id-card', command: () => void router.push('/my-rights') },
+  { separator: true },
+  { label: 'Выйти', icon: 'pi pi-sign-out', command: logout },
+])
 </script>
 
 <style scoped>

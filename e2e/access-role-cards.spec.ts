@@ -15,7 +15,7 @@ import { MyRightsPage, RolesPage } from './pages/RolesPage'
  *    подсказка при выданной выгрузке, в «Моих правах» — подсветка; одной роли —
  *    «пересечений нет».
  * 4. «Мои права» — сотруднику упрощённо (без описаний), администратору развёрнуто
- *    (с описаниями); вход из шапки рядом с «Выйти», пункта в меню нет (Н11).
+ *    (с описаниями); вход — пункт меню профиля (клик на аватар), пункта в меню нет (Н11).
  * Мир — сид; входы — диплинками приёмки (П6).
  */
 test.describe('access-role-cards', () => {
@@ -95,7 +95,7 @@ test.describe('access-role-cards', () => {
     await expect(mine.right('ROLE_U_SETTINGS')).toContainText('Настройки системы')
   })
 
-  test('«Мои права» — вход из шапки рядом с «Выйти», пункта в меню нет (Н11)', async ({ page }) => {
+  test('«Мои права» — вход из меню профиля (клик на аватар), пункта в левом меню нет (Н11)', async ({ page }) => {
     const mine = new MyRightsPage(page)
     await mine.gotoFromHeader(USERS.employee.email, USERS.employee.role)
     await expect(page).toHaveURL(/\/my-rights/)
@@ -108,8 +108,13 @@ test.describe('access-role-cards', () => {
     await page.goto('/#/login?as=admin@itgri.ru&role=admin&redirect=%2Fadmin%2Frights')
     const rights = new AdminRightsPage(page)
     await rights.matrix.waitFor()
-    // line-manager по сиду имеет ROLE_EXPORT_CYCLE_STATS — подсказка на виду
-    await expect(rights.rightsPanel.getByTestId('rights-intersection-hint'))
-      .toContainText('Пересечение ролей')
+    // line-manager по сиду имеет ROLE_EXPORT_CYCLE_STATS — подсказка на виду: словами
+    // матрицы — какие роли-колонки касаются, пример, «Касается» (заказчик 23.12: «Матрица
+    // прав — подсказка пересечения. Если честно, не понял»)
+    const hint = rights.rightsPanel.getByTestId('rights-intersection-hint')
+    await expect(hint).toContainText('выгрузка — только по своим подчинённым')
+    await expect(hint).toContainText('линейный руководитель')
+    await expect(hint).toContainText('Пример:')
+    await expect(hint).toContainText('Где действует:')
   })
 })

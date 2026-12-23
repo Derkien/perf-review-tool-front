@@ -104,10 +104,10 @@
                           :data-testid="`cl-transition-${trItem.name}`"
                           v-tooltip.top="trItem.reasons.join('; ') || 'недостаточно прав'" />
                 </template>
-                <!-- история цикла — рядом с действиями (Н12): в журнале цикла живёт и
+                <!-- переходы цикла — рядом с действиями (Н12): в журнале цикла живёт и
                      причина отмены (журнал запуска в шапке — о другом) -->
                 <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT') && cycleId"
-                                       label="История цикла →" small
+                                       label="Переходы цикла →" small
                                        testid="cycle-cancel-transitions-link"
                                        :to="{ entityType: 'review_cycle', entityId: cycleId }" />
                 <span v-if="!transitions.length" class="muted small">переходов у стадии нет</span>

@@ -135,10 +135,10 @@
       <template #body="{ data: a }">
         <AssignmentRowActions :assignment="a" @cancel="cancelOne(a)" @remind="remindOne(a)"
                               @force-close="(m) => forceClose(a, m)" />
-        <!-- история задания — окном переходов, реестр не уводит (D20); за правом ROLE_R_AUDIT.
-             Действие строки — значком (заказчик 20.12) -->
+        <!-- переходы задания — окном переходов, реестр не уводит (D20); за правом ROLE_R_AUDIT.
+             Действие строки — значком (заказчик 20.12); подпись — именем окна (Н12) -->
         <Button v-if="auth.can('ROLE_R_AUDIT')" icon="pi pi-share-alt" text rounded size="small"
-                severity="secondary" aria-label="Переходы" v-tooltip.top="'История задания — переходы'"
+                severity="secondary" aria-label="Переходы" v-tooltip.top="'Переходы задания: кто, когда и почему менял состояние'"
                 :data-testid="`assignment-transitions-link-${a.id}`"
                 @click="openTransitions({ entityType: 'assignment', entityId: a.id })" />
       </template>

@@ -131,7 +131,7 @@
                    order:15–20; change competency-assessor-reconfirmation) -->
               <span v-else-if="sd.reconfirmation" class="sc-missing"
                     :data-testid="`manager-reconfirmation-${sd.type_code}`"
-                    v-tooltip.top="reconfirmationTip(sd)">требует повторного подтверждения</span>
+                    v-tooltip.top="{ value: reconfirmationTip(sd), class: 'tip-wide' }">требует повторного подтверждения</span>
               <span v-else-if="sd.return_comment" class="sc-missing"
                     :data-testid="`manager-returned-${sd.type_code}`"
                     v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
@@ -1156,14 +1156,22 @@ function extensionTip(): string {
 
 /** подсказка метки повторного подтверждения (приказ 22.12, order:15–20): кто, когда
  *  и по какой причине снято подтверждение — прошедшим временем, а не «исключён» без
- *  контекста; у старых записей актёра и причины нет — дата и имя остаются */
+ *  контекста; у старых записей актёра и причины нет — дата и имя остаются. Каждая
+ *  строка «метка: значение», блоки — через пустую строку (заказчик 23.12: «это должно
+ *  быть по идее с новой строки… желательно даже через одну строку»); переносы
+ *  показывает .p-tooltip (white-space: pre-line, App.vue) */
 function reconfirmationTip(sd: SessionSide): string {
   const rec = sd.reconfirmation!
   const when = new Date(rec.at).toLocaleString('ru')
-  const by = rec.by_name ? ` (${rec.by_name})` : ''
-  const reason = rec.reason_text ? ` — причина: ${rec.reason_text}` : ''
-  return `Требует повторного подтверждения: подтверждение ${rec.employee_name} снято `
-    + `${when}${by}${reason}. Оценки сохранены — сторону нужно подтвердить заново`
+  const lines = [
+    'Требует повторного подтверждения',
+    '',
+    `Кто: ${rec.employee_name} — подтверждение этой стороны снято`,
+    `Когда и кем: ${when}${rec.by_name ? ` · ${rec.by_name}` : ''}`,
+  ]
+  if (rec.reason_text) lines.push(`Причина: ${rec.reason_text}`)
+  lines.push('', 'Оценки сохранены — сторону нужно подтвердить заново')
+  return lines.join('\n')
 }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */

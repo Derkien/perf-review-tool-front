@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { flushPromises, mount, config } from '@vue/test-utils'
 import { defineComponent, h, reactive } from 'vue'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 
@@ -109,6 +111,14 @@ describe('SessionHistoryView: лента событий сессии', () => {
     w.unmount()
   })
 
+  it('возврат на карточку сессии — явной ссылкой в шапке (заказчик 23.12: «к карточке самой тоже нужно дать возможность перейти»)', async () => {
+    const w = await screen(feedOf())
+    const exit = el(w, 'session-history-card')
+    expect(exit.text()).toBe('← Карточка сессии')
+    expect(exit.attributes('data-to')).toBe('/staff/8?session=6')
+    w.unmount()
+  })
+
   it('лента содержит события разных типов с подписями и акторами; система — без имени', async () => {
     const w = await screen(feedOf())
     const table = el(w, 'session-history-table')
@@ -159,5 +169,23 @@ describe('SessionHistoryView: лента событий сессии', () => {
     const without = await screen(feedOf(), ['ROLE_U_COMPETENCY_MATRIX'])
     expect(el(without, 'session-history-registry').exists()).toBe(false)
     without.unmount()
+  })
+})
+
+describe('подпись ссылки к журналу называет, что откроется (Н12; заказчик 23.12: «кликаю на историю и получаю ее в модалке»)', () => {
+  it('окно переходов — «Переходы →» (у цикла — «Переходы цикла →»); словом «История» зовётся только страница сессии', () => {
+    const root = resolve(__dirname, '../src')
+    const vue = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+      const full = join(dir, name)
+      return statSync(full).isDirectory() ? vue(full) : name.endsWith('.vue') ? [full] : []
+    })
+    const component = readFileSync(join(root, 'components/EntityTransitionsLink.vue'), 'utf8')
+    expect(component).toContain("{ label: 'Переходы →'")
+    const offences = vue(root).flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/<EntityTransitionsLink[\s\S]*?\/>/g)]
+        // без явной подписи — дефолт компонента (проверен выше); явная — только «Переходы»
+        .filter((m) => /label="/.test(m[0]) && !/label="Переходы( цикла)? →"/.test(m[0]))
+        .map(() => relative(root, file)))
+    expect(offences, 'ссылка на окно переходов подписана не «Переходы →»').toEqual([])
   })
 })

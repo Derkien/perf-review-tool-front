@@ -131,8 +131,16 @@
           <span v-else class="muted small">—</span>
         </template>
       </Column>
-      <Column header="Действия" style="width: 90px" frozen align-frozen="right">
+      <Column header="Действия" style="width: 120px" frozen align-frozen="right">
         <template #body="{ data: m }">
+          <!-- «Скачать текущую схему» — в строке реестра, рядом с загрузкой (заказчик 23.12:
+               «Не увидел, где есть кнопка скачать текущую схему»): значок был только в карточке
+               матрицы, в строке версии, и подсказка звалась иначе -->
+          <Button v-if="m.active" icon="pi pi-file-export" text rounded size="small" severity="success"
+                  aria-label="Скачать текущую схему"
+                  v-tooltip.top="'Скачать текущую схему — активную версию в формате импорта: правь и загружай обратно'"
+                  :data-testid="`matrix-export-${m.type_code}-${m.specialty}`"
+                  @click="downloadSchema(m)" />
           <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"
                   v-tooltip.top="'Карточка матрицы: версии, пункты, ответственные'"
                   :data-testid="`matrix-open-${m.type_code}-${m.specialty}`"
@@ -154,14 +162,26 @@ import Column from 'primevue/column'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Tag from 'primevue/tag'
-import { competenciesApi, competencyTypesApi, type SchemasCoverageRow, type SchemasOverview,
-         type SchemaVersion } from '../api/endpoints'
+import { competenciesApi, competencyTypesApi, trackAction, type SchemasCoverageRow,
+         type SchemasOverview, type SchemaVersion } from '../api/endpoints'
+import { saveBlob, schemaExportFilename } from '../domain/importBatch'
 
 const router = useRouter()
 const route = useRoute()
 
 const overview = ref<SchemasOverview | null>(null)
 const registryTypes = ref<Awaited<ReturnType<typeof competencyTypesApi.all>>>([])
+
+/** «Скачать текущую схему» строкой реестра: активная версия в формате импорта — правь и
+ *  загружай обратно; то же действие, что значок в строке версии карточки матрицы (имя файла одно) */
+async function downloadSchema(m: MatrixRowView) {
+  if (!m.active) return
+  try {
+    const blob = await competenciesApi.schemaExport(m.active.id)
+    saveBlob(blob, schemaExportFilename(m.type_code, m.specialty, m.active.version))
+    trackAction('admin.competency-schemas', { action: 'export-schema', matrix_id: m.active.id })
+  } catch { /* raise уже показал ошибку — вторым каналом не дублируем */ }
+}
 
 function typeSeverity(code: string): 'warn' | 'info' | 'secondary' {
   return code === 'hard' ? 'warn' : code === 'soft' ? 'info' : 'secondary'

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
 import { activeSoftMatrix, adminAuth, allAssignments, employeeId, login, markAll,
-  notifications, resetFreshSessions, sessions, setSoftRegistry, syncRole, userAuth } from './helpers'
+  notifications, registryIds, resetFreshSessions, sessions, setSoftRegistry, syncRole,
+  userAuth } from './helpers'
 import { AssessmentSessionsPage } from './pages/AssessmentSessionsPage'
 import { EmployeeCardPage } from './pages/EmployeeCardPage'
 import { ImportsPage } from './pages/ImportsPage'
@@ -67,6 +68,27 @@ async function importStaff(r: APIRequestContext, auth: { Authorization: string }
   expect(applied.status(), `staff apply: ${await applied.text()}`).toBe(200)
 }
 
+/** Уходящие из реестра: их подтверждённые стороны в открытых сессиях других сотрудников
+ *  снятие переводит на повторное подтверждение — и назначение этого человека спекой
+ *  спросит «Вернуть прежние подтверждения?», а она ждёт сразу запрос. Полный прогон одним
+ *  стеком 23.12: след спек reconfirmation (Ковалёв — в реестре) и session-history (его
+ *  подтверждённая сторона в открытой сессии Бэкендова). Такие сессии сносятся — как в
+ *  reconfirmation.spec.ts, по impact уходящего. */
+async function clearSidesOfLeaving(r: APIRequestContext, auth: { Authorization: string },
+                                   matrixId: number, leaving: number[], keep: number) {
+  for (const id of leaving) {
+    const impact = (await (await r.get(`/api/v1/competencies/schemas/${matrixId}/assessors/impact`,
+      { headers: auth, params: { employee_id: id, type_code: 'soft' } })).json()) as
+      { types: Record<string, { open_assignments: { employee_id: number }[]
+                               confirmed_sides: { employee_id: number }[] }> }
+    const soft = impact.types.soft ?? { open_assignments: [], confirmed_sides: [] }
+    for (const eid of new Set([...soft.open_assignments, ...soft.confirmed_sides]
+      .map((x) => x.employee_id))) {
+      if (eid !== keep) await resetFreshSessions(r, auth, eid)
+    }
+  }
+}
+
 /** Мир теста: пара [Логинов, Ванков] в реестре активной soft-версии, чистая
  *  открытая сессия Дзюбы. Возвращает id сессии и стороны. */
 async function world(r: APIRequestContext, auth: { Authorization: string }, dzuba: number) {
@@ -74,8 +96,11 @@ async function world(r: APIRequestContext, auth: { Authorization: string }, dzub
   await syncRole(r, VANKOV)
   await syncRole(r, KOVALEV)
   await resetFreshSessions(r, auth, dzuba)
-  await setSoftRegistry(r, auth, await activeSoftMatrix(r, auth),
-    [await employeeId(r, LOGINOV.email), await employeeId(r, VANKOV.email)])
+  const matrixId = await activeSoftMatrix(r, auth)
+  const pair = [await employeeId(r, LOGINOV.email), await employeeId(r, VANKOV.email)]
+  await clearSidesOfLeaving(r, auth, matrixId,
+    (await registryIds(r, auth, matrixId)).filter((id) => !pair.includes(id)), dzuba)
+  await setSoftRegistry(r, auth, matrixId, pair)
   const launched = await r.post('/api/v1/competencies/assessment-sessions', {
     headers: auth, data: { employee_id: dzuba, goal: 'regular',
                            reason: 'e2e: пара ответственных' } })

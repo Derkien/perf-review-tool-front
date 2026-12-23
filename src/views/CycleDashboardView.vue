@@ -25,7 +25,7 @@
           <router-link v-if="auth.canAny('ROLE_C_CYCLE', 'ROLE_U_CYCLE_STAGE')"
                        to="/admin/state-machines/review_cycle" class="ulink small"
                        data-testid="cycle-machine-link" style="margin-left: 8px; white-space: nowrap">Стейт-машина →</router-link>
-          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="История цикла →" style="margin-left: 8px; white-space: nowrap"
+          <EntityTransitionsLink v-if="auth.can('ROLE_R_AUDIT')" small label="Переходы цикла →" style="margin-left: 8px; white-space: nowrap"
                                  testid="cycle-transitions-link"
                                  :to="{ entityType: 'review_cycle', entityId: cycle.id }" />
           <div v-for="(d, s) in cycle.stage_deadlines" :key="s" class="muted" style="margin-top:4px">
@@ -252,6 +252,16 @@ async function load() {
 /* minmax(0, …): карточки (таблица «Прогресс по отделам» с 5+ колонками) могут
    сжиматься ниже своего min-content — иначе на узкой панели страница распирается */
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 12px; margin-top: 16px; }
+/* порог раскладки — по ширине самой области контента (окно минус боковое меню), а не по окну:
+   при окне 901–1200 px область 670–970 px, и переключатель видов распределения вылезал из
+   левой карточки под соседнюю на 4–104 px (заказчик 23.12, встроенный браузер). Двум столбцам
+   нужно ≥ 940 px области: тело левой карточки ≥ 387 px при минимуме переключателя 376 px */
+.page { container-type: inline-size; }
+@container (max-width: 939px) {
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  /* переключатель видов («Пиры», «Лин. рукль»…) — кнопки переносятся */
+  .grid-2 :deep(.p-selectbutton) { flex-wrap: wrap; }
+}
 .dist-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
 .dist-row b { width: 16px; }
 .dist-bar { flex: 1; background: var(--t-surface-alt); border-radius: 4px; height: 14px; }
@@ -263,7 +273,6 @@ async function load() {
 .tail-name { min-width: 160px; }
 .ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-@media (max-width: 900px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
 /* узкий экран (openspec: adaptive-layout): селект цикла занимает доступную ширину,
    а не фиксированные 260 px (инлайн min-width перебивается важно) */
 @media (max-width: 800px) {
@@ -271,7 +280,5 @@ async function load() {
      не шире строки, подпись усекается многоточием */
   .head-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
   .head-actions :deep(.p-select) { min-width: min(100%, 260px) !important; max-width: 100%; }
-  /* переключатель видов распределения («Пиры», «Лин. рукль»…) — кнопки переносятся */
-  .grid-2 :deep(.p-selectbutton) { flex-wrap: wrap; }
 }
 </style>

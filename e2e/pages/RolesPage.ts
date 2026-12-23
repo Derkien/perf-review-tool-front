@@ -40,7 +40,7 @@ export class RolesPage extends AdminPage {
   }
 }
 
-/** Страница «Мои права» (/my-rights) — вход из шапки, любому вошедшему. */
+  /** Страница «Мои права» (/my-rights) — вход из меню профиля в шапке, любому вошедшему. */
 export class MyRightsPage {
   readonly page: Page
   readonly root: Locator
@@ -56,11 +56,12 @@ export class MyRightsPage {
     await this.root.waitFor()
   }
 
-  /** Вход обычный + кнопка «Мои права» в шапке (Н11). */
+  /** Вход обычный + меню профиля в шапке: клик на аватар → «Мои права» (Н11; заказчик
+   *  23.12: «сделаем выпадающее меню по клику на профиль»). */
   async gotoFromHeader(email: string, role: string) {
     await this.page.goto('/#/login?as=' + email + '&role=' + role)
-    await this.page.getByTestId('my-rights-button').waitFor()
-    await this.page.getByTestId('my-rights-button').click()
+    await this.page.getByTestId('profile-button').click()
+    await this.page.getByRole('menuitem', { name: 'Мои права' }).click()
     await this.root.waitFor()
   }
 

@@ -19,21 +19,30 @@
     </p>
     <!-- пересечение ролей (change access-role-cards, order:78): подсказка, когда
          у роли-триггера действует право выгрузки — на сервере выгрузка ограничится
-         охватом руководителя, что бы ни давала вторая роль -->
-    <p v-if="intersectionHint" class="muted small intersection-hint"
-       data-testid="rights-intersection-hint">
+         охватом руководителя, что бы ни давала вторая роль. Текст правила — из каталога
+         (один источник с карточкой роли и «Моими правами»); рамка — словами матрицы:
+         какие роли-колонки касаются и пример (заказчик 23.12: «Матрица прав — подсказка
+         пересечения. Если честно, не понял») -->
+    <div v-if="intersectionHint" class="warn-note" role="note" data-testid="rights-intersection-hint">
       <i class="pi pi-exclamation-triangle warn-icon" aria-hidden="true" />
-      Пересечение ролей: {{ intersectionHint.restriction }} (действует: {{ intersectionHint.applies_to }}).
-    </p>
+      <div>
+        <b>Роли {{ quotedRoles(intersectionRoles) }}: выгрузка — только по своим подчинённым</b>
+        <p>{{ intersectionHint.restriction }}</p>
+        <p>Пример: у пользователя роли {{ quotedRoles(intersectionRoles.slice(0, 1)) }} и «{{ otherRoleLabel }}»,
+          включено право выгрузки — в файл попадут только его подчинённые и он сам.</p>
+        <p class="muted">Где действует: {{ intersectionHint.applies_to }}</p>
+      </div>
+    </div>
     <!-- решение без заказчика (design D3.1): EXPORT-право у роли без руководящей
          роли — не пересечение, ограничения нет: выгрузка по всей компании,
          пользователь должен видеть это при выдаче -->
-    <p v-if="noScopeHint" class="muted small intersection-hint"
-       data-testid="rights-no-scope-hint">
+    <div v-if="noScopeHint" class="warn-note" role="note" data-testid="rights-no-scope-hint">
       <i class="pi pi-info-circle warn-icon" aria-hidden="true" />
-      Роль без подчинённых — выгрузка по всей компании: право выдано явно, ограничений
-      пересечения ролей нет.
-    </p>
+      <div>
+        <b>Роли {{ quotedRoles(noScopeRoles) }} без подчинённых: выгрузка — по всей компании</b>
+        <p>Право выгрузки выдано им явно, ограничений нет.</p>
+      </div>
+    </div>
 
     <!-- узкий экран: колонка только выбранной роли, черновик и сохранение общие;
          роль — списком: названия длинные, столбик кнопок съедал бы четверть экрана -->
@@ -281,14 +290,20 @@ const hasExportOn = (role: string) => (catalog.value?.permissions || [])
 const intersectionHint = computed(() => (catalog.value?.intersections || [])
   .find((rule) => rule.trigger_roles.some((role) => roleCodes.value.includes(role)
     && hasExportOn(role))))
+/** роли-колонки подсказки: роли-триггеры правила, у которых включено право выгрузки */
+const intersectionRoles = computed(() => (intersectionHint.value?.trigger_roles || [])
+  .filter(hasExportOn))
 // роль без руководящей (не входит ни в один набор триггеров реестра) с выданным
 // EXPORT-правом: ограничений пересечения нет — выгрузка по всей компании (design D3.1)
-const noScopeHint = computed(() => {
-  const managers = new Set((catalog.value?.intersections || [])
-    .flatMap((rule) => rule.trigger_roles))
-  const plain = roleCodes.value.filter((role) => !managers.has(role))
-  return plain.some(hasExportOn)
-})
+const triggerRoles = computed(() => new Set((catalog.value?.intersections || [])
+  .flatMap((rule) => rule.trigger_roles)))
+const noScopeRoles = computed(() => roleCodes.value
+  .filter((role) => !triggerRoles.value.has(role) && hasExportOn(role)))
+const noScopeHint = computed(() => noScopeRoles.value.length > 0)
+/** пример — парой к руководителю: первая роль без подчинённых (одна выгружает всю компанию) */
+const otherRoleLabel = computed(() => roleLabel(
+  roles.value.find((r) => !triggerRoles.value.has(r.code))?.code ?? ''))
+const quotedRoles = (codes: string[]) => codes.map((c) => `«${roleLabel(c)}»`).join(' и ')
 // shortcut: счётчики плашек — по всему каталогу, не под остальными фильтрами;
 // апгрейдить, когда у таблицы появится серверная фасетность (правило 02-TABLES)
 const diffRows = computed(() => (catalog.value?.permissions || []).filter((p) =>
@@ -439,7 +454,10 @@ onMounted(reload)
 .perm-where .ulink:hover { text-decoration: underline; }
 .ulink { color: var(--t-primary); text-decoration: none; }
 .ulink:hover { text-decoration: underline; }
-.intersection-hint { margin: 0 0 8px; }
+/* подсказка над матрицей (как .warn-box «Моих прав»): роли словами, правило из каталога,
+   пример, «Касается» — абстрактное «Пересечение ролей: …» не читалось (заказчик 23.12) */
+.warn-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 8px; font-size: 0.86rem; }
+.warn-note p { margin: 4px 0 0; }
 .role-head-name .ulink { color: inherit; }
 .small { font-size: 0.78rem; }
 .muted { color: var(--t-text-subtle); }

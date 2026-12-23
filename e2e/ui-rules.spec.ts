@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page, type Res
 import { mkdirSync } from 'node:fs'
 import { adminAuth, createDraft, employeeId, login, userAuth, USERS } from './helpers'
 import { LayoutPage } from './pages/LayoutPage'
+import { SECTION_ROUTES } from './routes'
 
 /**
  * Гон правил интерфейса (openspec: ui-rules-guard) — «НУ ВЫСТАВЬ УЖЕ ГВАРДЫ ПО ДИЗАЙНУ»
@@ -33,23 +34,6 @@ import { LayoutPage } from './pages/LayoutPage'
 type Offence = { route: string; table: string; text: string }
 
 const SHOT_DIR = 'e2e/screenshots/ui-rules'
-
-/** маршруты-разделы: каждый несёт одну информацию */
-const SECTION_ROUTES = [
-  '/dashboard', '/staff', '/questionnaires', '/notifications', '/errors',
-  '/self-reviews',
-  '/calibration', '/decisions', '/nominations', '/imports', '/assessments', '/my-review',
-  '/imports/staff', '/imports/traffic', '/admin/positions', '/admin/amt',
-  '/admin/users', '/admin/rights', '/admin/org-scheme', '/admin/org-structure',
-  '/admin/settings', '/admin/rules', '/admin/schemas', '/admin/types', '/admin/dictionaries',
-  '/admin/schemas-coverage', '/admin/assessors', '/admin/reassessment',
-  '/admin/assessment-sessions', '/admin/assignments', '/admin/transitions-journal',
-  '/admin/state-machines', '/admin/activity', '/admin/audit',
-  '/admin/hr-decisions', '/admin/notifications', '/admin/notification-kinds', '/admin/outbox',
-  '/admin/cycle-launch', '/admin/roles', '/admin/sessions',
-  // страница профиля прав и база знаний: вход из шапки / пункт «Помощь» (22.12)
-  '/my-rights', '/faq',
-]
 
 /** страницы направления импорта: подпись сущности в крошке — не document.title */
 const DIRECTION_ROUTES = new Set(['/imports/staff', '/imports/traffic'])
@@ -1392,9 +1376,15 @@ test.describe('гон правил интерфейса (ui-rules-guard)', () =>
     await expect(page).toHaveURL(/#\/notifications/) // колокольчик → «Уведомления»
     await page.getByTestId('error-log-button').click()
     await expect(page).toHaveURL(/#\/errors/) // счётчик ошибок → «Журнал ошибок»
-    // «Мои права» (22.12): кнопка в шапке рядом с «Выйти» → страница профиля прав
-    await page.getByTestId('my-rights-button').click()
+    // «Мои права» (23.12): пункт меню профиля — клик на аватар открывает меню, отдельной
+    // ссылки в шапке нет (заказчик: «сделаем выпадающее меню по клику на профиль…
+    // Ты ебанул ссылку в верхнем меню»)
+    const topbar = page.locator('header.topbar')
+    await topbar.getByTestId('profile-button').click()
+    await page.getByRole('menuitem', { name: 'Мои права' }).click()
     await expect(page).toHaveURL(/#\/my-rights/)
+    await expect(topbar.getByTestId('my-rights-button')).toHaveCount(0)
+    await expect(topbar.getByRole('button', { name: 'Выйти' })).toHaveCount(0)
   })
 
   /** П6 (заказчик 22.12: «переходя по ним я попадал сразу в нужный раздел, который должен

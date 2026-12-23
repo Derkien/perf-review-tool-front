@@ -24,7 +24,7 @@
 
     <AppTable :value="rows" size="small" row-key="id" table-testid="self-reviews"
               data-testid="self-reviews-table" scrollable striped-rows :loading="loading"
-              empty-text="В цикле ещё нет анкет — сотрудники отправляют их из «Моё ревью»"
+              :empty-text="emptyText"
               lazy :rows="pageSize" :paginator="total > pageSize" :total-records="total"
               :total="total" :load-all="loadAllRows" :first="(page - 1) * pageSize"
               @page="onPage($event.page + 1)"
@@ -142,11 +142,14 @@
                   v-tooltip.top="'Открыть профиль сотрудника'"
                   :data-testid="`self-rev-profile-${r.id}`"
                   @click="router.push(`/staff/${r.employee_id}`)" />
-          <!-- история изменений анкеты — из сущности в журнал переходов (приказ 22.12:
-               «из сущностей должны быть туда ссылки»); право проверяет сама ссылка -->
-          <EntityTransitionsLink small label="История →"
-                                 :to="{ entityType: 'self_review', entityId: r.id }"
-                                 :testid="`self-rev-history-${r.id}`" />
+          <!-- переходы анкеты — из строки в окно журнала (приказ 22.12: «из сущностей должны
+               быть туда ссылки»); действие строки — значком (Т4; текстовая ссылка ловилась
+               гоном G02, пока реестр не открылся на цикле со строками), право — ROLE_R_AUDIT (Ф2) -->
+          <Button v-if="auth.can('ROLE_R_AUDIT')" icon="pi pi-share-alt" text rounded size="small"
+                  severity="secondary" aria-label="Переходы"
+                  v-tooltip.top="'Переходы анкеты: кто, когда и почему менял состояние'"
+                  :data-testid="`self-rev-history-${r.id}`"
+                  @click="openTransitions({ entityType: 'self_review', entityId: r.id })" />
         </template>
       </Column>
     </AppTable>
@@ -270,7 +273,7 @@ import { fetchAll } from '../domain/fetchAll'
 import { isActiveCycle } from '../domain/cycle'
 import { staffDetails } from '../domain/confirmDetails'
 import OrgUnitTreeSelect from '../components/OrgUnitTreeSelect.vue'
-import EntityTransitionsLink from '../components/EntityTransitionsLink.vue'
+import { useEntityTransitions } from '../composables/useEntityTransitions'
 
 const auth = useAuth()
 const toast = useToast()
@@ -278,6 +281,7 @@ const router = useRouter()
 const route = useRoute()
 const confirmDialog = useAppConfirm()
 const pageLabel = usePageLabel()
+const { open: openTransitions } = useEntityTransitions()
 
 const rows = ref<SelfReviewRow[]>([])
 const cycles = ref<Cycle[]>([])
@@ -288,11 +292,22 @@ const q = ref('')
 const statusChips = ref<string[]>([])
 const facets = ref<SelfReviewRegistry['facets']>({ status: {}, manager: [] })
 const noPeers = ref(0)
-const loading = ref(false)
+// до первого ответа — загрузка: иначе на первом кадре мигает «ещё нет анкет» (заказчик
+// 23.12 на приёмке: «пусто, не могу проверить»); снимается первым же load() или ниже,
+// когда грузить нечего (нет права или циклов)
+const loading = ref(true)
 const busy = ref(false)
 const page = ref(1)
 const pageSize = 50
 const total = ref(0)
+
+/** пусто — с именем выбранного цикла и куда идти: циклы зовутся похоже, «пусто» без
+ *  имени цикла читается как «реестр не работает» */
+const emptyText = computed(() => {
+  const name = cycles.value.find((c) => c.id === cycleId.value)?.name
+  return `В цикле${name ? ` «${name}»` : ''} ещё нет анкет — сотрудники отправляют их`
+    + ' из «Моё ревью»' + (cycles.value.length > 1 ? '; выберите другой цикл в фильтре «Цикл»' : '')
+})
 
 // пределы редактора достижений — настройки процесса (как на «Моём ревью»)
 const limits = ref({ self_min_ach: 2, self_max_ach: 4, self_max_chars: 300 })
@@ -393,7 +408,8 @@ function onPage(p: number) {
 }
 
 // цикл — обязательный параметр: из адреса (?cycle_id= гайда карточки цикла), иначе
-// активный (тот же источник, что дашборд/хаб), иначе первый; выбор живёт в адресе
+// активный, у которого анкеты уже могут быть (на подготовке их нет — сбор ачивок
+// открывает запуск), иначе первый активный, иначе первый; выбор живёт в адресе
 watch(cycleId, (v) => {
   if (v == null) return
   router.replace({ query: { ...route.query, cycle_id: String(v) } })
@@ -406,14 +422,19 @@ const canSee = computed(() => !!auth.me?.has_subordinates || auth.can('ROLE_R_SE
 
 onMounted(async () => {
   pageLabel.set('Анкеты цикла')
-  if (!canSee.value) return
+  if (!canSee.value) {
+    loading.value = false
+    return
+  }
   cycles.value = await reviewsApi.cycles()
   limits.value = await reviewsApi.publicSettings().catch(() => limits.value)
   const fromQuery = Number(route.query.cycle_id)
-  const active = cycles.value.find((c) => isActiveCycle(c.stage))
+  const active = cycles.value.filter((c) => isActiveCycle(c.stage))
   cycleId.value = cycles.value.some((c) => c.id === fromQuery)
     ? fromQuery
-    : (active?.id ?? cycles.value[0]?.id ?? null)
+    : (active.find((c) => c.stage !== 'preparation')?.id
+      ?? active[0]?.id ?? cycles.value[0]?.id ?? null)
+  if (cycleId.value == null) loading.value = false
 })
 
 // — выбор и масса (Т7) —

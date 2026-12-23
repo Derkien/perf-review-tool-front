@@ -86,6 +86,7 @@ const MOUNT = { global: {
 } }
 
 import SelfReviewsView from '../src/views/SelfReviewsView.vue'
+import { useEntityTransitions } from '../src/composables/useEntityTransitions'
 import { useAuth } from '../src/stores/auth'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -174,6 +175,48 @@ describe('реестр «Анкеты цикла» — загрузка и фи�
     expect(replaceMock).toHaveBeenCalledWith(expect.objectContaining(
       { query: expect.objectContaining({ cycle_id: '7' }) }))
     void w
+  })
+
+  // заказчик 23.12 (приёмка): «"Анкеты цикла" — пусто, не могу проверить»
+  const PREPARING_FIRST: Cycle[] = [
+    { id: 9, name: 'Новый цикл · подготовка', stage: 'preparation' },
+    { id: 3, name: 'Тестовый цикл · self-review', stage: 'self-review' },
+  ] as Cycle[]
+
+  it('цикл на подготовке — не по умолчанию, когда есть живой, у которого анкеты могут быть', async () => {
+    signIn(['ROLE_R_SELF_REVIEWS'], true)
+    api.cycles.mockResolvedValue(PREPARING_FIRST)
+    api.selfReviews.mockResolvedValue(registryOf([rowOf()]))
+    const w = mount(SelfReviewsView, MOUNT)
+    await settle()
+    expect(api.selfReviews).toHaveBeenCalledWith(3, expect.anything())
+  })
+
+  it('единственный цикл — на подготовке: по умолчанию он, без совета выбрать другой', async () => {
+    signIn(['ROLE_R_SELF_REVIEWS'], true)
+    api.cycles.mockResolvedValue([PREPARING_FIRST[0]!])
+    const w = mount(SelfReviewsView, MOUNT)
+    await settle()
+    expect(api.selfReviews).toHaveBeenCalledWith(9, expect.anything())
+    expect(w.find('[data-testid="self-reviews-empty"]').text()).not.toContain('выберите другой цикл')
+  })
+
+  it('пусто — с именем выбранного цикла и советом выбрать другой; до ответа — загрузка, не «пусто»', async () => {
+    route.query = { cycle_id: '9' }
+    signIn(['ROLE_R_SELF_REVIEWS'], true)
+    api.cycles.mockResolvedValue(PREPARING_FIRST)
+    let release!: (v: SelfReviewRegistry) => void
+    api.selfReviews.mockReturnValue(new Promise((r) => { release = r }))
+    const w = mount(SelfReviewsView, MOUNT)
+    // первый кадр: пустого текста нет (иначе мигает «ещё нет анкет»)
+    expect(w.find('[data-testid="self-reviews-empty"]').exists()).toBe(false)
+    await settle()
+    expect(w.find('[data-testid="self-reviews-empty"]').exists()).toBe(false)
+    release(registryOf([]))
+    await settle()
+    const text = w.find('[data-testid="self-reviews-empty"]').text()
+    expect(text).toContain('В цикле «Новый цикл · подготовка» ещё нет анкет')
+    expect(text).toContain('выберите другой цикл в фильтре «Цикл»')
   })
 
   it('плашка статуса — запрос с status (Т9: под плашкой только её строки)', async () => {
@@ -453,17 +496,21 @@ describe('рассылка — путь один: из цикла при пер�
   })
 })
 
-describe('История изменений анкеты из строки реестра (ночь-4)', () => {
-  it('держателю права аудита — ссылка «История →» на журнал переходов анкеты', async () => {
+describe('Переходы анкеты из строки реестра (ночь-4)', () => {
+  it('держателю права аудита — значок в «Действиях»: клик открывает окно переходов этой анкеты (значком, не текстом — Т4; «История →» зовётся только страница сессии, Н12)', async () => {
+    useEntityTransitions().state.value = null
     const w = await screen([rowOf({})], 0,
       ['ROLE_R_SELF_REVIEWS', 'ROLE_R_AUDIT'])
     const link = el(w, 'self-rev-history-5')
     expect(link.exists()).toBe(true)
-    expect(link.text()).toContain('История')
+    expect(link.attributes('aria-label')).toBe('Переходы')
+    expect(link.text()).toBe('') // гон G02: в колонке действий — значки
+    await link.trigger('click')
+    expect(useEntityTransitions().state.value).toEqual({ entityType: 'self_review', entityId: 5 })
     w.unmount()
   })
 
-  it('без права аудита ссылки нет — сама ссылка право проверяет (Ф2)', async () => {
+  it('без права аудита значка нет — право раньше действия (Ф2)', async () => {
     const w = await screen([rowOf({})])
     expect(el(w, 'self-rev-history-5').exists()).toBe(false)
     w.unmount()
