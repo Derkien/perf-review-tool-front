@@ -159,11 +159,17 @@ test('снятие → повторное подтверждение → воз�
     const mine = (await (await request.get('/api/v1/assignments/mine', {
       headers: await userAuth(request, SOFT.loginov) })).json()) as
       { kind: string; status: string; subject?: { id: number }; session_goal?: string | null
-        reconfirmation?: { employee_name: string | null } | null }[]
+        reconfirmation?: { employee_name: string | null; by_name?: string | null
+          reason_text?: string } | null }[]
     const task = mine.find((a) => a.kind === 'competency-manager' && a.subject?.id === dzuba)!
     expect(['pending', 'notified']).toContain(task.status)
     expect(task.session_goal).toBe('regular')
     expect(task.reconfirmation?.employee_name).toBe(KOVALEV)
+    // кем и почему — те же факты, что у стороны сессии (change tooltip-lines, К18)
+    expect(side.reconfirmation?.by_name).toBeTruthy()
+    expect(task.reconfirmation?.by_name).toBe(side.reconfirmation?.by_name)
+    expect(task.reconfirmation?.reason_text).toBe(side.reconfirmation?.reason_text)
+    expect(task.reconfirmation?.reason_text).toBeTruthy()
 
     // 4. метки: блок сессии и хаб исполнителя
     await page.goto(`/#/staff/${dzuba}?session=${sessionId}`)
@@ -192,8 +198,11 @@ test('снятие → повторное подтверждение → воз�
     const tag = row.getByTestId('task-reconfirmation')
     await expect(tag).toHaveText('повторное подтверждение')
     await expect(row.getByTestId('session-goal')).toContainText('цель: плановый')
-    // подсказка метки называет исключённого (кадр — с подсказкой)
-    await tooltipShown(tag, `${KOVALEV} исключён из оценки`, 'его оценки сохранены')
+    // подсказка метки — та же, что у стороны сессии: кто, когда, кем и почему — строками
+    // (заказчик 23.12: «когда все это слитно, не очень понятно»; К18); кадр — с подсказкой
+    await tooltipShown(tag, 'Требует повторного подтверждения',
+      `Кто: ${KOVALEV} — подтверждение этой стороны снято`, 'Когда и кем:', 'Причина:',
+      'Оценки сохранены — сторону нужно подтвердить заново')
     await page.screenshot({ animations: 'disabled', path: `${SHOTS}/05-hub-label.png` })
     await page.mouse.move(640, 30)
 

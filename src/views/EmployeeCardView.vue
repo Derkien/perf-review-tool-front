@@ -63,7 +63,7 @@
                    прихода кадра (change external-hr-events) — превью называет места -->
               <div v-if="isAdmin" class="profile-actions">
                 <Button icon="pi pi-refresh" label="Заменить во всех местах" size="small" outlined
-                        v-tooltip.top="'Решения системы, где стоит сотрудник, заменяются как при его деактивации — без изменения кадров'"
+                        v-tooltip.top="{ value: 'Решения системы, где стоит сотрудник, заменяются — как при его деактивации\n\nКадровые данные не меняются', class: 'tip-wide' }"
                         data-testid="employee-replace" @click="replaceVisible = true" />
               </div>
             </template>

@@ -64,7 +64,7 @@
               <Tag v-for="p in peers" :key="p.id" :value="p.name"
                    :severity="p.locked ? 'info' : 'success'" class="chip"
                    :icon="p.locked ? 'pi pi-lock' : undefined"
-                   v-tooltip.top="p.locked ? 'Поставил руководитель или обязателен из команды — снять нельзя' : ''" />
+                   v-tooltip.top="p.locked ? { value: 'Поставил руководитель или обязателен из команды\n\nСнять нельзя', class: 'tip-wide' } : ''" />
               <span v-if="!peers.length" class="muted">
                 пиров пока нет — выберите хотя бы одного, без них анкету не отправить
               </span>

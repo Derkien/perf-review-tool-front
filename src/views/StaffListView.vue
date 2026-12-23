@@ -56,12 +56,12 @@
           <Checkbox v-model="mineOnly" :binary="true" @update:model-value="load" /> мои
         </label>
         <label v-if="canLaunchAssessment" class="mine-toggle"
-               v-tooltip.top="'Только те, кому доступен запуск ассесмента: нет сессии в работе или на утверждении и истёк мин-период'">
+               v-tooltip.top="{ value: 'Только те, кому доступен запуск ассесмента\n\nНет сессии в работе или на утверждении\nИстёк мин-период', class: 'tip-wide' }">
           <Checkbox v-model="startableOnly" :binary="true" data-testid="startable-filter"
                     @update:model-value="load" /> можно запустить
         </label>
         <label class="mine-toggle"
-               v-tooltip.top="'Только те, у кого ассесмент запущен: сессия в работе или на утверждении'">
+               v-tooltip.top="{ value: 'Только те, у кого ассесмент запущен\n\nСессия в работе или на утверждении', class: 'tip-wide' }">
           <Checkbox v-model="openAssessmentOnly" :binary="true" data-testid="open-assessment-filter"
                     @update:model-value="load" /> есть запущенный ассесмент
         </label>

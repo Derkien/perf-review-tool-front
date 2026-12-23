@@ -67,7 +67,7 @@
         <template #body="{ data: r }">
           <Tag :value="statusLabel(r)" :severity="STATUS_SEVERITY[statusOf(r)]" class="tag-nowrap"
                :data-testid="`assessor-status-${r.employee_id}-${r.matrix_id}`"
-               v-tooltip.top="STATUS_HINTS[statusOf(r)]" />
+               v-tooltip.top="{ value: STATUS_HINTS[statusOf(r)], class: 'tip-wide' }" />
         </template>
       </Column>
       <Column field="open_sessions" header="Открытых сессий" sortable style="width: 150px">
@@ -83,7 +83,7 @@
       <Column header="Действия" style="width: 60px" frozen align-frozen="right">
         <template #body="{ data: r }">
           <Button icon="pi pi-users" text rounded size="small" aria-label="Реестр версии"
-                  v-tooltip.top="`Ответственные версии ${r.type_code} · v${r.version} по типу ${r.type_code}`"
+                  v-tooltip.top="{ value: `Реестр ответственных\n\nТип: ${r.type_code}\nВерсия: v${r.version}`, class: 'tip-wide' }"
                   :data-testid="`assessor-registry-${r.employee_id}-${r.matrix_id}`"
                   @click="openRegistry(r)" />
         </template>
@@ -122,7 +122,7 @@ const STATUS_SEVERITY: Record<Status, 'success' | 'danger' | 'warn'> = {
 const STATUS_HINTS: Record<Status, string> = {
   active: 'Действующий сотрудник с правом оценки этого типа',
   needs_replacement: 'Сотрудник деактивирован — замените его в реестре версии',
-  no_right: 'Роль учётной записи не позволяет оценивать этот тип: задания ему не назначаются',
+  no_right: 'Роль учётной записи не позволяет оценивать этот тип\n\nЗадания ему не назначаются',
 }
 const MATRIX_STATUS: Record<string, { label: string; severity: 'success' | 'warn' | 'info' | 'secondary' }> = {
   active: { label: 'активная', severity: 'success' },

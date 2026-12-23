@@ -33,7 +33,7 @@
           <Tag :value="side.status === 'submitted' ? 'Подтверждена' : 'в работе'"
                :severity="side.status === 'submitted' ? 'success' : 'info'" />
           <Tag v-if="side.at_risk" value="под угрозой срыва" severity="warn"
-               v-tooltip.top="'Действующий не может оценивать тип: деактивирован или без права разметки'" />
+               v-tooltip.top="{ value: 'Действующий не может оценивать тип\n\nПричина: деактивирован или без права разметки', class: 'tip-wide' }" />
           <span v-if="frozen(side)" class="muted small">состав заморожен</span>
         </div>
 
@@ -44,7 +44,7 @@
           <span class="role" :class="{ acting: i === 0 }">
             {{ i === 0 ? 'действующий' : 'запасной' }}</span>
           <Tag v-if="!r.is_active" value="деактивирован" severity="danger"
-               v-tooltip.top="'Сотрудник деактивирован в кадрах — работать со стороной не может'" />
+               v-tooltip.top="{ value: 'Сотрудник деактивирован в кадрах\n\nРаботать со стороной не может', class: 'tip-wide' }" />
           <Tag v-else-if="!r.can_assess" value="нет права разметки" severity="warn"
                v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип'" />
           <!-- замена — только способному запасному (неспособному бэк ответит 422);

@@ -70,7 +70,7 @@
                 </template>
                 <!-- пустая ячейка в своей строке читалась бы как ошибка — названа причина -->
                 <span v-else-if="u.id && u.id === auth.me?.id" class="muted small" data-testid="user-self-note"
-                      v-tooltip.top="'Свою роль и доступ здесь не меняют: защита от ошибки'">это вы</span>
+                      v-tooltip.top="{ value: 'Свою роль и доступ здесь не меняют\n\nЗащита от ошибки', class: 'tip-wide' }">это вы</span>
               </template>
             </Column>
           </AppTable>
@@ -169,7 +169,7 @@
               <InputNumber v-model="cr.freshness_days" @update:model-value="saveReassessment" />
             </label>
             <!-- сроки и период сессий ассесментов: читаются запуском (общий срок и по целям) -->
-            <label v-tooltip.top="'Минимальный период между запусками сессии сотруднику; администратор обходит с причиной'">
+            <label v-tooltip.top="{ value: 'Минимальный период между запусками сессии сотруднику\n\nАдминистратор обходит с причиной', class: 'tip-wide' }">
               Мин. период между запусками, дней
               <InputNumber v-model="cr.min_period_days" @update:model-value="saveReassessment" />
             </label>

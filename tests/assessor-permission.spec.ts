@@ -5,6 +5,7 @@ import PrimeVue from 'primevue/config'
 import Aura from '@primevue/themes/aura'
 import { createPinia, setActivePinia } from 'pinia'
 import { ASSESSOR_PERMISSION_RULE as RULE } from '../src/domain/assessorPermission'
+import { reconfirmationTip } from '../src/domain/reconfirmation'
 
 // change competency-assessor-exception: решение по стороне под угрозой («Оставить
 // на этой сессии» / «Заменить»), метка и отмена разрешения, плашка в разметке,
@@ -518,9 +519,9 @@ describe('AssessmentsView: метка «по разрешению» у зада�
   it('заданию стороны на повторном подтверждении — метка, остальным нет (reconfirmation)', async () => {
     // change competency-assessor-reconfirmation: подтвердившего сторону исключили из
     // оценки — у задания метка, в подсказке — кого исключили и что оценки сохранены
-    mineRows = [{ ...task(11, 6, 'Смирнов С.С.'),
-      reconfirmation: { employee_id: 7, employee_name: 'Гриценко Ольга', at: '2026-12-18T10:00:00' } },
-      task(12, 7, 'Кузнецов К.К.')]
+    const rec = { employee_id: 7, employee_name: 'Гриценко Ольга', at: '2026-12-18T10:00:00',
+      by_name: 'Админов А.А.', reason_text: 'ответственный снят с реестра версии схемы' }
+    mineRows = [{ ...task(11, 6, 'Смирнов С.С.'), reconfirmation: rec }, task(12, 7, 'Кузнецов К.К.')]
     setAuth([], 'line-manager')
     const w = mount(AssessmentsView, {
       global: { stubs: { teleport: true, RouterLink: RouterLinkStub },
@@ -530,6 +531,20 @@ describe('AssessmentsView: метка «по разрешению» у зада�
     expect(marks).toHaveLength(1)
     expect(marks[0]!.text()).toBe('повторное подтверждение')
     expect(marks[0]!.classes()).toContain('nowrap')
+    // подсказка строки задания — та же, что у стороны сессии: кто, когда, кем и почему
+    // строками (заказчик 23.12: «когда все это слитно, не очень понятно»; change
+    // tooltip-lines, К18) — реестр несёт те же факты, что и сторона
+    const tip = tips.get(marks[0]!.element) as { value: string }
+    expect(tip.value).toBe(reconfirmationTip(rec))
+    expect(tip.value.split('\n')).toEqual([
+      'Требует повторного подтверждения',
+      '',
+      'Кто: Гриценко Ольга — подтверждение этой стороны снято',
+      expect.stringMatching(/^Когда и кем: .*18\.12\.2026.* · Админов А\.А\.$/),
+      'Причина: ответственный снят с реестра версии схемы',
+      '',
+      'Оценки сохранены — сторону нужно подтвердить заново',
+    ])
     expect(marks[0]!.element.closest('tr')!.textContent).toContain('Смирнов С.С.')
   })
 

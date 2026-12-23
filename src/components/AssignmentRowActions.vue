@@ -12,7 +12,7 @@
       <Button v-for="m in incompleteMatrices" :key="m.matrix_id"
               icon="pi pi-lock" text rounded size="small" severity="warn"
               :aria-label="`Принудительно закрыть ${m.type_code}`"
-              v-tooltip.top="`Закрыть принудительно: ${m.type_code} — непокрытое по норме грейда`"
+              v-tooltip.top="{ value: `Закрыть принудительно: ${m.type_code}\n\nНепокрытые пункты закроются по норме грейда`, class: 'tip-wide' }"
               data-testid="row-force-close" @click="$emit('force-close', m)" />
     </template>
     <span v-else class="muted small">—</span>

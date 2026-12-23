@@ -114,7 +114,7 @@
             <span class="wf-nowrap" data-testid="matrix-responsible">{{ m.actingName }}</span>
             <span v-if="m.othersCount" class="muted small resp-more">ещё {{ m.othersCount }}</span>
             <Tag v-if="m.atRisk" value="под угрозой" severity="danger" data-testid="matrix-at-risk"
-                 v-tooltip.top="'Способного ответственного нет: назначенные не вправе оценивать этот тип'" />
+                 v-tooltip.top="{ value: 'Способного ответственного нет\n\nНазначенные не вправе оценивать этот тип', class: 'tip-wide' }" />
           </template>
           <!-- в одной из версий матрицы реестр требует внимания: типу некому
                оценивать — «Открыть» ведёт в карточку этой версии (change
@@ -138,7 +138,7 @@
                матрицы, в строке версии, и подсказка звалась иначе -->
           <Button v-if="m.active" icon="pi pi-file-export" text rounded size="small" severity="success"
                   aria-label="Скачать текущую схему"
-                  v-tooltip.top="'Скачать текущую схему — активную версию в формате импорта: правь и загружай обратно'"
+                  v-tooltip.top="{ value: 'Скачать текущую схему — активную версию в формате импорта\n\nПравь и загружай обратно', class: 'tip-wide' }"
                   :data-testid="`matrix-export-${m.type_code}-${m.specialty}`"
                   @click="downloadSchema(m)" />
           <Button icon="pi pi-eye" text rounded size="small" aria-label="Открыть"

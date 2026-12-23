@@ -19,7 +19,7 @@
         <button v-for="t in shown" :key="t.type" type="button" role="tab" class="sm-type"
                 :class="{ 'is-active': t.type === machine?.type }"
                 :aria-selected="t.type === machine?.type" :data-testid="`sm-type-${t.type}`"
-                :title="`${t.places.length} состояний · ${t.transitions.length} переходов`"
+                :title="`${t.places.length} состояний\n${t.transitions.length} переходов`"
                 @click="pick(t.type)">
           {{ t.title }}
         </button>

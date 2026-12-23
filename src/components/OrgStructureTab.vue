@@ -45,7 +45,7 @@
               <span>{{ data.head_name }}</span>
               <Tag :value="sourceLabel(data.head_source)"
                    :severity="data.head_source === 'manual' ? 'warn' : 'secondary'"
-                   v-tooltip.top="headTip(data.head_source)" />
+                   v-tooltip.top="{ value: headTip(data.head_source), class: 'tip-wide' }" />
             </template>
             <span v-else class="muted">нет руководителя</span>
           </span>
@@ -106,8 +106,8 @@ const { units, loading, reload } = useOrgUnits()
 /** источник руководителя — что он означает и когда меняется */
 const HEAD_TIP: Record<OrgUnitHeadSource, string> = {
   package: 'Указан в кадровой книге: колонка «Руководитель подразделения»',
-  derived: 'Выведен из линейных руководителей сотрудников подразделения; пересчитывается каждым кадровым импортом',
-  manual: 'Назначен у нас — исполнение обязанностей до прихода кадра. Снимется, когда кадровый пакет принесёт руководителя подразделения',
+  derived: 'Выведен из линейных руководителей сотрудников подразделения\n\nПересчитывается каждым кадровым импортом',
+  manual: 'Назначен у нас — исполнение обязанностей до прихода кадра\n\nСнимется, когда кадровый пакет принесёт руководителя подразделения',
 }
 const sourceLabel = (source: OrgUnitHeadSource | null) =>
   source === null ? '' : ORG_UNIT_HEAD_SOURCE[source]

@@ -22,7 +22,7 @@
           <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
           <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
                   severity="secondary" text :loading="exporting" data-testid="table-export"
-                  v-tooltip.top="exportTip" @click="exportCsv" />
+                  v-tooltip.top="{ value: exportTip, class: 'tip-wide' }" @click="exportCsv" />
           <slot name="actions" />
         </template>
       </div>
@@ -31,14 +31,14 @@
         <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
         <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
                 severity="secondary" text :loading="exporting" data-testid="table-export"
-                v-tooltip.top="exportTip" @click="exportCsv" />
+                v-tooltip.top="{ value: exportTip, class: 'tip-wide' }" @click="exportCsv" />
         <slot name="actions" />
       </div>
       <div v-if="!$slots.filters && !$slots.quick" class="app-table-row">
         <span class="app-table-count muted small">строк: {{ total ?? value.length }}</span>
         <Button v-if="exportable" icon="pi pi-download" label="Скачать таблицу" size="small"
                 severity="secondary" text :loading="exporting" data-testid="table-export"
-                v-tooltip.top="exportTip" @click="exportCsv" />
+                v-tooltip.top="{ value: exportTip, class: 'tip-wide' }" @click="exportCsv" />
         <slot name="actions" />
       </div>
     </div>
@@ -215,7 +215,7 @@ onBeforeUnmount(() => widthObserve.disconnect())
 // глобальный канал raise() как обычно
 const exporting = ref(false)
 const exportTip = computed(() => props.total != null && !props.loadAll
-  ? 'Выгрузить строки таблицы в CSV — выгружена только загруженная страница'
+  ? 'Выгрузить строки таблицы в CSV\n\nВыгружена только загруженная страница'
   : 'Выгрузить строки таблицы в CSV')
 /** колонки выгрузки — из определений PrimeVue (dt.columns): колонки без header (выбор,
  *  раскрытие) не выгружаются; у колонки без field значений нет — пустые ячейки.

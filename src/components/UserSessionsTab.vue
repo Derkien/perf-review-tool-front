@@ -52,7 +52,7 @@
     <Column field="device" header="Устройство" sortable>
       <template #body="{ data: s }">
         <Tag :value="DEVICE_LABEL[s.device] || s.device" :severity="s.status === 'active' ? 'success' : 'secondary'"
-             v-tooltip.top="s.browser + ' · ' + s.os" />
+             v-tooltip.top="{ value: `Браузер: ${s.browser}\nОС: ${s.os}`, class: 'tip-wide' }" />
       </template>
     </Column>
     <Column field="browser" header="Браузер" sortable />
@@ -68,7 +68,7 @@
       <template #body="{ data: s }">
         <Tag v-if="s.status === 'active'" value="действует" severity="success" />
         <Tag v-else value="завершена" severity="danger"
-             v-tooltip.top="revokeNote(s)" />
+             v-tooltip.top="{ value: revokeNote(s), class: 'tip-wide' }" />
       </template>
     </Column>
     <Column header="Действия" style="width: 110px" frozen align-frozen="right">
@@ -189,9 +189,9 @@ function fmt(value: string): string {
 
 function revokeNote(s: UserSessionRow): string {
   return [s.revoked_by && `Завершил: ${s.revoked_by}`,
-          s.revoked_at && `когда: ${fmt(s.revoked_at)}`,
-          s.revoke_reason && `причина: ${s.revoke_reason}`,
-          s.revoke_comment].filter(Boolean).join(', ')
+          s.revoked_at && `Когда: ${fmt(s.revoked_at)}`,
+          s.revoke_reason && `Причина: ${s.revoke_reason}`,
+          s.revoke_comment].filter(Boolean).join('\n')
 }
 
 // --- завершение сессий: одна или все сессии пользователя, с причиной (Ф6) ---

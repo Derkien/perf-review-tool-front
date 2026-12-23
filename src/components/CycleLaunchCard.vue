@@ -102,7 +102,7 @@
                           :data-testid="`cl-transition-${trItem.name}`" @click="applyTransition(trItem)" />
                   <Button v-else :label="trItem.label" size="small" severity="secondary" text disabled
                           :data-testid="`cl-transition-${trItem.name}`"
-                          v-tooltip.top="trItem.reasons.join('; ') || 'недостаточно прав'" />
+                          v-tooltip.top="{ value: trItem.reasons.join('\n') || 'недостаточно прав', class: 'tip-wide' }" />
                 </template>
                 <!-- переходы цикла — рядом с действиями (Н12): в журнале цикла живёт и
                      причина отмены (журнал запуска в шапке — о другом) -->
@@ -148,7 +148,7 @@
               </div>
               <Button v-if="canEditComposition" icon="pi pi-user-plus" label="Добавить участников"
                       size="small" data-testid="cl-add-participants"
-                      v-tooltip.top="'Выбрать исключённых и вне состава — включить в цикл одним запросом'"
+                      v-tooltip.top="{ value: 'Выбрать исключённых и вне состава\n\nВключить в цикл одним запросом', class: 'tip-wide' }"
                       @click="addVisible = true" />
             </div>
             <div v-if="overview?.facets" class="facets">
@@ -258,7 +258,7 @@
                 <template #body="{ data: r }">
                   <Button icon="pi pi-replay" text rounded size="small" severity="success"
                           aria-label="Вернуть в цикл"
-                          v-tooltip.top="'Снять исключение — сотрудник снова участник цикла'"
+                          v-tooltip.top="{ value: 'Снять исключение\n\nСотрудник снова участник цикла', class: 'tip-wide' }"
                           :data-testid="`cl-include-${r.employee_id}`"
                           @click="includeParticipants([r.employee_id])" />
                 </template>
@@ -417,7 +417,7 @@
               </p>
               <Button icon="pi pi-user-plus" label="Открыть ассесменты участников" size="small" text
                       data-testid="cl-dojoin-btn"
-                      v-tooltip.top="'Решение по каждому участнику: включить открытую сессию в цикл, зачесть свежий результат, запустить новый, оповестить о хвосте или не включать'"
+                      v-tooltip.top="{ value: 'Решение по каждому участнику\n\nВключить открытую сессию в цикл\nЗачесть свежий результат\nЗапустить новый\nОповестить о хвосте\nИли не включать', class: 'tip-wide' }"
                       @click="dojoinVisible = true" />
             </section>
           </TabPanel>

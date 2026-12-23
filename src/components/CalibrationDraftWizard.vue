@@ -86,7 +86,7 @@
                 label="Запустить" :disabled="check.blockers.length > 0"
                 v-tooltip.top="check.blockers.length
                   ? `Запуск закрыт: блокирующих проблем ${check.blockers.length}`
-                  : 'Бакеты станут сессиями, участники получат приглашения'"
+                  : { value: 'Бакеты станут сессиями\n\nУчастники получат приглашения', class: 'tip-wide' }"
                 data-testid="draft-launch-btn" @click="launch" />
         <Button v-if="draft.launched_at" icon="pi pi-list" label="К списку калибровок"
                 severity="secondary" data-testid="draft-to-list"

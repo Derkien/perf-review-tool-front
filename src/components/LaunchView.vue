@@ -24,7 +24,7 @@
              новый запуск через черновик с составом прежнего (заказчик 16.12) -->
         <Button v-if="launch.status === 'active'" icon="pi pi-ban" label="Отменить запуск" size="small"
                 severity="danger" outlined :loading="busy" data-testid="launch-cancel"
-                v-tooltip.top="'Отменить запуск — открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
+                v-tooltip.top="{ value: 'Отменить запуск\n\nОткрытые задания отменяются\nСессии без открытых заданий переходят в «отменена»', class: 'tip-wide' }"
                 @click="cancelLaunch" />
         <Button v-else icon="pi pi-copy" label="Повторить запуск" size="small" outlined
                 data-testid="launch-repeat"

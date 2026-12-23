@@ -24,10 +24,10 @@
           <!-- файл удерживается чипом, если проверка не удалась (нет месяца, файл не
                разобран): тогда его повторяет кнопка «Проверить файл» -->
           <FileControls :key="uploadKey" :template="templateLabel"
-                        template-tip="Листы «Как заполнять» и «Справочники»: инструкция и допустимые значения из системы"
+                        :template-tip="'Листы «Как заполнять» и «Справочники»\n\nИнструкция и допустимые значения из системы'"
                         template-testid="import-staff-template"
                         :filled-label="filledLabel" :filled-testid="filledTestid"
-                        filled-tip="Файл с тем, что уже загружено в систему: правьте и загружайте обратно"
+                        :filled-tip="'Файл с тем, что уже загружено в систему\n\nПравьте и загружайте обратно'"
                         upload-label="Выбрать файл…" :accept="'.xlsx'" :hold="true"
                         :disabled="!type" :loading="busy" upload-testid="import-upload"
                         @template="downloadTemplate" @filled="downloadFilled"
@@ -100,7 +100,7 @@
                   :data-testid="`import-open-${b.id}`" @click="open(b.id, b.type)" />
           <Button v-if="b.status === 'expired' && canImport" icon="pi pi-refresh" size="small"
                   severity="secondary" text rounded aria-label="Пересобрать"
-                  v-tooltip.top="'Пересобрать: загрузить файл заново, настройки истёкшего черновика перенесутся'"
+                  v-tooltip.top="{ value: 'Пересобрать: загрузить файл заново\n\nНастройки истёкшего черновика перенесутся', class: 'tip-wide' }"
                   :data-testid="`import-rebuild-${b.id}`" @click="rebuild(b.id)" />
         </template>
       </Column>

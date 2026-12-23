@@ -66,13 +66,14 @@
                  тег короткий и одной строкой — полный текст в подсказке: длинный
                  распирал колонку на 1280 и ломил соседние заголовки -->
             <!-- сторона на повторном подтверждении (change
-                 competency-assessor-reconfirmation): кого исключили из оценки -->
+                 competency-assessor-reconfirmation): кто, когда, кем и почему исключили
+                 из оценки — та же подсказка, что у стороны сессии (change tooltip-lines) -->
             <Tag v-if="r.reconfirmation" value="повторное подтверждение" severity="warn" class="nowrap"
                  data-testid="task-reconfirmation"
-                 v-tooltip.top="`${r.reconfirmation.employee_name || 'Ответственный'} исключён из оценки: сторона ждёт повторного подтверждения, его оценки сохранены`" />
+                 v-tooltip.top="{ value: reconfirmationTip(r.reconfirmation), class: 'tip-wide' }" />
             <Tag v-if="r.byPermission" value="по разрешению" severity="info" class="nowrap"
                  data-testid="task-by-permission"
-                 v-tooltip.top="'Право роли снято — задание выполняется по разрешению администратора только на эту сессию'" />
+                 v-tooltip.top="{ value: 'Право роли снято\n\nЗадание выполняется по разрешению администратора\nТолько на эту сессию', class: 'tip-wide' }" />
             <!-- цель и дедлайн сессии — под видом задания (спека: цель видна в заданиях сессии) -->
             <span v-if="r.typeNote" data-testid="session-goal" class="muted small session-goal">{{ r.typeNote }}</span>
             <!-- комментарий утверждающего к возврату — в карточке задания -->
@@ -257,6 +258,7 @@ import { assignmentsApi, competenciesApi, reviewsApi, staffApi } from '../api/en
 import type { ApprovalQueueRow, AssignmentDto, ReviewQueueRow, SelfReviewRow } from '../api/endpoints'
 import { isActiveCycle } from '../domain/cycle'
 import { fetchAll } from '../domain/fetchAll'
+import { reconfirmationTip } from '../domain/reconfirmation'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
 

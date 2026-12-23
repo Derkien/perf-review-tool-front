@@ -69,7 +69,7 @@
                       <Button v-if="c.kind === 'position' && c.value" icon="pi pi-plus" text rounded
                               size="small" severity="secondary" aria-label="Добавить в справочник должностей"
                               :loading="adding === c.idx"
-                              v-tooltip.top="'Добавить в справочник должностей — пакет перепроверится без файла'"
+                              v-tooltip.top="{ value: 'Добавить в справочник должностей\n\nПакет перепроверится без файла', class: 'tip-wide' }"
                               :data-testid="`import-conflict-add-position-${c.idx}`" @click="addPosition(c.idx)" />
                       <Button v-else-if="c.kind === 'grade'" icon="pi pi-external-link" text rounded as="router-link"
                               to="/admin/dictionaries" size="small" severity="secondary"

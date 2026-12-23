@@ -203,7 +203,9 @@ describe('RightsMatrix: глобальный поиск и валидаторы'
     await settle()
     const warn = w.find('[data-testid="rights-role-warn-line-manager"]')
     expect(warn.exists()).toBe(true) // users_count: 0
-    expect(tipValue(warn.element)).toBe('Роль ни на ком не висит — не назначена ни одному пользователю')
+    // два факта — строками, блоки через пустую строку (К18); широкая подсказка — строки не рвутся
+    expect(tipValue(warn.element))
+      .toEqual({ value: 'Роль ни на ком не висит\n\nНе назначена ни одному пользователю', class: 'tip-wide' })
     expect(w.find('[data-testid="rights-role-warn-employee"]').exists()).toBe(false)
     await w.unmount()
   })

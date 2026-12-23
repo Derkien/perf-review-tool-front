@@ -34,7 +34,7 @@
         <StateBadge v-for="(b, i) in badges(e)" :key="b.kind" :kind="b.kind" :on="b.on"
                     :x="badgeX(e, i) - 7" :y="e.label.y - 7"
                     :title="b.kind === 'gate'
-                      ? (b.on ? 'Гейт включён: переход заблокирован, пока условие не выполнено'
+                      ? (b.on ? 'Гейт включён\n\nПереход заблокирован, пока условие не выполнено'
                               : 'Гейт выключен: условие не проверяется')
                       : 'Переход создаёт задания'"
                     :data-testid="`sm-badge-${b.kind}-${e.items.map((t) => t.name).join('+')}`"

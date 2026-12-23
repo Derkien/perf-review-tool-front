@@ -98,7 +98,7 @@
       <Column field="peers_count" header="Пиры" sortable style="width: 150px">
         <template #body="{ data: r }">
           <Tag v-if="!r.has_peers" severity="danger" value="некому рассылать"
-               :data-testid="`self-reviews-no-peers-${r.id}`" v-tooltip.top="'Пиров нет — на оценки отправить нельзя, добавьте значком «Пиры…»'" />
+               :data-testid="`self-reviews-no-peers-${r.id}`" v-tooltip.top="{ value: 'Пиров нет\n\nНа оценки отправить нельзя\n\nДобавьте значком «Пиры…»', class: 'tip-wide' }" />
           <span v-else :data-testid="`self-reviews-peers-${r.id}`">{{ r.peers_count }}</span>
         </template>
       </Column>
@@ -111,7 +111,7 @@
                   :data-testid="`self-rev-accept-${r.id}`" @click="acceptRow(r)" />
           <Button v-if="r.can_return" icon="pi pi-undo" text rounded size="small"
                   severity="secondary" aria-label="Вернуть на доработку"
-                  v-tooltip.top="'Вернуть на доработку — сотрудник увидит комментарий'"
+                  v-tooltip.top="{ value: 'Вернуть на доработку\n\nСотрудник увидит комментарий', class: 'tip-wide' }"
                   :data-testid="`self-rev-return-${r.id}`" @click="openReturn(r)" />
           <Button v-if="r.can_reopen" icon="pi pi-ban" text rounded size="small"
                   severity="danger" aria-label="Отменить принятие"
@@ -119,7 +119,7 @@
                   :data-testid="`self-rev-reopen-${r.id}`" @click="openReopen(r)" />
           <Button v-if="r.can_correct" icon="pi pi-pencil" text rounded size="small"
                   severity="secondary" aria-label="Исправить текст"
-                  v-tooltip.top="'Исправить текст анкеты с причиной — состояние не меняется'"
+                  v-tooltip.top="{ value: 'Исправить текст анкеты с причиной\n\nСостояние не меняется', class: 'tip-wide' }"
                   :data-testid="`self-rev-correct-${r.id}`" @click="openCorrect(r)" />
           <!-- пиры правят у отправленной анкеты; черновик ещё не в реестре решений -->
           <Button v-if="r.status !== 'draft'" icon="pi pi-users" text rounded size="small"
@@ -134,7 +134,7 @@
                   :data-testid="`self-rev-send-${r.id}`" @click="sendIds([r.id])" />
           <span v-else-if="r.status === 'accepted'" class="muted small send-note"
                 :data-testid="`self-rev-send-note-${r.id}`"
-                v-tooltip.top="'Рассылку делает цикл: при переходе на ревью пиров принятые анкеты уйдут пирам'">
+                v-tooltip.top="{ value: 'Рассылку делает цикл\n\nПри переходе на ревью пиров принятые анкеты уйдут пирам', class: 'tip-wide' }">
             Принята · уйдёт пирам при переходе цикла на ревью пиров
           </span>
           <Button v-if="auth.can('ROLE_R_STAFF')" icon="pi pi-external-link" text rounded

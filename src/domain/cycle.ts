@@ -37,6 +37,6 @@ export function isSendWindow(stage: string | null | undefined): boolean {
  *  (order:33 — «закрыто» без «что делать» не читалось). */
 export function sendWindowClosedReason(stage: string | null | undefined): string {
   return stage === 'self-review'
-    ? 'Задания рассылает сам переход «Начать оценки пиров» — после приёма всех анкет цикла'
+    ? 'Задания рассылает сам переход «Начать оценки пиров».\n\nОн приходит после приёма всех анкет цикла'
     : `Рассылка заданий закрыта на стадии «${stageLabel(stage)}»`
 }

@@ -2381,6 +2381,20 @@ export type SidePermission = {
  *  can_confirm — вердикт бэка, кто вправе подтвердить сторону (отдаётся только
  *  для открытой сессии и авторизованного зрителя); responsibles/acting_employee_id/
  *  at_risk — состав ответственных с состоянием (только администратору). */
+/** сторона «требует повторного подтверждения»: подтвердившего её исполнителя исключили
+ *  из оценки, оценки сохранены (change competency-assessor-reconfirmation); by_name и
+ *  reason_text — кто и почему снял подтверждение, словами и с датой (приказ 22.12).
+ *  Один вид у стороны сессии и строки задания реестра — подсказка в обоих местах
+ *  перечисляет одни факты (change tooltip-lines, К18) */
+export type ReconfirmationRecord = {
+  employee_id: number
+  employee_name: string | null
+  at: string
+  by_user_id?: number | null
+  by_name?: string | null
+  reason_text?: string
+}
+
 export type SessionSide = {
   role: 'self' | 'manager'; type_code: string | null
   status: 'draft' | 'submitted'
@@ -2389,9 +2403,7 @@ export type SessionSide = {
    *  исключили из оценки, оценки сохранены (change competency-assessor-
    *  reconfirmation) — только у стороны в работе; by_name/reason_text — кто и
    *  почему снял подтверждение, словами и с датой (приказ 22.12) */
-  reconfirmation?: { employee_id: number; employee_name: string | null; at: string
-                     by_user_id?: number | null; by_name?: string | null
-                     reason_text?: string } | null
+  reconfirmation?: ReconfirmationRecord | null
   responsibles?: ResponsibleRef[]
   /** действующий — первый в списке responsibles */
   acting_employee_id?: number | null
@@ -2503,9 +2515,9 @@ export type AssignmentDto = {
   /** задание выполняется по разрешению администратора (change
    *  competency-assessor-exception): право роли снято, только эта сессия */
   by_permission?: boolean
-  /** сторона на повторном подтверждении: кого исключили из оценки и когда (change
-   *  competency-assessor-reconfirmation) — метка у задания */
-  reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null
+  /** сторона на повторном подтверждении: кого, когда, кем и почему исключили из оценки
+   *  (change competency-assessor-reconfirmation) — метка у задания */
+  reconfirmation?: ReconfirmationRecord | null
   assignee: { id: number; name: string | null }
   subject: { id: number; name: string | null; grade: string | null
              functional_group: string | null; org_unit: string | null

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { appTablesIn, deepLinkProblem, deepLinksIn, exemptReason, importTermOffence, interruptCallerOffence, interruptNamesIn, LINT_RULES } from './helpers/ui-lint-rules'
+import { appTablesIn, declIn, declRegion, deepLinkProblem, deepLinksIn, exemptReason, gluedJoinsIn, importTermOffence,
+  interruptCallerOffence, interruptNamesIn, LINT_RULES, textRunsIn, tipOffences, tipUsesIn, TIP_LINE_MAX } from './helpers/ui-lint-rules'
 
 // Статические гварды правил интерфейса: // правил интерфейса: идентификаторы L1, L2, L4…L8 — из реестра
 // docs/standards/UI-RULES.md (колонка «Гвард»); реестр сверяет ui-rules-registry.spec.ts.
@@ -106,5 +107,54 @@ describe('линт правил интерфейса', () => {
     expect(at('bad-date')[0]).toContain('дата')
     expect(at('future-date')[0]).toContain('из будущего')
     expect(at('bad-step-link')[0]).toContain('нет в роутере')
+  })
+
+  it('[L11] разбор подсказок: длинный слитый текст красный, строки и блоки — зелёные; функция, константа и импорт — до объявления', () => {
+    // заказчик 23.12: «Это должно быть по идее с новой строки для того, чтобы было понимание
+    // и желательно даже через одну строку, потому что когда все это слитно, не очень понятно»
+    const sub = '\u0000'.repeat(24)
+    expect(textRunsIn("'a ' + 'b'")).toEqual(['a b'])
+    expect(textRunsIn('`Кто: ${x} — ${y}`')).toEqual([`Кто: ${sub} — ${sub}`])
+    // альтернативы — разные тексты; кавычка в комментарии — не литерал
+    expect(textRunsIn("cond ? 'aaaa' : 'bbbb' // don't do \"x\"")).toEqual(['aaaa', 'bbbb'])
+    const sfc = [
+      '<template>',
+      '  <i v-tooltip.top="\'коротко\'" />',
+      '  <i v-tooltip.bottom="{ value: tip(x), class: \'tip-wide\' }" />',
+      '  <span title="подпись" />',
+      '  <a :title="`a ${b}`" />',
+      '  <FileControls template-tip="скачать" :filled-tip="\'выгрузить\'" />',
+      '  <i v-if="ok" v-tooltip="\'ветка\'" />',
+      '</template>',
+    ].join('\n')
+    expect(tipUsesIn(sfc)).toEqual([
+      { line: 2, exp: "'коротко'" }, { line: 3, exp: "{ value: tip(x), class: 'tip-wide' }" },
+      { line: 4, exp: 'подпись' }, { line: 5, exp: '`a ${b}`' }, { line: 6, exp: 'скачать' },
+      { line: 6, exp: "'выгрузить'" }, { line: 7, exp: "'ветка'" },
+    ])
+    const long = 'а'.repeat(TIP_LINE_MAX + 1)
+    const vue = (tip: string, script = ''): string =>
+      ['<template>', `  <i v-tooltip.top="${tip}" />`, '</template>',
+        '<script setup lang="ts">', script, '</script>'].join('\n')
+    // слитый текст длиннее строки широкой подсказки — нарушение
+    const one = tipOffences('src/X.vue', vue(`'${long}'`))
+    expect(one).toHaveLength(1)
+    expect(one[0]!.detail).toContain('подсказка без переносов длиннее 70 знаков')
+    // строки «метка: значение», блоки через пустую строку — норма
+    expect(tipOffences('src/X.vue', vue(`'Кто: ${long}\\n\\nПочему: итог'`))).toEqual([])
+    // текст собран функцией или константой в том же файле — линт идёт до объявления
+    expect(tipOffences('src/X.vue', vue('whyTip(x)', `const whyTip = (x: number) => '${long}'`))).toHaveLength(1)
+    // и до импорта с алиасом: RULE CompetenciesTab — это ASSESSOR_PERMISSION_RULE домена
+    expect(declIn('src/components/CompetenciesTab.vue', 'RULE'))
+      .toEqual({ file: 'src/domain/assessorPermission.ts', name: 'ASSESSOR_PERMISSION_RULE' })
+    const typed = ["const M: Record<string, string> = {", "  a: 'x',", '}', 'const b = 1'].join('\n')
+    // аннотация типа пропущена, область — до следующего оператора верхнего уровня
+    expect(declRegion(typed, 'M')).toBe("const M: Record<string, string> = {\n  a: 'x',\n}\n")
+    // строки-факты, склеенные .join(', ') — нарушение; .join с переносом — норма
+    const joined = (sep: string): string => '[`Кто: ${a}`, `Когда: ${b}`].join(' + sep + ')'
+    expect(gluedJoinsIn(joined("', '"))).toEqual([`Кто: ${sub}, Когда: ${sub}`])
+    expect(gluedJoinsIn(joined("'\\n'"))).toEqual([])
+    // одна мысль длиннее порога — пометка в файле с причиной
+    expect(tipOffences('src/X.vue', `<!-- ui-exempt L11: подпись кнопки одной строкой -->\n${vue(`'${long}'`)}`)).toEqual([])
   })
 })

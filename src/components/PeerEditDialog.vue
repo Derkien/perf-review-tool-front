@@ -24,7 +24,7 @@
       Цикл: <b>{{ scopeCycle.name }}</b> · {{ stageLabel }}
       <!-- order:33: «отправка закрыта стадией» не читалось — названо, что закрыто,
            на какой стадии и что делать -->
-      <Tag v-if="!canSend" severity="secondary" v-tooltip.top="sendClosed">
+      <Tag v-if="!canSend" severity="secondary" v-tooltip.top="{ value: sendClosed, class: 'tip-wide' }">
         отправка пиров закрыта
       </Tag>
     </div>
@@ -39,7 +39,7 @@
                class="chip" severity="info">
             {{ p.name }}
             <i v-if="p.locked" class="pi pi-lock chip-lock"
-               v-tooltip.top="'Поставил руководитель или обязателен из команды — снять нельзя'" />
+               v-tooltip.top="{ value: 'Поставил руководитель или обязателен из команды\n\nСнять нельзя', class: 'tip-wide' }" />
           </Tag>
           <span v-if="!mandatoryPeers.length" class="muted small">нет обязательных</span>
         </div>
@@ -86,7 +86,7 @@
       <!-- отправка заданий — только для набора конкретного цикла: у базы цикла нет -->
       <Button v-if="scopeMode !== 'base'" label="Отправить" size="small" severity="info"
               :disabled="!canSend || dirty" :loading="sendBusy"
-              v-tooltip.top="sendTooltip" @click="send" />
+              v-tooltip.top="{ value: sendTooltip, class: 'tip-wide' }" @click="send" />
       <span v-if="dirty" class="muted small">есть несохранённые изменения</span>
       <span v-if="lastResult" class="muted small">{{ lastResult }}</span>
     </div>

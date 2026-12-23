@@ -66,7 +66,7 @@
         <template #body="{ data: row }">
           <i v-if="row.intersections_count" class="pi pi-exclamation-triangle warn-icon"
              :data-testid="`role-intersections-${row.code}`"
-             v-tooltip.top="intersectionTip(row)" />
+             v-tooltip.top="{ value: intersectionTip(row), class: 'tip-wide' }" />
           <span v-else class="muted small">—</span>
         </template>
       </Column>
@@ -105,7 +105,7 @@ const rows = computed(() => {
 })
 
 function intersectionTip(row: AdminRoleRow): string {
-  return row.intersections.map((i) => i.restriction).join(' ')
+  return row.intersections.map((i) => i.restriction).join('\n\n')
 }
 
 async function load() {

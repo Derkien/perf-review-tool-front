@@ -132,7 +132,8 @@ export type SessionRow = {
            confirmed_at?: string
            /** сторона на повторном подтверждении: кого исключили из оценки (change
             *  competency-assessor-reconfirmation) */
-           reconfirmation?: { employee_id: number; employee_name: string | null; at: string } | null }[]
+           reconfirmation?: { employee_id: number; employee_name: string | null; at: string
+             by_name?: string | null; reason_text?: string } | null }[]
   completeness: {
     self: { covered: number; total: number; stages: StageRow[] } | null
     manager: Record<string, { covered: number; total: number }> | null

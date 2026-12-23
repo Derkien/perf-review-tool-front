@@ -55,7 +55,7 @@
       <Column field="manual" header="Правлено вручную" sortable style="width: 200px">
         <template #body="{ data: r }">
           <Tag v-if="r.manual" value="заменится файлом" severity="warn"
-               v-tooltip.top="'Запись правлена вручную после импорта — применение запишет значения файла'"
+               v-tooltip.top="{ value: 'Запись правлена вручную после импорта\n\nПрименение запишет значения файла', class: 'tip-wide' }"
                :data-testid="`dict-changes-manual-${r.key}`" />
           <span v-else class="muted">—</span>
         </template>

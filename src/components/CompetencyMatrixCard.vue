@@ -50,7 +50,7 @@
                  competency-assessor-reconfirmation, design реш. 5) -->
             <Tag v-if="v.attention" value="реестр требует внимания" severity="danger" class="tag-nowrap"
                  data-testid="version-attention"
-                 v-tooltip.top="'По какому-то типу версии некому оценивать: ответственный деактивирован или без права разметки — откройте ответственных версии'" />
+                 v-tooltip.top="{ value: 'По какому-то типу версии некому оценивать\n\nОтветственный деактивирован или без права разметки\n\nОткройте ответственных версии', class: 'tip-wide' }" />
           </template>
         </Column>
         <!-- видимость версии в интерфейсах сотрудников (change
@@ -64,14 +64,14 @@
                           :key="`${v.id}:${askTick}`" :model-value="v.is_visible"
                           :disabled="visibilityBusy === v.id"
                           :aria-label="v.is_visible ? 'Скрыть версию у сотрудников' : 'Показать версию сотрудникам'"
-                          v-tooltip.top="v.is_visible ? 'Скрыть у сотрудников: исчезнет из селектора версий, история разметок сохранится'
-                            : 'Показать сотрудникам: ознакомление с пунктами и нормами в режиме чтения до активации'"
+                          v-tooltip.top="v.is_visible ? { value: 'Скрыть у сотрудников\n\nИсчезнет из селектора версий\nИстория разметок сохранится', class: 'tip-wide' }
+                            : { value: 'Показать сотрудникам\n\nОзнакомление с пунктами и нормами в режиме чтения\nДо активации', class: 'tip-wide' }"
                           :data-testid="`version-visibility-${v.id}`"
                           @update:model-value="(visible: boolean) => confirmVisibility(v, visible)" />
             <span v-else class="muted small" :data-testid="`version-visibility-${v.id}`"
                   v-tooltip.top="v.status === 'active' ? 'Активная версия видна всегда'
-                    : v.status === 'archived' ? 'Архивная версия скрыта всегда; вернуть можно повторной активацией'
-                    : 'Черновик сотрудникам не показывается: включите видимость после «Готова к активации»'">
+                    : v.status === 'archived' ? { value: 'Архивная версия скрыта всегда\n\nВернуть можно повторной активацией', class: 'tip-wide' }
+                    : { value: 'Черновик сотрудникам не показывается\n\nВключите видимость после «Готова к активации»', class: 'tip-wide' }">
               {{ v.status === 'active' ? 'всегда' : v.status === 'archived' ? 'нет — в архиве' : 'нет — черновик' }}</span>
           </template>
         </Column>
@@ -130,11 +130,11 @@
                    с причиной (regression: ready-версия застревала без кнопки) -->
               <Button v-if="v.status === 'ready'" icon="pi pi-check-circle" text rounded
                       size="small" severity="success" aria-label="Активировать"
-                      :disabled="!v.ready" v-tooltip.top="activateHint(v)"
+                      :disabled="!v.ready" v-tooltip.top="{ value: activateHint(v), class: 'tip-wide' }"
                       data-testid="version-activate" @click="confirmActivate(v)" />
               <Button v-if="['deprecated', 'archived'].includes(v.status)" icon="pi pi-undo" text rounded
                       size="small" severity="secondary" aria-label="Вернуть активной"
-                      :disabled="!v.ready" v-tooltip.top="activateHint(v, true)"
+                      :disabled="!v.ready" v-tooltip.top="{ value: activateHint(v, true), class: 'tip-wide' }"
                       data-testid="version-reactivate" @click="confirmActivate(v)" />
               <Button v-if="v.status === 'deprecated'" icon="pi pi-box" text rounded
                       size="small" severity="secondary" aria-label="В архив"
@@ -149,7 +149,7 @@
                    где есть кнопка») -->
               <Button v-if="v.status === 'active'" icon="pi pi-file-export" text rounded size="small"
                       aria-label="Скачать текущую схему"
-                      v-tooltip.top="'Скачать текущую схему — активную версию в формате импорта: правь и загружай обратно'"
+                      v-tooltip.top="{ value: 'Скачать текущую схему — активную версию в формате импорта\n\nПравь и загружай обратно', class: 'tip-wide' }"
                       data-testid="version-export" @click="downloadActiveSchema(v)" />
             </span>
           </template>
@@ -380,7 +380,7 @@
                    оценивать этот тип — задания оценки ему не назначаются -->
               <Tag v-else-if="a.no_right" value="нет права разметки" severity="warn" class="tag-nowrap"
                    data-testid="assessor-no-right"
-                   v-tooltip.top="'Роль учётной записи не позволяет оценивать этот тип: задания оценки ему не назначаются, сессии по типу не запускаются'" />
+                   v-tooltip.top="{ value: 'Роль учётной записи не позволяет оценивать этот тип\n\nЗадания оценки ему не назначаются\nСессии по типу не запускаются', class: 'tip-wide' }" />
               <Tag v-else value="активен" severity="success" class="tag-nowrap" />
             </template>
           </Column>
@@ -401,7 +401,7 @@
                       :disabled="assessorsBusy"
                       :aria-label="`Вернуть подтверждения: ${a.restorable}`"
                       :data-testid="`assessor-restore-${a.employee_id}`"
-                      v-tooltip.top="`Вернуть подтверждения · ${a.restorable}: его исключали из оценки — стороны, которые с тех пор никто не менял, снова будут подтверждены им (с прежней датой)`"
+                      v-tooltip.top="{ value: `Вернуть подтверждения · ${a.restorable}\n\nЕго исключали из оценки\n\nСтороны, которые с тех пор никто не менял,\nснова будут подтверждены им (с прежней датой)`, class: 'tip-wide' }"
                       @click="restoreAssessorRow(a)" />
             </template>
           </Column>
@@ -479,10 +479,10 @@ function activatedAt(v: SchemaVersion): string {
 function activateHint(v: SchemaVersion, reactivate = false): string {
   const what = reactivate ? 'Вернуть активной' : 'Активировать версию'
   if (v.ready === false) {
-    return `${what} недоступно: не закрыто — ${(v.failed_checks || [])
+    return `${what} недоступно\n\nНе закрыто: ${(v.failed_checks || [])
       .map((k) => (CHECK_LABELS[k] || k).toLowerCase()).join(', ')}`
   }
-  return `${what}: прежняя активная уйдёт в устаревшие`
+  return `${what}\n\nПрежняя активная уйдёт в устаревшие`
 }
 
 function checkLabel(key: string): string {

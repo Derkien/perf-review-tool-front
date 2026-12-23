@@ -12,7 +12,7 @@
                 :loading="busy" @click="$emit('notify')" />
         <Button v-if="canSend" label="Отправить задания на оценку" size="small"
                 severity="secondary" :disabled="!sendWindow" :loading="busy"
-                v-tooltip.top="sendTooltip" @click="$emit('send')" />
+                v-tooltip.top="{ value: sendTooltip, class: 'tip-wide' }" @click="$emit('send')" />
       </slot>
       <Button label="Снять выбор" size="small" text @click="$emit('clear')" />
     </div>

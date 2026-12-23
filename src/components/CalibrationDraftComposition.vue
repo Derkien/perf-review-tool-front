@@ -70,7 +70,7 @@
                     data-testid="draft-merge" @click="mergeDialog = true" />
             <Button icon="pi pi-refresh" label="Пересобрать" outlined size="small"
                     severity="secondary" aria-label="Пересобрать предложение"
-                    v-tooltip.top="'Собрать состав заново по зонам цикла; ручные правки сбросятся'"
+                    v-tooltip.top="{ value: 'Собрать состав заново по зонам цикла\n\nРучные правки сбросятся', class: 'tip-wide' }"
                     data-testid="draft-recompute" @click="$emit('recompute')" />
           </template>
 

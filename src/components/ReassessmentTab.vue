@@ -109,7 +109,7 @@
                   :data-testid="`launch-open-${l.id}`" @click="router.push(`/admin/reassessment/${l.id}`)" />
           <Button v-if="isActive(l)" icon="pi pi-ban" text rounded size="small" severity="danger"
                   aria-label="Отменить запуск"
-                  v-tooltip.top="`Отменить запуск #${l.id}: открытые задания отменяются, сессии без открытых заданий — отменена`"
+                  v-tooltip.top="{ value: `Отменить запуск #${l.id}\n\nОткрытые задания отменяются\nСессии без открытых заданий переходят в «отменена»`, class: 'tip-wide' }"
                   :data-testid="`launch-cancel-${l.id}`" @click="cancelLaunches([l])" />
           <Button v-else icon="pi pi-copy" text rounded size="small" aria-label="Повторить запуск"
                   v-tooltip.top="'Повторить запуск: новый запуск с составом этого — через черновик'"
@@ -124,7 +124,7 @@
   <MassActionBar :count="selectedKeys.size" :busy="busy" @clear="clearSelection">
     <Button icon="pi pi-ban" label="Отменить" size="small" severity="danger" text
             :loading="busy" data-testid="bulk-cancel-launches"
-            v-tooltip.top="'Отменить запуски: открытые задания отменяются, сессии без открытых заданий переходят в отменена'"
+            v-tooltip.top="{ value: 'Отменить запуски\n\nОткрытые задания отменяются\nСессии без открытых заданий переходят в «отменена»', class: 'tip-wide' }"
             @click="cancelLaunches(selectedLaunches)" />
   </MassActionBar>
 

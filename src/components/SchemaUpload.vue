@@ -3,10 +3,10 @@
        одной цепочки «шаблон → загрузка → черновик»): FileControls + модалка
        предпросмотра с диффом + персистентные ошибки разбора -->
   <FileControls template="Шаблон схемы" template-icon="download"
-                template-tip="Скачать пустой шаблон схемы — заполните и загрузите обратно"
+                :template-tip="'Скачать пустой шаблон схемы\n\nЗаполните и загрузите обратно'"
                 :loading="busy" template-testid="schema-template"
                 filled-label="Шаблон с данными" filled-testid="schema-template-filled"
-                filled-tip="Файл с тем, что уже загружено в систему: правьте и загружайте обратно"
+                :filled-tip="'Файл с тем, что уже загружено в систему\n\nПравьте и загружайте обратно'"
                 upload-label="Загрузить схему…" :accept="'.xlsx'"
                 upload-testid="schema-upload"
                 @template="download()" @filled="download(true)"

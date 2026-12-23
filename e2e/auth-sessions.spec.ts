@@ -49,7 +49,7 @@ test('учёт, завершение одной сессии и настоящи
   await page.getByRole('option', { name: 'завершена', exact: false }).first().click()
   // кто, когда и по какой причине завершил сеанс — подсказка статуса «завершена»
   const note = await sessions.hoverFinished(EMPLOYEE_EMAIL)
-  await expect(note).toContainText('причина: Подозрение на чужой доступ')
+  await expect(note).toContainText('Причина: Подозрение на чужой доступ')
   await expect(note).toContainText('e2e: проверка разлогина')
 })
 

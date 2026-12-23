@@ -83,7 +83,7 @@
                   :data-testid="`coverage-row-export-${r.key}`" @click="exportOne(r.key)" />
           <Button v-if="!r.excluded" icon="pi pi-ban" text rounded size="small" severity="danger"
                   aria-label="Исключить из квалификации"
-                  v-tooltip.top="'Исключить из квалификации: задания разметки не потребуют'"
+                  v-tooltip.top="{ value: 'Исключить из квалификации\n\nЗадания разметки не потребуют', class: 'tip-wide' }"
                   :data-testid="`coverage-row-exclude-${r.key}`" @click="excludeOne(r)" />
           <Button v-if="r.excluded" icon="pi pi-undo" text rounded size="small" severity="secondary"
                   aria-label="Вернуть в квалификацию"

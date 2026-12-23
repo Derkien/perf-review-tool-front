@@ -43,7 +43,7 @@
           <b>{{ r.name }}</b>
           <span v-if="r.grade" class="muted small"> · {{ r.grade }}</span>
           <Tag v-if="r.deferred" value="не включён" severity="secondary" class="deferred-tag"
-               v-tooltip.top="'Решение «Не включать»: вне состава цикла; решения «Зачесть», «Включить в цикл» или «Запустить» возвращают его'" />
+               v-tooltip.top="{ value: 'Решение «Не включать»: вне состава цикла\n\nРешения «Зачесть», «Включить в цикл» или «Запустить»\nвозвращают его', class: 'tip-wide' }" />
         </template>
       </Column>
       <Column header="Находки" style="min-width: 340px">
@@ -53,7 +53,7 @@
                :severity="s.urgent ? 'danger' : 'warn'"
                v-tooltip.top="s.urgent ? 'Снапшот сессии — устаревшая версия схемы'
                  : (s.status === 'pending_approval'
-                   ? 'Ждёт утверждения — новая сессия не запускается, пока эта не закрыта'
+                   ? { value: 'Ждёт утверждения\n\nНовая сессия не запускается, пока эта не закрыта', class: 'tip-wide' }
                    : 'Незавершённый ассесмент — хвост')" />
           <!-- «завершить как можно скорее» — на виду, а не только в тултипе -->
           <Tag v-if="r.open_sessions.some((s: { urgent?: boolean }) => s.urgent)"
@@ -74,10 +74,10 @@
           <Tag v-if="r.duplicates_outside_cycle"
                :value="`дублей вне цикла: ${r.duplicates_outside_cycle}`"
                severity="secondary" data-testid="duplicates-outside-cycle"
-               v-tooltip.top="'Открытые задания ассесмента, созданные вне этого цикла: закройте хвосты или запустите сессию в цикле; задания этого цикла дублями не считаются'" />
+               v-tooltip.top="{ value: 'Открытые задания ассесмента, созданные вне этого цикла\n\nЗакройте хвосты или запустите сессию в цикле\n\nЗадания этого цикла дублями не считаются', class: 'tip-wide' }" />
           <Tag v-for="f in r.fresh_sessions" :key="f.session_id"
                :value="`свежая: ${f.goal} (${f.closed_at})`" severity="success"
-               v-tooltip.top="freshTip(f)" />
+               v-tooltip.top="{ value: freshTip(f), class: 'tip-wide' }" />
           <span v-if="!r.open_sessions.length && !r.fresh_sessions.length"
                 class="muted small">ассесментов нет</span>
         </template>
@@ -182,14 +182,18 @@ const filteredRows = computed(() => {
   return s ? rows.value.filter((r) => r.name.toLowerCase().includes(s)) : rows.value
 })
 
-/** свежий результат: чем подтверждена полнота сторон */
+/** свежий результат: чем подтверждена полнота сторон — состояние блоком,
+ *  стороны строками «метка: значение» (К18) */
 function freshTip(f: PreflightRow['fresh_sessions'][number]): string {
-  const side = (name: string, s?: { covered: number; total: number }) =>
-    s ? `${name} ${s.covered} из ${s.total}` : ''
+  const sides = f.sides
   return [
-    'Обе стороны закрыты реальной оценкой в пределах окна свежести — кандидат на зачёт без переоценки',
-    side('самооценка', f.sides?.self), side('руководитель', f.sides?.manager),
-  ].filter(Boolean).join(' · ')
+    'Обе стороны закрыты реальной оценкой в пределах окна свежести',
+    '',
+    'Кандидат на зачёт без переоценки',
+    '',
+    sides?.self && `Самооценка: ${sides.self.covered} из ${sides.self.total}`,
+    sides?.manager && `Руководитель: ${sides.manager.covered} из ${sides.manager.total}`,
+  ].filter(Boolean).join('\n')
 }
 const appliedCount = computed(() => Object.keys(decisions.value).length)
 

@@ -59,7 +59,7 @@ export class UserSessionsPage {
   /** подсказка статуса «завершена» строки (наведением): кто, когда и почему завершил сеанс */
   async hoverFinished(text: string | RegExp): Promise<Locator> {
     await this.row(text).getByText('завершена', { exact: true }).hover()
-    return this.page.locator('.p-tooltip').filter({ hasText: 'причина:' }).last()
+    return this.page.locator('.p-tooltip').filter({ hasText: 'Причина:' }).last()
   }
 
   /** выбор причины в модалке (PrimeVue Select: открыть панель → option) */

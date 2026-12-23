@@ -96,7 +96,7 @@
           <a :href="versionLink" target="_blank" rel="noopener" class="who-link"
              data-testid="annul-version-link">какая версия активна <i class="pi pi-external-link" /></a>
           <i class="pi pi-info-circle muted" data-testid="annul-relaunch-hint"
-             v-tooltip.top="'Сразу запустить сотрудникам новые сессии по активной версии с прежней целью и утверждающим; отказ запуска не отменит аннулирование'" />
+             v-tooltip.top="{ value: 'Сразу запустить сотрудникам новые сессии\n\nПо активной версии — с прежней целью и утверждающим\n\nОтказ запуска не отменит аннулирование', class: 'tip-wide' }" />
         </div>
       </section>
     </div>

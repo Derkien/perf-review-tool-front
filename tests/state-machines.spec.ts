@@ -334,9 +334,9 @@ describe('раздел «Схемы переходов»: переключате
       .toEqual(MACHINES.types.map((t) => `sm-type-${t.type}`))
     for (const [i, t] of MACHINES.types.entries()) {
       expect(chips[i].text()).toBe(t.title)
-      // счётчики «N состояний · M переходов» — подсказкой (title), не текстом пилюли
+      // счётчики — подсказкой (title), не текстом пилюли; два факта — строками (К18)
       expect(chips[i].attributes('title'))
-        .toBe(`${t.places.length} состояний · ${t.transitions.length} переходов`)
+        .toBe(`${t.places.length} состояний\n${t.transitions.length} переходов`)
     }
     expect(chips[0].attributes('aria-selected')).toBe('true')
     expect(current.find('.sm-title').text()).toBe(MACHINES.types[0]!.title)

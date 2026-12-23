@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { parse } from 'vue/compiler-sfc'
 import { DEV_ROLES } from '../../src/router/deepLink'
 import type { FaqArticle } from '../../src/faq/types'
 
@@ -212,12 +213,221 @@ export const LINT_RULES: LintRule[] = [
       return faqOffences(FAQ_ARTICLES)
     },
   },
+  {
+    id: 'L11',
+    title: 'подсказка из нескольких фактов — строками (К18): текст длиннее строки широкой подсказки без переноса — слитые «кто, когда, почему»',
+    run: () => vueFiles().flatMap((file) => tipOffences(rel(file), read(file))),
+  },
 ]
 
 /** видимый текст без комментариев: термин ищем только в том, что читает пользователь
  *  (цитаты заказчика и пояснения в комментариях содержат старое слово законно) */
 export function stripComments(src: string): string {
   return src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+}
+
+/** К18 (заказчик 23.12: «когда все это слитно, не очень понятно»): подсказка длиннее строки
+ *  широкой подсказки (30rem ≈ 70 знаков) без переноса — несколько фактов слитно. Перенос —
+ *  «\n» в тексте (показывает .p-tooltip в App.vue), не <br>; одна мысль длиннее порога —
+ *  пометка «ui-exempt L11: причина» в файле */
+export const TIP_LINE_MAX = 70
+/** `${…}` в скелете текста стоит столько знаков — типичные имя или дата */
+const TIP_SUB = 24
+const TIP_EXEMPT = 'ui-exempt L11:'
+
+interface TipUse { line: number; exp: string }
+
+/** узел шаблона и его свойство — только то, что читает обход (типы AST compiler-sfc не экспортирует) */
+interface TplNode { type: number; props?: TplProp[]; children?: TplNode[]; branches?: { children?: TplNode[] }[] }
+interface TplProp {
+  type: number
+  name: string
+  loc: { start: { line: number } }
+  value?: { content?: string }
+  exp?: { type: number; loc: { source: string } }
+  arg?: { type: number; content: string }
+}
+
+/** подсказки шаблона компонента: v-tooltip, title / :title, атрибут «<что>-tip» (проп с текстом
+ *  подсказки — template-tip у FileControls) — выражение текста и строка от начала файла */
+export function tipUsesIn(src: string): TipUse[] {
+  const { descriptor } = parse(src)
+  const tpl = descriptor.template
+  if (!tpl?.ast) return []
+  const base = tpl.loc.start.line - 1
+  const out: TipUse[] = []
+  const add = (p: TplProp, exp: string) => { if (exp) out.push({ line: p.loc.start.line + base, exp }) }
+  const text = (p: TplProp): string => (p.exp?.type === 4 ? p.exp.loc.source : '')
+  const arg = (p: TplProp): string => (p.arg?.type === 4 ? p.arg.content : '')
+  const walk = (node: TplNode): void => {
+    if (node.type === 9) { node.branches?.forEach((b) => b.children?.forEach(walk)); return }
+    if (node.type !== 1) return
+    for (const p of node.props ?? []) {
+      if (p.type === 7 && p.name === 'tooltip') add(p, text(p))
+      else if (p.type === 6 && (p.name === 'title' || /-tip$/.test(p.name))) add(p, p.value?.content ?? '')
+      else if (p.type === 7 && p.name === 'bind' && /^(title|.*-?tip)$/i.test(arg(p))) add(p, text(p))
+    }
+    node.children?.forEach(walk)
+  }
+  // обход — с детей корня: сам корень (type 0) — не элемент, старт с него давал пустой обход
+  ;(tpl.ast.children as unknown as TplNode[]).forEach(walk)
+  return out
+}
+
+/** литерал с позиции кавычки: текст («\n» → перенос, `${…}` — TIP_SUB знаков-заполнителей) и
+ *  позиция после него */
+function readLiteral(code: string, i: number): { text: string; end: number } {
+  const quote = code[i]!
+  let text = ''
+  for (let j = i + 1; j < code.length; j++) {
+    if (code[j] === '\\') { text += code[j + 1] === 'n' ? '\n' : code[j + 1]; j++; continue }
+    if (code[j] === quote) return { text, end: j + 1 }
+    if (quote === '`' && code[j] + code[j + 1] === '${') {
+      let depth = 1
+      const from = j + 2
+      for (j = from; j < code.length && depth; j++) {
+        if (code[j] === "'" || code[j] === '"' || code[j] === '`') { j = readLiteral(code, j).end - 1; continue }
+        if (code[j] === '{') depth++
+        else if (code[j] === '}') depth--
+      }
+      text += '\u0000'.repeat(TIP_SUB)
+      j--
+    } else text += code[j]
+  }
+  return { text, end: code.length }
+}
+
+/** лексемы кода: литерал (текст; `${…}` — заполнитель), имя (не после точки и не ключ объекта),
+ *  пробел, «+» и комментарий — зазор (не разрывает склейку), прочее — разрыв */
+function* lexemes(code: string): Generator<{ lit?: string; name?: string; gap?: boolean }> {
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]!
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const lit = readLiteral(code, i)
+      yield { lit: lit.text }
+      i = lit.end - 1
+    } else if (ch === '/' && (code[i + 1] === '/' || code[i + 1] === '*')) {
+      const k = code.indexOf(code[i + 1] === '*' ? '*/' : '\n', i)
+      if (k < 0) return
+      i = k + 1
+      yield { gap: true }
+    } else if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1
+      while (j < code.length && /[\w$]/.test(code[j]!)) j++
+      const before = code.slice(0, i).trimEnd().at(-1)
+      const key = (before === '{' || before === ',') && /^\s*:/.test(code.slice(j))
+      yield code[i - 1] === '.' || key ? {} : { name: code.slice(i, j) }
+      i = j - 1
+    } else yield /[\s+]/.test(ch) ? { gap: true } : {}
+  }
+}
+
+/** «прогоны» литералов кода: склеенные «+» и части одного шаблона — один текст; имя и прочий
+ *  код разрывают прогон, комментарии не читаются */
+export function textRunsIn(code: string): string[] {
+  const runs: string[] = []
+  let run = ''
+  for (const lex of lexemes(code)) {
+    if (lex.lit !== undefined) run += lex.lit
+    else if (!lex.gap && run) { runs.push(run); run = '' }
+  }
+  if (run) runs.push(run)
+  return runs
+}
+
+const namesIn = (code: string): string[] =>
+  [...lexemes(code)].flatMap((lex) => (lex.name ? [lex.name] : []))
+
+/** код модуля: скрипт SFC или текст .ts; вне src и несуществующий — null */
+const moduleCache = new Map<string, string | null>()
+function moduleCode(relPath: string): string | null {
+  const hit = moduleCache.get(relPath)
+  if (hit !== undefined) return hit
+  const full = join(FRONT_ROOT, relPath)
+  const code = existsSync(full) ? read(full) : null
+  const out = code === null ? null : relPath.endsWith('.vue') ? scriptOf(code) : code
+  moduleCache.set(relPath, out)
+  return out
+}
+function scriptOf(src: string): string {
+  const { descriptor } = parse(src)
+  return `${descriptor.scriptSetup?.content ?? ''}\n${descriptor.script?.content ?? ''}`
+}
+
+const TOP_STATEMENT = /^(?:export\s+)?(?:(?:async\s+)?(?:const|let|function|class|type|interface|enum)\b|import\b)/m
+
+/** объявление имени в модуле — от строки объявления до следующего оператора верхнего уровня
+ *  (аннотация типа пропускается) */
+export function declRegion(module: string, name: string): string | null {
+  const m = new RegExp(`^(?:export\\s+)?(?:(?:async\\s+)?function\\s+${name}\\b|(?:const|let)\\s+${name}\\s*(?::[^=]*)?=)`, 'm')
+    .exec(module)
+  if (!m) return null
+  const next = TOP_STATEMENT.exec(module.slice(m.index + m[0].length))
+  return module.slice(m.index, m.index + m[0].length + (next ? next.index : module.length))
+}
+
+/** имя объявлено в самом файле или импортировано из относительного модуля src */
+export function declIn(file: string, name: string): { file: string; name: string } | null {
+  const module = moduleCode(file)
+  if (module && declRegion(module, name)) return { file, name }
+  for (const m of module?.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g) ?? []) {
+    if (!m[2]!.startsWith('.')) continue
+    for (const part of m[1]!.split(',')) {
+      const [orig, alias] = part.trim().split(/\s+as\s+/)
+      if ((alias ?? orig) !== name) continue
+      const base = join(file, '..', m[2]!)
+      const found = ['.ts', '.vue', '/index.ts'].map((ext) => base + ext).find((f) => existsSync(join(FRONT_ROOT, f)))
+      if (found) return { file: found, name: orig! }
+    }
+  }
+  return null
+}
+
+/** строки-факты склеены в одну: литеральный массив из двух и более текстов соединён
+ *  .join('<разделитель без переноса>') — переносами его собрал бы .join('\\n') */
+export function gluedJoinsIn(code: string): string[] {
+  const out: string[] = []
+  for (const m of code.matchAll(/\.join\(\s*'((?:[^'\\]|\\.)*)'\s*\)/g)) {
+    if (m[1]!.includes('\\n')) continue
+    // литерал массива слева от .join (не выборка x[i]) и до .join — только простые вызовы методов
+    const open = code.lastIndexOf('[', m.index)
+    if (open < 0 || /[\w\])'"`]/.test(code[open - 1] ?? '')) continue
+    const close = code.indexOf(']', open)
+    if (close < 0 || !/^(?:\s*\.\w+\([^()]*\))*$/.test(code.slice(close + 1, m.index))) continue
+    const texts = [...lexemes(code.slice(open, m.index))].flatMap((lex) => (lex.lit?.trim() ? [lex.lit] : []))
+    if (texts.length >= 2) out.push(texts.join(', '))
+  }
+  return out
+}
+
+/** нарушения К18 в компоненте: каждая подсказка — её выражение и тексты объявлений, на которые
+ *  оно ссылается (функция, константа, импорт домена — по именам, без соглашения об именовании) */
+export function tipOffences(relPath: string, src: string): LintOffence[] {
+  if (src.includes(TIP_EXEMPT)) return []
+  // скрипт этого файла — из переданного текста (не перечитывая с диска): объявления ищутся в нём
+  moduleCache.set(relPath, scriptOf(src))
+  const show = (text: string) => text.replace(/\u0000+/g, '…')
+  const seen = new Set<string>()
+  // глубина 2: выражение → функция подсказки → её константа (headTip → HEAD_TIP), дальше — чужой код
+  const visit = (file: string, code: string, depth: number): string[] => {
+    const found = [
+      ...textRunsIn(code).filter((t) => t.length > TIP_LINE_MAX && !t.includes('\n')).map((t) => `без переносов длиннее ${TIP_LINE_MAX} знаков — «${show(t)}»`),
+      ...gluedJoinsIn(code).map((t) => `строки склеены .join(…) — «${show(t)}»`),
+    ]
+    if (depth >= 2) return found
+    for (const name of namesIn(code)) {
+      const decl = declIn(file, name)
+      const at = decl && `${decl.file}:${decl.name}`
+      if (!decl || !at || seen.has(at)) continue
+      seen.add(at)
+      found.push(...visit(decl.file, declRegion(moduleCode(decl.file) ?? '', decl.name) ?? '', depth + 1))
+    }
+    return found
+  }
+  return tipUsesIn(src).flatMap((use) => visit(relPath, use.exp, 0).map((problem) => ({
+    file: join(FRONT_ROOT, relPath),
+    detail: `${relPath}:${use.line}: подсказка ${problem}; текст: ${use.exp} — факты строками «метка: значение», блоки через пустую строку`,
+  })))
 }
 
 /** заказчик 21.12: «Непонятная формулировка пакетом направления. Не пакетом направления, а тип или

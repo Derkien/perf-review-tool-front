@@ -136,23 +136,23 @@
         <template #body="{ data: s }">
           <Tag v-if="s.needs_review" value="требует разбора" severity="danger"
                :data-testid="`session-needs-review-${s.id}`"
-               v-tooltip.top="'Системные оценки или принудительно закрытая сторона — администратор проверяет и правит оценки, затем закрывает разбор действием «Разобрать сессию»'" />
+               v-tooltip.top="{ value: 'Системные оценки или принудительно закрытая сторона\n\nАдминистратор проверяет и правит оценки,\nзатем закрывает разбор действием «Разобрать сессию»', class: 'tip-wide' }" />
           <!-- разбор закрыт: признак был, но сессия уже вне «требует разбора» —
                результат и кто закрыл, дата и комментарий в подсказке -->
           <span v-else-if="isReviewed(s)" class="muted small wf-nowrap"
                 :data-testid="`session-reviewed-${s.id}`"
-                v-tooltip.top="reviewedAtTip(s)">{{ reviewResolutionLabel(s) }} · {{ s.reviewed_by }}</span>
+                v-tooltip.top="{ value: reviewedAtTip(s), class: 'tip-wide' }">{{ reviewResolutionLabel(s) }} · {{ s.reviewed_by }}</span>
           <!-- действующий ответственный не может оценивать тип: в теге без имён,
                этапы и выход — в подсказке (change assessment-session-responsibles) -->
           <Tag v-if="s.needs_replacement_types?.length" value="под угрозой срыва" severity="warn"
                class="wf-nowrap" :data-testid="`session-at-risk-${s.id}`"
-               v-tooltip.top="atRiskTip(s)" />
+               v-tooltip.top="{ value: atRiskTip(s), class: 'tip-wide' }" />
           <Tag v-if="s.defaults > 0" :value="`по норме: ${s.defaults}`" severity="warn"
                v-tooltip.top="'Часть пунктов закрыта системными отметками по норме грейда'" />
           <Tag v-if="s.forced" value="закрыта принудительно" severity="warn" />
           <Tag v-if="s.end_reason === 'annulled_results'" value="результат снят" severity="danger"
                class="wf-nowrap" :data-testid="`session-result-withdrawn-${s.id}`"
-               v-tooltip.top="'Сессия была завершена — после аннулирования её оценки не учитываются, сотруднику нужна переоценка'" />
+               v-tooltip.top="{ value: 'Сессия была завершена\n\nПосле аннулирования её оценки не учитываются\nСотруднику нужна переоценка', class: 'tip-wide' }" />
         </template>
       </Column>
       <!-- точечные действия — только администратору (эндпоинты admin-only, бэк отдаёт 403) -->
@@ -231,7 +231,7 @@
       <Button v-if="fNeedsReview && total > reviewSelection.length" icon="pi pi-check-circle"
               :label="`Разобрано: все по фильтру (${total})…`" size="small" text :loading="busy"
               data-testid="bulk-reviewed-filtered"
-              v-tooltip.top="'Закрыть разбор всем сессиям «требует разбора» текущего фильтра, включая невыбранные'"
+              v-tooltip.top="{ value: 'Закрыть разбор всем сессиям «требует разбора» текущего фильтра\n\nВключая невыбранные', class: 'tip-wide' }"
               @click="askReviewedFilter()" />
     </MassActionBar>
 
@@ -561,7 +561,13 @@ function progressLines(s: AdminSessionRow): {
 const ACTIVE_STATUSES = ['open', 'pending_approval']
 /** подсказка пометки в колонке «Дедлайн»: сколько раз и последний, ниже — его причина */
 function extendedTip(s: AdminSessionRow): string {
-  return `Продлён: ${s.deadline_changes} ${timesWord(s.deadline_changes)} · последний до ${s.last_extension?.to}\n${s.last_extension?.reason}`
+  const last = s.last_extension
+  return [
+    `Продлён: ${s.deadline_changes} ${timesWord(s.deadline_changes)}`,
+    '',
+    `Последний: до ${last?.to}`,
+    `Причина: ${last?.reason}`,
+  ].join('\n')
 }
 /** отмеченные строки текущей страницы, применимые к продлению */
 const activeSelection = computed(() =>
@@ -596,11 +602,11 @@ function reviewResolutionLabel(s: AdminSessionRow): string {
 function reviewedAtTip(s: AdminSessionRow): string {
   const when = s.reviewed_at
     ? `Разобрано: ${new Date(s.reviewed_at).toLocaleString('ru-RU')}` : 'Разобрано'
-  return s.review_comment ? `${when}\n${s.review_comment}` : when
+  return s.review_comment ? `${when}\nКомментарий: ${s.review_comment}` : when
 }
 /** «под угрозой срыва»: этапы без способного действующего и выход из угрозы */
 function atRiskTip(s: AdminSessionRow): string {
-  return `Действующий ответственный не может оценивать: ${s.needs_replacement_types?.join(', ')}. `
+  return `Действующий ответственный не может оценивать: ${s.needs_replacement_types?.join(', ')}\n\n`
     + 'Администратору: действие «Ответственные» — назначите другого действующим'
 }
 

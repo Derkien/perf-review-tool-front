@@ -32,7 +32,7 @@
             <router-link v-if="isAdmin && activeSession.launch_id"
                          :to="`/admin/reassessment/${activeSession.launch_id}`" class="ulink"
                          :data-testid="`session-launch-${activeSession.id}`"
-                         v-tooltip.top="'Сессия создана запуском — открыть карточку запуска: состав, прогресс, действия'">
+                         v-tooltip.top="{ value: 'Сессия создана запуском\n\nКарточка запуска: состав, прогресс, действия', class: 'tip-wide' }">
               · запуск #{{ activeSession.launch_id }}</router-link>
             <!-- история сессии — страница-агрегат всех действий (приказ 22.12,
                  order:21, Н12): типы, актёры, переходы к сущности; без права страницы
@@ -55,7 +55,7 @@
             <Tag v-if="activeSession.needs_replacement_types?.length" severity="warn"
                  :value="`под угрозой срыва: ${awaitingOnly ? 'нужно решение' : 'замените ответственного'} — ${atRiskTitles}`"
                  data-testid="session-at-risk"
-                 v-tooltip.top="'Действующий ответственный не может оценивать тип — администратору: оставьте его на этой сессии или назначьте другого действующим'" />
+                 v-tooltip.top="{ value: 'Действующий ответственный не может оценивать тип\n\nАдминистратору: оставьте его на этой сессии\nили назначьте другого действующим', class: 'tip-wide' }" />
             <!-- головная «Заменить…» — только когда решение ещё не ждёт ни одна сторона
                  (change competency-assessor-exception): иначе выбор в блоке решения,
                  чтобы две «Заменить…» не показывались вместе -->
@@ -67,7 +67,7 @@
             <!-- утверждающий определён всегда (None — утверждает администратор):
                  сессия «на утверждении» не висит без адресата -->
             <span class="muted small" data-testid="session-approver"
-                  v-tooltip.top="'Кто утверждает сессию, когда все стороны подтверждены: вышестоящий руководитель по цепочке либо администратор'">
+                  v-tooltip.top="{ value: 'Кто утверждает сессию\n\nКогда: все стороны подтверждены\nКто: вышестоящий руководитель по цепочке либо администратор', class: 'tip-wide' }">
               Утверждающий: <b>{{ approverName }}</b>
             </span>
             <!-- назад в хаб «Оценки»: участнику сессии, у которого есть или было в ней
@@ -91,7 +91,7 @@
             <span class="sc-label">Самооценка:</span>
             <button v-for="st in selfStages" :key="st.type_code" type="button"
                     class="sc-stage sc-click" :data-testid="`self-stage-${st.type_code}`"
-                    v-tooltip.top="stageTip(st, 'self')"
+                    v-tooltip.top="{ value: stageTip(st, 'self'), class: 'tip-wide' }"
                     @click="openCompleteness('self', st)">
               <i class="pi" :class="st.covered >= st.total ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
               {{ st.type_code }} <b>{{ st.covered }} из {{ st.total }}</b>
@@ -114,7 +114,7 @@
                   :data-testid="`manager-group-${sd.type_code}`">
               <button type="button" class="sc-stage sc-click"
                       :data-testid="`manager-stage-${sd.type_code}`"
-                      v-tooltip.top="managerTip(sd)"
+                      v-tooltip.top="{ value: managerTip(sd), class: 'tip-wide' }"
                       @click="openCompleteness('manager', managerStageOf(sd))">
                 <i class="pi" :class="managerStageDone(sd) ? 'pi-check-circle sc-ok' : 'pi-circle muted'" />
                 {{ sd.type_code }}
@@ -131,7 +131,7 @@
                    order:15–20; change competency-assessor-reconfirmation) -->
               <span v-else-if="sd.reconfirmation" class="sc-missing"
                     :data-testid="`manager-reconfirmation-${sd.type_code}`"
-                    v-tooltip.top="{ value: reconfirmationTip(sd), class: 'tip-wide' }">требует повторного подтверждения</span>
+                    v-tooltip.top="{ value: reconfirmationTip(sd.reconfirmation!), class: 'tip-wide' }">требует повторного подтверждения</span>
               <span v-else-if="sd.return_comment" class="sc-missing"
                     :data-testid="`manager-returned-${sd.type_code}`"
                     v-tooltip.top="`Возврат: ${sd.return_comment}`">возвращена</span>
@@ -143,7 +143,7 @@
                 <i class="pi pi-user" /> {{ r.full_name }}
                 <span class="mgr-role">{{ i === 0 ? 'действующий' : 'запасной' }}</span>
                 <Tag v-if="!r.is_active" value="деактивирован" severity="danger"
-                     v-tooltip.top="'Деактивирован в кадрах — работать со стороной не может'" />
+                     v-tooltip.top="{ value: 'Деактивирован в кадрах\n\nРаботать со стороной не может', class: 'tip-wide' }" />
                 <!-- у стороны с разрешением «нет права разметки» не повторяем:
                      рядом стоит метка «на эту сессию» с именем разрешившего -->
                 <Tag v-else-if="!r.can_assess && !(i === 0 && sd.permission)"
@@ -157,7 +157,7 @@
                 <Tag severity="warn"
                      :value="`без права роли — на эту сессию (${sd.permission.granted_by_name}, ${permDate(sd.permission.granted_at)})`"
                      :data-testid="`permission-mark-${sd.type_code}`"
-                     v-tooltip.top="`Право роли снято: разрешение администратора ${sd.permission.granted_by_name} на эту сессию · ${permDate(sd.permission.granted_at)}`" />
+                     v-tooltip.top="{ value: `Право роли снято\n\nКто разрешил: ${sd.permission.granted_by_name}\nКогда: ${permDate(sd.permission.granted_at)}\nТолько на эту сессию`, class: 'tip-wide' }" />
                 <Button v-if="canDecide && activeSession.status === 'open'"
                         label="Отменить разрешение…" size="small" text
                         :data-testid="`revoke-permission-btn-${sd.type_code}`" @click="openRevoke(sd)" />
@@ -188,7 +188,7 @@
 
           <!-- уведомление о роли — внутри блока сессии -->
           <div v-if="roleNotice" class="sc-row" data-testid="role-notice">
-            <Tag :value="roleNotice" severity="secondary" v-tooltip.top="roleNoticeHint" />
+            <Tag :value="roleNotice" severity="secondary" v-tooltip.top="{ value: roleNoticeHint, class: 'tip-wide' }" />
           </div>
 
           <!-- администратору: кто из участников какую сторону не подтвердил -->
@@ -206,7 +206,7 @@
                   data-testid="open-mark-form-btn" @click="toggleMarkForm" />
           <Button v-if="mySideDraft" label="Завершить" :disabled="busy"
                   severity="success" size="small" outlined data-testid="confirm-side-btn"
-                  v-tooltip.top="'Завершить можно полностью размеченную сторону с комментарием к каждому этапу'"
+                  v-tooltip.top="{ value: 'Завершение стороны\n\nСторона размечена полностью\nК каждому этапу добавлен комментарий', class: 'tip-wide' }"
                   @click="confirmMySide" />
           <!-- утверждающий — по заданию утверждения; админ — на любой сессии
                (без утверждающего — запуск админом, сид — задание не создаётся) -->
@@ -272,7 +272,7 @@
                    v-tooltip.top="markSavedIds.has(row.item_id)
                      ? 'Отметка уже сохранена в сессии' : 'Ещё не сохранялось — значение предзаполнено'" />
                 <span class="mark-current-wrap" data-testid="mark-current-level"
-                      v-tooltip.top="`Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? ` · вес ${currentWeight(row)}` : ''}; норма: вес ${row.norm}`">
+                      v-tooltip.top="{ value: `Текущий уровень (последняя разметка): ${currentLevel(row)}${currentWeight(row) ? `\nВес: ${currentWeight(row)}` : ''}\nНорма: вес ${row.norm}`, class: 'tip-wide' }">
                   <span class="current-bar" data-testid="current-bar">
                     <i v-for="i in 10" :key="i" class="tick"
                        :class="{ on: i <= (currentWeight(row) || 0), norm: i === row.norm }" />
@@ -467,7 +467,7 @@
           <!-- системные отметки: признак живёт у статуса (колонка полноты удалена v3) -->
           <Tag v-if="s.defaults" value="по норме грейда" severity="warn"
                style="margin-left: 6px" data-testid="norm-grade-tag"
-               v-tooltip.top="'часть пунктов закрыта системными значениями — принудительное закрытие/истечение срока'" />
+               v-tooltip.top="{ value: 'Часть пунктов закрыта системными значениями\n\nПричина: принудительное закрытие или истечение срока', class: 'tip-wide' }" />
           <!-- аннулированная называет причину — значение справочника, его же видит админ в реестре -->
           <span v-if="s.annul_reason" class="muted small annul-reason"
                 :data-testid="`history-annul-reason-${s.id}`">{{ s.annul_reason }}</span>
@@ -507,7 +507,7 @@
                  сравнивать, выгружать и смотреть скрытую не предлагаем -->
             <Button v-if="s.hidden" icon="pi pi-undo" text rounded size="small" severity="success"
                     aria-label="Восстановить" :data-testid="`session-restore-${s.id}`"
-                    v-tooltip.top="'Вернуть сессию в историю: исполнители неподтверждённых сторон получат задания'"
+                    v-tooltip.top="{ value: 'Вернуть сессию в историю\n\nИсполнители неподтверждённых сторон получат задания', class: 'tip-wide' }"
                     @click="restoreSessionRow(s)" />
             <template v-else>
             <!-- сравнение — иконкой с состоянием aria-pressed; цвет — серия на паутинке -->
@@ -708,6 +708,7 @@ import type { ApproverRef, CompetencyTypeRow, MatrixRow, ParticipantRow, RadarDa
   ResponsibleRef, SessionSide as SessionSideDto, SideComment, StageRow } from '../api/endpoints'
 import { errMsg } from '../api/errors'
 import { ASSESSOR_PERMISSION_RULE as RULE, permDate } from '../domain/assessorPermission'
+import { reconfirmationTip } from '../domain/reconfirmation'
 import { daysWord, timesWord } from '../domain/plural'
 import { useAuth } from '../stores/auth'
 import { useAppConfirm } from '../composables/useAppConfirm'
@@ -832,8 +833,8 @@ const roleNotice = computed(() =>
     : notMySide.value ? `разметка ${kind.value} — не ваша роль` : '')
 const roleNoticeHint = computed(() =>
   notMySide.value?.confirm_block === 'not_acting'
-    ? 'Продолжить и завершить сторону может только действующий ответственный. '
-      + 'Запасной подключится, когда администратор назначит его действующим, — '
+    ? 'Продолжить и завершить сторону может только действующий ответственный\n\n'
+      + 'Запасной подключится, когда администратор назначит его действующим,\n'
       + 'придут задание и уведомление.'
     : orgMarkHint.value)
 
@@ -884,12 +885,12 @@ async function saveComment(): Promise<boolean> {
 function stageTip(st: StageComp, role: 'self' | 'manager'): string {
   const mine = role === 'self' ? props.perms.is_self : mySide.value?.type_code === st.type_code
   if (st.covered < st.total) {
-    return `Размечено ${st.covered} из ${st.total} — нажмите, чтобы увидеть незаполненные пункты`
+    return `Размечено: ${st.covered} из ${st.total}\n\nНажмите, чтобы увидеть незаполненные пункты`
   }
   if (!mine || !mySideDraft.value) return 'Этап размечен полностью'
   return myComment(st.type_code)
-    ? 'Размечен полностью, комментарий добавлен — можно завершать'
-    : 'Размечен полностью, но без комментария завершить нельзя'
+    ? 'Размечен полностью\n\nКомментарий добавлен — можно завершать'
+    : 'Размечен полностью\n\nБез комментария завершить нельзя'
 }
 function managerTip(sd: SessionSide): string {
   const st = managerStageOf(sd)
@@ -1150,28 +1151,8 @@ async function onPermissionDecided() {
  *  короткие строки — даты не рвутся посередине */
 function extensionTip(): string {
   return (activeSession.value?.deadline_history || []).map((h) =>
-    `${h.from} → ${h.to}\n${h.reason}\n${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
+    `${h.from} → ${h.to}\nПричина: ${h.reason}\nКем: ${h.by} · ${h.at.slice(0, 10).split('-').reverse().join('.')}`
   ).join('\n\n')
-}
-
-/** подсказка метки повторного подтверждения (приказ 22.12, order:15–20): кто, когда
- *  и по какой причине снято подтверждение — прошедшим временем, а не «исключён» без
- *  контекста; у старых записей актёра и причины нет — дата и имя остаются. Каждая
- *  строка «метка: значение», блоки — через пустую строку (заказчик 23.12: «это должно
- *  быть по идее с новой строки… желательно даже через одну строку»); переносы
- *  показывает .p-tooltip (white-space: pre-line, App.vue) */
-function reconfirmationTip(sd: SessionSide): string {
-  const rec = sd.reconfirmation!
-  const when = new Date(rec.at).toLocaleString('ru')
-  const lines = [
-    'Требует повторного подтверждения',
-    '',
-    `Кто: ${rec.employee_name} — подтверждение этой стороны снято`,
-    `Когда и кем: ${when}${rec.by_name ? ` · ${rec.by_name}` : ''}`,
-  ]
-  if (rec.reason_text) lines.push(`Причина: ${rec.reason_text}`)
-  lines.push('', 'Оценки сохранены — сторону нужно подтвердить заново')
-  return lines.join('\n')
 }
 
 /** назначенное мне утверждение по этому сотруднику (kind assessment-approval) */
@@ -1346,9 +1327,10 @@ const sessionDefaults = ref<(boolean[] | null)[]>([null, null])
 const sessionSelfSeries = ref<any[]>([null, null])
 const sessionSelfDefaults = ref<(boolean[] | null)[]>([null, null])
 /** итог соответствия в строке истории — подсказка колонки */
-const RESULT_HINT = 'Итог соответствия — зачёт нормы грейда по пунктам: сколько пунктов '
-  + 'зачтено из всех, по каждой стороне. Тот же расчёт, что в матрице соответствий сессии; '
-  + 'у сессии без отметок итога нет.'
+const RESULT_HINT = 'Итог соответствия — зачёт нормы грейда по пунктам\n\n'
+  + 'Сколько пунктов зачтено из всех, по каждой стороне\n\n'
+  + 'Тот же расчёт, что в матрице соответствий сессии\n'
+  + 'У сессии без отметок итога нет'
 /** просмотр сессии: матрица соответствий */
 const sessionViewVisible = ref(false)
 const sessionView = ref<any>(null)

@@ -112,7 +112,7 @@
                           :data-testid="`role-card-link-${role.code}`">{{ roleLabel(role.code) }}</RouterLink>
               <i v-if="role.users_count === 0" class="pi pi-exclamation-triangle warn-icon"
                  :data-testid="`rights-role-warn-${role.code}`" aria-label="Роль ни на ком не висит"
-                 v-tooltip.top="'Роль ни на ком не висит — не назначена ни одному пользователю'" />
+                 v-tooltip.top="{ value: 'Роль ни на ком не висит\n\nНе назначена ни одному пользователю', class: 'tip-wide' }" />
             </span>
             <router-link :to="`/admin/users?role=${role.code}`" class="ulink small"
                          :data-testid="`role-users-${role.code}`"

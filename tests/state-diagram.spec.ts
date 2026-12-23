@@ -499,7 +499,7 @@ describe('попапы графика: значок у линии, у состо
     expect(badge('gate', 'next1').element.namespaceURI).toBe('http://www.w3.org/2000/svg')
     expect(badge('gate', 'next1').find('title').text()).toBe('Гейт выключен: условие не проверяется')
     expect(badge('gate', 'next2').find('title').text())
-      .toBe('Гейт включён: переход заблокирован, пока условие не выполнено')
+      .toBe('Гейт включён\n\nПереход заблокирован, пока условие не выполнено')
     expect(badge('assignments', 'next0').find('title').text()).toBe('Переход создаёт задания')
     // значок — как значок i: открывает попап перехода; в попапе — состояние гейта
     await badge('gate', 'next1').trigger('click')

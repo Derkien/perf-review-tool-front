@@ -13,7 +13,7 @@
       <div v-else>
         <!-- возврат к списку — родительская крошка каркаса («Perf Review › Справочники»):
              выбранный справочник живёт в адресе, отдельной стрелки нет (openspec ui-rules-guard) -->
-        <h2 style="margin:2px 0 4px">{{ selected.title }} <Tag class="dict-code-tag" v-if="selected.code_managed" severity="secondary" value="в коде" v-tooltip.top="'Справочник зарегистрирован в коде константой: слаг изменить нельзя'" /></h2>
+        <h2 style="margin:2px 0 4px">{{ selected.title }} <Tag class="dict-code-tag" v-if="selected.code_managed" severity="secondary" value="в коде" v-tooltip.top="{ value: 'Слаг изменить нельзя\n\nСправочник зарегистрирован в коде константой', class: 'tip-wide' }" /></h2>
         <p class="muted small" style="margin:0">
           <code>{{ selected.slug }}</code><span v-if="selected.description"> — {{ selected.description }}</span>
         </p>
@@ -74,7 +74,7 @@
           <template #body="{ data: r }">
             <b>{{ r.name }}</b>
             <Tag v-if="r.codeManaged" severity="secondary" value="в коде"
-                 v-tooltip.top="'Слаг справочника и слаги значений используются системой — изменение недоступно'" />
+                 v-tooltip.top="{ value: 'Изменение недоступно\n\nСлаг справочника и слаги значений используются системой', class: 'tip-wide' }" />
           </template>
         </Column>
         <Column field="slug" header="Слаг" sortable>
