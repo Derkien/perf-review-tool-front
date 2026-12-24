@@ -176,7 +176,8 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import { useToast } from 'primevue/usetoast'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter,
+         type RouteLocationNormalized } from 'vue-router'
 import { reassessmentApi, staffApi, type Employee, type LaunchDraftBody,
          type LaunchPreviewRow } from '../api/endpoints'
 import { VERDICT_LABELS, isLaunchable } from '../domain/launchDraft'
@@ -366,7 +367,7 @@ async function flushSave(): Promise<void> {
         draftId.value = id
         // адрес называет черновик: перезагрузка страницы открывает его же,
         // а не пустой мастер (заказчик 16.12: «всё может сброситься»)
-        await router.replace({ query: { ...route.query, draft: String(id) } })
+        await nameDraftInAddress(id)
       } else {
         await reassessmentApi.saveDraft(draftId.value, body)
       }
@@ -383,11 +384,39 @@ async function flushSave(): Promise<void> {
   await saveChain
 }
 
+// --- мастер закрыт — адрес не его: поздний ответ сервера не делает router.replace.
+//     Иначе replace внутри leave-guard'а (здесь его вызывает уход с несохранённой первой
+//     правкой) отменял уход — уходить приходилось дважды, а после ухода replace вписывал
+//     ?draft=N в чужой адрес либо уводил на карточку запуска. Закрытие — с началом ухода
+//     (другой раздел приложения — leave; соседняя вкладка или список админки — update
+//     того же роут-рекорда) либо размонтирование; уход не состоялся — мастер снова открыт ---
+let closed = false
+let awayTo: RouteLocationNormalized | null = null
+const namesWizard = (r: RouteLocationNormalized) =>
+  r.params.section === 'reassessment' && r.params.id === 'new'
+/** уход не состоялся — отменён гвардом (afterEach с неудачей) или упал исключением в
+ *  нём (onError): по той же навигации, иначе отменённый уход соседней навигацией
+ *  открыл бы мастера, пока та ещё в полёте */
+function reopen(to: RouteLocationNormalized) {
+  if (to === awayTo) { closed = false; awayTo = null }
+}
+const offAfterEach = router.afterEach((to, _from, failure) => { if (failure) reopen(to) })
+const offOnError = router.onError((_error, to) => reopen(to))
+
+/** адрес называет черновик (перезагрузка открывает его же) — пока мастер открыт */
+function nameDraftInAddress(id: number) {
+  return closed ? undefined : router.replace({ query: { ...route.query, draft: String(id) } })
+}
+
 // уход из мастера (включая крошку «Запуски») дожидается сохранения
-onBeforeRouteLeave(async () => { await flushSave() })
+onBeforeRouteLeave(async (to) => { closed = true; awayTo = to; await flushSave() })
+onBeforeRouteUpdate((to) => { closed = !namesWizard(to); awayTo = closed ? to : null })
 function onBeforeUnload() { void flushSave() }
 onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
 onUnmounted(() => {
+  offAfterEach()
+  offOnError()
+  closed = true
   window.removeEventListener('beforeunload', onBeforeUnload)
   clearTimeout(saveTimer)
 })
@@ -516,7 +545,7 @@ async function doLaunch() {
     clearTimeout(saveTimer)
     dirty.value = false
     draftId.value = null
-    await router.replace(`/admin/reassessment/${summary.launch_id}`)
+    if (!closed) await router.replace(`/admin/reassessment/${summary.launch_id}`)
   } catch { /* raise уже показал ошибку */ } finally {
     busy.value = false
   }

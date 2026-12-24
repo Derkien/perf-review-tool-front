@@ -117,12 +117,16 @@ const { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push
   return { reassessmentMock, registryMock, sessionsMock, confirmAsk, toastAdd, push, replace }
 })
 // адрес — реактивный: вкладки админки не перемонтируются; router.resolve — для
-// ссылок в соседнюю вкладку; guard ухода из мастера перехватывается тестами
-const { routeMock, leaveGuardBox } = await vi.hoisted(async () => {
+// ссылок в соседнюю вкладку; guard'ы мастера, afterEach и onError роутера
+// перехватываются тестами закрытого мастера
+const { routeMock, leaveGuardBox, updateGuardBox, afterEachBox, onErrorBox } = await vi.hoisted(async () => {
   const { reactive } = await import('vue')
   return {
     routeMock: reactive({ path: '/admin', query: {} as Record<string, string> }),
-    leaveGuardBox: { guard: null as null | (() => Promise<void>) },
+    leaveGuardBox: { guard: null as null | ((to?: unknown) => Promise<void>) },
+    updateGuardBox: { guard: null as null | ((to?: unknown) => void) },
+    afterEachBox: { hook: null as null | ((to: unknown, from: unknown, failure: unknown) => void) },
+    onErrorBox: { hook: null as null | ((error: unknown, to: unknown) => void) },
   }
 })
 
@@ -154,9 +158,19 @@ vi.mock('../src/api/endpoints', () => ({
   errMsg: (e: unknown) => String((e as Error)?.message || e),
 }))
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, replace, resolve: (href: string) => ({ href }) }),
+  useRouter: () => ({ push, replace, resolve: (href: string) => ({ href }),
+                      // регистрация возвращает снятие хука — как настоящий
+                      afterEach: (hook: (to: unknown, from: unknown, failure: unknown) => void) => {
+                        afterEachBox.hook = hook
+                        return () => { afterEachBox.hook = null }
+                      },
+                      onError: (hook: (error: unknown, to: unknown) => void) => {
+                        onErrorBox.hook = hook
+                        return () => { onErrorBox.hook = null }
+                      } }),
   useRoute: () => routeMock,
-  onBeforeRouteLeave: (guard: () => Promise<void>) => { leaveGuardBox.guard = guard },
+  onBeforeRouteLeave: (guard: (to?: unknown) => Promise<void>) => { leaveGuardBox.guard = guard },
+  onBeforeRouteUpdate: (guard: (to?: unknown) => void) => { updateGuardBox.guard = guard },
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: toastAdd }) }))
 // подтверждение мокается: тесты «клик → уходящий запрос» не зависят от UI модалки
@@ -1447,5 +1461,139 @@ describe('LaunchWizardView: автосохранение черновика (lau
     expect(w.find('[data-testid="draft-save-state"]').text()).toMatch(/^Сохранено в/)
     w.unmount()
     await tick(700)
+  })
+})
+
+describe('LaunchWizardView: закрытый мастер адрес не трогает (reassessment-wizard-late-replace)', () => {
+  // упавший тест не оставляет смонтированный мастер: его beforeunload-обработчик при
+  // перемешанном порядке (sequence.shuffle) звал бы сохранение в чужом тесте
+  const mounted: ReturnType<typeof mount>[] = []
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routeMock.query = {}
+    afterEachBox.hook = null
+    onErrorBox.hook = null
+    vi.useFakeTimers()
+  })
+  afterEach(async () => {
+    mounted.splice(0).forEach((w) => w.unmount())
+    await tick(700)
+    vi.useRealTimers()
+  })
+
+  async function tick(ms = 20) {
+    await vi.advanceTimersByTimeAsync(ms)
+  }
+
+  async function show(w: ReturnType<typeof mount>) {
+    const sel = w.findAllComponents(Select)
+      .find((c) => c.attributes('data-testid') === 'filter-group')!
+    sel.vm.$emit('update:modelValue', 'backend')
+    await tick()
+    await w.find('[data-testid="btn-show"]').trigger('click')
+    await tick()
+  }
+
+  // ответ создания пришёл после начала ухода: replace в полёте ухода отменял его,
+  // после ухода вписывал ?draft=N в чужой адрес
+
+  /** мастер на шаге 2; ответ создания черновика держим: pending.answer отпускает */
+  async function mountWithPendingCreate() {
+    const pending: { answer?: (v: { id: number; updated_at: string }) => void } = {}
+    reassessmentMock.createDraft.mockImplementationOnce(() => new Promise((r) => { pending.answer = r }))
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    mounted.push(w)
+    await tick()
+    await show(w)
+    return { w, pending }
+  }
+
+  const created = { id: 777, updated_at: '2026-12-24T10:00:00' }
+
+  it('ответ создания пришёл после начала ухода — адрес не тронут', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const { pending } = await mountWithPendingCreate()
+    // ушли с несохранённой первой правкой: guard дожидается создания черновика
+    const leaving = leaveGuardBox.guard!({ path: '/dashboard' })
+    await tick()
+    expect(reassessmentApi.createDraft).toHaveBeenCalledTimes(1)
+    pending.answer!(created)
+    await leaving
+    await tick()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('уход не состоялся (afterEach с неудачей по той же навигации) — мастер снова открыт: поздний ответ называет адрес',
+    async () => {
+      setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+      const { pending } = await mountWithPendingCreate()
+      const away = { path: '/dashboard' }
+      const leaving = leaveGuardBox.guard!(away)
+      await tick()
+      afterEachBox.hook!(away, {}, {})
+      pending.answer!(created)
+      await leaving
+      await tick()
+      expect(replace).toHaveBeenCalledWith({ query: { draft: '777' } })
+    })
+
+  it('уход упал исключением в гварде (onError) — мастер снова открыт: поздний ответ называет адрес', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const { pending } = await mountWithPendingCreate()
+    const away = { path: '/dashboard' }
+    const leaving = leaveGuardBox.guard!(away)
+    await tick()
+    onErrorBox.hook!(new Error('гвард упал'), away)
+    pending.answer!(created)
+    await leaving
+    await tick()
+    expect(replace).toHaveBeenCalledWith({ query: { draft: '777' } })
+  })
+
+  it('отменённый уход чужой навигацией не открывает мастера: afterEach той, прежней, — не по той', async () => {
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const { pending } = await mountWithPendingCreate()
+    // ушли (A) — и тут же ушли ещё раз (B): A отменена навигацией B, её неудача не моя
+    const first = { path: '/dashboard' }
+    const leaving = leaveGuardBox.guard!(first)
+    await tick()
+    leaveGuardBox.guard!({ path: '/my-review' })
+    afterEachBox.hook!(first, {}, {})
+    pending.answer!(created)
+    await leaving
+    await tick()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('соседняя вкладка админки — уход (update того же роут-рекорда): поздний ответ адрес не трогает',
+    async () => {
+      setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+      const { pending } = await mountWithPendingCreate()
+      updateGuardBox.guard!({ params: { section: 'reassessment', id: undefined } })
+      await tick(600)
+      pending.answer!(created)
+      await tick()
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+  it('ушёл, пока идёт запуск, — на карточку не уводит', async () => {
+    let answer!: (v: ReassessmentSummary) => void
+    reassessmentMock.launch.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    setAuth(['ROLE_U_COMPETENCY_REASSESSMENT'])
+    const w = mount(LaunchWizardView, { global: { stubs: { teleport: true } } })
+    mounted.push(w)
+    await tick()
+    await show(w)
+    await tick(600) // черновик создан
+    await w.find('[data-testid="btn-launch"]').trigger('click')
+    await tick()
+    expect(reassessmentApi.launch).toHaveBeenCalledTimes(1)
+    // запрос запуска в полёте — уходим
+    await leaveGuardBox.guard!({ path: '/dashboard' })
+    answer({ launch_id: 7, selected: 2, preexisting_open: 0,
+             created: { 'competency-self': 1, 'competency-manager-soft': 0, 'competency-manager-hard': 1 },
+             skipped: {}, no_assessor_details: {} })
+    await tick()
+    expect(replace).not.toHaveBeenCalledWith('/admin/reassessment/7')
   })
 })

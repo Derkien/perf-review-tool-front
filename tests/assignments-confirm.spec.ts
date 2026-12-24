@@ -100,9 +100,12 @@ vi.mock('../src/api/endpoints', () => ({
 config.global.stubs = { ...config.global.stubs, RouterLink: { template: '<a :href="to"><slot /></a>', props: ['to'] } }
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(async () => undefined), resolve: (href: string) => ({ href }) }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(async () => undefined), resolve: (href: string) => ({ href }),
+                      // закрытый мастер адрес не трогает: подписки возвращают снятие, как настоящий
+                      afterEach: () => () => undefined, onError: () => () => undefined }),
   useRoute: () => ({ path: '/admin', query: {} }),
   onBeforeRouteLeave: () => undefined,
+  onBeforeRouteUpdate: () => undefined,
 }))
 vi.mock('primevue/usetoast', () => ({ useToast: () => ({ add: vi.fn() }) }))
 
